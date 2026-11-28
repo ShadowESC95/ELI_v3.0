@@ -57,8 +57,8 @@ def _iso(dt: datetime) -> str:
 
 
 def trial_duration_days() -> int:
-    """Trial length from tier policy, defaulting to 7 days. ELI_TRIAL_DAYS sets it only when
-    working from source (eli.licensing.activation.developer_override)."""
+    """Trial length from tier policy, defaulting to 7 days. Only the tests set another
+    (eli.licensing.activation._OVERRIDES); no copy reads ELI_TRIAL_DAYS from the environment."""
     from eli.licensing.activation import developer_override
 
     override = developer_override("ELI_TRIAL_DAYS")

@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import os
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Dict, Optional
 
 from eli.licensing.machine_id import (
     legacy_machine_fingerprints,
@@ -56,29 +56,11 @@ def _payload_expired(expires_at: str | None) -> bool:
 _ON = {"1", "true", "yes", "on"}
 
 
-def _env_on(name: str) -> bool:
-    return os.environ.get(name, "").strip().lower() in _ON
-
-
-def _marked_retail() -> bool:
-    if _env_on("ELI_RETAIL_BUILD"):
-        return True
-    try:
-        from eli.core.runtime_settings import load_settings
-        return load_settings().get("retail_build") is True
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-        return False
-
-
 def developer_checkout() -> bool:
-    """A git working copy of ELI v3's source, as its developer works in.
-
-    Never an installed or released copy: a frozen build is not one, and nor is any copy that
-    carries its signed release manifest (eli/RELEASE.manifest: the wheel, the .deb, the
-    portable folders and tarballs), whatever else is beside it. Everything else is a copy
-    someone may have paid for, and needs a licence or the trial.
-    """
+    """A git working copy of ELI v3's source without its signed release manifest
+    (eli/RELEASE.manifest). Only the code-integrity check reads this (there is no release to check
+    a working copy against). It decides nothing about the licence: a git clone of the public
+    repository is a copy like any other, and needs a licence or the trial."""
     try:
         from eli.core.paths import is_frozen
         if is_frozen():
@@ -92,29 +74,24 @@ def developer_checkout() -> bool:
     return (root / ".git").exists() and not (package_dir() / MANIFEST).is_file()
 
 
-def _sold_build() -> bool:
-    """A build someone pays for: anything but the developer's own checkout, or one marked retail."""
-    return not developer_checkout() or _marked_retail()
+# The switches for working on the licensing itself: ELI_LICENSE_BYPASS (no licence),
+# ELI_LICENSE_PUBLIC_KEY (another key to check licences against), ELI_TRIAL_DAYS (the trial's
+# length) and ELI_MACHINE_ID (another machine). They were read from the environment in any git
+# checkout without a release manifest, and the repository was public: one exported variable ran the
+# paid product with no licence, accepted keys signed by a key of one's own, or gave a trial of any
+# length or a fresh one every time. Now only the tests set them, here (tests/conftest.py); no copy
+# of ELI reads them from anywhere.
+_OVERRIDES: Dict[str, str] = {}
 
 
 def developer_override(name: str) -> str:
-    """The value of a developer switch, or "" in a build that is sold.
-
-    ELI_LICENSE_BYPASS, ELI_LICENSE_PUBLIC_KEY, ELI_TRIAL_DAYS and ELI_MACHINE_ID are for
-    working on ELI from its source. In a sold build each of them would open a paid product
-    with one exported variable: no licence at all, a key signed by a key of one's own, a trial
-    of any length, or a fresh trial for every new value. There they are not read.
-    """
-    if _sold_build():
-        return ""
-    return os.environ.get(name, "").strip()
+    """A licensing switch the tests have set, or "". Never read from the environment."""
+    return str(_OVERRIDES.get(name, "")).strip()
 
 
 def activation_required() -> bool:
-    """Every copy runs with a licence or the trial: frozen or not, installed from a .deb, a wheel
-    or a portable folder. Only the developer's own checkout may skip it, and only when told to
-    (ELI_LICENSE_BYPASS=1, which nothing else reads). An installed copy used to need nothing,
-    because only frozen builds were checked."""
+    """Every copy runs with a licence or the trial: frozen or not, installed from a .deb, a wheel or
+    a portable folder, or a git clone of the source."""
     if developer_override("ELI_LICENSE_BYPASS").lower() in _ON:
         return False
     return True

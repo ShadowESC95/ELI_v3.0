@@ -67,10 +67,8 @@ python3 scripts/licensing/fulfill_order.py --tier enterprise --include legal --i
 
 ## Retail builds
 
-Set `ELI_RETAIL_BUILD=1` or `"retail_build": true` in settings — activation required before GUI/CLI runs.
-Frozen bundles count as retail automatically.
-
-Dev checkout: no key required unless `ELI_REQUIRE_LICENSE=1`.
+Every copy needs a licence or the trial before the GUI, the CLI or the server runs: frozen,
+installed, or a git clone of the source. No environment variable changes that.
 
 ### First-run trial
 

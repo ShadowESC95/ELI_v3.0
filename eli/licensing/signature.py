@@ -29,9 +29,9 @@ def _b64url_decode(data: str) -> bytes:
 
 
 def public_key_path() -> Path:
-    """The key every licence is checked against. A substitute (ELI_LICENSE_PUBLIC_KEY, for the
-    developer walkthrough with a key pair of one's own) is read only when working from source:
-    in a sold build it would make ELI accept keys anyone can sign."""
+    """The key every licence is checked against: ELI's own, in every copy. Only the tests put a
+    substitute in its place (eli.licensing.activation._OVERRIDES); read from the environment, it
+    made a git clone accept keys anyone can sign."""
     from eli.licensing.activation import developer_override
 
     override = developer_override("ELI_LICENSE_PUBLIC_KEY")

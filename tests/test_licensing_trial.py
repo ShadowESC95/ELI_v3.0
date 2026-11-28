@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from eli.licensing.activation import _OVERRIDES as _SWITCHES  # the licensing switches: only tests set them
+
 from eli.licensing import trial as T
 from eli.licensing.activation import activate_license_key, validate_activation
 from eli.licensing.signature import issue_license_key
@@ -49,8 +51,10 @@ def retail_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(data))
     monkeypatch.setenv("ELI_REQUIRE_LICENSE", "1")
     monkeypatch.setenv("ELI_NO_GUI_PROMPT", "1")
-    for name in ("ELI_LICENSE_BYPASS", "ELI_LICENSE_KEY", "ELI_TRIAL_DAYS", "ELI_TRIAL_DISABLED"):
+    for name in ("ELI_LICENSE_KEY", "ELI_TRIAL_DISABLED"):
         monkeypatch.delenv(name, raising=False)
+    for name in ("ELI_LICENSE_BYPASS", "ELI_TRIAL_DAYS"):
+        monkeypatch.delitem(_SWITCHES, name, raising=False)
     _clear_caches()
     yield {"license_dir": lic, "data_dir": data, "tmp": tmp_path}
     _clear_caches()
@@ -77,7 +81,7 @@ def signing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             format=serialization.PublicFormat.SubjectPublicKeyInfo,
         )
     )
-    monkeypatch.setenv("ELI_LICENSE_PUBLIC_KEY", str(pub))
+    monkeypatch.setitem(_SWITCHES, "ELI_LICENSE_PUBLIC_KEY", str(pub))
     monkeypatch.setenv("ELI_LICENSE_SIGNING_KEY", str(priv))
     return priv.read_bytes()
 
@@ -207,7 +211,7 @@ def test_two_machines_get_different_trial_identities_and_one_machine_one_trial(
         monkeypatch.setenv("ELI_LICENSE_DIR", str(lic))
         monkeypatch.setenv("ELI_DATA_DIR", str(data))
         monkeypatch.setenv("ELI_REQUIRE_LICENSE", "1")
-        monkeypatch.setenv("ELI_MACHINE_ID", f"machine-{n}")  # another machine
+        monkeypatch.setitem(_SWITCHES, "ELI_MACHINE_ID", f"machine-{n}")  # another machine
         _clear_caches()
         state = T.grant_trial()
         assert state is not None
@@ -438,20 +442,16 @@ def test_entering_the_key_replaces_an_activation_that_has_none(retail_env, signi
     assert state.license_key and validate_activation().active is True
 
 
-@pytest.mark.parametrize("how", ["frozen", "retail"])
-def test_a_sold_build_ignores_the_trial_length_and_machine_switches(retail_env, monkeypatch, how):
-    """ELI_TRIAL_DAYS gave a trial of any length, and each new ELI_MACHINE_ID a fresh one."""
+@pytest.mark.parametrize("checkout", [True, False])
+def test_the_environment_sets_neither_the_trial_length_nor_the_machine(retail_env, monkeypatch, checkout):
+    """ELI_TRIAL_DAYS gave a trial of any length, and each new ELI_MACHINE_ID a fresh one, in a git clone."""
+    from eli.licensing import activation
     from eli.licensing.machine_id import machine_fingerprint
 
+    monkeypatch.setattr(activation, "developer_checkout", lambda: checkout)
     days, fp = T.trial_duration_days(), machine_fingerprint()
     monkeypatch.setenv("ELI_TRIAL_DAYS", str(days * 50))
     monkeypatch.setenv("ELI_MACHINE_ID", "another-computer")
-    _clear_caches()
-    assert T.trial_duration_days() == days * 50 and machine_fingerprint() != fp   # from source
-    if how == "frozen":
-        monkeypatch.setattr("eli.core.paths.is_frozen", lambda: True)
-    else:
-        monkeypatch.setenv("ELI_RETAIL_BUILD", "1")
     _clear_caches()
     assert T.trial_duration_days() == days and machine_fingerprint() == fp
 

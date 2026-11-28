@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from eli.licensing.activation import _OVERRIDES as _SWITCHES  # the licensing switches: only tests set them
+
 from eli.bundles import Bundle, entitled
 from eli.licensing import products
 from eli.licensing.activation import (
@@ -56,12 +58,13 @@ def keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ELI_LICENSE_DIR", str(lic_dir))
     monkeypatch.setenv("ELI_DATA_DIR", str(data_dir))
     monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(data_dir))
-    monkeypatch.setenv("ELI_LICENSE_PUBLIC_KEY", str(pub))
+    monkeypatch.setitem(_SWITCHES, "ELI_LICENSE_PUBLIC_KEY", str(pub))
     monkeypatch.setenv("ELI_LICENSE_SIGNING_KEY", str(priv))
     # Retail behaviour: activation is required, as in a shipped build.
     monkeypatch.setenv("ELI_REQUIRE_LICENSE", "1")
-    for name in ("ELI_LICENSE_BYPASS", "ELI_RETAIL_BUILD", "ELI_LICENSE_KEY"):
+    for name in ("ELI_RETAIL_BUILD", "ELI_LICENSE_KEY"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.delitem(_SWITCHES, "ELI_LICENSE_BYPASS", raising=False)
 
     from eli.core import paths
     from eli.licensing import machine_id

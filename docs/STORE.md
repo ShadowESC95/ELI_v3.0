@@ -49,8 +49,8 @@ eli --activate-key 'ELIV3-...'
 eli --license-status
 ```
 
-4. **Retail portable** builds: set `ELI_RETAIL_BUILD=1` in the installer or ship with
-   `config/settings.json` `"retail_build": true` (see below).
+4. Every copy needs the key or the trial (see "Every copy is licensed" below): nothing to set in
+   an installer.
 
 ### One-time signing key setup
 
@@ -79,22 +79,13 @@ Do **not** embed the private signing key in a webhook handler on a public server
 on your machine or a locked-down HSM. Safer pattern: webhook queues order → you run
 `fulfill_order.py` locally (or a dedicated signing microservice with one job).
 
-## Retail build flag
+## Every copy is licensed
 
-Force activation on a shipped installer:
-
-```bash
-export ELI_RETAIL_BUILD=1
-./RUN_ELI.sh
-```
-
-Or in `config/settings.json` after install (future GUI hook):
-
-```json
-"retail_build": true
-```
-
-Dev source checkouts stay unlocked unless `ELI_REQUIRE_LICENSE=1`.
+Every copy of ELI v3 needs a licence or the trial: a frozen installer, a .deb, a wheel, a portable
+folder, and a git clone of the source alike. There is nothing to set to make a copy "retail": the
+old `ELI_RETAIL_BUILD`, `ELI_LICENSE_BYPASS`, `ELI_LICENSE_PUBLIC_KEY`, `ELI_TRIAL_DAYS` and
+`ELI_MACHINE_ID` switches are gone, because a clone of the repository used them to run the paid
+product free. Only the test suite switches the check off, in code.
 
 ## Pricing hints
 
