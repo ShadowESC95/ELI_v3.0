@@ -17,4 +17,5 @@ tomli==2.0.1; python_version < "3.11"
 backports.tarfile==1.2.0; python_version < "3.12"
 # Icon conversion (.png -> .icns/.ico) inside PyInstaller. Pillow is also a
 # runtime dep; the pin here only governs the build venv.
-Pillow>=10.0
+Pillow>=13.0; python_version >= "3.11"  # fixes CVE-2026-128066
+Pillow>=12.3; python_version < "3.11"

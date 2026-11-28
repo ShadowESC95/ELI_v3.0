@@ -8,7 +8,8 @@ platformdirs>=4.9.6
 pydantic>=2.13
 pydantic-settings>=2.14
 requests>=2.33
-Pillow>=12.0
+Pillow>=13.0; python_version >= "3.11"  # fixes CVE-2026-128066
+Pillow>=12.3; python_version < "3.11"
 mss>=9.0
 PyAutoGUI>=0.9.54
 python-xlib>=0.33; sys_platform == "linux"   # the Xlib PyAutoGUI drives (LGPL), not python3-xlib (GPL)
