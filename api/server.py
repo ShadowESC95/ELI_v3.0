@@ -4261,6 +4261,53 @@ def chat_completions(request: CompletionRequest, principal: Principal = Depends(
         "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
     }
 
+class SharedRecord(BaseModel):
+    category: str
+    title: str
+    text: str = ""
+    kind: str = "event"
+    refs: dict = {}
+    key: Optional[str] = None
+
+
+@app.post("/v1/bundles/{bundle_id}/shared", tags=["Bundles"])
+def bundle_share(bundle_id: str, record: SharedRecord, principal: Principal = Depends(require_member)):
+    """What one of ELI's applications (ELI Creation Station, ELI Legal) gives ELI to know of the work
+    done in it, kept in that application's own database (eli/bundles/shared_memory.py). A category the
+    application may not share is refused (403): ELI Legal shares only the practitioner's own
+    preferences, never matter, client or case data."""
+    from eli.bundles import shared_memory
+    try:
+        rid = shared_memory.share(bundle_id, record.category, record.title, record.text, kind=record.kind,
+                                  refs=record.refs, key=record.key)
+    except shared_memory.Refused as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    _audit("bundle_share", user_id=_turn_label(_turn_user(principal)), action="BUNDLE_SHARE",
+           subject=f"{bundle_id}:{record.category}")
+    return {"ok": True, "id": rid}
+
+
+@app.get("/v1/bundles/{bundle_id}/shared", tags=["Bundles"])
+def bundle_shared(bundle_id: str, since: float = 0.0, category: str = "", limit: int = 100,
+                  principal: Principal = Depends(require_member)):
+    """What an application has shared with ELI, newest first, and what it may share."""
+    from eli.bundles import shared_memory
+    return {"ok": True, "allowed": shared_memory.allowed(bundle_id),
+            "records": shared_memory.records(bundle_id, since=since, category=category, limit=limit)}
+
+
+@app.delete("/v1/bundles/{bundle_id}/shared", tags=["Bundles"])
+def bundle_forget(bundle_id: str, id: Optional[int] = None, principal: Principal = Depends(require_member)):
+    """Forget one record an application shared, or all of them (the person's right to erasure)."""
+    from eli.bundles import shared_memory
+    gone = shared_memory.forget(bundle_id, id)
+    _audit("bundle_forget", user_id=_turn_label(_turn_user(principal)), action="BUNDLE_FORGET",
+           subject=f"{bundle_id}:{id if id is not None else 'all'}")
+    return {"ok": True, "forgotten": gone}
+
+
 @app.post("/v1/execute", response_model=ExecuteResponse, tags=["Commands"])
 def execute(request: ExecuteRequest, principal: Principal = Depends(require_member)):
     """Execute a direct ELI command (OPEN_APP, SCREENSHOT, etc.)."""

@@ -337,6 +337,23 @@ def _vr_sessions(since: float, until: float) -> List[Tuple[float, str, bool, str
     return out
 
 
+def _bundle_work(since: float, until: float) -> List[Tuple[float, str, bool, str]]:
+    """What ELI's applications recorded of the work done in them in the period (eli/bundles/
+    shared_memory): asked "what did I make yesterday?", the log held only what was said to ELI."""
+    try:
+        from eli.bundles import shared_memory
+        found = shared_memory.between(since, until)
+    except Exception:
+        log.debug("[RETRIEVAL] the applications' shared records are unavailable", exc_info=True)
+        return []
+    out: List[Tuple[float, str, bool, str]] = []
+    for r in found:
+        text = " ".join(str(r.get("text") or "").split())
+        line = f"In {r['bundle_name']}: {r['title']}" + (f" ({text[:160]})" if text and text != r["title"] else "")
+        out.append((float(r["at"]), line, False, "BUNDLE"))
+    return out
+
+
 def format_period_log(tr: TurnRetrievalResult, query: str = "", *, max_chars: int = 6000) -> str:
     """The period a question asks about, in order: what the user said and where (eli/world/surfaces:
     "You (in VR): ..."), what ELI ran, and who came into ELI's rooms (the world layer's presence
@@ -370,6 +387,8 @@ def format_period_log(tr: TurnRetrievalResult, query: str = "", *, max_chars: in
             ts = p.get("event_ts") or p.get("timestamp") or p.get("ts")
             if txt and ts:
                 rows.append((float(ts), f"Presence: {txt[:200]}", False, "", None))
+    made = _bundle_work(float(stats["since"]), float(stats["until"]))
+    rows.extend((*r, None) for r in made)
     for a in getattr(tr, "actions", None) or []:
         txt = " ".join(str(a.get("content") or "").split())[:140]
         failed = "" if str(a.get("outcome") or "ok") == "ok" else " (failed)"
@@ -449,7 +468,9 @@ def format_period_log(tr: TurnRetrievalResult, query: str = "", *, max_chars: in
         day_key = ""
     head = (f"What happened in that period ({since} to {until}), from the conversation log and the "
             f"action ledger, which records every action ELI runs with what the executor reported"
-            + (", and the record of who came into ELI's world (ELI VR) and when they left" if vr else "") + ". "
+            + (", and the record of who came into ELI's world (ELI VR) and when they left" if vr else "")
+            + (", and what ELI's applications (" + ", ".join(sorted({m[1].split(":", 1)[0][3:] for m in made}))
+               + ") recorded of the work done in them" if made else "") + ". "
             + f"This is the record of that period; answer from it and give the times.{day_key}{note}")
     focus_kept = [i for i in focus if i in keep]
     if focus_kept and len(focus_kept) < len(keep):

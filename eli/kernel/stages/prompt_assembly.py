@@ -1418,6 +1418,16 @@ Answer:"""
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
+        # ELI's applications: while the person talks to ELI from inside one (ELI Creation Station's
+        # panel) or names it, what it keeps and made lately, as it shared them (eli/bundles/shared_memory).
+        try:
+            from eli.bundles.shared_memory import context_block as _bundle_block
+            _b_block = _bundle_block(user_input, getattr(self, "session_id", None))
+            if _b_block:
+                _extra_blocks.append(_b_block)
+        except Exception:
+            log.debug("suppressed exception", exc_info=True)
+
         # World awareness state injection: give synthesis ELI's live AwarenessState (confidence,
         # uncertainty, focus). Only when world state diverges from defaults, to avoid boilerplate on
         # clean-slate turns.
