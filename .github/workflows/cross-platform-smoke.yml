@@ -43,7 +43,7 @@ jobs:
     name: ${{ matrix.os }} · py${{ matrix.python }}
     # The code under test is a git checkout, which needs a licence like every copy
     # (eli/licensing/activation.py). The suite switches the check off in code (tests/conftest.py);
-    # the steps run with --noconftest reach no licence gate (the server is not started as a program).
+    # the files run with --noconftest switch it off themselves (tests/test_api_server.py).
     strategy:
       fail-fast: false
       matrix:

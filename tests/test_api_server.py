@@ -45,6 +45,17 @@ except Exception as _e:  # metaclass/mocked-pydantic conflict inside the full su
 # Fixtures
 # --------------------------------------------------------------------------- #
 @pytest.fixture(autouse=True)
+def _licence_off_in_code(monkeypatch):
+    """This file runs on the clean lane (--noconftest), where the suite's own setting
+    (tests/conftest.py) does not reach it, and some tests start the server through main(), which
+    is behind the licence gate. The check is switched off here, in code, as only the tests can: no
+    copy of ELI reads it from the environment any more."""
+    from eli.licensing import activation
+
+    monkeypatch.setitem(activation._OVERRIDES, "ELI_LICENSE_BYPASS", "1")
+
+
+@pytest.fixture(autouse=True)
 def _single_operator(monkeypatch):
     """Force single-operator (RBAC off) so token/tokenless auth is deterministic."""
     import eli.runtime.api_users as api_users
