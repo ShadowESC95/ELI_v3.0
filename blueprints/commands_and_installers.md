@@ -259,7 +259,7 @@ bash eli_diagnose.sh                     # system diagnosis report
 ### Reading the licence
 
 ELI v3 is **proprietary commercial software**, licensed under the ELI End User Licence
-Agreement (`COMMERCIAL_EULA.md`, with `LICENSE`): not open source and not source-available.
+Agreement (`COMMERCIAL_EULA.md`, with `LICENSE`): not open source (its source may be published for anyone to read, which grants no licence).
 A purchased licence, or a trial under that agreement, lets you install and use it on the
 machines your licence covers, and modify it for your own use there (EULA §3.4); you may not
 copy, distribute, host for others, sublicense or sell it, or a modified copy. The terms are

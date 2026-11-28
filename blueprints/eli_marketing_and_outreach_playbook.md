@@ -141,7 +141,7 @@ One strong post per channel, days apart, with you present to engage, is what act
 |---|---|---|
 | r/Python | Yes (week 2) | Lead with the engineering: 140k LOC, pipeline, agents. Honest "Show & Tell". |
 | r/artificial | Maybe | Broader, less technical; lower-quality engagement. |
-| r/opensource | **Skip** | ELI v3 is proprietary, paid software, not open source and not source-available. |
+| r/opensource | **Skip** | ELI v3 is proprietary, paid software, not open source (its source may be published for anyone to read, which grants no licence). |
 | r/MachineLearning | Probably skip | Strict, research-focused; a product post may not fit. |
 | r/LocalLLM, r/Oobabooga, r/ollama | Optional | Smaller, on-topic; fine later, spaced out. |
 
@@ -301,7 +301,7 @@ A good 60-second clip is worth more than everything else in this document combin
 > operation in exchange for raw power — and you can swap in better open models as they land.
 >
 > It is proprietary, paid software, licensed under the ELI End User Licence Agreement, with a trial:
-> not open source and not source-available.
+> not open source (its source may be published for anyone to read, which grants no licence).
 >
 > Repo: https://github.com/ShadowESC95/ELI_v3.0
 >
