@@ -25,7 +25,6 @@ python3 scripts/licensing/generate_signing_keypair.py \
   --out-dir examples/licensing/dev_keypair
 
 export ELI_LICENSE_SIGNING_KEY=examples/licensing/dev_keypair/product_signing.pem
-export ELI_LICENSE_PUBLIC_KEY=examples/licensing/dev_keypair/product_signing.pub
 python3 scripts/licensing/issue_license_key.py --tier pro --customer-ref dev-test
 ```
 

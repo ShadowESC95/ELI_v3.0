@@ -1,7 +1,7 @@
 <div align="center">
 
 # ELI v3
-Website: https://geteli.tech (public v2 line) · this repo is **private development**
+Website: https://geteli.tech · proprietary, not open source: the source may be published for anyone to read, which grants no licence (see [LICENSE](LICENSE))
 
 **A strictly local, private AI assistant and cognitive runtime.**
 

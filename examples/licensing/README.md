@@ -20,7 +20,6 @@ Committed verification key for docs/tests: `eli/licensing/keys/product_signing.e
 cd /path/to/ELI_v3.0
 
 export ELI_LICENSE_SIGNING_KEY=examples/licensing/dev_keypair/product_signing.pem
-export ELI_LICENSE_PUBLIC_KEY=examples/licensing/dev_keypair/product_signing.pub
 
 python3 scripts/licensing/fulfill_order.py \
   --tier personal \
@@ -28,15 +27,10 @@ python3 scripts/licensing/fulfill_order.py \
   --email-to buyer@example.com
 ```
 
-Copy the printed key, then activate (dev checkout):
-
-```bash
-export ELI_LICENSE_PUBLIC_KEY=examples/licensing/dev_keypair/product_signing.pub
-export ELI_REQUIRE_LICENSE=1
-
-eli --activate-key 'ELIV3-...'
-eli --license-status
-```
+A key from this example key pair is refused by every copy of ELI: licences are checked against
+ELI's own public key only, and nothing in the environment changes that (a clone of the repository
+used to, to accept keys of its own). What activating one looks like is in the tests
+(tests/test_licensing_activation.py), which put the example key in place in code.
 
 ## 2. Before first real sale
 

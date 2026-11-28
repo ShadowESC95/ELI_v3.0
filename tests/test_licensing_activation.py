@@ -5,6 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from eli.licensing import activation
+from eli.licensing.activation import _OVERRIDES as _SWITCHES  # the licensing switches: only tests set them
+
 from eli.licensing.activation import (
     activate_license_key,
     activation_required,
@@ -47,9 +50,9 @@ def signing_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # in the developer's real artifacts directory and leak between runs.
     monkeypatch.setenv("ELI_DATA_DIR", str(data_dir))
     monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(data_dir))
-    monkeypatch.setenv("ELI_LICENSE_PUBLIC_KEY", str(pub))
+    monkeypatch.setitem(_SWITCHES, "ELI_LICENSE_PUBLIC_KEY", str(pub))
     monkeypatch.setenv("ELI_LICENSE_SIGNING_KEY", str(priv))
-    monkeypatch.delenv("ELI_LICENSE_BYPASS", raising=False)
+    monkeypatch.delitem(_SWITCHES, "ELI_LICENSE_BYPASS", raising=False)
     monkeypatch.delenv("ELI_REQUIRE_LICENSE", raising=False)
     monkeypatch.delenv("ELI_RETAIL_BUILD", raising=False)
     monkeypatch.delenv("ELI_LICENSE_KEY", raising=False)
@@ -197,39 +200,55 @@ def test_deactivating_takes_the_key_back_from_every_eli_product(signing_keys, tm
     assert validate_activation().active is False, "not taken up again from the shared folder"
 
 
-# ── developer switches are not read in a build that is sold ─────────────────────
-def _sold(monkeypatch: pytest.MonkeyPatch, how: str) -> None:
+# ── no copy reads the licensing switches from its environment ───────────────────
+# A git clone of the public repository read them: one exported variable ran the paid product with no
+# licence, accepted keys signed by a key of one's own, or gave any trial. Only the tests set them now.
+_FROM_THE_ENVIRONMENT = {"ELI_LICENSE_BYPASS": "1", "ELI_LICENSE_PUBLIC_KEY": "/somewhere/own_key.pub",
+                         "ELI_TRIAL_DAYS": "3650", "ELI_MACHINE_ID": "another-computer"}
+
+
+def _copy(monkeypatch: pytest.MonkeyPatch, how: str) -> None:
     if how == "frozen":
         monkeypatch.setattr("eli.core.paths.is_frozen", lambda: True)
-    else:
-        monkeypatch.setenv("ELI_RETAIL_BUILD", "1")
+    elif how == "installed":
+        monkeypatch.setattr(activation, "developer_checkout", lambda: False)
+    else:  # a git clone of the source, with no release manifest
+        monkeypatch.setattr(activation, "developer_checkout", lambda: True)
 
 
-@pytest.mark.parametrize("how", ["frozen", "retail"])
-def test_the_bypass_does_not_open_a_sold_build(signing_keys, monkeypatch: pytest.MonkeyPatch, how):
-    """One exported ELI_LICENSE_BYPASS ran a retail build with no licence and no trial."""
-    monkeypatch.setenv("ELI_LICENSE_BYPASS", "1")
-    _sold(monkeypatch, how)
+@pytest.mark.parametrize("how", ["git clone", "frozen", "installed"])
+def test_no_copy_reads_the_licensing_switches_from_its_environment(signing_keys, monkeypatch: pytest.MonkeyPatch,
+                                                                  how):
+    for name in _FROM_THE_ENVIRONMENT:
+        monkeypatch.delitem(_SWITCHES, name, raising=False)
+    for name, value in _FROM_THE_ENVIRONMENT.items():
+        monkeypatch.setenv(name, value)
+    _copy(monkeypatch, how)
     assert activation_required() is True
+    assert all(activation.developer_override(name) == "" for name in _FROM_THE_ENVIRONMENT)
     status = validate_activation()
     assert status.required is True and status.active is False
 
 
-def test_the_bypass_still_works_when_working_from_source(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("ELI_LICENSE_BYPASS", "1")
-    monkeypatch.setenv("ELI_REQUIRE_LICENSE", "1")
-    monkeypatch.delenv("ELI_RETAIL_BUILD", raising=False)
+def test_only_the_tests_switch_the_licence_off_in_code(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setitem(_SWITCHES, "ELI_LICENSE_BYPASS", "1")
     assert activation_required() is False
+    monkeypatch.delitem(_SWITCHES, "ELI_LICENSE_BYPASS")
+    assert activation_required() is True
 
 
-@pytest.mark.parametrize("how", ["frozen", "retail"])
-def test_a_sold_build_checks_keys_against_its_own_public_key_only(signing_keys, monkeypatch: pytest.MonkeyPatch, how):
+@pytest.mark.parametrize("how", ["git clone", "frozen", "installed"])
+def test_keys_are_checked_against_elis_own_public_key_whatever_the_environment_says(signing_keys, monkeypatch, how):
     """ELI_LICENSE_PUBLIC_KEY pointed at a key pair of one's own made ELI accept self-signed keys."""
     from eli.licensing import signature
 
     key = issue_license_key(_sample_payload(), private_pem=signing_keys["private"].read_bytes())
-    assert parse_license_key(key).license_id == "test-license-001"   # from source: the substitute is used
-    _sold(monkeypatch, how)
+    assert parse_license_key(key).license_id == "test-license-001"   # the tests' own key, set in code
+    own = _SWITCHES["ELI_LICENSE_PUBLIC_KEY"]
+    monkeypatch.delitem(_SWITCHES, "ELI_LICENSE_PUBLIC_KEY")
+    monkeypatch.setenv("ELI_LICENSE_PUBLIC_KEY", own)
+    _copy(monkeypatch, how)
     assert signature.public_key_path() == signature._PUBLIC_KEY_FILE
     with pytest.raises(ValueError, match="signature is invalid"):
         parse_license_key(key)
+

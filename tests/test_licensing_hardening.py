@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from eli.licensing.activation import _OVERRIDES as _SWITCHES  # the licensing switches: only tests set them
+
 from eli.licensing import activation, integrity
 from eli.licensing import trial as T
 from tests.test_licensing_trial import _clear_caches, retail_env, signing  # noqa: F401
@@ -17,16 +19,16 @@ from tests.test_licensing_trial import _clear_caches, retail_env, signing  # noq
 def _installed(monkeypatch):
     """Not the developer's checkout: an installed copy (a .deb, a wheel, a portable folder)."""
     monkeypatch.setattr(activation, "developer_checkout", lambda: False)
+    monkeypatch.delitem(_SWITCHES, "ELI_LICENSE_BYPASS", raising=False)  # checked for real, as a customer's is
 
 
-def test_an_installed_copy_of_any_kind_needs_a_licence_and_the_bypass_is_ignored(monkeypatch):
+def test_every_copy_needs_a_licence_and_the_environment_cannot_say_otherwise(monkeypatch):
+    """A git clone of the public repository ran with no licence when ELI_LICENSE_BYPASS=1 was exported."""
+    monkeypatch.delitem(_SWITCHES, "ELI_LICENSE_BYPASS", raising=False)
     monkeypatch.setenv("ELI_LICENSE_BYPASS", "1")
-    _installed(monkeypatch)
-    assert activation.activation_required() is True
-    monkeypatch.setattr(activation, "developer_checkout", lambda: True)
-    assert activation.activation_required() is False, "the developer's checkout, when told"
-    monkeypatch.delenv("ELI_LICENSE_BYPASS")
-    assert activation.activation_required() is True, "and even there only when told"
+    for checkout in (False, True):
+        monkeypatch.setattr(activation, "developer_checkout", lambda c=checkout: c)
+        assert activation.activation_required() is True, "an installed copy and a git clone alike"
 
 
 def test_redirecting_the_folders_does_not_restart_the_trial(retail_env, monkeypatch, tmp_path):  # noqa: F811

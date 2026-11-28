@@ -128,8 +128,8 @@ def os_install_id() -> str:
 
 
 def _machine_id_override() -> str:
-    """ELI_MACHINE_ID, read only when working from source: in a sold build every new value
-    would be a new machine, and so a fresh trial."""
+    """Another machine's identity, set only by the tests (eli.licensing.activation._OVERRIDES):
+    read from the environment, every new value was a new machine, and so a fresh trial."""
     from eli.licensing.activation import developer_override
 
     return developer_override("ELI_MACHINE_ID")

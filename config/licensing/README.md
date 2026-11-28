@@ -53,19 +53,20 @@ installed from source (the .deb, the wheel, the portable folders and tarballs), 
   be bound to one machine (store trial keys), and stop working once ELI withdraws them (signed
   revocation lists in the shared key folder). An ELI v3 key that includes a bundle released
   after this build still opens ELI v3 and the bundles this build knows.
-- Only the developer's own **git checkout** (a `.git` folder beside `eli/`, no release
-  manifest) may skip the licence, and only with `ELI_LICENSE_BYPASS=1`.
+- **Every copy** needs a licence or the trial: installed, packaged, or a git clone of the source.
+  Nothing read from the environment switches the check off, changes the key licences are checked
+  against, lengthens the trial or makes a machine look new. Only the test suite can, in code
+  (`eli.licensing.activation._OVERRIDES`).
 
 ## Environment flags
 
 | Variable | Effect |
 |---|---|
-| `ELI_REQUIRE_LICENSE=1` | Activation required (it is anyway, except in a git checkout with the bypass) |
-| `ELI_RETAIL_BUILD=1` | Treat this copy as a sold build: the developer switches below are not read |
-| `ELI_LICENSE_BYPASS=1` | Skip activation checks — the developer's git checkout only; not read in any installed copy |
-| `ELI_LICENSE_KEY` | Ephemeral key for CI/automation (not persisted) |
-| `ELI_LICENSE_PUBLIC_KEY` | Override path to `product_signing.pub` — source checkout only; not read in a packaged build or one marked retail |
+| `ELI_LICENSE_KEY` | Ephemeral key for CI/automation (not persisted); it must be a key ELI itself signed |
 | `ELI_LICENSE_SIGNING_KEY` | Private PEM path (issuer scripts only) |
+
+`ELI_LICENSE_BYPASS`, `ELI_LICENSE_PUBLIC_KEY`, `ELI_TRIAL_DAYS` and `ELI_MACHINE_ID` are no longer
+read by any copy: the public repository made each of them a way to run the paid product free.
 
 ## Issuing keys (author only)
 
