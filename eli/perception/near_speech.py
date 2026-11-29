@@ -1,5 +1,5 @@
 """Sound at the microphone that the machine's own output does not explain: someone speaking over
-ELI's music.
+the music, a television or ELI's own voice, whatever application plays it on the default sink.
 
 The mic hears the music through the speakers, often louder than the person talking to ELI. Their
 voice cannot be told from the music by its loudness (on synthetic fixtures an energy rise needed
@@ -13,10 +13,14 @@ this found 67 of 100 utterances at 6 dB below the music and 83 at 3 dB below, wh
 alone found none, with 2 false onsets in 4 minutes of music alone; tests/test_stt_noise_self_heal.py
 builds smaller ones.
 
-audio_stt feeds the mic's samples as they are captured and lowers ELI's media at an onset, so
-what follows the first syllables (the rest of the wake word, the command) is heard over quieter
-music. Nothing here plays, records or changes a volume: OutputTap runs the system's own recorder
-(parec or pw-record) on the monitor, which leaves routing and volumes as they are.
+audio_stt feeds the mic's samples as they are captured. Its onsets tell the user speaking over
+ELI's voice (BargeIn, conversation mode) and the start of a conversation turn over the media; they
+do not lower the media outside a conversation, where only the wake word does: a television's own
+dialogue on the sink is speech too, and on fixtures of two people talking (tests/_audio_fixtures)
+this found 2 to 84 onsets a minute of it alone. audible() says whether any application's sound is
+playing on the sink where the mic hears it, for the listener's decisions that depend on the media.
+Nothing here plays, records or changes a volume: OutputTap runs the system's own recorder (parec or
+pw-record) on the monitor, which leaves routing and volumes as they are.
 """
 from __future__ import annotations
 
@@ -48,6 +52,11 @@ NEED_FRAMES = 6               # for 6 frames running (96 ms)
 SETTLE_S = 2.0                # after the output's level changes, its old level's tail dies away first
 RELAG_EVERY_S = 5.0           # the delay is measured again this often while nobody speaks
 MU_LEARN, MU_TRACK = 0.5, 0.05
+# The output is playing while its last sound is younger than the time the detector lets it take to
+# reach the mic and die away there (the delays searched plus the room's tail), and sound is anything
+# above one step of the tap's 16-bit samples: the quietest it can carry.
+ECHO_SPAN_S = MAX_LAG_S + TAPS * HOP_S
+SILENT_RMS = 1.0 / 32768.0
 
 _freqs = np.fft.rfftfreq(WIN, 1.0 / SR)
 _BAND_MASKS = [(_freqs >= lo) & (_freqs < hi) for lo, hi in zip(EDGES_HZ[:-1], EDGES_HZ[1:])]
@@ -112,9 +121,16 @@ class NearSpeech:
         self._hold_until = 0
         self._frozen = False
         self._next_relag = 0
+        self._sounded_at: Optional[float] = None   # when the output last held sound
+        self._clock = 0.0                          # the latest stamp of either stream: the streams' own now
+        self._measured = False                     # whether the mic was checked for the output yet
 
     # ── the output ───────────────────────────────────────────────────────────
     def reference(self, x, t_end: float) -> None:
+        x = np.asarray(x, dtype=np.float32).ravel()
+        self._clock = max(self._clock, float(t_end))
+        if x.size and float(np.sqrt(np.mean(x.astype(np.float64) ** 2))) > SILENT_RMS:
+            self._sounded_at = float(t_end)
         with self._lock:
             for t, e in self._ref.push(x, t_end):
                 slot = int(round(t / HOP_S))
@@ -139,9 +155,21 @@ class NearSpeech:
         """The output is heard at the mic and its share there has been learnt."""
         return self._heard and self._stats is not None
 
+    def playing(self, now: Optional[float] = None) -> bool:
+        """Some application's sound is on the sink now (or so recently that the room still holds it);
+        now is the latest stamp of either stream unless given."""
+        at = self._sounded_at
+        return at is not None and (self._clock if now is None else now) - at <= ECHO_SPAN_S
+
+    def audible(self, now: Optional[float] = None) -> bool:
+        """The output is playing and the mic hears it: heard there, or not yet measured (until the
+        delay has been measured, it is taken to be heard, as speakers would be)."""
+        return self.playing(now) and (self._heard or not self._measured)
+
     # ── the microphone ───────────────────────────────────────────────────────
     def mic(self, x, t_end: float) -> List[float]:
         onsets = []
+        self._clock = max(self._clock, float(t_end))
         with self._lock:
             self.last_frames = self._mic.push(x, t_end)        # BargeIn reads the same frames
             for t, e in self.last_frames:
@@ -172,6 +200,7 @@ class NearSpeech:
             if c > best:
                 best, best_lag = c, lag
         heard = best >= MIN_ECHO_CORR
+        self._measured = True
         if heard != self._heard or best_lag != self._lag:
             log.debug(f"[NEAR_SPEECH] output heard at the mic: {heard} (correlation {best:.2f}, "
                       f"delay {0 if best_lag is None else best_lag * HOP_S:.3f}s)")
