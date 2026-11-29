@@ -188,8 +188,12 @@ exist, and said "the audit trail is now active" for logging that was always on.
   the rule that routed it, a downgrade to chat, what retrieval found, whether it escalated to
   the web and why, every action that ran (for a message of several commands, the words of each
   step, the action it became and the rule that matched it), how often the model ran and on how
-  many prompt characters. `describe_turn` writes that into the turn's signed audit row
-  (`orchestrator_audit_ledger`), so the row answers "why did you do that" later.
+  many prompt characters, how long retrieval took (`memory/retrieval.retrieve_for_turn`) and, for
+  each model call, its prompt tokens and the seconds spent reading them, the tokens written and the
+  seconds spent writing them, and any wait for the model behind other work (`gguf_inference._CallTiming`:
+  llama.cpp's own counters where it keeps them, measured otherwise). `describe_turn` writes that into the
+  turn's signed audit row (`orchestrator_audit_ledger`), the timing before the longer parts since the row
+  is cut to a fixed length, so the row answers "why did you do that" and "why did that take so long" later.
 - **Asked about itself, ELI is handed the record.** For a question or complaint about its own
   behaviour (`asks_about_own_behaviour`), the orchestrator puts the recent audit rows, each
   paired with what the user asked, at the top of the context. Direct questions about the last
@@ -200,6 +204,21 @@ exist, and said "the audit trail is now active" for logging that was always on.
   `asks_for_raw`). A request said outright in the same message ("what is wrong with you?? search
   for the new film!") is carried out and is not turned into a diagnostic (`asked_outright`). None
   of these turns is ever escalated to a web search.
+- **Asked about its own speed, model, hardware use or load** (`asks_about_own_runtime`: "how could that
+  response take 2 minutes?", "why were none of the layers loaded?", "how many active parameters does
+  your model have?"), the turn is about ELI as above, and the model is also given the loader's report of
+  the load in force and the model file's own facts (`truth_report.load_record_lines`, through
+  `live_reads.live_facts`): architecture, layers and the output head, parameters in all and, for a
+  mixture of experts, the share each token goes through (`gguf_sizes.model_facts`, counted from the
+  tensor table), where the layers went on each card and how much each card had free when the plan was
+  made, the experts kept in RAM by layer and size, the context and batch with what was asked, and every
+  note the load plan made (a context past the trained length, nothing fitting the memory free). GPU_STATUS
+  (`system_intel.gpu_use_facts`) and the inference runtime report (`deterministic_grounding_gate._inference_runtime_lines`)
+  give the same lines, and asked how long ELI took they also give the last turns' timing from the record
+  (`self_claims.speed_record`). Live, without them, ELI said "20 billion active
+  parameters" of a model with 3.45 billion per token, "41/48 layers" of 40 and the output head, "the 2
+  minutes is your retrieval time" of a 248 ms retrieval, and that its cards "do not support more than one
+  layer per GPU".
 - **A question about something already said is about the conversation.** "When was that, in
   that conversation?", "your long response above", "the response from you"
   (`correction_patterns.refers_to_earlier_reply`) are never web-searched; the history block
@@ -222,7 +241,15 @@ exist, and said "the audit trail is now active" for logging that was always on.
   log); or names a maker other than the one the shipped licence names (`license_info.made_by`,
   also given to the model as WHO MADE YOU). A sentence whose specifics (a file, a figure) are all
   in the live facts (the loaded model file, the load as the loader reported it) states what is true
-  and is kept: "I am running on <the loaded model>" is not a claim to have done something. A
+  and is kept: "I am running on <the loaded model>" is not a claim to have done something. On a turn
+  about ELI, and in any sentence that speaks of its own model or load, figures and causes are held to
+  the load, the model file and the record's timing (`runtime_claim_fault`): a count of parameters,
+  layers, experts, a context or a batch must be one of the load's (as rounded where it is written) or
+  the user's own; a speed must be one the record timed; a time put on a part of the turn must be that
+  part's time, and one put on a part nothing measured (disk, loading, the databases) is dropped; a part
+  named as the bottleneck must be where the time went; a limit put on the hardware needs the record's
+  own limit (what fitted the memory free when the plan was made); and upkeep advised as a cure
+  (VACUUM, rebuilding indexes, clearing a cache) needs a basis in the record like any cause. A
   sentence that rests on a dropped one ("That is why...", "Want me to run that now?")
   goes with it, and a heading left with nothing under it is removed. ELI's own earlier
   replies are never counted as evidence. Code blocks are never touched. On every turn, not only

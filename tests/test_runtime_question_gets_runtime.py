@@ -147,3 +147,13 @@ def test_every_reader_in_the_gate_reads_the_one_snapshot(live_snapshot):
     assert G._eli_v14_runtime_data()["effective"]["n_ctx"] == 12192
     assert G._eli_v14_runtime_data()["effective"]["n_gpu_layers"] == 8
     assert not hasattr(G, "_eli_runtime_snapshot_v2") and not hasattr(G, "_eli_v14_runtime_snapshot")
+
+
+def test_the_runtime_lines_say_why_the_load_is_what_it_is(monkeypatch):
+    """The plan's notes are the causes: a context past the trained length, nothing fitting the free memory."""
+    snap = {**SNAPSHOT, "loaded": True, "moe_expert_offload": True, "moe_experts_in_ram_layers": 25,
+            "load_plan": {"notes": ["asked ctx=43000 is past the 4096 tokens the model was trained on: it loads at 4096"]}}
+    monkeypatch.setattr(G, "_runtime_snapshot", lambda: snap)
+    out = G._inference_runtime_lines()
+    assert "the expert weights of the first 25 layers" in out
+    assert "asked ctx=43000 is past the 4096 tokens the model was trained on" in out

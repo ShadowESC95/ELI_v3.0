@@ -434,17 +434,18 @@ def build_report(action: str, user_input: str = "") -> Dict[str, Any]:
                     "line": int(getattr(exc, "lineno", 0) or 0),
                     "message": str(exc),
                 })
-            # 2. Merge conflict markers
-            for i, ln in enumerate(lines_list, 1):
-                if any(m in ln for m in ("<<<<<<< ", "=======", ">>>>>>> ")):
-                    entry["issues"].append({
-                        "type": "merge_conflict_marker", "line": i,
-                        "message": ln.strip()[:80],
-                    })
-            # 3. Hardcoded absolute user-home paths in non-comment lines
+            # 2. Merge conflict markers: a line that is one, as git writes it (executor_enhanced's scanner).
+            #    Any line holding "=======" was one here, and every "# =====" banner of engine.py was a conflict.
+            from eli.execution.executor_enhanced import _scan_merge_markers, documentation_lines
+            for found in _scan_merge_markers(lines_list):
+                entry["issues"].append({"type": "merge_conflict_marker", "line": found["line"],
+                                        "message": found["message"][:80]})
+            # 3. Hardcoded absolute user-home paths in non-comment lines; a docstring's path is an example
+            #    (executor_enhanced.documentation_lines)
+            _docs = documentation_lines(text)
             for i, ln in enumerate(lines_list, 1):
                 stripped = ln.strip()
-                if stripped.startswith("#"):
+                if stripped.startswith("#") or i in _docs:
                     continue
                 if _re_audit.search(r'["\'/](home/[a-zA-Z_][a-zA-Z0-9_]*/(?!Desktop/ELI)[^\s"\']{4,})', ln):
                     entry["issues"].append({

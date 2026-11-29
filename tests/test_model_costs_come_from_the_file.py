@@ -216,6 +216,46 @@ def test_expert_offload_keeps_experts_out_of_the_gpu_figure(tmp_path):
     assert w.experts_total == 4 * 200 * MIB
     assert w.gpu_bytes(5, experts_in_ram=True) == (4 * 8 + 64) * MIB
     assert w.gpu_bytes(5, experts_in_ram=False) == (4 * 208 + 64) * MIB
+    # the plan keeps the experts of as few leading layers in RAM as it needs: those of blocks 0 and 1 here
+    assert w.gpu_bytes(5, experts_in_ram=2) == (4 * 8 + 2 * 200 + 64) * MIB
+
+
+# ── what the model is, from its tensor table ─────────────────────────────────
+
+def _moe(tmp_path, **meta):
+    """A small mixture of experts shaped like the A3B families: 8 experts a layer, 2 of them per token,
+    and a shared expert every token goes through. Each tensor here holds as many values as its size."""
+    tensors = {"token_embd.weight": 1000, "output.weight": 1000}
+    for i in range(4):
+        tensors[f"blk.{i}.attn_q.weight"] = 100
+        tensors[f"blk.{i}.ffn_up_shexp.weight"] = 50
+        tensors[f"blk.{i}.ffn_up_exps.weight"] = 800
+    base = {"block_count": 4, "expert_count": 8, "expert_used_count": 2, "context_length": 4096}
+    base.update(meta)
+    return _gguf(tmp_path / "moe.gguf", "qwen35moe", base, tensors)
+
+
+def test_the_parameters_are_counted_and_a_mixture_of_experts_says_how_many_take_part(tmp_path):
+    """Asked about its model, ELI said "20 billion active parameters" of one whose file counts about 3.45
+    billion per token. Every tensor's values are counted; a token goes through everything but the experts,
+    and 2 of each layer's 8 experts."""
+    facts = gguf_sizes.model_facts(_moe(tmp_path))
+    assert facts.parameters == 2000 + 4 * (100 + 50 + 800)
+    assert facts.active_parameters == 2000 + 4 * (100 + 50) + 4 * 800 * 2 // 8
+    assert (facts.architecture, facts.blocks, facts.experts, facts.experts_used, facts.trained_ctx) == (
+        "qwen35moe", 4, 8, 2, 4096)
+
+
+def test_a_dense_model_has_every_parameter_active(tmp_path):
+    facts = gguf_sizes.model_facts(_dense(tmp_path, blocks=2, block_mib=1, embd_mib=1))
+    assert facts.parameters == facts.active_parameters == MIB + 2 * MIB
+    assert facts.experts == 0
+
+
+def test_a_file_that_is_not_a_model_has_no_facts(tmp_path):
+    junk = tmp_path / "junk.gguf"
+    junk.write_bytes(b"not a gguf")
+    assert gguf_sizes.model_facts(junk) is None
 
 
 def test_the_fit_uses_the_files_sizes(tmp_path):

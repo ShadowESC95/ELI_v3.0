@@ -285,3 +285,30 @@ def test_asking_for_gpu_status_reaches_the_reading_with_what_it_means(monkeypatc
     out = ex.execute("GPU_STATUS", {"question": "gpu status"})
     assert "gpu_use" in out, sorted(out)
     assert "GPU 1 Card B: use 0%" in out["content"] and "not generating" in out["content"]
+
+
+def test_the_reading_says_why_the_model_is_placed_as_it_is(monkeypatch):
+    """Asked why none of the layers were on its two cards, ELI said "2060 cards do not support more than one
+    layer per GPU". The plan's own notes held the causes, and the reading now carries them."""
+    from eli.execution import executor_enhanced as ex
+    _two_cards(monkeypatch)
+    report = ex._gpu_status_report()
+    report["runtime_snapshot"].update(
+        moe_expert_offload=True, moe_experts_in_ram_layers=25,
+        load_plan={"notes": ["asked ctx=43000 is past the 4096 tokens the model was trained on: it loads at 4096",
+                             "no GPU placement fits the memory free now"]})
+    text = _gpu_status("why were none of the layers loaded on the cards?")["content"]
+    assert "asked ctx=43000 is past the 4096 tokens the model was trained on" in text
+    assert "no GPU placement fits the memory free now" in text
+
+
+def test_asked_how_long_it_took_the_reading_carries_the_last_turns_timing(monkeypatch):
+    from eli.cognition import self_claims
+    _two_cards(monkeypatch)
+    row = ("[today 23:50] “hello” -> CHAT (quick, 175 s): ok; retrieval took 248 ms; the model call: prompt of "
+           "11,650 tokens, 11,650 tokens read in 116.4 s (100.1 tokens/s), 412 tokens written in 58.2 s "
+           "(7.1 tokens/s), timed by llama.cpp")
+    monkeypatch.setattr(self_claims, "turn_record_lines", lambda *a, **k: [row])
+    text = _gpu_status("2 minutes for a response with 41 layers on gpu?")["content"]
+    assert "The last turns, as the pipeline recorded them" in text and "retrieval took 248 ms" in text
+    assert "The last turns" not in _gpu_status("gpu status and temperature?")["content"]

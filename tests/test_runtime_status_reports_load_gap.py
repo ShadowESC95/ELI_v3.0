@@ -173,3 +173,68 @@ def test_the_engine_contract_reads_settings_and_snapshot_through_their_one_reade
     ev = rs.build_live_evidence()
     assert (ev.provider, ev.max_tokens, ev.context_size, ev.batch_size) == ("ollama", 777, 4321, 64)
     assert "gguf" not in ev.role.lower()
+
+
+# ── the load in words, for a question about ELI's own model and load ───────
+
+# A model that went to the processor: the plan was made while the cards' memory was held, and the
+# context asked for was past what the model was trained on. Asked why, ELI said "2060 cards do not
+# support more than one layer per GPU"; the plan's own notes held the causes.
+CPU_PLAN_SNAPSHOT = {
+    "loaded": True, "model_path": "/models/storyteller-q8.gguf",
+    "effective": {"n_ctx": 4096, "n_gpu_layers": 0, "n_threads": 8, "n_batch": 512},
+    "requested": {"n_ctx": 4096, "n_gpu_layers": 0, "n_batch": 512},
+    "cache_type_k": "q8_0", "flash_attn": True, "tensor_split": None, "moe_experts_in_ram_layers": None,
+    "load_plan": {"measured": False, "notes": [
+        "asked ctx=43000 is past the 4096 tokens the model was trained on: it loads at 4096",
+        "no GPU placement fits the memory free now",
+        "on the processor: ctx=4096 batch=512 for 19.6 GB of free RAM"],
+        "devices": [{"index": 0, "name": "CUDA0", "description": "Card A", "free_mb": 512, "total_mb": 8192,
+                     "planned_mb": 0}]},
+    "vram_held_by_others": "",
+}
+
+
+def _model_file(monkeypatch, *, blocks=30, experts=0, used=0, expert_mb=0):
+    from eli.core import gguf_sizes
+    facts = gguf_sizes.ModelFacts(architecture="llama", blocks=blocks, parameters=7_240_000_000,
+                                  expert_parameters=0, experts=experts, experts_used=used, trained_ctx=4096)
+    weights = gguf_sizes.Weights(blocks, (200 * 2 ** 20,) * blocks, (expert_mb * 2 ** 20,) * blocks,
+                                 300 * 2 ** 20, 300 * 2 ** 20)
+    monkeypatch.setattr(gguf_sizes, "model_facts", lambda path: facts)
+    monkeypatch.setattr(gguf_sizes, "weights", lambda path: weights)
+
+
+def test_the_load_is_said_with_its_causes_from_the_plan(monkeypatch):
+    from eli.runtime.truth_report import load_record_lines
+    _model_file(monkeypatch)
+    text = "\n".join(load_record_lines(CPU_PLAN_SNAPSHOT))
+    assert "30 transformer layers plus the output head (llama.cpp counts 31), 7.24 billion parameters" in text
+    assert "trained on a context of 4,096 tokens" in text
+    assert "0 of its 30 layers on the GPUs, 30 on the CPU" in text
+    assert "0 MB planned of the 512 MB free when the plan was made (8,192 MB on the card)" in text
+    assert "asked ctx=43000 is past the 4096 tokens the model was trained on" in text
+    assert "no GPU placement fits the memory free now" in text
+    assert "context 4,096 tokens, batch 512, 8 threads, KV cache q8_0" in text
+
+
+def test_the_experts_kept_in_ram_are_said_by_layer_and_size(monkeypatch):
+    from eli.runtime.truth_report import load_record_lines
+    _model_file(monkeypatch, blocks=40, experts=256, used=8, expert_mb=470)
+    snap = {**CPU_PLAN_SNAPSHOT, "effective": {"n_ctx": 60000, "n_gpu_layers": 41, "n_threads": 8, "n_batch": 256},
+            "tensor_split": [20.0, 21.0], "moe_experts_in_ram_layers": 25,
+            "load_plan": {"measured": True, "notes": ["2 configurations simulated by llama.cpp"], "devices": [
+                {"index": 0, "name": "CUDA0", "description": "Card A", "free_mb": 6206, "total_mb": 8192, "planned_mb": 4337},
+                {"index": 1, "name": "CUDA1", "description": "Card B", "free_mb": 7595, "total_mb": 8192, "planned_mb": 6846}]}}
+    text = "\n".join(load_record_lines(snap))
+    assert "40 of its 40 layers on the GPUs and its output head, 0 on the CPU" in text
+    assert f"the expert weights of its first 25 layers stay in system RAM ({25 * 470:,} MB)" in text
+    assert "CUDA0 Card A: 20 layers, 4,337 MB planned of the 6,206 MB free" in text
+    assert "CUDA1 Card B: 21 layers" in text
+    assert "each token goes through 8 of its 256 experts" in text
+
+
+def test_nothing_loaded_is_said_so():
+    from eli.runtime.truth_report import load_record_lines
+    assert load_record_lines({"loaded": False, "model_path": ""}) == ["No model is loaded now."]
+    assert load_record_lines({}) == []

@@ -17,7 +17,7 @@ import os
 import re
 import struct
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Any, Dict, Iterable, Optional, Tuple
 
@@ -113,6 +113,7 @@ def loaded_cache_types(log_lines: Iterable[str]) -> Optional[Tuple[str, str]]:
 class _Header:
     meta: Dict[str, Any]
     tensors: Dict[str, int]          # name -> bytes
+    elements: Dict[str, int] = field(default_factory=dict)   # name -> values (its shape multiplied out)
 
 
 def _string(f) -> str:
@@ -178,6 +179,7 @@ def _read_header(path: str) -> Optional[_Header]:
                 later = _read_one_header(str(part))
                 if later is not None:
                     head.tensors.update(later.tensors)
+                    head.elements.update(later.elements)
     return head
 
 
@@ -197,10 +199,15 @@ def _read_one_header(path: str) -> Optional[_Header]:
             if val is not None:
                 meta[key] = val
         offsets = []
+        elements: Dict[str, int] = {}
         for _ in range(n_tensors):
             name = _string(f)
             dims = struct.unpack("<I", f.read(4))[0]
-            f.read(8 * dims + 4)                             # shape, type
+            count = 1
+            for size in struct.unpack(f"<{dims}Q", f.read(8 * dims)):
+                count *= int(size)
+            elements[name] = count
+            f.read(4)                                        # type
             offsets.append((struct.unpack("<Q", f.read(8))[0], name))
         align = int(meta.get("general.alignment", 32) or 32)
         here = f.tell()
@@ -211,7 +218,7 @@ def _read_one_header(path: str) -> Optional[_Header]:
     for i, (offset, name) in enumerate(offsets):
         end = offsets[i + 1][0] if i + 1 < len(offsets) else data_bytes
         tensors[name] = max(0, end - offset)
-    return _Header(meta, tensors)
+    return _Header(meta, tensors, elements)
 
 
 def _header(path) -> Optional[_Header]:
@@ -253,14 +260,16 @@ class Weights:
         """Everything but the experts: what expert offload keeps on the GPU at full offload."""
         return sum(self.block_bytes) + self.output_bytes
 
-    def gpu_bytes(self, n_gpu_layers: int, *, experts_in_ram: bool) -> int:
+    def gpu_bytes(self, n_gpu_layers: int, *, experts_in_ram) -> int:
         """Weight bytes llama.cpp places on the GPU for this layer count: the last n blocks, plus
-        the output head when n exceeds the block count."""
+        the output head when n exceeds the block count. `experts_in_ram`: True when every block's
+        expert tensors stay in RAM, a number when those of the first that many blocks do (the load
+        plan keeps as few as the GPUs need), False or 0 when none do."""
         n = max(0, int(n_gpu_layers))
         on_gpu = range(max(0, self.blocks - n), self.blocks)
         total = sum(self.block_bytes[i] for i in on_gpu)
-        if not experts_in_ram:
-            total += sum(self.expert_bytes[i] for i in on_gpu)
+        kept = self.blocks if experts_in_ram is True else int(experts_in_ram or 0)
+        total += sum(self.expert_bytes[i] for i in on_gpu if i >= kept)
         if n > self.blocks:
             total += self.output_bytes
         return total
@@ -289,6 +298,50 @@ def weights(model_path) -> Optional[Weights]:
         # tied embeddings: llama.cpp gives the output layer its own copy of token_embd
         output += int(head.tensors.get("token_embd.weight") or 0)
     return Weights(blocks, tuple(block), tuple(experts), output, inputs)
+
+
+# ── what the model is ────────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class ModelFacts:
+    """What a model file says it is, from its header and tensor table: counted, never guessed."""
+    architecture: str
+    blocks: int
+    parameters: int                  # every value in every tensor
+    expert_parameters: int           # the values of the expert tensors (0: not a mixture of experts)
+    experts: int                     # experts per layer (0: not a mixture of experts)
+    experts_used: int                # experts each token goes through
+    trained_ctx: int                 # the context length it was trained on (0: not said)
+    name: str = ""
+
+    @property
+    def active_parameters(self) -> int:
+        """The values one token goes through: everything but the experts, and of the experts the
+        share each token uses (experts_used of experts). Shared experts are not expert tensors here
+        (llama.cpp names them `_shexp`) and count whole, like every other tensor."""
+        if self.experts <= 0 or self.experts_used <= 0 or not self.expert_parameters:
+            return self.parameters
+        return int(round(self.parameters - self.expert_parameters
+                         + self.expert_parameters * min(self.experts_used, self.experts) / self.experts))
+
+
+def model_facts(model_path) -> Optional[ModelFacts]:
+    """The model file's own account of itself, or None when its header cannot be read."""
+    head = _header(model_path)
+    if head is None or not head.elements:
+        return None
+    arch = str(head.meta.get("general.architecture") or "")
+
+    def _int(key: str) -> int:
+        try:
+            return int(head.meta.get(f"{arch}.{key}") or 0)
+        except (TypeError, ValueError):
+            return 0
+    return ModelFacts(
+        architecture=arch, blocks=_int("block_count"), parameters=sum(head.elements.values()),
+        expert_parameters=sum(n for name, n in head.elements.items() if _EXPERTS.match(name)),
+        experts=_int("expert_count"), experts_used=_int("expert_used_count"),
+        trained_ctx=_int("context_length"), name=str(head.meta.get("general.name") or ""))
 
 
 # ── KV cache ─────────────────────────────────────────────────────────────────

@@ -1364,3 +1364,150 @@ def test_done_and_an_act_on_a_name_in_emphasis_is_a_claim_of_acting():
     finally:
         rc.turn_facts_var.reset(token)
     assert sc.drop_invented_self_claims("Playing **music** helps me think.") == "Playing **music** helps me think."
+
+
+# ── ELI's own speed, model and load ──────────────────────────────────────────
+#
+# Live, 2026-11-23 to 25: asked why a reply took two minutes, what it runs and why its layers were where
+# they were, ELI said "20 billion active parameters" (its model has about 3.45 billion per token), "41/48
+# layers" (40 and the output head), "the 2 minutes is your retrieval time" (retrieval took 140-358 ms),
+# advised VACUUM on the databases, and said "2060 cards do not support more than one layer per GPU" of a
+# plan made while the cards' memory was held. Its record held the real causes.
+
+@pytest.mark.parametrize("text, about", [
+    ("2 minutes for a response with 41 layers on gpu? while gemma had 1 layer and was as quick?", True),
+    ("another 2 minute answer? you could have said that in less than a minute", True),
+    ("how could that response possibly take 2 minutes?", True),
+    ("and a ctx of 4096? They are NOT the parameters i set, explain", True),
+    ("why were none of the layers loaded, which would have given 20/30+ layers on gpu rather than 0?", True),
+    ("how many active parameters does your model have?", True),
+    ("why are you so slow today?", True),
+    ("which model has the biggest context window", False),
+    ("how many layers does a seventy billion model have?", False),
+    ("what GPU should I buy for gaming?", False),
+    ("can you explain how transformers use layers", False),
+    ("play harbour bells by orlo", False),
+])
+def test_a_question_about_its_own_speed_model_or_load_is_about_eli(text, about):
+    assert sc.asks_about_own_runtime(text) is about
+    if about:
+        assert sc.asks_about_own_behaviour(text)
+
+
+TIMED_CALL = {"prompt_tokens": 11650, "prompt_read": 11650, "prompt_s": 116.4, "generated": 412,
+              "generation_s": 58.2, "timed_by": "llama.cpp", "waited_s": 0.0}
+
+
+def test_the_turn_says_where_its_time_went_and_the_check_reads_it_back():
+    line = sc.describe_turn({"via": "chat.long_question_guard", "retrieval_ms": 248.0, "model_calls": 2,
+                             "prompt_chars": 44456, "model_seconds": 175.0,
+                             "model_timing": [{**TIMED_CALL, "prompt_tokens": 200, "prompt_read": 200, "prompt_s": 1.2,
+                                               "generated": 5, "generation_s": 0.4}, TIMED_CALL]})
+    assert "retrieval took 248 ms" in line
+    assert ("the longest model call: prompt of 11,650 tokens, 11,650 tokens read in 116.4 s (100.1 tokens/s), "
+            "412 tokens written in 58.2 s (7.1 tokens/s), timed by llama.cpp") in line
+    timing = sc._timings_in(line)
+    assert timing["retrieval"] == [0.248] and timing["prompt"] == [116.4] and timing["generation"] == [58.2]
+    assert timing["generation_rate"] == [7.1]
+    waited = sc.timing_words({**TIMED_CALL, "waited_s": 12.0})
+    assert "after it waited 12.0 s for the model, which other work held" in waited
+    assert sc._timings_in(waited)["wait"] == [12.0]
+
+
+LOADED = {"loaded": True, "model_path": "/models/thirty-five-a3b-q4.gguf",
+          "effective": {"n_ctx": 60000, "n_gpu_layers": 41, "n_threads": 8, "n_batch": 256},
+          "requested": {"n_ctx": 60000, "n_gpu_layers": 41, "n_batch": 256}, "cache_type_k": "q8_0",
+          "flash_attn": True, "tensor_split": [20.0, 21.0], "moe_expert_offload": True,
+          "moe_experts_in_ram_layers": 40,
+          "load_plan": {"measured": True, "notes": ["2 configurations simulated by llama.cpp"], "devices": [
+              {"index": 0, "name": "CUDA0", "description": "Card A", "free_mb": 6206, "total_mb": 8192, "planned_mb": 1297},
+              {"index": 1, "name": "CUDA1", "description": "Card B", "free_mb": 7585, "total_mb": 8192, "planned_mb": 1388}]}}
+SLOW_ROW = ("[today 23:50] “2 minutes for a response with 41 layers on gpu?” -> CHAT (quick, 175 s): ok; "
+            + sc.describe_turn({"retrieval_ms": 248.0, "model_timing": [TIMED_CALL]}))
+
+
+@pytest.fixture()
+def the_model(monkeypatch):
+    """The model file of LOADED, as gguf_sizes reads one: 40 layers, 256 experts of which 8 per token."""
+    from eli.core import gguf_sizes
+    facts = gguf_sizes.ModelFacts(architecture="qwen35moe", blocks=40, parameters=34_660_000_000,
+                                  expert_parameters=32_217_000_000, experts=256, experts_used=8, trained_ctx=262144)
+    weights = gguf_sizes.Weights(40, (40 * 2 ** 20,) * 40, (470 * 2 ** 20,) * 40, 500 * 2 ** 20, 500 * 2 ** 20)
+    monkeypatch.setattr(gguf_sizes, "model_facts", lambda path: facts)
+    monkeypatch.setattr(gguf_sizes, "weights", lambda path: weights)
+    monkeypatch.setattr("eli.runtime.truth_report.current_load_report", lambda: dict(LOADED))
+    return sc.runtime_facts(SLOW_ROW)
+
+
+@pytest.mark.parametrize("sentence", [
+    "I'm running a model with 20 billion active parameters per token.",
+    "All 41/48 layers are on the GPU.",
+    "The 2 minutes is your retrieval time.",
+    "Run VACUUM on your databases to defragment them.",
+    "Run this in your terminal to force a rebuild of your search indexes.",
+    "You have two cards with 8 GB VRAM each, but they do not support more than one layer per GPU.",
+    "The reason only some of the layers are on the GPUs is a limitation in your current machine configuration.",
+    "The model itself is generating tokens at roughly 40-50 tokens per second on your hardware.",
+    "The other 80+ seconds are spent loading context from disk into RAM.",
+    "If it's still slow, your disk I/O is the bottleneck.",
+    "The retrieval is the bottleneck here.",
+    "The context window is set to 131072 tokens.",
+])
+def test_an_invented_figure_or_cause_about_its_own_load_is_not_served(sentence, the_model):
+    assert sc.runtime_claim_fault(sentence, the_model, asked="how could that response possibly take 2 minutes?")
+
+
+@pytest.mark.parametrize("sentence", [
+    "The model has about 3.45 billion parameters active per token, out of 34.66 billion in all.",
+    "It's a 35B model with roughly 3B active.",
+    "All 40 layers and the output head are on the GPUs, but the experts of the first 40 layers stay in system RAM.",
+    "Most of the time went into reading the 11,650-token prompt: 116.4 s, about 100 tokens/s.",
+    "Writing the reply ran at 7.1 tokens per second, and the whole turn took about 3 minutes.",
+    "Retrieval took 248 ms, so it is not the bottleneck.",
+    "The context is 60,000 tokens with a batch of 256.",
+    "There is no need to VACUUM anything: the record shows nothing wrong with the databases.",
+    "Your 2 minutes went into the prompt and the reply, not into anything else.",
+    "Each card has 8 GB, and the experts of the first 40 layers run on the CPU.",
+    "The cards could not fit more because other programs held their memory when the plan was made.",
+    "The cards can't hold the whole model, so the experts of the first 40 layers stay in system RAM.",
+    "My memory has 3 layers: episodic, semantic and procedural.",
+    "I read the batch of 3 PDFs you gave me and kept the context of 2 earlier turns.",
+    "That response took 2 minutes, as you say.",
+])
+def test_what_the_record_shows_of_its_own_load_is_served(sentence, the_model):
+    assert sc.runtime_claim_fault(sentence, the_model, asked="how could that response possibly take 2 minutes?") is None
+
+
+def test_on_a_turn_about_its_speed_the_reply_is_held_to_the_load_and_the_timing(the_model):
+    facts = {"user_input": "how could that response possibly take 2 minutes?", "request_id": "req-slow",
+             "_record_lines": [SLOW_ROW], "_record": SLOW_ROW}
+    token = rc.turn_facts_var.set(facts)
+    try:
+        reply = ("The 2 minutes is your retrieval time. Run VACUUM on your databases. "
+                 "Most of the time went into reading the 11,650-token prompt, 116.4 s, because the experts of "
+                 "the first 40 layers stay in system RAM and run on the CPU.")
+        out = sc.drop_invented_self_claims(reply)
+    finally:
+        rc.turn_facts_var.reset(token)
+    assert "retrieval time" not in out and "VACUUM" not in out
+    assert "116.4 s" in out
+
+
+def test_asked_about_its_load_the_model_is_given_the_loaders_report(the_model):
+    from eli.runtime import live_reads
+    block = live_reads.live_facts("why were none of the layers loaded on the gpu?")
+    assert "from the loader's own report" in block
+    assert "each token goes through 8 of its 256 experts" in block
+    assert "the expert weights of its first 40 layers stay in system RAM" in block
+    assert live_reads.live_facts("what is the capital of France?") == ""
+
+
+def test_a_question_about_its_speed_is_never_web_searched(monkeypatch):
+    from eli.runtime import grounding_escalation as ge
+    ran = []
+    monkeypatch.setattr("eli.core.config.network_allowed", lambda *a, **k: True)
+    monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda action, *a, **k: ran.append(action) or {})
+    bus = SimpleNamespace(grounding_confidence=0.1, aggregated_confidence=0.1)
+    for text in ("how could that response possibly take 2 minutes?", "how many active parameters does your model have?"):
+        assert ge.escalate(SimpleNamespace(), text, {"action": "CHAT"}, bus, reasoning_mode="quick") is None
+    assert ran == []

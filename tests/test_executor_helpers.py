@@ -150,6 +150,48 @@ def test_scan_top_level_symbols_flags_syntax_error(tmp_path):
     assert any(i["type"] == "syntax_error" for i in issues)
 
 
+def test_a_path_in_a_docstring_is_an_example_not_a_hardcoded_path(tmp_path):
+    """RUNTIME_AUDIT reported "cannot open '/home/x/b.pdf'" and "Not a PDF: /home/x", both examples in
+    docstrings, as hard-coded user paths, and ELI told its owner they were critical defects."""
+    src = ('def f():\n'
+           '    """Paths are taken out: "cannot open \'/tmp/a.txt\'" and\n'
+           '    "cannot open \'/home/x/b.pdf\'" are one fault."""\n'
+           '    return 1\n'
+           'CONFIG = "/home/someone/secret/config.json"\n')
+    path = tmp_path / "m.py"
+    path.write_text(src)
+    issues = ex._audit_python_file(path)["issues"]
+    assert [(i["type"], i["line"]) for i in issues] == [("hardcoded_user_path", 5)]
+
+
+def test_a_name_wrapped_in_its_own_value_is_not_defined_twice():
+    """`execute = _eli_install_recording(execute)` wraps the one `execute`, as a decorator would."""
+    from pathlib import Path
+    src = ("def execute(a):\n    return a\n\n\ndef wrap(fn):\n    return fn\n\n\n"
+           "execute = wrap(execute)\nexecute_action = execute\nexecute = 3\n")
+    issues = ex._scan_top_level_symbols(Path("m.py"), src)
+    assert [(i["type"], i["line"]) for i in issues] == [("duplicate_top_level_symbol", 11)]
+
+
+def test_elis_own_core_files_audit_clean():
+    """What the audit reports of ELI's source is read out to the owner as a defect: none may be an example."""
+    found = [(e["path"], e["issues"]) for e in ex._runtime_audit_entries() if e["issues"]]
+    assert found == []
+
+
+def test_the_live_audit_reads_markers_and_examples_as_the_executor_does(tmp_path, monkeypatch):
+    """The live audit counted every "# =======" banner as a merge conflict and docstring paths as defects."""
+    from eli.runtime import live_introspection as li
+    engine = tmp_path / "eli" / "kernel" / "engine.py"
+    engine.parent.mkdir(parents=True)
+    engine.write_text('# ============================================================\n'
+                      'def f():\n    """Like \'/home/x/b.pdf\'."""\n    return 1\n')
+    monkeypatch.setattr(li, "_root", lambda: tmp_path)
+    entries = (li.build_report("RUNTIME_AUDIT").get("report") or {}).get("entries") or []
+    mine = [e for e in entries if e["path"] == "eli/kernel/engine.py"]
+    assert mine and mine[0]["issues"] == [] and mine[0]["status"] == "PASS"
+
+
 def test_the_command_allowlist_is_read_as_it_is_now(no_full_control, monkeypatch):
     """The SecurityManager kept for effectors read ELI_ALLOWED_CMDS once: a command allowed later
     stayed blocked, and one taken off the list stayed allowed."""

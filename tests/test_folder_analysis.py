@@ -24,6 +24,17 @@ def test_the_model_is_told_how_many_words_its_reply_holds(monkeypatch):
     assert all("{words}" in ask for ask in (fa._PART_ASK, fa._JOIN_ASK, fa._FILE_ASK))
 
 
+def test_a_summary_is_asked_for_without_reasoning_first(monkeypatch):
+    """A summary for ELI's own report is an internal call: on a thinking model its budget went to reasoning."""
+    from eli.cognition import gguf_inference as gi
+    seen = []
+    monkeypatch.setattr(gi, "load_model", lambda *a, **k: object())
+    monkeypatch.setattr(gi, "context_window", lambda: 8192)
+    monkeypatch.setattr(gi, "chat_completion", lambda *a, **k: seen.append(gi._force_no_think_active()) or "Done.")
+    call, room = fa._model()
+    assert call("the text", 300) == "Done." and seen == [True] and room > 0
+
+
 def test_every_document_reaches_the_summary_however_many_there_are():
     asked = []
 

@@ -331,12 +331,32 @@ def _scan_merge_markers(lines: List[str]) -> List[Dict[str, Any]]:
             issues.append({'type': 'merge_marker', 'line': idx, 'message': stripped[:120]})
     return issues
 
-def _scan_user_specific_paths(lines: List[str]) -> List[Dict[str, Any]]:
+def documentation_lines(text: str) -> set:
+    """The lines of a Python source that are documentation, not code: every string written as a statement
+    of its own (a docstring, wherever it is). A path in one is an example ("cannot open '/home/x/b.pdf'"),
+    and the audit read two such examples as hard-coded user paths, which ELI then reported to its owner as
+    critical defects. Comments are passed over by the scanners themselves. Empty when the source does not
+    parse (the syntax check reports that)."""
+    import ast
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return set()
+    lines: set = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+            lines.update(range(node.lineno, int(getattr(node, "end_lineno", node.lineno) or node.lineno) + 1))
+    return lines
+
+
+def _scan_user_specific_paths(lines: List[str], documentation: Optional[set] = None) -> List[Dict[str, Any]]:
+    """Paths into one person's home in code. `documentation`: the lines that are docstrings
+    (documentation_lines), whose paths are examples."""
     issues = []
     path_re = re.compile(r"(/home/[^/\s]+(?:/[^\s]+)?)|(C:\\Users\\[^\\]+(?:\\[^\s]+)?)")
     for idx, line in enumerate(lines, 1):
         stripped = line.strip()
-        if not stripped or stripped.startswith('#'):
+        if not stripped or stripped.startswith('#') or idx in (documentation or ()):
             continue
         if ('re.compile(' in line or 're.search(' in line or 're.match(' in line or 'path_re =' in line or '/home/...' in line or '/home/\\S+' in line or 'C:\\Users\\[^\\]+' in line):
             continue
@@ -360,8 +380,11 @@ def _scan_top_level_symbols(path: Path, text: str) -> List[Dict[str, Any]]:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             names = [node.name]
         elif isinstance(node, ast.Assign):
+            # `execute = _eli_install_recording(execute)` wraps the one definition: the new value is made
+            # from the old one, as a decorator would, and is not a second definition of the name.
+            reads = {n.id for n in ast.walk(node.value) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
             for target in node.targets:
-                if isinstance(target, ast.Name):
+                if isinstance(target, ast.Name) and not (target.id in reads and target.id in seen):
                     names.append(target.id)
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             names = [node.target.id]
@@ -382,7 +405,7 @@ def _audit_python_file(path: Path) -> Dict[str, Any]:
     lines = text.splitlines()
     issues = []
     issues.extend(_scan_merge_markers(lines))
-    issues.extend(_scan_user_specific_paths(lines))
+    issues.extend(_scan_user_specific_paths(lines, documentation_lines(text)))
     issues.extend(_scan_top_level_symbols(path, text))
     if not any(i['type'] == 'syntax_error' for i in issues):
         try:
@@ -479,12 +502,18 @@ def _runtime_health_probes() -> List[Dict[str, Any]]:
     return probes
 
 
-def _runtime_audit_report() -> Dict[str, Any]:
+def _runtime_audit_entries() -> List[Dict[str, Any]]:
+    """The source half of RUNTIME_AUDIT: each core file audited (_audit_python_file)."""
     files = _canonical_runtime_file_map()
     entries = []
     for key in ['cognitive_engine', 'gguf_inference', 'memory', 'memory_init', 'router', 'executor', 'gui', 'runtime_settings', 'paths', 'proactive_daemon']:
         for path in (_gui_source_files(files[key]) if key == 'gui' else [files[key]]):
             entries.append(_audit_python_file(path))
+    return entries
+
+
+def _runtime_audit_report() -> Dict[str, Any]:
+    entries = _runtime_audit_entries()
     probes = _runtime_health_probes()
     return {'ok': True, 'entries': entries, 'health_probes': probes}
 
@@ -1663,6 +1692,12 @@ def _format_cognition_runtime(report: Dict[str, Any], args: Optional[Dict[str, A
                     question=str(_args.get("question") or ""),
                 )
             )
+            # asked how long it took ("why is the model so slow?"): the last turns' timing, from the record
+            try:
+                from eli.cognition.self_claims import speed_record
+                parts.append(speed_record(str(_args.get("question") or "")))
+            except Exception:
+                log.debug("[EXECUTOR] speed record unavailable", exc_info=True)
             return "\n\n".join(p for p in parts if p)
         except Exception:
             log.debug("[EXECUTOR] inference footprint report unavailable", exc_info=True)

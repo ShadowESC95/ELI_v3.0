@@ -39,7 +39,7 @@ on the development box can produce multi-minute turns.
 | Size tier → budget scale | `core/model_tier.py` `detect_tier`, `tier_scale` | model size |
 | Live decode-speed EMA | `model_tier.record_speed`, `measured_tok_s` (fed from the non-stream generation path in `gguf_inference`) | measured tokens per second |
 | Speed-capped pass count | `model_tier.speed_passes` | measured tokens per second (thresholds `ELI_SLOW_TPS`=5, `ELI_FAST_TPS`=15) |
-| No-think on utility calls | `gguf_inference._no_think_prefill`, `force_no_think()` | structured output, small budgets (< 1024), quick mode |
+| No-think on utility calls | `gguf_inference._prompt_for_call` (the template's own switch), `_no_think_prefill`, `force_no_think()` | structured output (JSON and grammar-held calls), small budgets (< 1024), quick mode, and the `force_no_think()` scope around every internal call made to a shape (the coding agent's plan, code, critique and tests; GENERATE_SCRIPT and FIX_FILE code; folder summaries) |
 | Redistribution-aware settings | `core/runtime_settings.py` | machine moves |
 
 The speed EMA is consumed in exactly one place, `speed_passes()`. Nothing in the think
@@ -57,7 +57,7 @@ generations a mode runs and never caps output length.
 | **C** no wall-time projection | nothing computes "at the live EMA this call takes about N seconds" | **Open.** |
 | **D** empty output was not self-correcting | an unterminated `<think>` returned empty, then a full-price retry | **Partly closed.** An empty non-stream response is retried once with `force_no_think` in the engine (`_get_chat_response`), and an empty stream is retried once with no-think in `gguf_inference`. There is still no reserved answer budget. |
 | **E** context sizing undershot the trained context | a filename table returned 32768 for `qwen3` | **Closed.** GGUF metadata is authoritative. |
-| **F** `force_no_think` was a point patch | one call site | **Partly closed.** It now wraps compact grounded synthesis, the chain-of-thought stage prose, the correction repair, and the empty-response and stream retries in `_get_chat_response`. The standard synthesis fallback (`_synthesize_answer`) and coding-agent fix generation for `SELF_IMPROVE` are not wrapped. |
+| **F** `force_no_think` was a point patch | one call site | **Partly closed.** It now wraps compact grounded synthesis, the chain-of-thought stage prose, the correction repair, the empty-response and stream retries in `_get_chat_response`, every call of the coding agent (`coding/agent._broker_generate`: plan, code, critique, tests, also for `SELF_IMPROVE`), GENERATE_SCRIPT and FIX_FILE code generation and folder summaries; a grammar-held call is structured. A GENERATE_SCRIPT on a thinking model had taken 13 minutes, its plan "Here's a thinking process: ...". The standard synthesis fallback (`_synthesize_answer`) is a reply to the user and keeps the mode's choice. |
 | **G** redundant proactive churn | `persona_updater` rebuilt the same overlay every tick | **Closed.** Persona and user-profile overlays are debounced (120 s) with a content dirty-check. |
 
 Note on gap G: `persona_updater` is deterministic (database reads and regexes); the cost was

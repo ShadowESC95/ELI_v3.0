@@ -14,9 +14,11 @@ active" for logging that was always on. Two things fix that at the source:
 """
 from __future__ import annotations
 
+import math
 import re
 import threading
 import time
+from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Callable, Any, Dict, Iterable, List, Optional
 
@@ -104,12 +106,50 @@ def subject_words(text: Any) -> List[str]:
     return [w for w in tokenize(str(text or "")) if w.strip("'") not in _REACTION_WORDS]
 
 
+# ELI's own speed, model, hardware use and load. Asked about those, a model can only invent ("20 billion
+# active parameters" of a model with about 3 billion, "the 2 minutes is your retrieval time" of a 248 ms
+# retrieval): what the loader planned, what the model file is and how long each part of the last turns
+# took are in ELI's record, and the answer is given from it (live_reads.live_facts, the turn record).
+_RUNTIME_THING = re.compile(
+    r"\b(?:param(?:eter)?s?|layers?|gpus?|vram|cuda|graphics\s+cards?|ctx|n_ctx|context\s+(?:window|length|size)|"
+    r"batch(?:\s+size|\s+of)?|kv(?:\s*cache)?|quant(?:i[sz]ation|i[sz]ed|s)?|f16|q\d_k\w*|q8_0|experts?|moe|"
+    r"offload\w*|tensors?|weights|threads|flash\s+attention|tok(?:en)?s?\s*(?:/|per)\s*s(?:ec(?:ond)?)?|"
+    r"tokens?\s+(?:a|per)\s+second|hardware|(?:which|what|your|the\s+new|the)\s+model)\b", re.I)
+_ABOUT_ITS_SPEED = re.compile(
+    r"\b(?:you|your|that|this|the\s+last|each|every|another)\s+(?:\w+\s+){0,2}?(?:response|reply|answer|turn)s?\b"
+    r"[^.?!]{0,50}\b(?:took|take[sn]?|taking|slow\w*|so\s+long|too\s+long|minutes?|mins?|seconds?|secs?|forever)\b"
+    r"|\b(?:why|how)\s+(?:are|is|were|was)\s+you\s+(?:so\s+|this\s+|that\s+|still\s+)?(?:slow|fast|quick)\w*"
+    r"|\byour\s+(?:speed|latency|response\s+times?|tok(?:en)?s?\s*(?:/|per)\s*s\w*)\b"
+    r"|\b\d+\s*(?:s|secs?|seconds?|mins?|minutes?)\s+(?:for|per|on)\s+(?:a|an|the|each|one|that|this|every)?\s*"
+    r"(?:response|reply|answer)\b"
+    r"|\b(?:another|a|an|that|this)\s+\d+\s*(?:s|sec|second|min|minute)s?\s+(?:response|reply|answer)\b", re.I)
+# Said of the load in so many words, whoever it names: "41 layers on gpu", "a ctx of 4096", "why were
+# none of the layers loaded".
+_OF_THE_LOAD = re.compile(
+    r"\b\d+\+?\s*(?:/\s*\d+\+?\s*)?(?:gpu\s+)?layers?\s+(?:on|to|in)\s+(?:the\s+)?(?:gpus?|cpu|vram|ram)\b"
+    r"|\b(?:ctx|n_ctx)\b|\bbatch\s+(?:size\s+)?of\s+\d+"
+    r"|\b(?:why|how)\b[^.?!]{0,60}\b(?:layers?|tensors?|experts?)\b[^.?!]{0,40}\b(?:loaded|offloaded|on\s+(?:the\s+)?gpu)",
+    re.I)
+
+
+def asks_about_own_runtime(text: Any) -> bool:
+    """A question about ELI's own speed, model, hardware use or load: how long its reply took, what it
+    runs, how it is loaded. Its record answers it, never the web or the model's own guess."""
+    said = without_address(text)
+    if _ABOUT_ITS_SPEED.search(said) or _OF_THE_LOAD.search(said):
+        return True
+    if not _RUNTIME_THING.search(said):
+        return False
+    from eli.execution.route_contracts import names_eli
+    return names_eli(said)
+
+
 def asks_about_own_behaviour(text: Any) -> bool:
-    """A question about what ELI did, why, or what it logs, a complaint about it, or a bare reaction
-    to its last reply: the turns where it invents."""
+    """A question about what ELI did, why, or what it logs, a complaint about it, a bare reaction
+    to its last reply, or a question about its own speed, model or load: the turns where it invents."""
     said = without_address(text)
     return (bool(_OWN_BEHAVIOUR_RE.search(said)) or complains_about_eli(said)
-            or reacts_to_last_reply(said))
+            or reacts_to_last_reply(said) or asks_about_own_runtime(said))
 
 
 # ── the turn record ──────────────────────────────────────────────────────────
@@ -128,6 +168,38 @@ _ROUTE_WORDS = {
 }
 
 
+def _per_second(tokens: Any, seconds: Any) -> str:
+    try:
+        return f"{float(tokens) / float(seconds):.1f}" if float(seconds) > 0 and float(tokens) > 0 else "-"
+    except (TypeError, ValueError):
+        return "-"
+
+
+def timing_words(t: Dict[str, Any]) -> str:
+    """One model call's timing (gguf_inference._CallTiming) as the record says it. The claim check
+    reads these figures back (_timings_in), so a speed or a time put on a part of a turn is held to
+    what was counted."""
+    total, read = int(t.get("prompt_tokens") or 0), int(t.get("prompt_read") or 0)
+    written = int(t.get("generated") or 0)
+    by = str(t.get("timed_by") or "measured")
+    if t.get("total_s") is not None:
+        words = (f"prompt of {total:,} tokens and {written:,} tokens written in {float(t['total_s']):.1f} s in all "
+                 f"(reading and writing not told apart)")
+    else:
+        saved = f" ({total - read:,} of them already in the model's state)" if by == "llama.cpp" and 0 <= read < total else ""
+        ps, gs = float(t.get("prompt_s") or 0.0), float(t.get("generation_s") or 0.0)
+        words = (f"prompt of {total:,} tokens{saved}, {read:,} tokens read in {ps:.1f} s "
+                 f"({_per_second(read, ps)} tokens/s), {written:,} tokens written in {gs:.1f} s "
+                 f"({_per_second(written, gs)} tokens/s)")
+    if float(t.get("waited_s") or 0.0) > 0:
+        words += f", after it waited {float(t['waited_s']):.1f} s for the model, which other work held"
+    return f"{words}, timed by {by}"
+
+
+def _call_seconds(t: Dict[str, Any]) -> float:
+    return float(t.get("total_s") or 0.0) or float(t.get("prompt_s") or 0.0) + float(t.get("generation_s") or 0.0)
+
+
 def describe_turn(facts: Dict[str, Any]) -> str:
     """One line on what the pipeline did this turn, from the facts the turn noted about itself.
     Goes into the audit row; nothing here is model output."""
@@ -137,6 +209,14 @@ def describe_turn(facts: Dict[str, Any]) -> str:
         parts.append(f"routed by {via}" + (f" ({_ROUTE_WORDS[via]})" if via in _ROUTE_WORDS else ""))
     if facts.get("downgraded_from"):
         parts.append(f"first read as {facts['downgraded_from']}, answered as chat (too little evidence for it)")
+    # Where the time went comes before the longer parts: the row is cut at a fixed length when it is
+    # stored, and this is what a question about the turn's speed is answered from.
+    if facts.get("retrieval_ms") is not None:
+        parts.append(f"retrieval took {float(facts['retrieval_ms']):.0f} ms")
+    calls = [t for t in (facts.get("model_timing") or []) if isinstance(t, dict)]
+    if calls:
+        longest = max(calls, key=_call_seconds)
+        parts.append(("the longest model call: " if len(calls) > 1 else "the model call: ") + timing_words(longest))
     for step in facts.get("steps") or []:
         words = " ".join(str(step.get("words") or "").split())
         parts.append(f"carried out “{words[:90]}{'…' if len(words) > 90 else ''}” as {step.get('action') or '?'}"
@@ -189,6 +269,23 @@ def recent_turn_rows(mem: Any, *, user_id: str = "", limit: int = 8) -> List[Dic
 def turn_record_lines(mem: Any, *, user_id: str = "", limit: int = 8, now: Optional[float] = None) -> List[str]:
     """Recent turns as the pipeline recorded them, oldest first, each with what was asked."""
     return format_turn_rows(recent_turn_rows(mem, user_id=user_id, limit=limit), now=now)
+
+
+def speed_record(question: Any, mem: Any = None) -> str:
+    """For a question about how long ELI took ("2 minutes for a response?"), the last turns as the pipeline
+    recorded them, each with where its time went (describe_turn), for a report that answers it (GPU_STATUS,
+    the inference runtime report). "" for any other question, or with no record."""
+    if not _ABOUT_ITS_SPEED.search(without_address(question)):
+        return ""
+    if mem is None:
+        try:
+            from eli.memory.memory import get_memory
+            mem = get_memory()
+        except Exception:
+            log.debug("speed record: memory unavailable", exc_info=True)
+    rows = turn_record_lines(mem)
+    return ("The last turns, as the pipeline recorded them (where each one's time went):\n" + "\n".join(rows)
+            if rows else "")
 
 
 def format_turn_rows(rows: List[Dict[str, Any]], *, now: Optional[float] = None) -> List[str]:
@@ -1134,6 +1231,356 @@ def is_a_pretend_tool_call(unit: str) -> bool:
     return name is None or "_" in name or name in _catalogue_actions()
 
 
+# ── what ELI says of its own speed, model and load ───────────────────────────
+#
+# Live, on turns about ELI's speed and load: "20 billion active parameters" (the file counts 3.45 billion
+# per token), "41/48 layers" (40 layers and the output head), "the 2 minutes is your retrieval time" (the
+# retrieval took 140-358 ms), "2060 cards do not support more than one layer per GPU" (the plan was made
+# while other work held the cards' memory), and advice to VACUUM the databases. Each is held here to the
+# facts: the model file (gguf_sizes.model_facts), the loader's report of the load in force
+# (truth_report.load_record_lines) and the timing of the last turns as the record wrote it (timing_words).
+
+# A figure as it is written: "11,650", "116.4", "3"; and the small counts said in words.
+_FIG = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+_WORD_NUMBERS = {"zero": 0, "none": 0, "one": 1, "single": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+                 "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12}
+_COUNT = r"(\d{1,3}(?:,\d{3})+|\d+|" + "|".join(_WORD_NUMBERS) + r")"
+_SCALE = {"t": 1e12, "trillion": 1e12, "b": 1e9, "bn": 1e9, "billion": 1e9, "m": 1e6, "million": 1e6}
+_PARAMS_SAID = re.compile(r"(?<![\w.\-])" + _FIG + r"\s*(trillion|billion|million|bn|[tbm])\b", re.I)
+_PARAM_TALK = re.compile(r"\bparam\w*|\bactive\b|\bmodel\b|\bweights?\b", re.I)
+_LAYERS_SAID = re.compile(r"(?<![\w.,/])(?:(\d+)\s*(?:/|of|out\s+of)\s*(?:my|its|the|all|your)?\s*)?"
+                          + _COUNT + r"\+?\s+(?:[\w-]+\s+){0,2}?(?:layers?|blocks?)\b", re.I)
+_EXPERTS_SAID = re.compile(r"(?<![\w.,/])(?:(\d+)\s*(?:/|of|out\s+of)\s*(?:my|its|the|all|your)?\s*)?"
+                           + _COUNT + r"\s+(?:active\s+|routed\s+)?experts?\b", re.I)
+_CTX_SAID = re.compile(
+    r"\b(?:ctx|n_ctx|context(?:\s+(?:window|length|size))?)(?:\s*(?:of|=|is|was|at|to|:|set|limit|now|currently|"
+    r"only|just|about|around|roughly))*\s*" + _FIG + r"\s*(k)?\b"
+    r"|" + _FIG + r"\s*(k)?[\s-]*(?:tokens?\s+(?:of\s+)?|token\s+)(?:context|ctx)\b", re.I)
+_BATCH_SAID = re.compile(r"\bbatch(?:\s+size)?\s*(?:of|=|is|was|at|to|:)?\s*" + _FIG + r"\b", re.I)
+# A sentence about the load, not about layers of memory, a batch of PDFs or the context of a conversation:
+# the counts of layers, experts, the context and the batch are checked only in one.
+_LOAD_TALK = re.compile(r"\b(?:gpus?|cpu|vram|cards?|offload\w*|transformer|weights|experts?|ctx|n_ctx|kv|llama\w*|"
+                        r"tokens?|batch\s+size|context\s+(?:window|length|size)|quant\w*|model)\b", re.I)
+_RATE_SAID = re.compile(_FIG + r"(?:\s*(?:-|–|to)\s*" + _FIG + r")?\+?\s*(?:tok(?:en)?s?|t)\s*(?:/|per|a|an)\s*(?:s|sec\w*)\b",
+                        re.I)
+_TIME_SAID = re.compile(_FIG + r"(\+)?(?:\s*(ms|milliseconds?|secs?|seconds?|mins?|minutes?|hours?|hrs?)|\s+(s))\b", re.I)
+_SIZE_SAID = re.compile(_FIG + r"\s*(mib|mb|gib|gb|tib|tb)\b", re.I)
+_MB = {"mib": 1.0, "mb": 1.0, "gib": 1024.0, "gb": 1024.0, "tib": 1024.0 ** 2, "tb": 1024.0 ** 2}
+# A time said as spent: "took", "spent", "slow". "I'll look again in 5 minutes" puts no time on a turn.
+_TIME_SPENT = re.compile(
+    r"\b(?:took|take[sn]?|taking|spent|spend\w*|last(?:s|ed)?|ran\s+for|cost\w*|eats?|ate|slow\w*|fast\w*|latenc\w*|"
+    r"bottleneck\w*|wait\w*|is\s+(?:your|my|the)\s+\w+\s+time)\b", re.I)
+# The parts of a turn the record times, and the parts nobody measured.
+_PHASES = (
+    ("retrieval", re.compile(r"\b(?:retriev\w*|search\w*|recall\w*|look-?ups?|fts|vectors?|embedd\w*|rerank\w*)\b", re.I)),
+    ("prompt", re.compile(r"\b(?:prompt\w*|prefill\w*|(?:read|process|evaluat|ingest)\w*\s+(?:the\s+|your\s+|my\s+|its\s+)?"
+                          r"(?:prompt|context|input))\b", re.I)),
+    ("generation", re.compile(r"\b(?:generat\w*|writ(?:e|es|ing|ten)|decod\w*)\b", re.I)),
+    ("wait", re.compile(r"\b(?:wait\w*|queue\w*|behind|blocked)\b", re.I)),
+    ("turn", re.compile(r"\b(?:response|reply|answer|turn)s?\b", re.I)),
+)
+_UNMEASURED = re.compile(
+    r"\b(?:disk|i/o|ssd|hdd|swap\w*|loading\s+(?:the\s+)?(?:context|model|weights)|startup|warm(?:ing)?[- ]up|network|"
+    r"internet|databases?|sqlite|index(?:es)?|fragment\w*|bloat\w*|garbage\s+collect\w*)\b", re.I)
+_BOTTLENECK = re.compile(
+    r"\b(?:bottleneck\w*|culprit|slow(?:s|ing)?\s+(?:it|me|things|everything)\s+down|holding\s+(?:it|me|things)\s+"
+    r"(?:back|up)|eat(?:s|ing)\s+(?:up\s+)?(?:the\s+)?time|where\s+the\s+time\s+(?:goes|went)|(?:time|seconds|minutes)\s+"
+    r"(?:is|are|was|were|goes|went)\s+(?:spent\s+)?(?:on|in|into))\b", re.I)
+# A limit put on the hardware: "they do not support more than one layer per GPU", "a limitation in your
+# machine configuration". The record's only limit is what fitted the memory free when the plan was made.
+_LIMIT = re.compile(
+    r"\b(?:(?:do|does|did)\s*(?:n['’]t|not)|cannot|can['’]?t|could\s*(?:n['’]t|not)|won['’]t|unable\s+to|not\s+able\s+to)"
+    r"\s+(?:\w+\s+){0,2}?(?:support|handle|hold|fit|take|run|load|offload|allow|use|manage|cope)\b"
+    r"|\b(?:only|just)\s+(?:support|hold|fit|take|allow|handle)s?\b|\blimit(?:ed|ation|ations|s)?\b"
+    r"|\b(?:max(?:imum)?\s+of|at\s+most|no\s+more\s+than|more\s+than)\s+(?:" + _COUNT + r")\b", re.I)
+_HARDWARE = re.compile(r"\b(?:gpus?|cards?|vram|cuda|graphics|hardware|machine|configuration|setup|rtx|gtx|radeon|"
+                       r"cpu|processor|ram|motherboard|driver)\b", re.I)
+_LIMIT_BASIS = re.compile(r"\b(?:free|held|holding|in\s+use|used\s+by|other\s+(?:programs?|models?|work)|another\s+"
+                          r"(?:program|model)|fits?|fitted|room|space|train\w*|memory|vram|ram|experts?)\b", re.I)
+# Upkeep advised as a cure. Like any cause it needs a basis in the record: "Run VACUUM on the databases"
+# and "rebuild your search indexes" were advised for a slow prompt.
+_MAINTENANCE = re.compile(
+    r"\b(?:vacuum\w*|re-?index\w*|re-?build\w*|defrag\w*|compact(?:ing|ion)|compact\s+(?:the|your|my)\b|"
+    r"optimi[sz]e\s+(?:the\s+|your\s+|my\s+)?\w+|"
+    r"purg\w*|prun(?:e|ing)\s+(?:the\s+|your\s+|my\s+)?\w+|flush\w*|clear(?:ing)?\s+(?:out\s+)?(?:the\s+|your\s+|my\s+)?"
+    r"(?:\w+\s+)?(?:cache|memory|memories|database|index|history|logs?)|reset(?:ting)?\s+(?:the\s+|your\s+|my\s+)?"
+    r"(?:database|index|memory|cache)|re-?embed\w*|reinstall\w*|drop\s+(?:the\s+)?(?:table|index))\b", re.I)
+_NOT_ADVISED = re.compile(r"\b(?:no\s+need|need\s*n['’]t|don['’]t|do\s+not|won['’]t|would\s*n['’]t|would\s+not|"
+                          r"isn['’]t|is\s+not|not\s+(?:the|a|what|why|going|needed)|nothing\s+to\s+do\s+with)\b", re.I)
+# It speaks of its own runtime in so many words: "I'm running 41/48 layers", "my model has 20B active parameters".
+_ITS_OWN_RUNTIME = re.compile(r"\b(?:my|i['’]m|i\s+am|i['’]ve|i\s+have|i\s+run\w*|i\s+use)\b[^.!?\n]{0,50}"
+                              r"\b(?:param\w*|layers?|gpus?|vram|ctx|context|batch|experts?|model|tok(?:en)?s?\s*(?:/|per))",
+                              re.I)
+
+# The record's timing, read back from the words timing_words and describe_turn write.
+_T_READ = re.compile(r"([\d,]+) tokens read in ([\d.]+) s \(([\d.]+|-) tokens/s\)")
+_T_WRITTEN = re.compile(r"([\d,]+) tokens written in ([\d.]+) s \(([\d.]+|-) tokens/s\)")
+_T_ALL = re.compile(r"tokens written in ([\d.]+) s in all")
+_T_RETRIEVAL = re.compile(r"retrieval took ([\d.]+) ms")
+_T_WAITED = re.compile(r"waited ([\d.]+) s for the model")
+_T_TURN = re.compile(r"\((?:[a-z_]+), (\d+) s\):")
+_T_MODEL = re.compile(r"([\d,]+) s of model time")
+
+
+def _timings_in(record: str) -> Dict[str, List[float]]:
+    """Seconds by part of the turn (retrieval, prompt, generation, wait, turn), and the rates (tokens/s)
+    the record gives, from the record's own words."""
+    text = str(record or "").lower()
+    out: Dict[str, List[float]] = {k: [] for k in ("retrieval", "prompt", "generation", "wait", "turn",
+                                                    "prompt_rate", "generation_rate")}
+    for m in _T_READ.finditer(text):
+        out["prompt"].append(float(m.group(2)))
+        if m.group(3) != "-":
+            out["prompt_rate"].append(float(m.group(3)))
+    for m in _T_WRITTEN.finditer(text):
+        out["generation"].append(float(m.group(2)))
+        if m.group(3) != "-":
+            out["generation_rate"].append(float(m.group(3)))
+    out["turn"] += [float(m.group(1)) for m in _T_ALL.finditer(text)]
+    out["retrieval"] += [float(m.group(1)) / 1000.0 for m in _T_RETRIEVAL.finditer(text)]
+    out["wait"] += [float(m.group(1)) for m in _T_WAITED.finditer(text)]
+    out["turn"] += [float(m.group(1)) for m in _T_TURN.finditer(text)]
+    out["turn"] += [float(m.group(1).replace(",", "")) for m in _T_MODEL.finditer(text)]
+    return out
+
+
+@dataclass
+class RuntimeFacts:
+    """What is known of ELI's model, load and speed: the values a claim about them is held to."""
+    parameters: List[float] = field(default_factory=list)     # in all, and per token
+    layers: set = field(default_factory=set)
+    experts: set = field(default_factory=set)
+    ctx: set = field(default_factory=set)
+    batch: set = field(default_factory=set)
+    sizes_mb: set = field(default_factory=set)
+    timing: Dict[str, List[float]] = field(default_factory=dict)
+    text: str = ""            # the load's lines and the record, lower case: written by the pipeline, not by ELI
+
+
+def runtime_facts(record: str = "", snapshot: Optional[Dict[str, Any]] = None) -> RuntimeFacts:
+    """The facts of the load in force and the timing in `record`, for the claim check."""
+    from eli.runtime.truth_report import _layers_on_gpu, current_load_report, load_record_lines
+    snap = dict(snapshot) if snapshot is not None else current_load_report()
+    facts = RuntimeFacts(timing=_timings_in(record))
+    lines = load_record_lines(snap) if snap else []
+    facts.text = ("\n".join(lines) + "\n" + str(record or "")).lower()
+    path = str(snap.get("model_path") or "")
+    try:
+        from eli.core.gguf_sizes import model_facts, weights
+        mf = model_facts(path) if path else None
+        w = weights(path) if path else None
+    except Exception:
+        mf = w = None
+    eff = dict(snap.get("effective") or {})
+    req = dict(snap.get("requested") or {})
+    if mf is not None:
+        facts.parameters = [float(mf.parameters), float(mf.active_parameters)]
+        if mf.experts:
+            facts.experts |= {float(mf.experts), float(mf.experts_used)}
+        if mf.trained_ctx:
+            facts.ctx.add(float(mf.trained_ctx))
+    blocks = int((mf.blocks if mf is not None else 0) or (w.blocks if w is not None else 0))
+    n = eff.get("n_gpu_layers", snap.get("n_gpu_layers"))
+    if blocks:
+        facts.layers |= {float(blocks), float(blocks + 1)}
+        if n is not None:
+            on = _layers_on_gpu(int(n), blocks)
+            facts.layers |= {float(on), float(blocks - on)}
+            if int(n) >= 0:
+                facts.layers.add(float(n))
+    for x in (snap.get("tensor_split") or []):
+        facts.layers.add(float(int(float(x or 0))))
+    kept = snap.get("moe_experts_in_ram_layers")
+    if kept:
+        facts.layers.add(float(kept))
+    if req.get("n_gpu_layers") is not None and int(req["n_gpu_layers"]) >= 0:
+        facts.layers.add(float(req["n_gpu_layers"]))
+    for v in (eff.get("n_ctx"), snap.get("n_ctx"), req.get("n_ctx")):
+        if v:
+            facts.ctx.add(float(v))
+    for v in (eff.get("n_batch"), snap.get("n_batch"), req.get("n_batch")):
+        if v:
+            facts.batch.add(float(v))
+    notes = " ".join(str(x) for x in ((snap.get("load_plan") or {}).get("notes") or []))
+    facts.ctx |= {float(x) for x in re.findall(r"\bctx=(\d+)", notes)}
+    facts.ctx |= {float(x) for x in re.findall(r"\b(\d+) tokens the model was trained on", notes)}
+    facts.batch |= {float(x) for x in re.findall(r"\bbatch=(\d+)", notes)}
+    for d in ((snap.get("load_plan") or {}).get("devices") or []):
+        if isinstance(d, dict):
+            facts.sizes_mb |= {float(d.get(k) or 0) for k in ("free_mb", "total_mb", "planned_mb") if d.get(k)}
+    if w is not None and kept:
+        facts.sizes_mb.add(sum(w.expert_bytes[:int(kept)]) / 2 ** 20)
+    return facts
+
+
+def _count_of(raw: str) -> Optional[float]:
+    low = str(raw or "").strip().lower()
+    if low in _WORD_NUMBERS:
+        return float(_WORD_NUMBERS[low])
+    try:
+        return float(low.replace(",", ""))
+    except ValueError:
+        return None
+
+
+def _holds(raw: str, values: Iterable[float], scale: float = 1.0, *, at_least: bool = False) -> bool:
+    """Whether a written figure is one of `values` (in the figure's unit, `scale` of the base unit) at the
+    precision it is written to, rounded or cut there: "3 billion" holds for 3.45 billion, "2 minutes" for
+    116 s, "about 11,000 tokens" for 11,650; "20" does not hold for 3.45, nor "2 minutes" for 248 ms."""
+    said = _count_of(raw)
+    if said is None:
+        return False
+    digits = str(raw).replace(",", "")
+    # the place a figure is written to: its decimals, or the zeros a whole number ends in ("11,000")
+    places = len(digits.split(".")[1]) if "." in digits else -(len(digits) - len(digits.rstrip("0")) or 0)
+    if "." not in digits and said == 0:
+        places = 0
+    step = 10.0 ** -places
+    for v in values:
+        x = float(v) / scale
+        if at_least and x >= said:
+            return True
+        if round(x, places) == said or abs(math.floor(x / step) * step - said) < step / 2:
+            return True
+    return False
+
+
+def _in_words(raw: str, text: str) -> bool:
+    """The figure as itself in a text (the user's own message, a reading): "48" is not in "1480"."""
+    plain = str(raw or "").replace(",", "")
+    return bool(re.search(r"(?<![\d.,])(?:" + re.escape(raw) + "|" + re.escape(plain) + r")(?![\d])", str(text or "")))
+
+
+def _phases_named(sentence: str) -> List[str]:
+    return [name for name, pat in _PHASES if pat.search(sentence)]
+
+
+# Where one clause of a sentence ends: a figure is said of the part of the turn its own clause names
+# ("writing ran at 7 tokens/s, and the whole turn took 3 minutes").
+_CLAUSE_END = re.compile(r"[,;:—–]|\b(?:and|but|while|whereas|though|so)\b", re.I)
+
+
+def _clause_of(sentence: str, start: int, end: int) -> str:
+    before = [m.end() for m in _CLAUSE_END.finditer(sentence, 0, start)]
+    after = _CLAUSE_END.search(sentence, end)
+    return sentence[(before[-1] if before else 0):(after.start() if after else len(sentence))]
+
+
+def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", evidence: str = "") -> Optional[str]:
+    """Why a sentence about ELI's own model, load or speed does not hold against the facts, or None.
+    Figures are held to the model file, the load and the record's timing (a figure that is the user's own
+    may be said back, but not put on a part of the turn it is not); a time put on a part nobody measured, a
+    limit put on the hardware and upkeep advised as a cure each need a basis in the record."""
+    s = str(sentence or "")
+    low = s.lower()
+    said_by_user = str(asked or "")
+    known_text = f"{facts.text}\n{evidence}".lower()
+
+    if facts.parameters and _PARAM_TALK.search(s):
+        for m in _PARAMS_SAID.finditer(s):
+            unit = m.group(2).lower()
+            # a model named by its size ("the 12B one you ran before") is in the evidence or the user's words
+            if not _holds(m.group(1), facts.parameters, _SCALE[unit]) and not _in_words(m.group(1), said_by_user) \
+                    and not _in_words(m.group(0).replace(" ", ""), evidence):
+                from eli.runtime.truth_report import count_words
+                return (f"gives the model {m.group(1)} {m.group(2)} parameters, and its file counts "
+                        f"{count_words(int(facts.parameters[0]))} in all, {count_words(int(facts.parameters[-1]))} per token")
+
+    load_talk = bool(_LOAD_TALK.search(s))
+    if facts.layers and load_talk:
+        for m in _LAYERS_SAID.finditer(s):
+            for raw in (m.group(1), m.group(2)):
+                v = _count_of(raw) if raw else None
+                if v is not None and v not in facts.layers and not _in_words(raw, said_by_user):
+                    return f"gives a count of {raw} layers, which is no count of this load's layers"
+
+    if facts.experts and load_talk:
+        for m in _EXPERTS_SAID.finditer(s):
+            for raw in (m.group(1), m.group(2)):
+                v = _count_of(raw) if raw else None
+                if v is not None and v not in (facts.experts | facts.layers) and not _in_words(raw, said_by_user):
+                    return f"gives a count of {raw} experts, which is not what the model file says"
+
+    if facts.ctx and load_talk:
+        for m in _CTX_SAID.finditer(s):
+            raw, k = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+            scales = (1000.0, 1024.0) if k else (1.0,)
+            if not any(_holds(raw, facts.ctx, sc) for sc in scales) and not _in_words(raw, said_by_user):
+                return f"gives a context of {raw}{k or ''}, which is not this load's"
+
+    if facts.batch and load_talk:
+        for m in _BATCH_SAID.finditer(s):
+            if not _holds(m.group(1), facts.batch) and not _in_words(m.group(1), said_by_user):
+                return f"gives a batch of {m.group(1)}, which is not this load's"
+
+    timing = facts.timing or {}
+    for m in _RATE_SAID.finditer(s):
+        rates = timing.get("generation_rate", []) + timing.get("prompt_rate", [])
+        lo, hi = _count_of(m.group(1)), _count_of(m.group(2)) if m.group(2) else None
+        if hi is not None:
+            ok = any(lo <= round(r) <= hi for r in rates)
+        else:
+            ok = _holds(m.group(1), rates)
+        if not ok and not _in_words(m.group(1), said_by_user):
+            return (f"gives a speed of {m.group(0).strip()}, and the record timed "
+                    + (", ".join(f"{r:.1f}" for r in rates) + " tokens/s" if rates else "no speed at all"))
+
+    if _TIME_SPENT.search(s):
+        for m in _TIME_SAID.finditer(s):
+            named = _phases_named(_clause_of(s, m.start(), m.end())) or _phases_named(s)
+            unit = (m.group(3) or m.group(4) or "s").lower()
+            scale = (0.001 if unit.startswith(("ms", "milli")) else 60.0 if unit.startswith("min")
+                     else 3600.0 if unit.startswith("h") else 1.0)
+            raw, at_least = m.group(1), bool(m.group(2))
+            measured = [p for p in named if p != "turn"] or (["turn"] if "turn" in named else [])
+            if measured:
+                whole_turn = measured == ["turn"]
+                values = [v for p in measured for v in timing.get(p, [])]
+                if whole_turn:
+                    values += timing.get("prompt", []) + timing.get("generation", [])
+                if whole_turn and _in_words(raw, said_by_user):
+                    continue                  # the time they saw the turn take, said back to them
+                if not values:
+                    return f"puts {raw} {m.group(3) or 's'} on the {measured[0]}, which the record did not time"
+                if not _holds(raw, values, scale, at_least=at_least):
+                    return (f"puts {raw} {m.group(3) or 's'} on the {measured[0]}, and the record timed it at "
+                            + ", ".join(f"{v:.1f} s" if v >= 1 else f"{v * 1000:.0f} ms" for v in values[:4]))
+            elif _UNMEASURED.search(s):
+                return (f"puts {raw} {m.group(3) or 's'} on {_UNMEASURED.search(s).group(0).lower()}, "
+                        f"which nothing measured")
+
+    choke = _BOTTLENECK.search(s)
+    if choke and not _NOT_ADVISED.search(s[max(0, choke.start() - 30):choke.start()]):
+        named = [p for p in _phases_named(s) if p != "turn"]
+        if not named and _UNMEASURED.search(s):
+            return f"puts the time on {_UNMEASURED.search(s).group(0).lower()}, which nothing measured"
+        worst = {p: max(timing.get(p) or [0.0]) for p in ("retrieval", "prompt", "generation", "wait")}
+        most = max(worst.values())
+        if named and most > 0 and all(worst[p] < most for p in named):
+            return (f"puts the time on the {named[0]}, which the record timed at "
+                    f"{worst[named[0]]:.1f} s against {most:.1f} s elsewhere")
+
+    if _LIMIT.search(s) and _HARDWARE.search(s) and not _LIMIT_BASIS.search(s):
+        return ("puts the load down to a limit of the hardware, and the record shows none: only what fitted "
+                "the memory free when the plan was made")
+
+    upkeep = _MAINTENANCE.search(s)
+    if upkeep and not _NOT_ADVISED.search(s[:upkeep.start()]):
+        thing = upkeep.group(0).lower().split()[0]
+        if thing[:5] not in facts.text:
+            return f"advises upkeep ({upkeep.group(0)}) that nothing in the record calls for"
+
+    for m in _SIZE_SAID.finditer(s):
+        if not (_HARDWARE.search(s) or re.search(r"\b(?:memory|weights|experts|model)\b", low)):
+            break
+        mb = _MB[m.group(2).lower()]
+        if not (_holds(m.group(1), facts.sizes_mb, mb) or _holds(m.group(1), facts.sizes_mb, mb * 1000 / 1024)
+                or _in_words(m.group(1), known_text) or _in_words(m.group(1), said_by_user)):
+            if facts.sizes_mb or known_text.strip():
+                return f"gives {m.group(1)} {m.group(2)}, which neither the load nor the reading shows"
+    return None
+
+
 class _Check:
     """One turn's claim check, fed a reply one unit (sentence or line) at a time."""
 
@@ -1165,6 +1612,13 @@ class _Check:
         self._record = str(facts.get("_record") or "").lower()
         if self.about_self and not self._record:
             self._load_record()
+        # Asked about its own speed, model or load, the load's own facts are part of the record: a cause
+        # the loader wrote down ("experts of the first 40 layers in RAM") may be given, and the figures
+        # and causes it does not show are held to it (runtime_claim_fault).
+        self._runtime_turn = asks_about_own_runtime(asked)
+        self._rt: Optional[RuntimeFacts] = None
+        if self._runtime_turn:
+            self._with_the_load()
         self._fault = bool(self._record) and (asks_about_fault(asked) or reacts_to_last_reply(asked)
                                               or self._follows_a_failure())
         self._evidence = f"{self._raw_evidence}\n{self._record}\n{asked}".lower()
@@ -1221,6 +1675,27 @@ class _Check:
         self._record_stems = _stems(f"{self._record}\n{self._asked.lower()}")
         self._record_and_asked = f"{self._record}\n{self._asked.lower()}"
         self._evidence = f"{self._raw_evidence}\n{self._record}\n{self._asked}".lower()
+
+    def _with_the_load(self) -> None:
+        """The facts of the load in force and the record's timing, read once; the record extended by them."""
+        if self._rt is not None:
+            return
+        self._rt = runtime_facts(self._record)
+        self._record = self._rt.text
+        self._record_and_asked = f"{self._record}\n{self._asked.lower()}"
+        self._record_stems = _stems(self._record_and_asked)
+        self._evidence = f"{self._raw_evidence}\n{self._record}\n{self._asked}".lower()
+
+    def _runtime_fault(self, sentence: str) -> Optional[str]:
+        """What a sentence about ELI's own model, load or speed gets wrong (runtime_claim_fault), on a turn
+        about ELI or when the sentence speaks of its own runtime in so many words."""
+        if not (self.about_self and (self._runtime_turn or _RUNTIME_THING.search(sentence)
+                                     or _TIME_SPENT.search(sentence))) and not _ITS_OWN_RUNTIME.search(sentence):
+            return None
+        if self._rt is None:
+            # read for this sentence only: the record the other checks hold the reply to stays as it was
+            self._rt = runtime_facts(self._record)
+        return runtime_claim_fault(sentence, self._rt, asked=self._asked, evidence=self._raw_evidence)
 
     def _recent_rows(self) -> List[Dict[str, Any]]:
         return list(((self._facts.get("_about_eli") or {}).get("rows")) or [])
@@ -1378,6 +1853,9 @@ class _Check:
         if _INVENTED_SELF_METRIC.search(s) and (self.about_self or _SPEAKS_OF_ITS_OWN.search(s)) and not all(
                 _figure_in(n, u, self._evidence) or _measured_figure_holds(s, n, u) for n, u in _figures_of(s)):
             return "states a figure about its own work that nothing recorded"
+        runtime = self._runtime_fault(s)
+        if runtime:
+            return runtime
         # What ELI says of its own workings is held to what it has and what was recorded, whatever the
         # question was: on a turn about ELI every sentence; on any other, the ones that speak of its
         # own parts or records ("there are no `VR_JOIN` events recorded", "my internal routing ...").
