@@ -10,7 +10,7 @@ inside an f-string expression --
 py3.12 CI legs, then failed collection on all three py3.10 runners at once
 (ubuntu, macOS and Windows), turning a one-line typo into a red main branch.
 
-pyproject declares `requires-python = ">=3.10"`. That claim is only worth
+pyproject declares the oldest Python it runs on (`requires-python`). That claim is only worth
 something if it is checked, and the running interpreter cannot check it --
 newer syntax parses fine on the newer parser by definition. So when an older
 interpreter is present, use it; when it is not, say so out loud rather than

@@ -20,6 +20,12 @@ if [ -z "${PYTHON:-}" ]; then
                 PYTHON="$("$_boot_py" "$SCRIPT_DIR/scripts/eli_env.py" pick || true)"
             fi
         fi
+        # Anywhere else with none ELI runs on (Ubuntu 22.04 has only 3.10, Ubuntu 26.04 only 3.14):
+        # one fetched for this user, checked by its SHA-256, kept beside the system's.
+        if [ -z "$PYTHON" ]; then
+            echo "[..] No Python ELI runs on is installed: fetching one for ELI..."
+            PYTHON="$("$_boot_py" "$SCRIPT_DIR/scripts/eli_env.py" fetch || true)"
+        fi
     fi
     PYTHON="${PYTHON:-python3}"
 fi

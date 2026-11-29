@@ -17,6 +17,7 @@ import importlib.util
 import io
 import json
 import os
+import platform
 import subprocess
 import sys
 from pathlib import Path
@@ -542,18 +543,13 @@ def test_the_version_in_the_environment_is_read_by_package_name(install):
 
 
 @pytest.mark.parametrize("name", ["requirements-full.txt", "requirements-macos.txt", "requirements-windows.txt"])
-def test_the_ranged_requirements_can_be_met_on_the_oldest_python_eli_supports(name):
-    """onnxruntime>=1.25 and networkx>=3.6 have no Python 3.10 build; the set failed there."""
-    lines = eli_env.requirement_lines(str(ROOT / name))
-    for package, newest_for_310 in (("onnxruntime", (1, 23)), ("networkx", (3, 4))):
-        mine = [line for line in lines if line.split(">=")[0].split(";")[0].strip() == package]
-        if not mine:
-            continue
-        on_310 = [line for line in mine if 'python_version < "3.11"' in line]
-        assert on_310, f"{name}: {package} has no requirement a Python 3.10 can meet"
-        floor = tuple(int(part) for part in on_310[0].split(">=")[1].split(";")[0].strip().split(".")[:2])
-        assert floor <= newest_for_310
-        assert all("python_version" in line for line in mine), f"{name}: an unmarked {package} line still applies to 3.10"
+def test_the_ranged_requirements_name_no_python_older_than_eli_runs_on(name):
+    """onnxruntime>=1.25 and networkx>=3.6 had no Python 3.10 build, so each had a second line for
+    3.10; ELI runs on 3.11 and newer now (Pillow 13), and a line only an older Python reads is dead."""
+    import re
+    for line in eli_env.requirement_lines(str(ROOT / name)):
+        for major, minor in re.findall(r"""python_version\s*<\s*['"](\d+)\.(\d+)['"]""", line):
+            assert (int(major), int(minor)) > eli_env.MINIMUM, f"{name}: {line!r} applies only below {eli_env.MINIMUM}"
 
 
 @pytest.mark.parametrize("system,declared", [("linux", "requirements-full.txt"), ("win32", "requirements-windows.txt")])
@@ -847,3 +843,102 @@ def test_the_debian_package_depends_on_what_the_install_builds_with_and_the_wind
     depends = [line for line in text.splitlines() if line.startswith("Depends:")][0]
     for package in ("python3-venv", "python3-dev", "build-essential", "portaudio19-dev", "libgl1", "libegl1", "libxcb-cursor0"):
         assert package in depends, package
+
+
+# ── a Python fetched when the system has none ELI runs on ────────────────────
+
+def _python_archive(tmp_path, members, links=()):
+    """A python-build-standalone-shaped archive (everything under python/) and its SHA-256.
+    `links`: (name, target, "sym" | "hard"), recorded as tar records them."""
+    import hashlib
+    import io
+    import tarfile
+    archive = tmp_path / "cpython.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        for name, text, mode in members:
+            data = text.encode()
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = len(data), mode
+            tar.addfile(info, io.BytesIO(data))
+        for name, target, kind in links:
+            info = tarfile.TarInfo(name)
+            info.type, info.linkname = (tarfile.SYMTYPE if kind == "sym" else tarfile.LNKTYPE), target
+            tar.addfile(info)
+    return archive.as_uri(), hashlib.sha256(archive.read_bytes()).hexdigest()
+
+
+# a stand-in interpreter: answers the version question as a Python 3.12 would
+_FAKE_PYTHON = ("python/bin/python3", "#!/bin/sh\necho 3 12\n", 0o755)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in interpreter is a shell script")
+def test_a_python_is_fetched_checked_kept_per_user_and_found_again(tmp_path, monkeypatch):
+    """Ubuntu 22.04 has only 3.10 and Ubuntu 26.04 only 3.14: the .deb's setup ran the system
+    Python and pip refused to install ELI. The installer now fetches one, kept per user."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    # the real archives hold both kinds of link: python3 -> python3.12, and hard links in terminfo
+    # (Ubuntu 22.04's Python refused those with tarfile's own filter)
+    url, digest = _python_archive(
+        tmp_path, [_FAKE_PYTHON, ("python/lib/os.py", "", 0o644), ("python/share/terminfo/a/adm1178", "x", 0o644)],
+        links=[("python/bin/python3.12", "python3", "sym"),
+               ("python/share/terminfo/1/1178", "python/share/terminfo/a/adm1178", "hard")])
+    got = eli_env.fetch_python(url=url, sha256=digest)
+    assert got["ok"], got
+    kept = Path(eli_env.standalone_home())
+    assert Path(str(got["python"])).is_relative_to(kept) and eli_env._version_of(str(got["python"])) == (3, 12)
+    assert [p.name for p in kept.iterdir()] == ["cpython-%s" % eli_env.STANDALONE_VERSION]    # no download left
+    assert str(got["python"]) in eli_env._candidates((3, 12))                # pick and repair find it
+    again = eli_env.fetch_python(url="file:///nowhere/at/all.tar.gz", sha256="0" * 64)
+    assert again["ok"] and "already here" in str(again["say"])               # never fetched twice
+
+
+def test_a_download_that_is_not_the_pinned_file_is_refused_and_nothing_is_kept(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "data"))
+    url, _digest = _python_archive(tmp_path, [_FAKE_PYTHON])
+    got = eli_env.fetch_python(url=url, sha256="0" * 64)
+    assert not got["ok"] and "SHA-256 differs" in str(got["say"])
+    assert not any(Path(eli_env.standalone_home()).iterdir())
+
+
+def test_an_archive_reaching_outside_its_folder_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "data"))
+    url, digest = _python_archive(tmp_path, [_FAKE_PYTHON, ("python/../../escaped", "x", 0o644)])
+    got = eli_env.fetch_python(url=url, sha256=digest)
+    assert not got["ok"] and "outside its own folder" in str(got["say"])
+    assert not (tmp_path / "escaped").exists() and not any(Path(eli_env.standalone_home()).iterdir())
+
+
+@pytest.mark.parametrize("link", [("python/bin/evil", "../../../outside", "sym"),
+                                  ("python/bin/evil", "/etc/passwd", "sym"),
+                                  ("python/share/evil", "../outside", "hard"),
+                                  ("python/share/evil", "/etc/passwd", "hard")])
+def test_a_link_reaching_outside_the_archive_is_refused(tmp_path, monkeypatch, link):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "data"))
+    url, digest = _python_archive(tmp_path, [_FAKE_PYTHON], links=[link])
+    got = eli_env.fetch_python(url=url, sha256=digest)
+    assert not got["ok"] and "outside its own folder" in str(got["say"])
+    assert not any(Path(eli_env.standalone_home()).iterdir())
+
+
+def test_the_pinned_pythons_cover_every_desktop_eli_ships_for():
+    import re
+    assert set(eli_env._STANDALONE_SHA256) == {
+        f"{arch}-{system}" for arch in ("x86_64", "aarch64")
+        for system in ("unknown-linux-gnu", "apple-darwin", "pc-windows-msvc")}
+    assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in eli_env._STANDALONE_SHA256.values())
+    version = tuple(int(x) for x in eli_env.STANDALONE_VERSION.split(".")[:2])
+    assert eli_env.supported(version) and eli_env.STANDALONE_VERSION.startswith(eli_env.newest_supported())
+    if platform.machine().lower() in ("x86_64", "amd64", "aarch64", "arm64") and sys.platform in ("linux", "darwin", "win32"):
+        assert eli_env.standalone_triple() in eli_env._STANDALONE_SHA256
+
+
+def test_both_installers_fetch_a_python_when_none_installed_will_do():
+    sh = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert sh.index('eli_env.py" pick') < sh.index('eli_env.py" fetch') < sh.index('PYTHON="${PYTHON:-python3}"')
+    assert "$EnvHelper fetch" in (ROOT / "install.ps1").read_text(encoding="utf-8")
+    # the pip package carries what the installers run
+    assert "recursive-include scripts *.py *.sh *.ps1" in (ROOT / "MANIFEST.in").read_text(encoding="utf-8")

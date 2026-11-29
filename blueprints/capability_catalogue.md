@@ -1,4 +1,4 @@
-> **Updated for 3.0.177 (November 2026).** Gradient orchestrator for all CHAT modes; shared
+> **Updated for 3.0.178 (November 2026).** Gradient orchestrator for all CHAT modes; shared
 > `memory/retrieval.py`; canonical S01–S12 via `pipeline_trace.py`. RESUME_TASK
 > and MULTI_COMMAND's dependency/crash-survival layer ported from v2; agent-bus
 > confidence and habit learning gained relevance/source integrity checks.
@@ -703,7 +703,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `secure_io.py` | 94 | Race-free writing of files that must never be world-readable. |
 | `self_provenance.py` | 207 | Is this row ELI's own bookkeeping, or evidence about the user? |
 | `sqlite_util.py` | 160 | Shared SQLite pragmas — WAL with a portable-safe fallback. |
-| `toml_util.py` | 19 | Load TOML on Python 3.10+ (tomli backport) and 3.11+ (stdlib tomllib). |
+| `toml_util.py` | 16 | Load TOML with the standard library's tomllib (Python 3.11+). |
 | `worldclock.py` | 348 | Place-aware wall-clock answers. |
 | `failure_ring.py` | 94 | Ring buffer of structured failures, so a suppressed exception can be seen at runtime. |
 | `gguf_sizes.py` | 441 | What a GGUF model costs in memory, read from the file and corrected by what llama.cpp reports. |

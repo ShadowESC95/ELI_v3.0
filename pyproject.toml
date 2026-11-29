@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eli-v3"
-version = "3.0.177"
+version = "3.0.178"
 description = "ELI v3 — Local cognitive runtime, assistant GUI, memory, tools, and GGUF inference"
 readme = "README.md"
-requires-python = ">=3.10,<3.13"  # misaki (voice, below) is published for Python below 3.13 only
+requires-python = ">=3.11,<3.13"  # misaki (voice) is published below 3.13 only; Pillow 13 (its security fixes) needs 3.11
 # Proprietary commercial software: licensed only under the ELI End User Licence
 # Agreement (COMMERCIAL_EULA.md). See LICENSE. All rights reserved.
 license = "LicenseRef-ELI-EULA"
@@ -15,7 +15,6 @@ authors = [{ name = "Jason Fitzgibbon Bridgeman", email = "jaybridgeman0095@gmai
 keywords = ["ai", "assistant", "llm", "local", "gpu", "gguf"]
 classifiers = [
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Operating System :: POSIX :: Linux",
@@ -36,9 +35,8 @@ dependencies = [
     "pydantic>=2.0",
     "pydantic-settings>=2.0",
     "requests>=2.28",
-    # 13.0 fixes CVE-2026-128066 and needs Python 3.11; on 3.10 the newest is 12.3.
-    "Pillow>=13.0; python_version >= '3.11'",
-    "Pillow>=12.3; python_version < '3.11'",
+    # 13.0 fixes CVE-2026-128066 and the 57 other known vulnerabilities of 12.3; it needs Python 3.11.
+    "Pillow>=13.0",
     "mss>=9.0",
     # Keyboard and mouse where no native tool does. PyAutoGUI declares MouseInfo, PyMsgBox and python3-xlib,
     # which are under the GPL: no release carries them (packaging/gpl_sources.py, LEFT_OUT), and its X11
@@ -58,7 +56,6 @@ dependencies = [
     "comtypes>=1.2; sys_platform == 'win32'",
     "pycaw; sys_platform == 'win32'",
     "pywin32; sys_platform == 'win32'",   # Start-menu shortcuts (eli/runtime/desktop_launchers.py)
-    "tomli>=2.0.1; python_version<'3.11'",
     # Window. GUI binding policy:
     #   PySide6 is the canonical Qt binding for ELI. It is licensed LGPLv3,
     #   which permits dynamic linking from proprietary or differently-licensed

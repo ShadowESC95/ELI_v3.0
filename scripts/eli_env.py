@@ -9,6 +9,8 @@ installer can find.
     eli_env.py pick                 print the interpreter a new install should use
     eli_env.py versions             print the Python versions ELI declares, oldest first
     eli_env.py newest               print the newest Python ELI runs on (3.12)
+    eli_env.py fetch                download a Python ELI runs on, when this computer has none,
+                                    and print it (python-build-standalone, checked by SHA-256)
     eli_env.py torch-index KIND     print the PyTorch indexes with a KIND build (cuda, rocm, xpu, cpu)
                                     for the Python running this, newest first
     eli_env.py status [ROOT]        exit 0 when ROOT/.venv is usable, 3 when it is not
@@ -34,6 +36,7 @@ environment because it imported ELI from the source folder.
 from __future__ import annotations
 
 import glob
+import hashlib
 import json
 import os
 import platform
@@ -41,6 +44,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -87,7 +92,7 @@ def supported(version: Optional[Tuple[int, int]], ceiling: object = _DECLARED) -
 
 
 def runs_on() -> str:
-    """The Pythons ELI runs on, said for a person: "3.10 to 3.12", or "3.10 or newer"."""
+    """The Pythons ELI runs on, said for a person: "3.11 to 3.12", or "3.11 or newer"."""
     if CEILING and CEILING[1] > 0:
         return "%d.%d to %d.%d" % (MINIMUM + (CEILING[0], CEILING[1] - 1))
     return "%d.%d or newer" % MINIMUM
@@ -148,6 +153,8 @@ def _places(dotted: str, tag: str) -> List[str]:
         "/usr/local/opt/python@%s/bin/python%s" % (dotted, dotted),
         "/Library/Frameworks/Python.framework/Versions/%s/bin/python%s" % (dotted, dotted),
         "/usr/local/bin/python%s" % dotted,
+        # the one fetched_python() keeps, when the system had none ELI runs on
+        os.path.join(standalone_home(), "cpython-%s*" % dotted, "bin", "python3"),
     ]
     if WINDOWS:
         local = os.environ.get("LOCALAPPDATA", os.path.join(home, "AppData", "Local"))
@@ -156,6 +163,7 @@ def _places(dotted: str, tag: str) -> List[str]:
             os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Python%s" % tag, "python.exe"),
             os.path.join(home, "AppData", "Roaming", "uv", "python", "cpython-%s*" % dotted, "python.exe"),
             os.path.join(home, ".pyenv", "pyenv-win", "versions", "%s.*" % dotted, "python.exe"),
+            os.path.join(standalone_home(), "cpython-%s*" % dotted, "python.exe"),
         ]
     return places
 
@@ -459,6 +467,130 @@ def how_to_get(version: str) -> str:
     if WINDOWS:
         return "winget install Python.Python.%s, or https://www.python.org/downloads/" % version
     return "your package manager's python%s, or https://www.python.org/downloads/" % version
+
+
+# ── a Python ELI runs on, when this computer has none ────────────────────────
+# python-build-standalone (the builds uv installs), one release pinned and each file checked by its
+# SHA-256 (from the release's SHA256SUMS). A system whose own Python is older or newer than ELI runs
+# on (Ubuntu 22.04 has 3.10, Ubuntu 26.04 3.14) gets this one, kept per user beside the system's:
+# the .deb's setup and the portable package's ran the system Python, and pip refused to install ELI.
+STANDALONE_RELEASE = "20261110"
+STANDALONE_VERSION = "3.12.16"
+_STANDALONE_URL = ("https://github.com/astral-sh/python-build-standalone/releases/download/"
+                   "{release}/cpython-{version}+{release}-{triple}-install_only.tar.gz")
+_STANDALONE_SHA256 = {
+    "x86_64-unknown-linux-gnu": "c2f87d4b4e8db3abddb0f116c6ccfc503d0cbdbb9ee8faacddad1b679ec12e99",
+    "aarch64-unknown-linux-gnu": "4792f81750282597fb2a3389fe18b945ed2ba6aad5e45ad406d122c58cb33081",
+    "x86_64-apple-darwin": "83f2922437e6d546d0fcdb8c11f150a8e52787e8d9ea8651b1974e20908eb1bc",
+    "aarch64-apple-darwin": "e956e60bc9465d577ef8062059aa05cd3a2665b4b8678a2ed24e432368330b8f",
+    "x86_64-pc-windows-msvc": "e23fe5b16926de1d81661b1a97352e89fb167549c55a6825796ccd0f32ec7f1b",
+    "aarch64-pc-windows-msvc": "7122bf62a0cf601527ba62e19ca715d64db86b269765da23937e9ac7f968f39c",
+}
+
+
+def standalone_triple() -> Optional[str]:
+    """This system as python-build-standalone names its builds, or None when there is none for it
+    (a musl Linux such as Alpine, a 32-bit system)."""
+    arch = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}.get(
+        platform.machine().lower())
+    if not arch:
+        return None
+    if sys.platform.startswith("linux"):
+        libc = platform.libc_ver()[0]
+        return arch + "-unknown-linux-gnu" if libc in ("glibc", "") else None
+    if sys.platform == "darwin":
+        return arch + "-apple-darwin"
+    return arch + "-pc-windows-msvc" if WINDOWS else None
+
+
+def standalone_home() -> str:
+    """Where a fetched Python is kept: per user and outside every ELI install, so an upgrade or a
+    second install finds it again."""
+    home = os.path.expanduser("~")
+    if WINDOWS:
+        return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local"), "ELI", "python")
+    if sys.platform == "darwin":
+        return os.path.join(home, "Library", "Application Support", "ELI", "python")
+    return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share"), "ELI", "python")
+
+
+def _standalone_python(folder: str) -> str:
+    return os.path.join(folder, "python.exe") if WINDOWS else os.path.join(folder, "bin", "python3")
+
+
+def _inside(member: tarfile.TarInfo) -> bool:
+    """A member that stays inside the archive's own python/ folder (no absolute path, no ..), and
+    a link that points inside it too: a symbolic link from its own folder, a hard link from the
+    archive's top, as tar records them."""
+    def within(path: str) -> bool:
+        parts = os.path.normpath(path.replace("\\", "/")).replace("\\", "/").split("/")
+        return not path.startswith(("/", "\\")) and not os.path.isabs(path) and parts[0] == "python" \
+            and ".." not in parts
+    if not within(member.name) or ".." in member.name.replace("\\", "/").split("/"):
+        return False
+    if member.issym():
+        return within(os.path.join(os.path.dirname(member.name), member.linkname))
+    if member.islnk():
+        return within(member.linkname)
+    return member.isfile() or member.isdir()
+
+
+def fetch_python(*, url: Optional[str] = None, sha256: Optional[str] = None) -> Dict[str, object]:
+    """Python STANDALONE_VERSION for this system, downloaded once, checked and kept in
+    standalone_home(). {"ok", "python", "say"}; nothing is kept when the download is not the
+    expected file. `url` and `sha256` stand in for the pinned ones (tests)."""
+    triple = standalone_triple()
+    if not url and triple not in _STANDALONE_SHA256:
+        return {"ok": False, "say": "No ready-made Python %s is published for this system (%s, %s)."
+                % (STANDALONE_VERSION, sys.platform, platform.machine()),
+                "fix": "Install Python %s (%s), then run the installer again." % (newest_supported(),
+                                                                               how_to_get(newest_supported()))}
+    target = os.path.join(standalone_home(), "cpython-%s" % STANDALONE_VERSION)
+    python = _standalone_python(target)
+    if _version_of(python):
+        return {"ok": True, "python": python, "say": "Python %s is already here (%s)." % (STANDALONE_VERSION, target)}
+    url = url or _STANDALONE_URL.format(release=STANDALONE_RELEASE, version=STANDALONE_VERSION, triple=triple)
+    expected = (sha256 or _STANDALONE_SHA256.get(triple or "", "")).lower()
+    os.makedirs(standalone_home(), exist_ok=True)
+    work = tempfile.mkdtemp(prefix=".fetching-", dir=standalone_home())     # beside the target: one rename
+    try:
+        archive = os.path.join(work, "python.tar.gz")
+        digest = hashlib.sha256()
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r, open(archive, "wb") as out:
+                for chunk in iter(lambda: r.read(1 << 20), b""):
+                    digest.update(chunk)
+                    out.write(chunk)
+        except Exception as exc:
+            return {"ok": False, "say": "Python %s could not be downloaded (%s)." % (STANDALONE_VERSION, exc),
+                    "fix": "Check the connection and run the installer again, or install Python %s (%s)."
+                           % (newest_supported(), how_to_get(newest_supported()))}
+        if digest.hexdigest() != expected:
+            return {"ok": False, "say": "The Python downloaded is not the file ELI expects (its SHA-256 differs); "
+                                        "nothing was installed.",
+                    "fix": "Run the installer again; if it says this again, install Python %s (%s)."
+                           % (newest_supported(), how_to_get(newest_supported()))}
+        with tarfile.open(archive, "r:gz") as tar:
+            members = tar.getmembers()
+            if not members or not all(_inside(m) for m in members):
+                return {"ok": False, "say": "The Python archive holds files outside its own folder; nothing was installed."}
+            # Every member and link was checked above, and the file is the one pinned by its SHA-256.
+            # tarfile's own "data" filter is not used: on Ubuntu 22.04's Python (3.10.12) it read a
+            # hard link inside the archive as reaching outside it, and refused Python's own terminfo.
+            if hasattr(tarfile, "fully_trusted_filter"):
+                tar.extractall(work, members, filter="fully_trusted")
+            else:
+                tar.extractall(work, members)
+        if os.path.isdir(target):                                            # a half-made one from before
+            shutil.rmtree(target, ignore_errors=True)
+        os.replace(os.path.join(work, "python"), target)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if not _version_of(python):
+        return {"ok": False, "say": "The Python fetched does not run here (%s)." % python,
+                "fix": "Install Python %s (%s), then run the installer again." % (newest_supported(),
+                                                                               how_to_get(newest_supported()))}
+    return {"ok": True, "python": python, "say": "Python %s fetched for ELI (%s)." % (STANDALONE_VERSION, target)}
 
 
 def find_python(minor: Tuple[int, int]) -> Optional[str]:
@@ -850,6 +982,15 @@ def main(argv: List[str]) -> int:
                   % (newest_supported(), runs_on(), how_to_get(newest_supported())), file=sys.stderr)
             return 2
         print(python)
+        return 0
+    if command == "fetch":
+        got = fetch_python()
+        print("[ELI] %s" % got["say"], file=sys.stderr)
+        if not got["ok"]:
+            if got.get("fix"):
+                print("[ELI] %s" % got["fix"], file=sys.stderr)
+            return 8
+        print(got["python"])
         return 0
     if command == "newest":
         print(newest_supported())

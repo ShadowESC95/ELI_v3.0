@@ -15,7 +15,6 @@ python-dotenv==1.2.2
 PyYAML==6.0.3
 tqdm==4.67.3
 psutil==7.2.2
-tomli>=2.0.1; python_version < "3.11"   # reading TOML on Python 3.10 (tomllib came with 3.11)
 numpy==2.4.4
 packaging==26.1
 typing_extensions==4.15.0

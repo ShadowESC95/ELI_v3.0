@@ -17,7 +17,6 @@ python-dotenv>=1.0
 PyYAML>=6.0
 tqdm>=4.67
 psutil>=7.0
-tomli>=2.0.1; python_version < "3.11"   # reading TOML on Python 3.10 (tomllib came with 3.11)
 # Capped below 2.5: numba (pulled in transitively by coqui-tts -> librosa)
 # refuses NumPy 2.5 -- "Numba needs NumPy 2.4 or less. Got NumPy 2.5" -- which
 # silently disables the neural voice backend. requirements.txt pins 2.4.4; an
@@ -52,8 +51,7 @@ jieba>=0.42            # misaki's Chinese G2P for Kokoro's Mandarin voices
 pypinyin>=0.50
 cn2an>=0.5
 ordered-set>=4.1
-onnxruntime>=1.25; python_version >= "3.11"
-onnxruntime>=1.15; python_version < "3.11"   # the newest with a Python 3.10 build is older
+onnxruntime>=1.25
 openwakeword>=0.4.0  # local self-trained wake-word detector (no account)
 pyttsx3>=2.9
 sounddevice>=0.5
@@ -87,8 +85,7 @@ python-dateutil>=2.9
 filelock>=3.29
 fsspec>=2026
 sympy>=1.14
-networkx>=3.6; python_version >= "3.11"
-networkx>=3.4; python_version < "3.11"   # the newest with a Python 3.10 build is older
+networkx>=3.6
 Jinja2>=3.1
 regex>=2026
 rich>=15.0
