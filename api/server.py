@@ -317,7 +317,12 @@ def _eli_startup_hooks():
         def _preload_chat_model():
             _log = _lg.getLogger("eli.api.server")
             try:
+                import sys as _sys
                 from eli.cognition import gguf_inference as _gi
+                if "eli.gui.main_window.window" in _sys.modules:
+                    # The desktop window is in this process: its start-up choice loads the model
+                    # (a preload here loaded the saved model before the user had chosen).
+                    return
                 if not _gi.is_loaded():
                     # ELI VR on its way: its runtime takes the card as it starts, so the model is
                     # planned once it is in the room, from what is free then (eli/bundles).
@@ -326,8 +331,12 @@ def _eli_startup_hooks():
                         _log.info("[SERVER] a body is on its way; the chat model loads once it is in the room")
                         wait_for_body()
                 if not _gi.is_loaded():
-                    _gi.load_model()
-                    _log.info("[SERVER] chat model preloaded — first request will be fast")
+                    with _gi.loads_allowed():        # starting the server is the operator's own action
+                        loaded = _gi.load_model()
+                    if loaded is not None:
+                        _log.info("[SERVER] chat model preloaded — first request will be fast")
+                    else:
+                        _log.info("[SERVER] chat model not preloaded: %s", _gi.get_last_error())
             except Exception as _e:
                 _log.warning("[SERVER] chat model preload failed (first chat will retry): %s", _e)
         _th.Thread(target=_preload_chat_model, daemon=True, name="eli-gguf-preload").start()

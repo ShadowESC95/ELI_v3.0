@@ -317,6 +317,24 @@ def test_only_the_users_own_action_loads_a_model(monkeypatch):
         rc.turn_facts_var.reset(token)
     monkeypatch.setattr(g, "_llm", None)
     assert g.load_model(force_reload=True) is made and loads == [1, 1], "a Load, a settings change"
+    monkeypatch.setattr(g, "_llm", None)
+    with g.loads_allowed():
+        assert g.load_model() is made and loads == [1, 1, 1], "the operator starting the server or terminal"
+    monkeypatch.setattr(g, "_llm", None)
+    assert g.load_model() is None and loads == [1, 1, 1], "and no further than that"
+
+
+def test_the_operators_own_start_loads_and_the_windows_server_does_not():
+    """The server's preload loaded the saved model in the window's process before the user chose;
+    on its own the server (and terminal mode) loads at start as the operator's own action."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    server = (root / "api" / "server.py").read_text(encoding="utf-8")
+    i = server.index("def _preload_chat_model")
+    body = server[i:server.index("_th.Thread(target=_preload_chat_model", i)]
+    assert '"eli.gui.main_window.window" in _sys.modules' in body
+    assert body.index("return") < body.index("load_model()") and "with _gi.loads_allowed():" in body
+    assert "with loads_allowed():" in (root / "eli" / "cli" / "headless.py").read_text(encoding="utf-8")
 
 
 def test_a_model_that_failed_is_not_tried_again_until_it_is_picked_again(monkeypatch, tmp_path):
