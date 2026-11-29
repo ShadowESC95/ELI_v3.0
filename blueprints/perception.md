@@ -10,7 +10,7 @@ subsystem, and OS control. All local, no APIs, no third-party accounts.
 |---|---|---|
 | `mic_resolver.py` | ~620 | **cross-platform mic auto-resolve** — ranked PortAudio candidates, isolated live probes, Linux `PULSE_SOURCE` pin |
 | `audio_stt.py` | ~2.9k | STT + mic capture (read without a break) + ducking + adaptive pause + wake/voice capture |
-| `near_speech.py` | ~350 | **speech the machine's own output does not explain** — the default sink's monitor as reference, the music's share at the mic learnt band by band; lowers ELI's media at the onset of the owner's speech; `BargeIn`, the user speaking over ELI's voice |
+| `near_speech.py` | ~370 | **speech the machine's own output does not explain** — the default sink's monitor (every application's sound) as reference, its share at the mic learnt band by band; `audible()`, sound playing where the mic hears it; `BargeIn`, the user speaking over ELI's voice |
 | `noise_floor.py` | ~200 | **the room's level and the speech gate set over it**, measured from every mic chunk; `LevelOnset`, speech onsets over a learnt background |
 | `conversation.py` | ~400 | **conversation mode**: the state, what each thing heard is (a control or a turn), the voice controls, the idle end learnt from use |
 | `speech_stream.py` | ~500 | **a reply spoken while it is written**: clause by clause, rendering ahead of one continuous output; pause, resume, stop, what was heard |
@@ -124,7 +124,9 @@ A large, feature-dense STT module:
   `_eli_media_probably_audible`). The voice (`tts_router._run_tts`, every engine) holds the
   speaking lock for the whole reply, holding its process id; the mic treats it as stale only when
   that process has ended (`speaking_lock_held`). Taken as stale after 30 seconds, a minute-long
-  reply was heard and transcribed half-way through.
+  reply was heard and transcribed half-way through. The mic check at start (`Mic verify`) says how
+  the gate is set: by hand, or automatic from the room once heard (it printed the configured start
+  as "threshold=1200").
 - **Voice commands while a reply is coming**: a message waits its turn and is sent when the reply
   finishes (`ConversationMixin._drain_waiting`) instead of being dropped; a command that needs no
   model (pause, next, volume) runs at once (`_run_now`), also while the model loads and when none
@@ -140,14 +142,30 @@ A large, feature-dense STT module:
   (`_ContinuousMic`: a thread takes every chunk as it is captured, so what is said while Whisper
   transcribes is no longer lost, and the buffer is flushed while ELI speaks). Each chunk is compared
   with what the default sink plays (read from its monitor by `parec` / `pw-record`, routing and
-  volumes untouched); speech the output does not explain lowers ELI's media at its onset
-  (`_duck_at_onset`, only while media plays), so the rest of the wake word and the command are heard
-  over quieter music; it goes back up when nothing for ELI followed, as after a wake word. On
+  volumes untouched). The media is lowered only when the wake word is heard (`_duck`): first by the
+  trained acoustic model on the live mic (`_hear_for_wake`: a window of its own length scored every
+  half window, while sound plays where the mic hears it), then by the same model on the capture
+  before Whisper reads it, then by the transcript; a command the decoder was not sure of is asked
+  again over the lowered media. In conversation mode (no wake word) the onset of the user's turn
+  lowers it. It goes back up when the command is handed on or nothing for ELI followed. It was
+  lowered at every onset of speech the output did not explain, and a television's own dialogue is
+  speech: on fixtures of two people talking on a television, 3 to 18 lowerings a minute of the
+  television alone (none with music under it); with the wake word, none (one a minute on one of
+  three fixtures, the stand-in wake model's own false accept), and the wake word said 3 dB under
+  the television, with and without music, heard in 6 of 6, the media down 0.53 s after it ended
+  (`tests/test_stt_noise_self_heal.py`, a matched-filter stand-in for the trained model, its
+  threshold set from six minutes of held-out television and music). Where no model is trained
+  (`models/wakeword` holds no head) the transcript alone lowers it, after Whisper has read the
+  capture. Whether media is playing where the mic hears it (bare media commands need the wake word
+  then, lyrics are not learnt as the owner's voice) is read from the sink's monitor, every
+  application's sound, where it is read; elsewhere from the desktop's media players (`playerctl`). On
   synthetic fixtures (rap-like vocals over drums and chords through a speaker and a reverberant
   room, the mic's clock 80 ppm off) it found 50 / 67 / 83 of 100 utterances at 9 / 6 / 3 dB below
   the music, where a rise in loudness found none, with 2 false onsets in 4 minutes of music and
-  none from its own lowering and restoring. Off with `ELI_STT_ONSET_DUCK=0`; nothing happens where
-  the mic does not hear the output (headphones) or no sound server runs.
+  none from its own lowering and restoring. Its onsets in a television's dialogue alone were 2 to 84
+  a minute on the fixtures, which is why they no longer lower the media outside a conversation. Off
+  with `ELI_STT_ONSET_DUCK=0`; nothing happens where the mic does not hear the output (headphones) or
+  no sound server runs.
 - **The speech gate follows the room** (`noise_floor.NoiseFloor`). Every chunk the mic delivers is
   measured; the room is those chunks without the spans the voice gate took as the owner's words and
   without ELI's own voice (the speaking lock and its drain). Before each capture the gate is set to
@@ -378,7 +396,13 @@ The active voice decides the engine, and no fallback is silent:
   first-run wizard; the earlier `piper` setting and the `en_US-amy-medium` every install had saved read as
   `auto` and no voice chosen, so existing users get Qwen3-TTS where their GPU allows, and a voice a user
   picked stays theirs. Where it cannot speak, the Kokoro default voice speaks and
-  `neural_fallback_state()` says the chosen voice is not what is heard. Chatterbox (it brings pykakasi,
+  `neural_fallback_state()` says the chosen voice is not what is heard. Choosing a natural or cloned
+  voice that cannot speak here says once what it needs (`tts_qwen3.needs`, `voice_availability`): an
+  NVIDIA GPU, the MiB its smallest model takes beside the language model against the most any card
+  has now, or its runtime and the weights' download where the GPU has room; the runtime's own download
+  is measured when it is made (`download_bytes` in its `ready.json`). The voice lists offer only
+  voices that can speak now; Settings ▸ Voice says what the natural ones need and, where the GPU has
+  room, offers *Make the natural voices*. Chatterbox (it brings pykakasi,
   GPL-3.0) and Coqui XTTS-v2 (a non-commercial model) are no engines of v3.
 - **pyttsx3** speaks a `sys:` voice (the operating system's own), only when one is chosen; these are
   hidden from the list unless `ELI_TTS_ALLOW_ROBOTIC=1` or nothing else can speak.
@@ -434,6 +458,15 @@ Kokoro renders at about 0.42-0.45 of real time (Piper 0.04); the first audio of 
 comes after 1.2 s (Piper 0.13 s), of a three-sentence one after 3.8 s, its first sentence (Piper 0.75 s
 for the whole reply); after that playback never waits for rendering.
 
+*One voice* (`tts_router.OneVoice`). Every reply, whatever path speaks it (`speak`, `speak_text`, a
+capture script's prompt, conversation mode's `SpeechStream`), takes a turn when it is given and is
+heard after the ones given before it, whole: several queued messages answered in a row each started a
+player of its own, and two replies were read out at once ("sentence 14/33" between "sentence 1/15"
+and "2/15"). The speaking lock is taken when a turn starts playing and given back when it ends; a stream
+renders its first piece while it waits, but opens no output. `stop_speaking()` silences the reply being
+heard (at once on a PortAudio stream, after the sentence playing on the system player) and drops every
+one waiting; conversation mode's stop rules call it. The log numbers each reply (`[TTS] reply 3 voice=…`).
+
 *Where speech plays.* Through the desktop's sound server wherever one runs
 (`platform_compat.sound_server()`: PipeWire or PulseAudio found by the socket a client would
 reach; the system mixer on Windows and macOS). `tts_router._play_wav_blocking` opens a PortAudio
@@ -471,7 +504,9 @@ the listener's armed window). While on:
   rendered lasts as long as the next piece takes to be written and rendered at the paces measured
   so far, then everything plays through one PortAudio stream (`DeviceOutput`, the same route as
   `_play_wav_blocking`; the system player piece by piece where none is listed) with a fade at each
-  join. While audio plays, the next piece is the longest run of whole sentences that renders before
+  join. A reply begun while an earlier one is still heard waits for it (one voice, above): the next
+  reply stopped the one being spoken, its rest unheard; only the rules below cut ELI short, and what
+  they cut includes the replies waiting. While audio plays, the next piece is the longest run of whole sentences that renders before
   the audio waiting runs out (a render model fitted to the last renders: seconds per piece plus per
   character), else of clauses, else as many words as do; each keeps its closing mark, so a clause
   cut at a comma is read with a comma's tone and pause. Measured on fixtures
