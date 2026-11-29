@@ -769,6 +769,7 @@ class GenerationMixin:
             gen.update({k: v for k, v in dict(
                 gen_overrides).items() if v is not None})
 
+        _asked = str(prompt or "")  # the person's message, before the prompt is built around it
         _is_phatic_stream = False
         try:
             _is_phatic_stream = _is_brief_phatic_prompt(str(prompt or "").strip().lower())
@@ -972,30 +973,63 @@ class GenerationMixin:
                     # and handed on outside it (_read_within), so a reader on another thread, or one
                     # that stops midway, leaves nothing held on the thread that asked for the first.
                     _stream_think_ctx = _fnt_stream if _is_phatic_stream else _nullctx_stream
-                    for chunk in _read_within(_stream_think_ctx, lambda: generate(
+                    # The reply's start is held until it is plainly a reply (eli/cognition/reply_check.py):
+                    # a weak model's unmarked reasoning ("Okay, let's break down what the user is
+                    # asking for..."), a lone "-" and a "Hello," it stopped after were each shown as
+                    # ELI's answer. A start that is none of those is shown at once, and the rest as it
+                    # comes; one that is, is not shown, the model is stopped, and it is asked again.
+                    from eli.cognition import reply_check as _reply_check
+                    _pieces = _read_within(_stream_think_ctx, lambda: generate(
                         prompt,
                         system=enhanced_system,
                         max_tokens=_safe_max,
                         temperature=gen["temperature"],
                         stream=True,
-                    )):
-                        try:
-                            from eli.cognition import gguf_inference as _ggi_abort
-                            if _ggi_abort.is_cancel_requested():
-                                break
-                        except Exception:
-                            log.debug("suppressed exception", exc_info=True)
-                        if isinstance(chunk, dict):
-                            token = str(
-    chunk.get("response") or chunk.get("token") or "")
-                        else:
-                            token = str(chunk or "")
-                        if token:
+                    ))
+                    _head, _shown, _wrong, _stopped_by_user = "", False, None, False
+                    try:
+                        for chunk in _pieces:
+                            try:
+                                from eli.cognition import gguf_inference as _ggi_abort
+                                if _ggi_abort.is_cancel_requested():
+                                    _stopped_by_user = True
+                                    break
+                            except Exception:
+                                log.debug("suppressed exception", exc_info=True)
+                            if isinstance(chunk, dict):
+                                token = str(
+        chunk.get("response") or chunk.get("token") or "")
+                            else:
+                                token = str(chunk or "")
+                            if not token:
+                                continue
+                            if _shown:
+                                yield token
+                                continue
+                            _head += token
+                            if _reply_check.ready(_head):
+                                _wrong = _reply_check.problem(_head, _asked)
+                                if _wrong:
+                                    break
+                                _shown = _yielded = True
+                                yield _head
+                    finally:
+                        _pieces.close()
+                    if not _shown and _head and _wrong is None:
+                        # the whole reply came before it could be judged by its start
+                        _wrong = None if _stopped_by_user else _reply_check.problem(_head, _asked)
+                        if _wrong is None:
                             _yielded = True
-                            yield token
-                    if _yielded:
+                            yield _head
+                    if _yielded or _stopped_by_user:
                         return
-                    log.debug("[COGNITIVE] Stream: generate() produced zero visible tokens; falling back to non-streaming Stage 11")
+                    # a reply cut short is kept, to show if asking again brings nothing better
+                    _cut_short = _head.strip() if _wrong == _reply_check.CUT_SHORT else ""
+                    if _wrong:
+                        log.info("[COGNITIVE] Stream: the model's reply was %s (%r); asking again without streaming",
+                                 _wrong, _head[:80])
+                    else:
+                        log.debug("[COGNITIVE] Stream: generate() produced zero visible tokens; falling back to non-streaming Stage 11")
                     if _is_phatic_stream:
                         try:
                             from eli.cognition.gguf_inference import force_no_think as _fnt_ph_fallback
@@ -1020,10 +1054,15 @@ class GenerationMixin:
                                 _ph_text = str(_ph_raw.get("response") or _ph_raw.get("content") or "").strip()
                             else:
                                 _ph_text = str(_ph_raw or "").strip()
-                            if _ph_text:
+                            _ph_wrong = _reply_check.problem(_ph_text, _asked)
+                            if not _ph_wrong:
                                 for token in self._yield_text_chunks(_ph_text, chunk_size=12):
                                     yield token
                                 return
+                            _wrong = _wrong or _ph_wrong
+                            if _ph_wrong == _reply_check.CUT_SHORT and not _cut_short:
+                                _cut_short = _ph_text
+                            log.info("[COGNITIVE] phatic retry was %s too (%r)", _ph_wrong, _ph_text[:80])
                         except Exception as _ph_fb_err:
                             log.debug(f"[COGNITIVE] phatic zero-token fallback failed: {_ph_fb_err}")
                     response = self._get_chat_response(
@@ -1036,6 +1075,16 @@ class GenerationMixin:
                         },
                         situation_brief=situation_brief,
                     )
+                    _r_wrong = _reply_check.problem(response, _asked)
+                    if _r_wrong and _r_wrong != _reply_check.CUT_SHORT:
+                        # Asking again brought no reply either: what came first if it was only cut
+                        # short, else ELI says plainly what happened. Never a blank reply, never the
+                        # model's working.
+                        log.info("[COGNITIVE] Stream: asked again, the reply was %s (%r)", _r_wrong,
+                                 str(response or "")[:80])
+                        response = _cut_short or _reply_check.held_back(
+                            _reply_check.REASONING if _reply_check.REASONING in (_wrong, _r_wrong)
+                            else _r_wrong)
                     for token in self._yield_text_chunks(response or "", chunk_size=12):
                         yield token
                     return
