@@ -150,8 +150,9 @@ jobs:
           stamped = z.read("llama_cpp/__init__.py").decode()
           if f"-llama_cpp_python-{version}-" not in whl or f'__version__ = "{version}"' not in stamped:
               sys.exit(f"::error::{whl} is not llama-cpp-python {version}: installed apps would never take it")
-          hits = [n for n in z.namelist() if "vulkan" in n.lower()]
-          print("vulkan artifacts in wheel:", hits or "NONE")
+          # the backend library, not any name with "vulkan" in it: every build carries include/ggml-vulkan.h
+          hits = [n for n in z.namelist() if "vulkan" in n.lower() and n.lower().endswith((".so", ".dll"))]
+          print("vulkan backend in wheel:", hits or "NONE")
           sys.exit(0 if hits else 1)
           EOF
 

@@ -173,6 +173,10 @@ def test_v3_builds_its_own_packs_and_takes_them_from_its_own_release():
     # both backends, to this repository's own release (no other repository named)
     assert sorted(s["with"]["files"] for s in published) == ["wheelhouse/cuda-*.whl", "wheelhouse/vulkan-*.whl"]
     assert all(s["with"]["tag_name"] == "gpu-packs" and "repository" not in s["with"] for s in published)
+    # each build is checked for its backend's library: every wheel carries include/ggml-vulkan.h,
+    # so a check for any name with "vulkan" in it passed a processor-only build as a Vulkan pack
+    sanity = [str(s["run"]) for s in steps if str(s.get("name", "")).startswith("Sanity")]
+    assert len(sanity) == 2 and all('endswith((".so", ".dll"))' in run for run in sanity)
     # every pack from the one source and the one pin
     runs = "\n".join(str(s.get("run") or "") for s in steps)
     assert runs.count('llama_src="$(python packaging/llama_source.py)"') == 2
