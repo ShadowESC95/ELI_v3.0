@@ -219,6 +219,42 @@ def test_a_reply_whose_writer_fell_over_mid_stream_is_heard_as_written_and_the_n
     assert tts_router.one_voice().pending() == 0
 
 
+def test_the_voice_test_runs_off_the_windows_thread(monkeypatch):
+    """It spoke on the window's thread, which now waits its turn behind a reply being spoken: the
+    window froze. The window goes on while it waits, and the result is shown when it has played."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QLabel
+    from eli.gui.main_window._mixins.conversation import ConversationMixin
+    from eli.perception import tts_router
+    app = QApplication.instance() or QApplication([])
+    spoken, release = threading.Event(), threading.Event()
+
+    def _speak_text(text, **_k):
+        spoken.set()
+        release.wait(10)                          # a reply ahead of it is still being heard
+        return {"ok": True, "played_through": "a stand-in player"}
+    monkeypatch.setattr(tts_router, "speak_text", _speak_text)
+    window = ConversationMixin()
+    window._tts_diag_label = QLabel("TTS")
+    t0 = time.monotonic()
+    window._test_tts_voice()
+    assert time.monotonic() - t0 < 1.0 and spoken.wait(5), "the window waited for the voice"
+    ticks = []
+    timer = QTimer()
+    timer.timeout.connect(lambda: ticks.append(1))
+    timer.start(10)
+    deadline = time.monotonic() + 0.3
+    while time.monotonic() < deadline:
+        app.processEvents()
+    assert ticks, "the window's event loop did not run while the voice test waited"
+    release.set()
+    deadline = time.monotonic() + 5
+    while "a stand-in player" not in window._tts_diag_label.text() and time.monotonic() < deadline:
+        app.processEvents()
+    timer.stop()
+    assert "played through a stand-in player" in window._tts_diag_label.text()
+
+
 def test_stopping_a_reply_drops_the_one_waiting_behind_it():
     first_out, second_out = FakeOutput(), FakeOutput()
     first = SpeechStream(render=fake_render, output=first_out, hold_lock=False)
