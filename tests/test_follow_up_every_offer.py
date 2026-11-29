@@ -453,8 +453,9 @@ def test_which_one_is_answered_by_number_or_by_name(agenda, proposals, answer):
     assert got["action"] == "REMOVE_EVENT"
     gone = ex.execute("REMOVE_EVENT", got["args"])
     assert gone["ok"] and gone["response"].startswith("Removed from your calendar: Dentist check-up")
-    left = ex.execute("LIST_EVENTS", {"text": "what's on my calendar this month"})["response"]
-    assert "Dentist appointment" in left and "check-up" not in left
+    # what is left, whatever the date: "this month" missed the appointment three days on, near a
+    # month's end
+    assert [e["title"] for e in ag.find("dentist", user_id="owner")] == ["Dentist appointment"]
 
 
 def test_the_answer_to_which_folder_runs_the_request_with_that_folder(proposals, tmp_path, monkeypatch):

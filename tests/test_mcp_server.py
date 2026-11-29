@@ -155,8 +155,12 @@ def test_a_real_process_keeps_stdout_pure_protocol():
     may reach the protocol stream."""
     msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
+    # The licence off in the child as tests/conftest.py turns it off here, in code: no copy of ELI
+    # reads a switch from the environment, and the child's trial would read this account's records.
+    server = ("from eli.licensing import activation; activation._OVERRIDES['ELI_LICENSE_BYPASS'] = '1'; "
+              "import runpy, sys; sys.argv = ['eli', '--mcp-server']; runpy.run_module('eli', run_name='__main__')")
     out = subprocess.run(
-        [sys.executable, "-m", "eli", "--mcp-server"],
+        [sys.executable, "-c", server],
         input="\n".join(json.dumps(m) for m in msgs) + "\n",
         capture_output=True, text=True, timeout=120,
     )

@@ -11,6 +11,15 @@ if [ -z "${PYTHON:-}" ]; then
     _boot_py="$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)"
     if [ -n "$_boot_py" ] && [ -f "$SCRIPT_DIR/scripts/eli_env.py" ]; then
         PYTHON="$("$_boot_py" "$SCRIPT_DIR/scripts/eli_env.py" pick || true)"
+        # A Mac whose only Python is newer than ELI runs on (Homebrew's python3 moves on): the newest
+        # ELI runs on, from Homebrew beside it, as PortAudio comes from there below.
+        if [ -z "$PYTHON" ] && [ "$(uname -s)" = "Darwin" ] && command -v brew &>/dev/null; then
+            _want="$("$_boot_py" "$SCRIPT_DIR/scripts/eli_env.py" newest)"
+            echo "[..] Installing Python $_want (brew install python@$_want): ELI does not run on $("$_boot_py" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+            if brew install "python@$_want" >/dev/null 2>&1; then
+                PYTHON="$("$_boot_py" "$SCRIPT_DIR/scripts/eli_env.py" pick || true)"
+            fi
+        fi
     fi
     PYTHON="${PYTHON:-python3}"
 fi

@@ -131,11 +131,16 @@ for argv in (["--bundle", "legal"], ["--bundles"], ["--mcp-server"], ["--mcp-con
     assert modes.returncode == 0, modes.stderr
     assert modes.stdout.split() == ["cli"] * 7 + ["gui", "server", "selftest"]
 
-    config = subprocess.run([sys.executable, entry, "--mcp-config"], env=env, capture_output=True, text=True,
+    # The entry run with the licence off, as tests/conftest.py turns it off here, in code: no copy of
+    # ELI reads a switch from the environment, and the child's trial would read this account's records.
+    unlicensed = ("import runpy, sys; sys.path[0] = 'packaging/pyinstaller'; sys.path.insert(1, '.'); "
+                  "from eli.licensing import activation; activation._OVERRIDES['ELI_LICENSE_BYPASS'] = '1'; "
+                  "sys.argv = [%r, *sys.argv[1:]]; runpy.run_path(%r, run_name='__main__')" % (entry, entry))
+    config = subprocess.run([sys.executable, "-c", unlicensed, "--mcp-config"], env=env, capture_output=True, text=True,
                             timeout=120)
     assert config.returncode == 0, config.stderr[-800:]
     assert "eli" in json.loads(config.stdout)["mcpServers"]
-    bundle = subprocess.run([sys.executable, entry, "--bundle", "no-such-bundle"], env=env, capture_output=True,
+    bundle = subprocess.run([sys.executable, "-c", unlicensed, "--bundle", "no-such-bundle"], env=env, capture_output=True,
                             text=True, timeout=120)
     assert bundle.returncode == 2 and "No bundle 'no-such-bundle'" in bundle.stderr, bundle.stderr[-800:]
     assert "already running" not in bundle.stdout + bundle.stderr

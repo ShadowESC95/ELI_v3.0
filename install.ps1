@@ -75,11 +75,18 @@ $Floor = $null
 try {
     $pyVer = & $Python -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')"
     $Floor = @(& $Python $EnvHelper versions)[0]
+    # The newest ELI runs on (eli_env.py newest): pip will not install ELI on a newer Python.
+    $Top = ("$(& $Python $EnvHelper newest)").Trim()
     if (-not $Floor -or [Version]$pyVer -lt [Version]$Floor) {
         throw "Python $Floor or newer required, found $pyVer"
     }
+    $Here = [Version]$pyVer
+    if ($Top -and [Version]"$($Here.Major).$($Here.Minor)" -gt [Version]$Top) {
+        throw "Python $Floor to $Top required, found $pyVer"
+    }
 } catch {
-    Write-Host "[ERROR] Python $(if ($Floor) { "$Floor or newer" } else { '3' }) not found." -ForegroundColor Red
+    Write-Host "[ERROR] Python $(if ($Floor -and $Top) { "$Floor to $Top" } elseif ($Floor) { "$Floor or newer" } else { '3' }) not found." -ForegroundColor Red
+    if ($Top) { Write-Host "        winget install Python.Python.$Top, then run this again" -ForegroundColor Yellow }
     Write-Host "        Download from https://python.org/downloads/" -ForegroundColor Yellow
     exit 1
 }
