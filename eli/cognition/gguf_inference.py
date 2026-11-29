@@ -351,8 +351,12 @@ def _is_thinking_model(model_path: Optional[Path] = None) -> bool:
 
 
 # Thread-local "force no-think" scope for calls that already have all the facts and only phrase them
-# (EXPLAIN_* synthesis); otherwise a <think> block burns the whole budget and returns empty. Use
-# `with force_no_think():`. Thread-local so a concurrent agent's call is unaffected.
+# (EXPLAIN_* synthesis), and for every call ELI makes for itself to a shape: the coding agent's plan,
+# code, critique and tests, generated scripts and fixed files, its own summaries. Otherwise a <think>
+# block burns the whole budget and returns empty, or the reasoning arrives where the shape should be
+# (a plan of "Here's a thinking process: ..."). JSON and grammar calls are structured and never reason;
+# the user's own reply keeps the mode's choice. Use `with force_no_think():`. Thread-local so a
+# concurrent agent's call is unaffected.
 _NO_THINK_TLS = threading.local()
 
 
@@ -2164,7 +2168,8 @@ def _generate_legacy(
     if llm is None:
         raise RuntimeError("GGUF model not available")
 
-    full_prompt = _prompt_for_call(system, prompt, structured=False, max_tokens=max_tokens)
+    # A reply held to a grammar has the grammar's shape from its first token: no room to reason in.
+    full_prompt = _prompt_for_call(system, prompt, structured=grammar is not None, max_tokens=max_tokens)
 
     available_tokens = _ctx_max_tokens(llm, full_prompt)
     if available_tokens <= 0:

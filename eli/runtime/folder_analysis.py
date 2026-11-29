@@ -169,7 +169,9 @@ def _model():
         return None, 0
 
     def call(text: str, reply_tokens: int) -> str:
-        return finished(gi.chat_completion(text, system=_SYSTEM, max_tokens=reply_tokens, temperature=0.3) or "")
+        # a summary ELI makes for its own report: asked for without reasoning first (force_no_think)
+        with gi.force_no_think():
+            return finished(gi.chat_completion(text, system=_SYSTEM, max_tokens=reply_tokens, temperature=0.3) or "")
 
     room = int(max(0, int(gi.context_window() or 0) - SUMMARY_TOKENS) * float(chars_per_token())) - len(_SYSTEM)
     return call, room

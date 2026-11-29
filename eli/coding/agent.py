@@ -32,23 +32,35 @@ GenerateFn = Callable[..., str]
 
 def _broker_generate(prompt: str, *, system: str = "", max_tokens: int = 2000,
                      temperature: float = 0.2) -> str:
-    """Default generator backed by ELI's local inference broker (model-agnostic)."""
+    """Default generator backed by ELI's local inference broker (model-agnostic).
+
+    Every call the coding loop makes is one ELI makes for itself, held to a shape (a plan as JSON, code
+    and nothing else, a critique, a test file), so each asks the model to answer without reasoning
+    first (gguf_inference.force_no_think: through the template's own switch where it has one). With
+    reasoning on, a GENERATE_SCRIPT on a thinking model took 13 minutes: the plan came back as "Here's a
+    thinking process: ..." and failed to parse, and three code passes of ~180 s each were thinking."""
     try:
         from eli.cognition.inference_broker import get_broker
         broker = get_broker()
     except Exception as exc:
         log.debug(f"[CODE_AGENT] broker unavailable: {exc}")
         return ""
-    for kwargs in ({"system": system, "max_tokens": max_tokens, "temperature": temperature},
-                   {"max_tokens": max_tokens, "temperature": temperature},
-                   {}):
-        try:
-            return broker.infer(prompt, **kwargs) or ""
-        except TypeError:
-            continue
-        except Exception as exc:
-            log.debug(f"[CODE_AGENT] broker.infer failed: {exc}")
-            return ""
+    try:
+        from eli.cognition.gguf_inference import force_no_think as _answer_only
+    except Exception:
+        log.debug("[CODE_AGENT] no thinking switch to set", exc_info=True)
+        from contextlib import nullcontext as _answer_only
+    with _answer_only():
+        for kwargs in ({"system": system, "max_tokens": max_tokens, "temperature": temperature},
+                       {"max_tokens": max_tokens, "temperature": temperature},
+                       {}):
+            try:
+                return broker.infer(prompt, **kwargs) or ""
+            except TypeError:
+                continue
+            except Exception as exc:
+                log.debug(f"[CODE_AGENT] broker.infer failed: {exc}")
+                return ""
     return ""
 
 

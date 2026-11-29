@@ -57,7 +57,7 @@ so we build only that.
 | Capability **registry** (register/get/list) | `capability_registry` | `eli/tools/registry/capability_registry.py` |
 | Capability **doc/digest generator** from the manifest | `generate_capabilities_doc()` | `eli/tools/registry/capabilities_doc.py` |
 | Offline enforcement / crisis guard | `netguard`, `crisis_guard` | `eli/core/` |
-| Reasoning-native planning (model thinks, then emits) | working post-`e7ab0b9` | `eli/cognition/gguf_inference.py` |
+| Planning asked for as the plan alone (no reasoning first: a thinking model's plan came back as its reasoning and failed to parse) | `force_no_think()` around every coding-agent call | `eli/coding/agent.py`, `eli/cognition/gguf_inference.py` |
 
 **Conclusion:** ELI is not missing "a code agent," "a sandbox," or "a safety gate." It has
 all three, plus verification, search, bug-memory, a risk engine, a command allowlist, and a

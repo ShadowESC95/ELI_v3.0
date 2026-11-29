@@ -502,17 +502,19 @@ def _h_generate_script(a, args):
                         + f"\n\nPREVIOUS ATTEMPT WAS REJECTED: {_reject_reason}. "
                         "Fix this specifically. Produce a substantially more complete implementation."
                     )
-                raw_out = _gguf.chat_completion(
-                    _attempt_prompt,
-                    system=(
-                        f"You are an expert {_detected_lang} engineer who writes "
-                        "frontier-quality, decomposed, runnable code. Output only raw "
-                        f"{_detected_lang} code with NO markdown fences and NO explanation."
-                    ),
-                    max_tokens=_attempt_tokens,
-                    temperature=0.2,
-                    top_p=0.9,
-                )
+                # code and nothing else: asked for without reasoning first (agent._broker_generate)
+                with _gguf.force_no_think():
+                    raw_out = _gguf.chat_completion(
+                        _attempt_prompt,
+                        system=(
+                            f"You are an expert {_detected_lang} engineer who writes "
+                            "frontier-quality, decomposed, runnable code. Output only raw "
+                            f"{_detected_lang} code with NO markdown fences and NO explanation."
+                        ),
+                        max_tokens=_attempt_tokens,
+                        temperature=0.2,
+                        top_p=0.9,
+                    )
                 if not raw_out or len(raw_out.strip()) < 20:
                     _reject_reason = "model returned empty output"
                     continue
@@ -882,17 +884,19 @@ def _h_fix_file(a, args):
         try:
             from eli.cognition import gguf_inference as _gguf_ff
             if _gguf_ff.load_model() is not None:
-                raw = _gguf_ff.chat_completion(
-                    _ff_prompt,
-                    system=(
-                        f"You are an expert {lang} engineer fixing real code. "
-                        "Output ONLY the corrected file content — no fences, no prose. "
-                        "Use only library APIs that actually exist."
-                    ),
-                    max_tokens=_room["reply_tokens"],
-                    temperature=0.15,
-                    top_p=0.85,
-                )
+                # the corrected file and nothing else: asked for without reasoning first
+                with _gguf_ff.force_no_think():
+                    raw = _gguf_ff.chat_completion(
+                        _ff_prompt,
+                        system=(
+                            f"You are an expert {lang} engineer fixing real code. "
+                            "Output ONLY the corrected file content — no fences, no prose. "
+                            "Use only library APIs that actually exist."
+                        ),
+                        max_tokens=_room["reply_tokens"],
+                        temperature=0.15,
+                        top_p=0.85,
+                    )
                 if raw:
                     cand = _re_ff.sub(r"^```[a-z]*\n?", "", raw.strip(), flags=_re_ff.MULTILINE)
                     cand = _re_ff.sub(r"\n?```$", "", cand.strip(), flags=_re_ff.MULTILINE).strip()

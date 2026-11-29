@@ -1,7 +1,8 @@
 """Coding-subsystem advancements A/B/C.
 
-A — reasoning-native planning: plan_task budget is above the no-think threshold so a
-    reasoning model thinks through the plan.
+A — the plan and the code are asked for as they are, without reasoning first: on a thinking
+    model the plan came back as "Here's a thinking process: ..." and failed to parse, and each
+    code pass spent ~180 s thinking (a 13-minute GENERATE_SCRIPT).
 B — static-analysis gate: verify_candidate rejects correctness errors (undefined name /
     redefinition) that pass syntax AND run clean but break callers (the bad-patch class).
 C — repo-context retrieval: the agent gathers relevant existing project code so it writes
@@ -11,10 +12,23 @@ import inspect
 
 
 # ── A ───────────────────────────────────────────────────────────────────────
-def test_planning_budget_above_no_think_threshold():
-    from eli.coding.planner import plan_task
-    default = inspect.signature(plan_task).parameters["max_tokens"].default
-    assert default > 1024, "planning must clear the no-think suppression threshold"
+def test_the_plan_and_the_code_are_asked_for_without_reasoning_first(monkeypatch):
+    import eli.cognition.gguf_inference as ggi
+    from eli.coding import agent
+    from eli.coding.planner import implement, plan_task
+    seen = []
+
+    class Broker:
+        def infer(self, prompt, **kwargs):
+            seen.append(ggi._force_no_think_active())
+            return '{"approach": "count the rows", "steps": ["open the file", "count each table"]}'
+
+    monkeypatch.setattr("eli.cognition.inference_broker.get_broker", lambda: Broker())
+    plan = plan_task("print every table's row count", agent._broker_generate)
+    implement("print every table's row count", plan, agent._broker_generate)
+    assert seen == [True, True]
+    assert plan.steps == ["open the file", "count each table"]
+    assert not ggi._force_no_think_active(), "the scope ends with the call"
 
 
 # ── B ───────────────────────────────────────────────────────────────────────
