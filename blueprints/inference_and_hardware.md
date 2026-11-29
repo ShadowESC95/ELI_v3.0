@@ -136,8 +136,29 @@ RAM) is simulated by llama.cpp's own load on every GPU it sees, and the one chos
 what was asked that fits the memory free now. Two things are kept across runs, both measured:
 
 - **Headroom** (`runtime/gpu_headroom.json`): what llama.cpp took on each card after a load, over
-  its first calls, remembered per card and model so the next plan leaves it free. Until a card has
-  been measured, llama.cpp's own compute-buffer figure is kept free.
+  its first calls, kept per card, model and configuration (layers on the card, batch, context), the
+  latest load's reading replacing the one before. A plan leaves free the larger of llama.cpp's own
+  compute-buffer figure and a reading from a load at least as large (as many layers on the card or
+  more, a batch and a context as large): a reading with one layer on a card never stands for thirty,
+  and another model's reading never stands for this one.
+- **Re-sharing before giving up**: when the simulation puts more on a card than the prediction did,
+  what that card took beyond it is counted against it and the layers are shared out again (once per
+  card at most) before a layer, the batch or the context is given up.
+- **Mixture-of-experts**: every layer on the GPUs with the experts of as few leading layers in RAM as
+  the cards need (`moe_expert_offload` auto); every layer's only when the user chose "all". Under Max
+  GPU with a context nobody typed, experts on the GPUs come before context, down to the context
+  ELI's own prompt needs (`startup_hardware_optimizer.prompt_floor_tokens`); a typed context is kept
+  and the plan's notes say how many layers' experts it keeps in RAM.
+- **One planner**: the start-up window shows this plan (as the cards will be once the model loaded
+  now is closed, `Request.as_if_unloaded`), and only a GPU-layer count the user typed caps it. A
+  switch stops every call on the old model, closes it, forgets its saved states and sees its memory
+  come back before the new model is planned (`gguf_inference._let_go_of_model`).
+- **Who loads**: the start-up window's choice, a Load or a settings change (`load_model(force_reload=
+  True)` or with a request), or the user's own message when no choice is pending. A background caller
+  gets no model. A load that failed is remembered for the file (path, size, change time) and tried
+  again only when the user picks it again. What this llama.cpp cannot run (an unknown architecture,
+  a tensor set or settings in a newer form) is found without loading weights
+  (`model_load_diagnostics.cannot_run`) before the loaded model is let go of.
 - **The headset's room** (`runtime/gpu_xr.json`): what a headset's programs (ELI VR, Monado,
   WiVRn, SteamVR and the like, `XR_PROGRAMS`) hold on each card while a body is in ELI's rooms,
   the most seen per card. A plan made while a body is here or on its way (`eli/bundles.body_expected`)
