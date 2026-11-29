@@ -75,7 +75,7 @@ def test_the_lock_constraints_leave_out_only_what_the_build_tools_do_not_allow(t
 def test_the_runtime_goes_in_before_the_extra_that_asks_for_it(path):
     """Held to a version PyPI does not have, the llm extra only finds it already installed."""
     lines = (ROOT / path).read_text().splitlines()
-    source = [i for i, line in enumerate(lines) if "packaging/llama_source.py" in line]
+    source = [i for i, line in enumerate(lines) if 'llama_src="$(python packaging/llama_source.py)"' in line]
     extras = [i for i, line in enumerate(lines) if "REQUIRED_EXTRAS | tr" in line]
     assert len(source) == len(extras) and all(0 < e - s <= 2 for s, e in zip(source, extras))
 
@@ -93,7 +93,8 @@ def test_the_pin_is_not_a_version_upstream_publishes_and_every_parser_reads_it()
     sys.path.insert(0, str(ROOT / "packaging" / "pyinstaller"))
     import eli_gpu_pack as gp
     pin = _source_module().pinned_version()
-    assert pin == _pinned() and pin != "0.3.36"
+    # upstream numbers its releases with three parts; ELI's build of one carries a fourth
+    assert pin == _pinned() and len(pin.split(".")) == 4
     assert ".".join(str(n) for n in gp._ver_tuple(pin)) == pin
     assert re.fullmatch(r"\d+(?:\.\d+)+", pin)  # the wheel patterns in eli_gpu_pack stop at anything else
 
@@ -141,12 +142,197 @@ def test_the_source_unpacks_with_or_without_extraction_filters(tmp_path, monkeyp
     assert not (tmp_path / "escaped").exists()
 
 
-def test_offline_fallback_assets_include_the_pinned_version():
+GPU_PACKS = ROOT / ".github" / "workflows" / "gpu-packs.yml"
+
+
+def test_offline_fallback_assets_are_the_packs_the_workflow_publishes_for_the_pin(monkeypatch):
+    """The names were a hand-kept list of every version ever built; they are now this runtime's,
+    as gpu-packs.yml names them, and none when the runtime's version is not known."""
     sys.path.insert(0, str(ROOT / "packaging" / "pyinstaller"))
     import eli_gpu_pack as gp
-    for kind in ("cuda", "vulkan"):
-        for plat in ("linux_x86_64", "win_amd64"):
-            assert f"{kind}-llama_cpp_python-{_pinned()}-py3-none-{plat}.whl" in gp._GPU_PACK_FALLBACK_ASSETS
+    plan = GPU_PACKS.read_text(encoding="utf-8")
+    platforms = set(re.findall(r"=(\w+_(?:x86_64|amd64))\b", plan))
+    assert platforms == set(gp._PACK_PLATFORMS)
+    assert sorted(gp._fallback_assets(_pinned())) == sorted(
+        f"{kind}-llama_cpp_python-{_pinned()}-py3-none-{plat}.whl" for kind in ("cuda", "vulkan") for plat in platforms)
+    monkeypatch.setattr(gp, "_wanted_pack_version", lambda: None)
+    assert gp._fallback_assets() == []
+
+
+def test_v3_builds_its_own_packs_and_takes_them_from_its_own_release():
+    """v3 took ELI v2's packs; v2 keeps a llama.cpp of its own, so v3's newer pin found none there."""
+    sys.path.insert(0, str(ROOT / "packaging" / "pyinstaller"))
+    import eli_gpu_pack as gp
+    assert gp.PACK_REPOSITORY == "ShadowESC95/ELI_v3.0"
+    assert gp.VULKAN_RELEASE_API.endswith(f"/repos/{gp.PACK_REPOSITORY}/releases/tags/gpu-packs")
+    assert gp.GPU_PACKS_DOWNLOAD.endswith(f"/{gp.PACK_REPOSITORY}/releases/download/gpu-packs")
+    assert "ELI_v2.0" not in (ROOT / "packaging" / "pyinstaller" / "eli_gpu_pack.py").read_text(encoding="utf-8")
+    wf = yaml.safe_load(GPU_PACKS.read_text(encoding="utf-8"))
+    steps = [s for job in wf["jobs"].values() for s in job.get("steps", [])]
+    published = [s for s in steps if "action-gh-release" in str(s.get("uses"))]
+    # both backends, to this repository's own release (no other repository named)
+    assert sorted(s["with"]["files"] for s in published) == ["wheelhouse/cuda-*.whl", "wheelhouse/vulkan-*.whl"]
+    assert all(s["with"]["tag_name"] == "gpu-packs" and "repository" not in s["with"] for s in published)
+    # every pack from the one source and the one pin
+    runs = "\n".join(str(s.get("run") or "") for s in steps)
+    assert runs.count('llama_src="$(python packaging/llama_source.py)"') == 2
+    assert "packaging/llama_source.py --pin" in runs and "LLAMA_VERSION" in runs
+
+
+def test_a_release_is_stopped_without_the_packs_of_its_pin_and_bundles_only_those():
+    wf = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
+    guard = "\n".join(str(s.get("run") or "") for s in wf["jobs"]["guard"]["steps"])
+    assert "llama_source.py --pin" in guard and "releases/tags/gpu-packs" in guard
+    assert "refs/tags/*" in guard and "exit 1" in guard
+    bundle = next(s["run"] for job in wf["jobs"].values() for s in job.get("steps", [])
+                  if "gh release download gpu-packs" in str(s.get("run")))
+    patterns = re.findall(r'--pattern "([^"]+)"', bundle)
+    assert patterns and all("-llama_cpp_python-$v-py3-none-" in p for p in patterns)
+    assert "llama_source.py --pin" in bundle
+
+
+# ── the bindings against the headers of the llama.cpp they are built with ──────
+
+def _installed_runtime():
+    """(the folder llama_cpp is installed in, its include folder) for the real llama-cpp-python, found
+    without importing it; skipped when there is none or it carries no headers."""
+    import importlib.machinery
+    spec = importlib.machinery.PathFinder.find_spec("llama_cpp")
+    if spec is None or not spec.origin:
+        pytest.skip("no llama-cpp-python installed")
+    root = Path(spec.origin).resolve().parent.parent
+    include = root / "include"
+    if not (include / "llama.h").is_file():
+        pytest.skip("this llama-cpp-python carries no headers")
+    return root, include
+
+
+def test_the_installed_bindings_agree_with_the_headers_they_were_built_with():
+    """Upstream's bindings are not always right for the llama.cpp they ship: 0.3.38's said
+    LLAMA_STATE_SEQ_VERSION 3 where its llama.h says 4, and 0.3.36's mtmd bindings were behind its
+    structures. Every structure, bound function and constant is held to the installed headers."""
+    root, include = _installed_runtime()
+    source = _source_module()
+    installed = re.search(r'__version__ = "([^"]+)"', (root / "llama_cpp" / "__init__.py").read_text())
+    if not installed or installed.group(1) != _pinned():
+        pytest.skip(f"the installed llama-cpp-python is not the pin {_pinned()} (python packaging/llama_source.py)")
+    assert source.check_bindings(root, [include]) == []
+
+
+def _ctype_class(t):
+    import ctypes
+    if t is None:
+        return None
+    if t in (ctypes.c_void_p, ctypes.c_char_p) or issubclass(t, (ctypes._Pointer, ctypes._CFuncPtr)):
+        return "ptr"
+    if issubclass(t, ctypes.Structure):
+        return f"struct:{t.__name__}"
+    return ("f" if t in (ctypes.c_float, ctypes.c_double) else "i") + str(ctypes.sizeof(t))
+
+
+def test_elis_own_declarations_agree_with_the_installed_headers():
+    """What ELI declares for itself, beside the bindings: the MoE expert override table, the libggml
+    device functions the load planner calls, and the device types it reads."""
+    _root, include = _installed_runtime()
+    from eli.core import load_plan, moe_offload
+    headers = _source_module().header_declarations([include])
+    c = headers["structs"]["llama_model_tensor_buft_override"]
+    assert c == [(name, _ctype_class(t)) for name, t in moe_offload.BufferOverride._fields_]
+    for fn, (_lib, restype, argtypes) in load_plan.GGML_FUNCTIONS.items():
+        assert headers["functions"][fn] == (_ctype_class(restype), [_ctype_class(a) for a in argtypes]), fn
+    assert (load_plan._TYPE_GPU, load_plan._TYPE_IGPU) == (
+        headers["constants"]["GGML_BACKEND_DEVICE_TYPE_GPU"], headers["constants"]["GGML_BACKEND_DEVICE_TYPE_IGPU"])
+
+
+_HEADER = """
+#define LLAMA_STATE_SEQ_VERSION 4
+#ifdef __cplusplus
+extern "C" {
+#endif
+    enum llama_kind { LLAMA_KIND_A = -1, LLAMA_KIND_B, LLAMA_KIND_C = 1 << 3 };
+    typedef int32_t llama_token;
+    typedef bool (*llama_progress)(float progress, void * user_data);
+    struct llama_params {
+        int32_t n_ctx;          // a comment; with a semicolon
+        size_t  cache;          /* and { a brace */
+        llama_progress progress;
+        char    key[16];
+        union {
+            int64_t val_i64;
+            double  val_f64;
+        };
+    };
+    LLAMA_API struct llama_params llama_params_default(void);
+    DEPRECATED(LLAMA_API int32_t llama_count(const struct llama_params * p, llama_token t),
+            "use llama_params_default() instead");
+#ifdef __cplusplus
+}
+#endif
+"""
+
+_BINDINGS = """
+import ctypes
+LLAMA_STATE_SEQ_VERSION = 4
+LLAMA_KIND_A = -1
+LLAMA_KIND_B = 0
+LLAMA_KIND_C = 8
+llama_token = ctypes.c_int32
+llama_progress = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_float, ctypes.c_void_p)
+class llama_params_value(ctypes.Union):
+    _fields_ = [("val_i64", ctypes.c_int64), ("val_f64", ctypes.c_double)]
+class llama_params(ctypes.Structure):
+    _fields_ = [
+        ("n_ctx", ctypes.c_int32),
+        ("cache", ctypes.c_size_t),
+        ("progress", llama_progress),
+        ("key", ctypes.c_char * 16),
+        ("value", llama_params_value),
+    ]
+@ctypes_function("llama_params_default", [], llama_params)
+def llama_params_default(): ...
+@ctypes_function("llama_count", [ctypes.POINTER(llama_params), llama_token], ctypes.c_int32)
+def llama_count(p, t): ...
+"""
+
+
+def _bound(tmp_path, bindings: str):
+    (tmp_path / "include").mkdir(exist_ok=True)
+    (tmp_path / "include" / "llama.h").write_text(_HEADER, encoding="utf-8")
+    (tmp_path / "llama_cpp").mkdir(exist_ok=True)
+    (tmp_path / "llama_cpp" / "llama_cpp.py").write_text(bindings, encoding="utf-8")
+    (tmp_path / "llama_cpp" / "mtmd_cpp.py").write_text("", encoding="utf-8")
+    return _source_module().check_bindings(tmp_path, [tmp_path / "include"])
+
+
+def test_bindings_that_agree_with_their_header_pass(tmp_path):
+    assert _bound(tmp_path, _BINDINGS) == []
+
+
+@pytest.mark.parametrize("old, new, said", [
+    ('        ("n_ctx", ctypes.c_int32),\n        ("cache", ctypes.c_size_t),\n',
+     '        ("cache", ctypes.c_size_t),\n        ("n_ctx", ctypes.c_int32),\n', "struct llama_params"),
+    ('("cache", ctypes.c_size_t)', '("cache", ctypes.c_int32)', "struct llama_params"),
+    ('("key", ctypes.c_char * 16)', '("key", ctypes.c_char * 8)', "struct llama_params"),
+    ('        ("value", llama_params_value),\n', "", "struct llama_params"),
+    ("LLAMA_STATE_SEQ_VERSION = 4", "LLAMA_STATE_SEQ_VERSION = 3", "LLAMA_STATE_SEQ_VERSION"),
+    ("LLAMA_KIND_C = 8", "LLAMA_KIND_C = 4", "LLAMA_KIND_C"),
+    ("[ctypes.POINTER(llama_params), llama_token]", "[ctypes.POINTER(llama_params)]", "llama_count"),
+    ('[], llama_params)', '[], ctypes.c_int)', "llama_params_default"),
+    ('"llama_count", ', '"llama_counted", ', "llama_counted"),
+])
+def test_a_binding_that_disagrees_with_its_header_is_named(tmp_path, old, new, said):
+    assert _BINDINGS.count(old) == 1
+    problems = _bound(tmp_path, _BINDINGS.replace(old, new))
+    assert len(problems) == 1 and said in problems[0], problems
+
+
+def test_the_build_stops_on_a_disagreement(tmp_path, monkeypatch):
+    source = _source_module()
+    monkeypatch.setattr(source, "_fetch", lambda _src, into: into.mkdir(parents=True))
+    monkeypatch.setattr(source, "apply_binding_changes", lambda root: None)
+    monkeypatch.setattr(source, "check_bindings", lambda root, dirs: ["struct llama_params: differs"])
+    with pytest.raises(SystemExit, match="llama_params"):
+        source.prepare(tmp_path / "src")
 
 
 # ── the runtime guard ────────────────────────────────────────────────────────
@@ -214,6 +400,27 @@ def test_only_the_runtime_version_is_downloaded(gp, monkeypatch):
     with patch.object(gp.urllib.request, "urlopen", lambda *a, **k: _Resp()), \
             patch.object(gp.json, "load", lambda r: assets):
         assert gp._pick_vulkan_wheel(prefer_cuda=True) == ("0.3.36", "u36")  # not the newest, 0.3.37
+
+
+def test_run_from_source_a_pack_is_held_to_the_runtime_installed_for_eli(tmp_path, monkeypatch):
+    """Outside a frozen build the runtime's version was unknown, so every pack matched: one left from
+    an earlier llama.cpp was put in front of the newer runtime packaging/llama_source.py installed,
+    and the models only that runtime reads failed as before."""
+    sys.path.insert(0, str(ROOT / "packaging" / "pyinstaller"))
+    import eli_gpu_pack as gp
+    monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+    monkeypatch.setattr(gp, "_eli_root", lambda: tmp_path / "root")
+    site = tmp_path / "site-packages"
+    (site / "llama_cpp").mkdir(parents=True)
+    (site / "llama_cpp" / "__init__.py").write_text('__version__ = "0.3.38.1"\n')
+    dest = _pack(tmp_path, "0.3.36.1")
+    # an activated pack is first on sys.path; the runtime is what is found past it
+    monkeypatch.setattr(sys, "path", [str(dest.resolve()), str(site)] + list(sys.path))
+    monkeypatch.setattr(gp, "preload_native_libs", lambda *_: pytest.fail("loaded an older pack's libraries"))
+    assert gp.bundled_runtime_version() == "0.3.38.1"
+    assert gp.outdated_pack(dest) == "0.3.36.1" and not gp.gpu_pack_looks_installed(dest)
+    assert gp.activate_gpu_pack_runtime(dest, verify=True) is False
+    assert gp._fallback_assets()[0] == "vulkan-llama_cpp_python-0.3.38.1-py3-none-linux_x86_64.whl"
 
 
 def test_a_lost_marker_is_restored_by_reverifying_not_by_downloading(gp, tmp_path, monkeypatch):
@@ -311,3 +518,112 @@ def test_a_failed_update_recorded_as_cpu_is_tried_again(gp, tmp_path):
         pytest.skip("macOS builds carry Metal, no pack")
     calls, _choice = _offer(tmp_path, "cuda", "cpu-install-failed")
     assert calls[1] == ["--force"] and "asked" not in calls
+
+
+# ── the pinned runtime run through ELI's own calls ───────────────────────────
+
+# a head of 32 values: the quantised caches store blocks of 32 (q8_0), which must divide it
+_TINY = {"n_embd": 64, "n_ff": 128, "n_head": 2, "n_block": 2, "n_ctx": 128}
+
+
+def _tiny_llama_gguf(path: Path) -> Path:
+    """A two-block llama model of a few hundred KB, made here: llama.cpp loads it like any model."""
+    import array
+    import math
+    import struct
+    n_embd, n_ff, n_head, n_block, n_ctx = (_TINY[k] for k in ("n_embd", "n_ff", "n_head", "n_block", "n_ctx"))
+    tokens = ["<unk>", "<s>", "</s>"] + [f"<0x{b:02X}>" for b in range(256)] + ["▁a", "▁b", "a", "b", "▁"]
+    kinds = [2, 3, 3] + [6] * 256 + [1] * 5         # unknown, control, byte, normal
+
+    def text(s: str) -> bytes:
+        raw = s.encode("utf-8")
+        return struct.pack("<Q", len(raw)) + raw
+
+    u32 = lambda v: (4, struct.pack("<I", v))           # noqa: E731
+    meta = {
+        "general.architecture": (8, text("llama")),
+        "llama.context_length": u32(n_ctx), "llama.embedding_length": u32(n_embd),
+        "llama.block_count": u32(n_block), "llama.feed_forward_length": u32(n_ff),
+        "llama.attention.head_count": u32(n_head), "llama.attention.head_count_kv": u32(n_head),
+        "llama.rope.dimension_count": u32(n_embd // n_head),
+        "llama.attention.layer_norm_rms_epsilon": (6, struct.pack("<f", 1e-5)),
+        "tokenizer.ggml.model": (8, text("llama")),
+        "tokenizer.ggml.tokens": (9, struct.pack("<IQ", 8, len(tokens)) + b"".join(text(t) for t in tokens)),
+        "tokenizer.ggml.scores": (9, struct.pack("<IQ", 6, len(tokens)) + array.array("f", [0.0] * len(tokens)).tobytes()),
+        "tokenizer.ggml.token_type": (9, struct.pack("<IQ", 5, len(kinds)) + array.array("i", kinds).tobytes()),
+        "tokenizer.ggml.unknown_token_id": u32(0), "tokenizer.ggml.bos_token_id": u32(1),
+        "tokenizer.ggml.eos_token_id": u32(2),
+    }
+    shapes = [("token_embd.weight", (n_embd, len(tokens))), ("output_norm.weight", (n_embd,)),
+              ("output.weight", (n_embd, len(tokens)))]
+    for i in range(n_block):
+        shapes += [(f"blk.{i}.attn_norm.weight", (n_embd,)), (f"blk.{i}.ffn_norm.weight", (n_embd,))]
+        shapes += [(f"blk.{i}.attn_{p}.weight", (n_embd, n_embd)) for p in ("q", "k", "v", "output")]
+        shapes += [(f"blk.{i}.ffn_gate.weight", (n_embd, n_ff)), (f"blk.{i}.ffn_up.weight", (n_embd, n_ff)),
+                   (f"blk.{i}.ffn_down.weight", (n_ff, n_embd))]
+    align = 32
+    pad = lambda n: -n % align                           # noqa: E731
+    infos, blobs, offset = [], [], 0
+    for k, (name, dims) in enumerate(shapes):
+        count = math.prod(dims)
+        values = [1.0] * count if name.endswith("norm.weight") else [0.02 * math.sin(i * 0.37 + k) for i in range(count)]
+        blob = array.array("f", values).tobytes()
+        infos.append(text(name) + struct.pack("<I", len(dims)) + struct.pack(f"<{len(dims)}Q", *dims)
+                     + struct.pack("<IQ", 0, offset))                       # type 0: F32
+        blobs.append(blob + b"\0" * pad(len(blob)))
+        offset += len(blobs[-1])
+    head = b"GGUF" + struct.pack("<IQQ", 3, len(shapes), len(meta))
+    head += b"".join(text(key) + struct.pack("<I", kind) + value for key, (kind, value) in meta.items())
+    head += b"".join(infos)
+    path.write_bytes(head + b"\0" * pad(len(head)) + b"".join(blobs))
+    return path
+
+
+@pytest.fixture()
+def real_runtime(tmp_path):
+    """The installed llama.cpp itself (a test elsewhere may stand a Mock in for it) and a tiny model."""
+    from unittest.mock import Mock
+    try:
+        import llama_cpp
+        from llama_cpp import llama_cpp as lc
+    except Exception as exc:                  # no runtime installed, or one that cannot load here
+        pytest.skip(f"no llama.cpp runtime: {exc}")
+    if isinstance(llama_cpp, Mock) or isinstance(lc, Mock):
+        pytest.skip("llama_cpp is a stand-in in this process")
+    return lc, _tiny_llama_gguf(tmp_path / "tiny.gguf")
+
+
+def test_the_runtime_plans_loads_and_keeps_state_through_elis_own_calls(real_runtime):
+    """A field ELI writes at the wrong offset (no_alloc, load_mode, tensor_buft_overrides,
+    flash_attn_type, the cache types) or a state of another layout fails here, on the processor."""
+    lc, model = real_runtime
+    from llama_cpp import Llama
+    from eli.cognition import gguf_inference as gi
+    from eli.core import gguf_sizes, load_plan
+    weights = gguf_sizes.weights(str(model))
+    units = _TINY["n_block"] + 1                               # the blocks, then the output head
+    for experts_in_ram in (None, _TINY["n_block"]):           # the second passes the MoE override table
+        fp = load_plan.simulate(str(model), n_ctx=_TINY["n_ctx"], n_batch=32, n_gpu_layers=0, split_mode=0,
+                                main_gpu=0, tensor_split=None, type_k=lc.GGML_TYPE_Q8_0, type_v=lc.GGML_TYPE_Q8_0,
+                                flash_attn=True, experts_in_ram=experts_in_ram, weights=weights, gpu_names=[])
+        assert fp.ok, fp.error
+        assert fp.layer_dev == {u: "CPU" for u in range(units)}
+        assert sorted(fp.layer_kv_mb) == list(range(_TINY["n_block"])) and fp.host_kv_mb > 0
+        assert fp.host_compute_mb > 0 and fp.flash_attn is True
+    # the trailing fields, past every one that moved between llama.cpp versions, read as their defaults
+    cp, mp = lc.llama_context_default_params(), lc.llama_model_default_params()
+    assert not cp.samplers and cp.n_samplers == 0 and not cp.ctx_other and cp.n_seq_max == 1
+    assert not mp.devices and not mp.tensor_buft_overrides and not mp.kv_overrides and mp.no_alloc is False
+    llm = Llama(model_path=str(model), n_ctx=_TINY["n_ctx"], n_batch=32, n_gpu_layers=0, verbose=False)
+    try:
+        gi._install_llama_abort_callback(llm)
+        tokens = llm.tokenize(b"a b a b", add_bos=True)
+        llm.eval(tokens)
+        saved = gi._save_seq_state(llm)
+        assert saved and saved[1] > 0
+        llm.reset()
+        llm._ctx.kv_cache_clear()
+        assert gi._load_seq_state(llm, saved, tokens) and llm.n_tokens == len(tokens)
+        llm.eval(llm.tokenize(b" a", add_bos=False))          # decodes on from the restored state
+    finally:
+        llm.close()

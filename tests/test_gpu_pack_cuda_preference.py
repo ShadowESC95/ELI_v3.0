@@ -79,6 +79,7 @@ def test_vulkan_only_picker_ignores_cuda_assets(monkeypatch):
         lambda *a, **k: nullcontext(io.BytesIO(json.dumps({"assets": assets}).encode())),
     )
     monkeypatch.setattr(eli_gpu_pack, "_platform_tag", lambda: "linux_x86_64")
+    monkeypatch.setattr(eli_gpu_pack, "bundled_runtime_version", lambda: "0.3.35")  # the assets' runtime
 
     class _VI:
         major = 3
@@ -142,10 +143,12 @@ def test_vulkan_picker_falls_back_when_api_fails(monkeypatch):
         minor = 12
 
     monkeypatch.setattr(eli_gpu_pack.sys, "version_info", _VI())
-
-    picked = eli_gpu_pack._pick_vulkan_wheel(prefer_cuda=False)
     pinned = re.findall(r"^llama-cpp-python==(\S+)\s*$", (Path(__file__).resolve().parents[1] / "packaging"
                                                          / "llama_cpp_constraints.txt").read_text(), re.M)[0]
+    # a release bundles the pinned runtime, and the fallback names are that version's packs
+    monkeypatch.setattr(eli_gpu_pack, "bundled_runtime_version", lambda: pinned)
+
+    picked = eli_gpu_pack._pick_vulkan_wheel(prefer_cuda=False)
     assert picked is not None
     assert picked[0] == pinned, "the fallback list must offer the pack built for the bundled runtime"
     assert picked[1].endswith(f"vulkan-llama_cpp_python-{pinned}-py3-none-linux_x86_64.whl")

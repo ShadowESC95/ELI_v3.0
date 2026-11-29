@@ -89,6 +89,8 @@ def gp(tmp_path, monkeypatch):
     sys.path.insert(0, str(PACK_DIR))
     import eli_gpu_pack
     monkeypatch.setenv("ELI_PROJECT_ROOT", str(tmp_path))
+    # the runtime the fake pack below was made for (else the installed llama_cpp's version decides)
+    monkeypatch.setattr(eli_gpu_pack, "bundled_runtime_version", lambda: "0.3.35")
     return eli_gpu_pack
 
 

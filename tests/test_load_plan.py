@@ -294,6 +294,25 @@ def test_a_real_two_card_log_is_read_per_card():
     assert fp.host_compute_mb == pytest.approx(345.09) and fp.flash_attn is True
 
 
+def test_every_line_the_pinned_llama_cpp_writes_for_the_planner_is_read():
+    """packaging/llama_source.py names the log lines the planner reads as the pinned llama.cpp's
+    source writes them, and stops a build whose llama.cpp writes one otherwise (v1.1.0 added a field
+    to the recurrent state's size line). Filled in as llama.cpp fills them, each is read here."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "llama_source", Path(__file__).resolve().parents[1] / "packaging" / "llama_source.py")
+    source = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(source)
+    lines = [fmt.replace("\\n", "\n") % args for _file, fmt, args in source.LOG_FORMATS if args is not None]
+    fp = load_plan.parse_footprint(lines, None, ["CUDA0"])
+    assert fp.layer_dev == {3: "CUDA0"}
+    # each cache's size shared over its layers: the attention cache's 64 MiB over 8, the state's 16 over 8
+    assert fp.layer_kv_mb == {3: pytest.approx(8.0), 4: pytest.approx(2.0)}
+    assert fp.compute == {"CUDA0": pytest.approx(120.0)}
+    assert fp.per_device["CUDA0"] == pytest.approx(8.0 + 2.0 + 120.0) and fp.flash_attn is True
+
+
 # ── headroom: measured on the machine, remembered ───────────────────────────
 
 def _cards():

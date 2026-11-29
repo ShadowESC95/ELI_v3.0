@@ -7,6 +7,7 @@ import eli_gpu_pack  # noqa: E402
 
 
 def test_pick_bundled_wheel_prefers_cuda(tmp_path, monkeypatch):
+    monkeypatch.setattr(eli_gpu_pack, "bundled_runtime_version", lambda: "0.3.35")
     d = tmp_path / "gpu-packs"
     d.mkdir()
     vulkan = d / "vulkan-llama_cpp_python-0.3.35-py3-none-linux_x86_64.whl"
@@ -21,6 +22,7 @@ def test_pick_bundled_wheel_prefers_cuda(tmp_path, monkeypatch):
 
 
 def test_pick_bundled_wheel_vulkan_when_no_cuda(tmp_path, monkeypatch):
+    monkeypatch.setattr(eli_gpu_pack, "bundled_runtime_version", lambda: "0.3.35")
     d = tmp_path / "gpu-packs"
     d.mkdir()
     vulkan = d / "vulkan-llama_cpp_python-0.3.35-py3-none-linux_x86_64.whl"
@@ -29,6 +31,21 @@ def test_pick_bundled_wheel_vulkan_when_no_cuda(tmp_path, monkeypatch):
     pick = eli_gpu_pack._pick_bundled_wheel(prefer_cuda=True)
     assert pick is not None
     assert pick[0] == "vulkan"
+
+
+def test_a_bundled_pack_of_another_version_than_the_runtime_is_never_picked(tmp_path, monkeypatch):
+    """The bundle took the newest pack it held; one of another version than its runtime was installed
+    and then never used (it did not match), and the matching one beside it was passed over."""
+    d = tmp_path / "gpu-packs"
+    d.mkdir()
+    for version in ("0.3.36.1", "0.3.38.1", "0.3.39.1"):
+        (d / f"cuda-llama_cpp_python-{version}-py3-none-linux_x86_64.whl").write_bytes(b"x")
+    monkeypatch.setattr(eli_gpu_pack, "_bundled_gpu_dir", lambda: d)
+    monkeypatch.setattr(eli_gpu_pack, "_platform_tag", lambda: "linux_x86_64")
+    monkeypatch.setattr(eli_gpu_pack, "bundled_runtime_version", lambda: "0.3.38.1")
+    assert eli_gpu_pack._pick_bundled_wheel(prefer_cuda=True)[1] == "0.3.38.1"
+    monkeypatch.setattr(eli_gpu_pack, "bundled_runtime_version", lambda: "0.3.40.1")
+    assert eli_gpu_pack._pick_bundled_wheel(prefer_cuda=True) is None
 
 
 # ── a bundled pack never downloads on its own, and a failed one is not retried every start ──
@@ -102,6 +119,7 @@ def test_the_start_up_install_never_downloads_and_does_not_retry_a_bundle_that_f
     monkeypatch.setattr(eli_gpu_pack, "_eli_root", lambda: root)
     monkeypatch.setattr(eli_gpu_pack, "_bundled_gpu_dir", lambda: packs)
     monkeypatch.setattr(eli_gpu_pack, "_platform_tag", lambda: "win_amd64" if _WIN else "linux_x86_64")
+    monkeypatch.setattr(eli_gpu_pack, "bundled_runtime_version", lambda: "0.3.36")  # the bundle's runtime
     monkeypatch.setattr("eli.core.hardware_profile.detect_hardware",
                         lambda: types.SimpleNamespace(has_gpu=True, gpu_name="NVIDIA GeForce RTX"))
 

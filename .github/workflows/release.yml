@@ -105,6 +105,25 @@ jobs:
               exit 1
             fi
           fi
+      - name: The GPU packs of this build's llama.cpp are published
+        # Installed apps take their GPU pack from this repository's gpu-packs release, and only at the
+        # version they bundle (eli_gpu_pack.py): released without them, every GPU user stays on the
+        # processor. gpu-packs.yml builds them; a tag is stopped here, a dry run only warned.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v=$(python3 packaging/llama_source.py --pin)
+          have=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/gpu-packs" --jq '.assets[].name' 2>/dev/null || true)
+          missing=""
+          for f in {vulkan,cuda}-llama_cpp_python-$v-py3-none-{linux_x86_64,win_amd64}.whl; do
+            grep -qx "$f" <<< "$have" || missing="$missing $f"
+          done
+          if [ -n "$missing" ]; then
+            msg="the gpu-packs release has no$missing. Run the gpu-packs workflow (gh workflow run gpu-packs.yml --ref main) and let it finish before tagging."
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then echo "::error::$msg"; exit 1; fi
+            echo "::warning::$msg"
+          fi
 
   build-windows:
     env:
@@ -521,12 +540,15 @@ jobs:
 
       - name: Bundle GPU acceleration packs (offline-first CUDA/Vulkan)
         run: |
+          # This build's version only: the release keeps the packs of every version installed apps
+          # still download, and a pack of another version is never used by this build.
+          v=$(python packaging/llama_source.py --pin)
           mkdir -p gpu-packs
           _gpu_ok=0
           for _attempt in 1 2 3 4 5; do
             if gh release download gpu-packs --repo "$GITHUB_REPOSITORY" --clobber \
-                --pattern "vulkan-*linux_x86_64*.whl" \
-                --pattern "cuda-*linux_x86_64*.whl" \
+                --pattern "vulkan-llama_cpp_python-$v-py3-none-linux_x86_64.whl" \
+                --pattern "cuda-llama_cpp_python-$v-py3-none-linux_x86_64.whl" \
                 --dir gpu-packs; then
               _gpu_ok=1
               break
@@ -749,8 +771,9 @@ jobs:
           Full release: frozen bundles (AppImage / dmg / exe) plus pip-installable wheel,
           source tarball, Debian package, Windows lean portable (source + wheel),
           Windows on ARM (WoA) lean portable (experimental), and offline Windows wheelhouse
-          archives (x64 + arm64). GPU acceleration packs refresh on the \`gpu-packs\`
-          pre-release when this tag is pushed.
+          archives (x64 + arm64). GPU acceleration packs (CUDA and Vulkan, Linux and Windows) of
+          this build's llama.cpp are on the \`gpu-packs\` pre-release; ELI installs the one for
+          the machine's GPU.
 
           Linux: the AppImage needs glibc ${LINUX_GLIBC_FLOOR} or newer (check with
           \`ldd --version\`; docs/CROSS_PLATFORM.md lists which distributions that is).

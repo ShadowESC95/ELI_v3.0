@@ -2,16 +2,17 @@
 
 The shipped bundle contains the CPU llama.cpp build (safe on every machine —
 CUDA builds crash at boot without NVIDIA drivers). This module downloads the
-matching CUDA build of llama-cpp-python from the official wheel index
-(https://abetlen.github.io/llama-cpp-python/whl/<cuda>/) into
+GPU build of llama-cpp-python at exactly the bundled runtime's version into
     <ELI root>/runtime/gpu/llama_cpp
 and the runtime hook puts that directory FIRST on sys.path, so the CUDA copy
 shadows the bundled CPU copy on the next launch. Like models and voices, the
 heavy GPU binaries are per-machine downloads, never part of the installer.
 
 Backends:
-  NVIDIA      official CUDA wheels (abetlen index), picked by driver version
-  AMD/Intel   CI-built Vulkan wheels from the ELI_v2.0 `gpu-packs` release
+  NVIDIA      the official CUDA wheel index (abetlen) when it has the runtime's
+              version, which it never has for ELI's own build; else the CI-built
+              CUDA wheels from ELI v3's own `gpu-packs` release
+  AMD/Intel   CI-built Vulkan wheels from the same release
               (auto on AMD; use --vulkan to force, e.g. Intel Arc)
   Apple       nothing to do — the macOS bundle already uses Metal
 
@@ -33,28 +34,15 @@ from pathlib import Path
 WHEEL_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/{cuda}/llama-cpp-python/"
 # Newest first — pick the newest index the driver supports.
 CUDA_INDEXES = ("cu124", "cu123", "cu122", "cu121")
-# CI-built Vulkan wheels (AMD / Intel Arc) — built by .github/workflows/
-# gpu-packs.yml in the public ELI_v2.0 repo; both v2 and v3 download from it.
-VULKAN_RELEASE_API = "https://api.github.com/repos/ShadowESC95/ELI_v2.0/releases/tags/gpu-packs"
-# Direct asset URLs — used when the GitHub Releases API is rate-limited or
-# unreachable. Keep versions in sync with .github/workflows/gpu-packs.yml.
-GPU_PACKS_DOWNLOAD = (
-    "https://github.com/ShadowESC95/ELI_v2.0/releases/download/gpu-packs"
-)
-# Newest-first. ``py3-none`` wheels work on every CPython 3.x; cp311 tags are
-# legacy fallbacks from older CI builds.
-_GPU_PACK_FALLBACK_ASSETS: tuple[str, ...] = (
-    "vulkan-llama_cpp_python-0.3.36.1-py3-none-linux_x86_64.whl",
-    "vulkan-llama_cpp_python-0.3.36.1-py3-none-win_amd64.whl",
-    "cuda-llama_cpp_python-0.3.36.1-py3-none-linux_x86_64.whl",
-    "cuda-llama_cpp_python-0.3.36.1-py3-none-win_amd64.whl",
-    "vulkan-llama_cpp_python-0.3.35-py3-none-linux_x86_64.whl",
-    "vulkan-llama_cpp_python-0.3.35-py3-none-win_amd64.whl",
-    "cuda-llama_cpp_python-0.3.35-py3-none-linux_x86_64.whl",
-    "cuda-llama_cpp_python-0.3.35-py3-none-win_amd64.whl",
-    "vulkan-llama_cpp_python-0.3.19-cp311-cp311-linux_x86_64.whl",
-    "vulkan-llama_cpp_python-0.3.19-cp311-cp311-win_amd64.whl",
-)
+# CI-built CUDA and Vulkan wheels, built by .github/workflows/gpu-packs.yml in this repository at
+# the version packaging/llama_cpp_constraints.txt holds, and published to its own `gpu-packs`
+# release. v3 used to take ELI v2's packs; v2 keeps a llama.cpp of its own, so they are not v3's.
+PACK_REPOSITORY = "ShadowESC95/ELI_v3.0"
+VULKAN_RELEASE_API = f"https://api.github.com/repos/{PACK_REPOSITORY}/releases/tags/gpu-packs"
+# Direct asset URLs, for when the GitHub Releases API is rate-limited or unreachable: the names the
+# workflow gives the packs of this build's runtime version (_fallback_assets).
+GPU_PACKS_DOWNLOAD = f"https://github.com/{PACK_REPOSITORY}/releases/download/gpu-packs"
+_PACK_PLATFORMS = ("linux_x86_64", "win_amd64")   # the runners gpu-packs.yml builds on
 
 
 def _log_path() -> "Path | None":
@@ -622,10 +610,13 @@ def _wheel_name_matches_platform(name: str) -> bool:
 
 
 def _pick_bundled_wheel(*, prefer_cuda: bool = True) -> tuple[str, str, Path] | None:
-    """Return (backend, version, local_wheel_path) for the best bundled wheel."""
+    """Return (backend, version, local_wheel_path) for the best bundled wheel: of this build's
+    runtime version when it is known (a bundle holding a pack of another version installed it, and
+    the pack was then never used, as it did not match)."""
     d = _bundled_gpu_dir()
     if not d:
         return None
+    want = _wanted_pack_version()
     best_cuda: tuple[tuple, str, str, Path] | None = None
     best_vulkan: tuple[tuple, str, str, Path] | None = None
     for whl in sorted(d.glob("*.whl")):
@@ -638,6 +629,8 @@ def _pick_bundled_wheel(*, prefer_cuda: bool = True) -> tuple[str, str, Path] | 
         if not m:
             continue
         backend, version = m.group(1), m.group(2)
+        if want and version != want:
+            continue
         rank = (_ver_tuple(version), 1 if backend == "cuda" else 0)
         entry = (rank, backend, version, whl)
         if backend == "cuda":
@@ -792,13 +785,26 @@ def _version_from_init(init_py: Path) -> str | None:
     return m.group(1) if m else None
 
 
+def _is_pack_path(entry) -> bool:
+    """A sys.path entry that is an installed GPU pack (<ELI root>/runtime/gpu)."""
+    return "runtime/gpu" in str(entry).replace("\\", "/")
+
+
 def bundled_runtime_version() -> str | None:
-    """The llama_cpp version this app was built with, read from disk (importing
-    it would load its native libraries). None outside a frozen build."""
+    """The llama_cpp version this ELI runs without a pack, read from disk (importing
+    it would load its native libraries): the frozen build's own or, run from source,
+    the one installed for this Python (the first on sys.path that is not a pack).
+    None when there is none. Run from source this used to be None, and then every
+    pack counted as matching: one left from an earlier llama.cpp was put in front
+    of the newer runtime packaging/llama_source.py had installed."""
     meipass = getattr(sys, "_MEIPASS", "")
-    if not meipass:
-        return None
-    return _version_from_init(Path(meipass) / "llama_cpp" / "__init__.py")
+    if meipass:
+        return _version_from_init(Path(meipass) / "llama_cpp" / "__init__.py")
+    for entry in sys.path:
+        init = Path(entry or ".") / "llama_cpp" / "__init__.py"
+        if not _is_pack_path(entry) and init.is_file():
+            return _version_from_init(init)
+    return None
 
 
 def pack_version(dest: Path) -> str | None:
@@ -1076,6 +1082,16 @@ def ensure_gpu_pack_for_hardware(*, bundle_only: bool = False) -> int:
     return rc
 
 
+def _fallback_assets(version: str | None = None) -> list[str]:
+    """The pack files gpu-packs.yml publishes for this runtime version (none when the version is not
+    known: a pack of another version would mix two builds in one process)."""
+    version = version or _wanted_pack_version()
+    if not version:
+        return []
+    return [f"{backend}-llama_cpp_python-{version}-py3-none-{plat}.whl"
+            for backend in ("vulkan", "cuda") for plat in _PACK_PLATFORMS]
+
+
 def _pick_vulkan_wheel(*, prefer_cuda: bool = False) -> tuple[str, str] | None:
     """Return (version, url) of a CI-built gpu-packs wheel for this python/platform.
 
@@ -1127,12 +1143,12 @@ def _pick_vulkan_wheel(*, prefer_cuda: bool = False) -> tuple[str, str] | None:
     if picked:
         return picked
 
-    # Rate-limit / offline API / empty asset list: fall back to known release
-    # filenames so Iris/AMD machines are not told "no Vulkan wheel" when the
-    # 103 MB vulkan-0.3.35 asset is sitting on the same tag.
+    # Rate-limit / offline API / empty asset list: fall back to the names the
+    # workflow publishes, so Iris/AMD machines are not told "no Vulkan wheel"
+    # when the pack is sitting on the same tag.
     fallback = [
         (name, f"{GPU_PACKS_DOWNLOAD}/{name}")
-        for name in _GPU_PACK_FALLBACK_ASSETS
+        for name in _fallback_assets()
     ]
     picked = _best_from_names(fallback)
     if picked:
@@ -1286,8 +1302,8 @@ def _install(argv: list[str] | None = None) -> int:
             return _fail(
                 "no Vulkan wheel available for this python/platform in the "
                 "gpu-packs release (and direct download fallbacks missed too) — "
-                "check network access to github.com, re-run the gpu-packs "
-                "workflow in ELI_v2.0, or stay on CPU. CPU inference keeps working."
+                "check network access to github.com, run the gpu-packs "
+                f"workflow in {PACK_REPOSITORY}, or stay on CPU. CPU inference keeps working."
             )
         version, url = found
         backend = pack_backend_from_url(url)
@@ -1679,7 +1695,7 @@ def activate_gpu_pack_runtime(dest: str | Path, *, verify: bool = True) -> bool:
              f"next start")
         return False
     for q in list(sys.path):
-        if "runtime/gpu" in str(q).replace("\\", "/") and q != pack_s:
+        if _is_pack_path(q) and q != pack_s:
             try:
                 sys.path.remove(q)
             except ValueError:
@@ -1714,7 +1730,7 @@ def deactivate_gpu_pack_runtime(dest: str | Path | None = None) -> None:
 
     pack_s = str(Path(dest).resolve()) if dest else ""
     for q in list(sys.path):
-        if "runtime/gpu" in str(q).replace("\\", "/") or (pack_s and q == pack_s):
+        if _is_pack_path(q) or (pack_s and q == pack_s):
             try:
                 sys.path.remove(q)
             except ValueError:
