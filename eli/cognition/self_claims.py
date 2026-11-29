@@ -14,6 +14,7 @@ active" for logging that was always on. Two things fix that at the source:
 """
 from __future__ import annotations
 
+import math
 import re
 import threading
 import time
@@ -1256,6 +1257,10 @@ _CTX_SAID = re.compile(
     r"only|just|about|around|roughly))*\s*" + _FIG + r"\s*(k)?\b"
     r"|" + _FIG + r"\s*(k)?[\s-]*(?:tokens?\s+(?:of\s+)?|token\s+)(?:context|ctx)\b", re.I)
 _BATCH_SAID = re.compile(r"\bbatch(?:\s+size)?\s*(?:of|=|is|was|at|to|:)?\s*" + _FIG + r"\b", re.I)
+# A sentence about the load, not about layers of memory, a batch of PDFs or the context of a conversation:
+# the counts of layers, experts, the context and the batch are checked only in one.
+_LOAD_TALK = re.compile(r"\b(?:gpus?|cpu|vram|cards?|offload\w*|transformer|weights|experts?|ctx|n_ctx|kv|llama\w*|"
+                        r"tokens?|batch\s+size|context\s+(?:window|length|size)|quant\w*|model)\b", re.I)
 _RATE_SAID = re.compile(_FIG + r"(?:\s*(?:-|–|to)\s*" + _FIG + r")?\+?\s*(?:tok(?:en)?s?|t)\s*(?:/|per|a|an)\s*(?:s|sec\w*)\b",
                         re.I)
 _TIME_SAID = re.compile(_FIG + r"(\+)?(?:\s*(ms|milliseconds?|secs?|seconds?|mins?|minutes?|hours?|hrs?)|\s+(s))\b", re.I)
@@ -1291,7 +1296,7 @@ _LIMIT = re.compile(
 _HARDWARE = re.compile(r"\b(?:gpus?|cards?|vram|cuda|graphics|hardware|machine|configuration|setup|rtx|gtx|radeon|"
                        r"cpu|processor|ram|motherboard|driver)\b", re.I)
 _LIMIT_BASIS = re.compile(r"\b(?:free|held|holding|in\s+use|used\s+by|other\s+(?:programs?|models?|work)|another\s+"
-                          r"(?:program|model)|fits?|fitted|room|space|train\w*)\b", re.I)
+                          r"(?:program|model)|fits?|fitted|room|space|train\w*|memory|vram|ram|experts?)\b", re.I)
 # Upkeep advised as a cure. Like any cause it needs a basis in the record: "Run VACUUM on the databases"
 # and "rebuild your search indexes" were advised for a slow prompt.
 _MAINTENANCE = re.compile(
@@ -1419,16 +1424,23 @@ def _count_of(raw: str) -> Optional[float]:
 
 
 def _holds(raw: str, values: Iterable[float], scale: float = 1.0, *, at_least: bool = False) -> bool:
-    """Whether a written figure is one of `values` (in the figure's unit, `scale` of the base unit) as
-    rounded where it is written: "3 billion" holds for 3.45 billion, "2 minutes" for 116 s, "20" does not
-    hold for 3.45."""
+    """Whether a written figure is one of `values` (in the figure's unit, `scale` of the base unit) at the
+    precision it is written to, rounded or cut there: "3 billion" holds for 3.45 billion, "2 minutes" for
+    116 s, "about 11,000 tokens" for 11,650; "20" does not hold for 3.45, nor "2 minutes" for 248 ms."""
     said = _count_of(raw)
     if said is None:
         return False
-    places = len(raw.split(".")[1]) if "." in raw else 0
+    digits = str(raw).replace(",", "")
+    # the place a figure is written to: its decimals, or the zeros a whole number ends in ("11,000")
+    places = len(digits.split(".")[1]) if "." in digits else -(len(digits) - len(digits.rstrip("0")) or 0)
+    if "." not in digits and said == 0:
+        places = 0
+    step = 10.0 ** -places
     for v in values:
         x = float(v) / scale
-        if (at_least and x >= said) or round(x, places) == said:
+        if at_least and x >= said:
+            return True
+        if round(x, places) == said or abs(math.floor(x / step) * step - said) < step / 2:
             return True
     return False
 
@@ -1474,28 +1486,29 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
                 return (f"gives the model {m.group(1)} {m.group(2)} parameters, and its file counts "
                         f"{count_words(int(facts.parameters[0]))} in all, {count_words(int(facts.parameters[-1]))} per token")
 
-    if facts.layers and (_RUNTIME_THING.search(s) or re.search(r"\b(?:cpu|on\s+the\s+gpu|model)\b", low)):
+    load_talk = bool(_LOAD_TALK.search(s))
+    if facts.layers and load_talk:
         for m in _LAYERS_SAID.finditer(s):
             for raw in (m.group(1), m.group(2)):
                 v = _count_of(raw) if raw else None
                 if v is not None and v not in facts.layers and not _in_words(raw, said_by_user):
                     return f"gives a count of {raw} layers, which is no count of this load's layers"
 
-    if facts.experts:
+    if facts.experts and load_talk:
         for m in _EXPERTS_SAID.finditer(s):
             for raw in (m.group(1), m.group(2)):
                 v = _count_of(raw) if raw else None
                 if v is not None and v not in (facts.experts | facts.layers) and not _in_words(raw, said_by_user):
                     return f"gives a count of {raw} experts, which is not what the model file says"
 
-    if facts.ctx:
+    if facts.ctx and load_talk:
         for m in _CTX_SAID.finditer(s):
             raw, k = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
             scales = (1000.0, 1024.0) if k else (1.0,)
             if not any(_holds(raw, facts.ctx, sc) for sc in scales) and not _in_words(raw, said_by_user):
                 return f"gives a context of {raw}{k or ''}, which is not this load's"
 
-    if facts.batch:
+    if facts.batch and load_talk:
         for m in _BATCH_SAID.finditer(s):
             if not _holds(m.group(1), facts.batch) and not _in_words(m.group(1), said_by_user):
                 return f"gives a batch of {m.group(1)}, which is not this load's"
@@ -1525,9 +1538,9 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
                 values = [v for p in measured for v in timing.get(p, [])]
                 if whole_turn:
                     values += timing.get("prompt", []) + timing.get("generation", [])
+                if whole_turn and _in_words(raw, said_by_user):
+                    continue                  # the time they saw the turn take, said back to them
                 if not values:
-                    if whole_turn and _in_words(raw, said_by_user):
-                        continue
                     return f"puts {raw} {m.group(3) or 's'} on the {measured[0]}, which the record did not time"
                 if not _holds(raw, values, scale, at_least=at_least):
                     return (f"puts {raw} {m.group(3) or 's'} on the {measured[0]}, and the record timed it at "

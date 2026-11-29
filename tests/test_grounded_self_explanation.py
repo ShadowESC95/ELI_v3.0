@@ -1469,6 +1469,10 @@ def test_an_invented_figure_or_cause_about_its_own_load_is_not_served(sentence, 
     "Your 2 minutes went into the prompt and the reply, not into anything else.",
     "Each card has 8 GB, and the experts of the first 40 layers run on the CPU.",
     "The cards could not fit more because other programs held their memory when the plan was made.",
+    "The cards can't hold the whole model, so the experts of the first 40 layers stay in system RAM.",
+    "My memory has 3 layers: episodic, semantic and procedural.",
+    "I read the batch of 3 PDFs you gave me and kept the context of 2 earlier turns.",
+    "That response took 2 minutes, as you say.",
 ])
 def test_what_the_record_shows_of_its_own_load_is_served(sentence, the_model):
     assert sc.runtime_claim_fault(sentence, the_model, asked="how could that response possibly take 2 minutes?") is None
