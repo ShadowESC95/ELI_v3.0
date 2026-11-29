@@ -299,10 +299,15 @@ def measured_headroom(dev: Device, model_path: str = "", n_batch: int = 0, *, n_
     many layers on the card or more, a batch and a context as large or larger. Its working buffers
     grow with each, so a smaller load's reading never stands for a larger one (one taken with a
     single layer on the card had stood for thirty, and the context then failed to fit). None when
-    no such load was measured; a reading of another model never stands for this one."""
+    no such load was measured; a reading of another model never stands for this one. With no model
+    named: the most measured on this card after any load (hardware_profile.vram_reserve_mb, the
+    machine as a whole)."""
+    models = _headroom_table().get(_card(dev)) or {}
     if not model_path:
-        return None
-    seen = ((_headroom_table().get(_card(dev)) or {}).get(Path(str(model_path)).name) or {})
+        every = [float(e.get("mb") or 0.0) for seen in models.values() if isinstance(seen, dict)
+                 for e in ([seen] if "mb" in seen else seen.values()) if isinstance(e, dict)]
+        return max(every) if every else None
+    seen = models.get(Path(str(model_path)).name) or {}
     got = [float(e.get("mb") or 0.0) for e in seen.values()
            if isinstance(e, dict) and "layers" in e
            and int(e.get("layers") or 0) >= int(layers) and int(e.get("batch") or 0) >= int(n_batch)
