@@ -89,7 +89,7 @@ jobs:
         # uncompilable modules. Fail the release up front instead.
         run: |
           python -m compileall -q eli api || {
-            echo "::error::source does not compile under the release Python ($PYTHON_VERSION) — fix the file above (requires-python is >=3.10, so no 3.12-only syntax)"
+            echo "::error::source does not compile under the release Python ($PYTHON_VERSION) — fix the file above (requires-python is >=3.11, so no 3.12-only syntax)"
             exit 1
           }
       - name: Read version from pyproject.toml and check the tag matches

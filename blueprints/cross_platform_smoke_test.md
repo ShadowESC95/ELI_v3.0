@@ -17,7 +17,7 @@ scratch:
 - **Fresh download is clean:** 19 MB / 834 files, zero personal data, zero secrets, zero user
   DBs; `models/` present (`.gitkeep`).
 - **Package builds:** `eli_mkxi-2.0.0-py3-none-any.whl` builds cleanly from the clone.
-- **`pyproject.toml` complete:** name/version/`requires-python >=3.10`, 18 core deps, 14 extra
+- **`pyproject.toml` complete:** name/version/`requires-python >=3.11,<3.13`, 18 core deps, 14 extra
   groups, `[full]` meta-extra (`eli-mkxi[gui,tts,asr,llm,image,docs,server,vision,web,…]`), 3
   console scripts (`eli`/`eli-v3`/`eli-cli` → `eli.__main__:console_main`), setuptools backend.
 - **Dependencies covered across 4 sources:** core deps + `.[full]` extras (PySide6, faster-
@@ -39,7 +39,7 @@ for it, not yet executed — that's exactly what this checklist closes.
 
 | # | Check | How | Pass |
 |---|-------|-----|:----:|
-| 1.1 | Python ≥ 3.10 | `python3 --version` (Win: `python --version`) | ☐ |
+| 1.1 | Python 3.11 or 3.12 (or the installer fetches one) | `python3 --version` (Win: `python --version`) | ☐ |
 | 1.2 | git clone succeeds | `git clone <repo> && cd ELI_v3.0` | ☐ |
 | 1.3 | Disk ≥ 10 GB free (model + deps) | installer prints it | ☐ |
 | 1.4 | (GPU box) driver present | `nvidia-smi` / macOS Metal is automatic | ☐ |

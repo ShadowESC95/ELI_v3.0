@@ -130,7 +130,7 @@ def test_shipped_ps1_uses_crlf_throughout():
         raw = p.read_bytes()
         # Counted outside the f-string on purpose: a backslash inside an
         # f-string expression is a SyntaxError before Python 3.12 (PEP 701),
-        # and this project still supports 3.10.
+        # and this project still supports 3.11.
         lf, crlf = raw.count(b"\n"), raw.count(b"\r\n")
         if lf != crlf:
             mixed[p.name] = f"{lf} LF vs {crlf} CRLF"

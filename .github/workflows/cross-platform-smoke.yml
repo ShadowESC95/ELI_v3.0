@@ -55,7 +55,7 @@ jobs:
         # 3.12 for now: misaki (the voice's phoneme reader, >=0.9.4,<0.10) is published for Python
         # below 3.13 only, so ELI cannot be installed on 3.13 and every 3.13 job failed at pip
         # (installer-smoke was pinned to 3.12 for the same reason). Add 3.13 when misaki supports it.
-        python: ["3.10", "3.12"]
+        python: ["3.11", "3.12"]
     runs-on: ${{ matrix.os }}
     # Windows runners default to PowerShell, which cannot parse the `python - <<'PY'`
     # heredoc the dashboard step is built on — it failed with a .ps1 ParserError on both

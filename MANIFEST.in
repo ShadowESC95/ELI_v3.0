@@ -4,6 +4,8 @@ include .env.example .env.full.example .env.mkxi
 include requirements*.txt
 include eli.sh eli.bat
 include install.sh install.bat install.ps1
+# what install.sh and install.ps1 run (scripts/eli_env.py chooses, checks and fetches the Python)
+recursive-include scripts *.py *.sh *.ps1
 
 recursive-include eli *.py *.json *.yaml *.yml *.txt *.toml *.md
 recursive-include eli/cognition persona*.txt

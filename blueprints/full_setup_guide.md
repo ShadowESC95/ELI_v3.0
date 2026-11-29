@@ -1,6 +1,6 @@
 # ELI v3.0 — The Complete Setup Guide (Plain English)
 
-> **Updated for 3.0.177 (November 2026).** Release **v3.0.177** on GitHub; cognition
+> **Updated for 3.0.178 (November 2026).** Release **v3.0.178** on GitHub; cognition
 > pipeline unified (gradient orchestrator, shared retrieval, S01–S12 tracing).
 > Primary install: **prebuilt installers on GitHub Releases** — `ELI-Setup-<v>.exe`
 > (Windows), the `.dmg` (macOS, Apple Silicon), the `.AppImage` (Linux). The Linux
@@ -26,7 +26,7 @@ completely offline.
 | Requirement | Details |
 |---|---|
 | A computer | Linux is the best-tested. Windows and macOS installers exist too. |
-| Python 3.10 or newer | Only for the from-source install; the release packages bring their own. Most systems already have it (`python3 --version`). Any version from 3.10 up works, the newest included; with several installed, the installer measures which one the most packages come ready-made for. |
+| Python 3.11 or 3.12 | Only for the from-source install; the release packages bring their own. With several installed, the installer measures which one the most packages come ready-made for. With none of them (Ubuntu 22.04 has only 3.10, Ubuntu 26.04 only 3.14), it fetches Python 3.12 for ELI: a python-build-standalone build pinned by release and checked by its SHA-256, kept per user beside the system's. |
 | Disk space | ~2 GB for ELI itself, plus 2–5 GB for a model (more if you pick a big one) |
 | A GPU (graphics card) | **Optional but recommended.** NVIDIA is best supported. Without one, ELI still works — just slower. |
 | Internet | Only for the install itself and the one-time model download. |
@@ -294,7 +294,7 @@ These are the promises the software makes, in plain terms:
 
 | Symptom | The fix |
 |---|---|
-| "No Python 3 found" or "No Python 3.10 or newer was found" | Install Python from python.org (Windows) or your package manager (`sudo apt install python3`), any version from 3.10 up. Run the installer again; it finds it by itself. |
+| "No Python 3 found", "No Python 3.12 was found" or "Python 3.12 could not be downloaded" | The installer fetches Python 3.12 when the system has none ELI runs on; that needs the internet once. Offline, install Python 3.11 or 3.12 (python.org on Windows and macOS, `brew install python@3.12`, or your package manager's `python3.12`) and run the installer again; it finds it by itself. |
 | ELI stopped starting after a system or Python upgrade | The workspace was built for the Python you had before. ELI says so when you start it and, if that Python is still installed somewhere, points the workspace back at it with nothing reinstalled. Otherwise run `bash install.sh` (`install.bat` on Windows) to rebuild it: your models, memory and settings are not touched. The release packages are not affected. |
 | ELI is painfully slow | Your AI engine is probably running on CPU. Re-run `bash install.sh --install-cuda` (NVIDIA). The installer tells you at the end whether GPU offload is on. |
 | `.venv not found — run install.sh first` | You skipped the install, or you're in the wrong folder. `cd` into the ELI folder and run `bash install.sh`. |

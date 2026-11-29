@@ -68,6 +68,12 @@ if ($BootPython -and (Test-Path $EnvHelper)) {
     try {
         $Picked = & $BootPython $EnvHelper pick
         if ($LASTEXITCODE -eq 0 -and $Picked) { $Python = ("$Picked").Trim() }
+        else {
+            # None ELI runs on is installed: one fetched for this user, checked by its SHA-256.
+            Write-Host "[..] No Python ELI runs on is installed: fetching one for ELI..." -ForegroundColor Yellow
+            $Fetched = & $BootPython $EnvHelper fetch
+            if ($LASTEXITCODE -eq 0 -and $Fetched) { $Python = ("$Fetched").Trim() }
+        }
     } catch { $Python = "python" }
 }
 # The floor is what pyproject.toml declares (eli_env.py versions, oldest first).
