@@ -8,12 +8,16 @@ of their speech (barge_in), and what they said decides what follows (heard):
 - "speak slower / faster / softer / louder", "calmer", "more excited", "more serious", "normally",
   "use the British voice", "switch to <voice>", "blend <voice> and <voice>": the voice changes now
   and the choice is kept (the saved tts_* settings, the tone, the voice);
-- "stop", "stop talking", "that's enough": ELI stops talking and listens;
+- "stop", "stop talking", "that's enough": ELI stops talking and listens (any reply still waiting
+  to be spoken is dropped too);
 - "stop the conversation": it ends;
 - anything else: the rest of ELI's reply is dropped and what was said is the next turn. The turn
   cut off is recorded as far as the user heard it (cut_off_record), so ELI knows where it stopped.
 These are read here, from the words alone, before anything reaches the engine: the router reads
 "speak slower" as something to say aloud, "switch to Emma" as a window to focus.
+
+A reply that begins while an earlier one is still being spoken waits for it (ELI has one voice:
+tts_router.OneVoice); only the rules above cut a reply short, and cutting one drops those waiting.
 
 It ends by itself when the user has been quiet for longer than they have taken to answer ELI
 before: half again the longest of their recent answers (VoiceGate's own slack), learnt from use and
@@ -252,7 +256,7 @@ class Conversation:
         self._clock = clock
         self._lock = threading.RLock()
         self.state = "off"
-        self.stream = None                       # the SpeechStream of the reply being spoken
+        self._streams: List[Any] = []            # the replies' SpeechStreams, the one being heard first
         self._quiet_since: Optional[float] = None
         self._barged = False
         self._gaps: List[float] = _load_gaps()
@@ -280,11 +284,28 @@ class Conversation:
             if not self.active:
                 self._set("listening")
 
+    @property
+    def stream(self):
+        """The reply being heard (or the next to be), None when none is."""
+        with self._lock:
+            return self._streams[0] if self._streams else None
+
+    def _cut(self) -> Optional[str]:
+        """ELI stops talking: the reply being heard is silenced and every one waiting is dropped
+        (conversation's and any other, tts_router.stop_speaking). What had been heard of the first."""
+        streams, self._streams = self._streams, []
+        heard = None
+        for i, stream in enumerate(streams):
+            cut = stream.stop()
+            if i == 0:
+                heard = cut
+        from eli.perception import tts_router
+        tts_router.stop_speaking()
+        return heard
+
     def stop(self) -> None:
         with self._lock:
-            stream, self.stream = self.stream, None
-            if stream is not None:
-                stream.stop()
+            self._cut()
             self._set("off")
 
     # ── the idle end, learnt from use ────────────────────────────────────────
@@ -301,7 +322,7 @@ class Conversation:
                     and self._clock() - self._quiet_since > self.idle_timeout())
 
     def _note_answer_gap(self) -> None:
-        if self.state == "listening" and self._quiet_since is not None and self.stream is None:
+        if self.state == "listening" and self._quiet_since is not None and not self._streams:
             from eli.perception.audio_stt import VoiceGate
             self._gaps = (self._gaps + [self._clock() - self._quiet_since])[-VoiceGate.CONTINUATIONS_KEPT:]
             _save_gaps(self._gaps)
@@ -319,21 +340,24 @@ class Conversation:
                 self._set("thinking")
 
     def begin_reply(self, make_stream: Callable[[], Any]):
-        """The reply starts being written: a new stream to speak it (any earlier one stopped)."""
+        """The reply starts being written: a new stream to speak it, heard after the ones before it.
+        Those get no more text (only one reply is written at a time), so each is finished: what was
+        written of it is heard, then this one. An earlier one was stopped here, its rest unheard."""
         with self._lock:
             if not self.active:
                 return None
-            old, self.stream = self.stream, make_stream()
-            if old is not None:
-                old.stop()
-            return self.stream
+            for old in self._streams:
+                old.finish()
+            stream = make_stream()
+            self._streams.append(stream)
+            return stream
 
     def spoke(self, stream) -> None:
         """A reply's stream has been heard to its end (or stopped)."""
         with self._lock:
-            if self.stream is stream:
-                self.stream = None
-                if self.active:
+            if stream in self._streams:
+                self._streams.remove(stream)
+                if self.active and not self._streams:
                     self._set("listening")
 
     def speaking(self) -> None:
@@ -344,7 +368,7 @@ class Conversation:
     def ended_turn(self) -> None:
         """The turn ended with nothing to say aloud: back to listening."""
         with self._lock:
-            if self.active and self.stream is None:
+            if self.active and not self._streams:
                 self._set("listening")
 
     # ── the user over ELI ───────────────────────────────────────────────────
@@ -377,11 +401,9 @@ class Conversation:
                     return Heard("turn", text)
                 self._note_answer_gap()
                 cut = None
-                stream = self.stream
-                if stream is not None and (barged or (spoken and self.state in ("speaking", "paused"))):
-                    cut = stream.stop()
-                    self.stream = None
-                if self.stream is None:
+                if self._streams and (barged or (spoken and self.state in ("speaking", "paused"))):
+                    cut = self._cut()
+                if not self._streams:
                     self._set("thinking")    # a typed message while ELI speaks waits its turn: it goes on speaking
                 return Heard("turn", text, cut_off=cut)
             kind = control.kind
@@ -398,9 +420,8 @@ class Conversation:
                 return Heard("control", text, control)
             if kind == "hush":
                 # ELI stops talking and listens; the conversation goes on
-                if self.stream is not None:
-                    control.value = self.stream.stop()
-                    self.stream = None
+                if self._streams:
+                    control.value = self._cut()
                 self._set("listening")
                 return Heard("control", text, control, cut_off=control.value)
             if kind == "resume":

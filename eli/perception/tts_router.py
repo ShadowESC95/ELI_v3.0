@@ -9,6 +9,9 @@ The active voice decides the path, and there is no silent fallback from one kind
 - a system voice (sys:) is spoken by pyttsx3, only when that voice is the one chosen;
 - every other voice is a Kokoro-82M voice (tts_kokoro), rendered on the CPU, one sentence ahead of
   the one playing.
+
+ELI has one voice (OneVoice): every reply, whatever path speaks it, is heard after the ones given
+before it, whole and in the order they were given.
 """
 from __future__ import annotations
 
@@ -18,8 +21,11 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
+from collections import deque
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Deque, Dict, List, Optional
 
 from eli.utils.platform_compat import play_wav_with_player as _platform_play_wav
 
@@ -247,10 +253,15 @@ def _play_wav_blocking(wav_path, *, post_play_tail: float | None = None) -> Play
                 pos = 0
                 out = data
 
+                turn = _VOICE.mine()
+
                 def _callback(outdata, frames, _time_info, status):
                     nonlocal pos
                     if status:
                         log.debug(f"[TTS] sounddevice status: {status}")
+                    if turn is not None and turn.cut.is_set():
+                        outdata.fill(0)                 # stopped: silent at once
+                        raise _sd.CallbackStop()
                     end = min(pos + frames, out.size)
                     chunk = out[pos:end]
                     if chunk.size == 0:
@@ -276,7 +287,12 @@ def _play_wav_blocking(wav_path, *, post_play_tail: float | None = None) -> Play
                     rate = _dev_sr
                 _stream = _sd.OutputStream(samplerate=rate, channels=1, callback=_callback, device=device)
                 with _stream:
-                    _sd.sleep(int((out.size / float(rate)) * 1000) + 80)
+                    # the audio's length and the device's own latency; a reply that is stopped ends now
+                    length_s = out.size / float(rate) + float(getattr(_stream, "latency", 0.0) or 0.0)
+                    if turn is not None:
+                        turn.cut.wait(length_s)
+                    else:
+                        _time.sleep(length_s)
                 if _es is not None:
                     _es.set_amplitude(0.0)
                 tail = post_play_tail
@@ -295,8 +311,11 @@ def _play_wav_blocking(wav_path, *, post_play_tail: float | None = None) -> Play
         feeder = _threading.Thread(target=_amplitude_from_samples, args=(data, int(sr), _es, stop),
                                    daemon=True, name="eli-tts-lipsync")
         feeder.start()
+    held = _VOICE.mine()
     try:
-        player = _platform_play_wav(path, post_play_tail=post_play_tail)
+        # a reply that is stopped ends the player too, mid-sentence
+        player = (_platform_play_wav(path, post_play_tail=post_play_tail, stop=held.cut) if held is not None
+                  else _platform_play_wav(path, post_play_tail=post_play_tail))
     finally:
         stop.set()
         if feeder is not None:
@@ -600,14 +619,45 @@ def get_active_voice() -> str:
     return _DEFAULT_VOICE
 
 
-def set_active_voice(voice_name: str) -> None:
-    """Persist the selected voice to settings."""
+def voice_availability(voice: str) -> Dict[str, Any]:
+    """Whether `voice` can speak on this machine now: {"ok", "voice", "why", "can_make", "needs"}. A
+    natural or cloned voice needs Qwen3-TTS (tts_qwen3.needs: the GPU memory beside the language model,
+    its runtime and weights to fetch); every other voice is spoken by Kokoro or the system."""
+    vid = str(voice or "")
+    if not vid.startswith(("natural:", "clone:")):
+        return {"ok": True, "voice": vid, "why": "", "can_make": False, "needs": {}}
+    try:
+        from eli.perception import tts_qwen3
+        need = tts_qwen3.needs("base" if vid.startswith("clone:") else "custom")
+    except Exception as exc:
+        log.debug("[TTS] what Qwen3-TTS needs is unknown", exc_info=True)
+        need = {"ok": False, "can_make": False, "why": f"Qwen3-TTS could not be checked ({exc})"}
+    return {"ok": bool(need.get("ok")), "voice": vid, "why": str(need.get("why") or ""),
+            "can_make": bool(need.get("can_make")), "needs": need}
+
+
+_UNAVAILABLE_SAID: Dict[str, str] = {}
+
+
+def set_active_voice(voice_name: str) -> Dict[str, Any]:
+    """Persist the selected voice to settings. A natural or cloned voice that cannot speak here is
+    kept as chosen and said so once, plainly, with what it needs (voice_availability); Kokoro's
+    default speaks meanwhile. That was found only in a warning, and every reply fell back silently.
+    Returns voice_availability(voice_name)."""
     os.environ["ELI_TTS_VOICE"] = voice_name
     try:
         from eli.core.runtime_settings import save_settings
         save_settings({"tts_voice": voice_name})
     except Exception:
         log.debug("suppressed exception", exc_info=True)
+    avail = voice_availability(voice_name)
+    if not avail["ok"] and _UNAVAILABLE_SAID.get(voice_name) != avail["why"]:
+        _UNAVAILABLE_SAID[voice_name] = avail["why"]
+        log.warning("[TTS] %s cannot speak on this machine yet: %s.%s Until it can, %s speaks.",
+                    voice_display_name(voice_name), avail["why"],
+                    " ELI can make it: Settings ▸ Voice ▸ Make the natural voices." if avail["can_make"] else "",
+                    voice_display_name(_DEFAULT_VOICE))
+    return avail
 
 
 # ── a voice for the reply's language (eli/perception/reply_language) ─────────
@@ -765,6 +815,8 @@ def available_backends() -> dict:
         "pyttsx3": True,
         # the neural engine: Qwen3-TTS (Apache-2.0, on a GPU with room) for natural and cloned voices
         "qwen3": _clone_backend_available("qwen3"),
+        # what the active voice needs when it cannot speak here (a natural or cloned one), else ""
+        "active_voice_needs": voice_availability(active)["why"],
         "last_playback": last_playback(),
     }
 
@@ -833,22 +885,19 @@ def _tts_chunks(text, max_chars=None):
 _NEURAL_FALLBACK: Dict[str, Any] = {"active": False, "requested": "", "reason": ""}
 
 
-def _neural_unavailable_reason() -> str:
-    """Why a neural voice cannot synthesise right now, in one line."""
+def _neural_unavailable_reason(requested: str = "") -> str:
+    """Why a neural voice cannot synthesise right now, in one line: what it needs here and has not
+    got (voice_availability), or the error Qwen3-TTS gave."""
     try:
-        from eli.perception import qwen3_runtime, tts_qwen3
-        if qwen3_runtime.state().get("state") == "making":
-            return "its runtime is being made (a download of a few GB, once); the default voice speaks meanwhile"
-        if tts_qwen3.installed() and not tts_qwen3.usable("custom") and not tts_qwen3.usable("base"):
-            return "no GPU on this machine has room for Qwen3-TTS beside the language model"
+        from eli.perception import tts_qwen3
         if tts_qwen3.last_error():
             return f"Qwen3-TTS failed: {tts_qwen3.last_error()}"
     except Exception:
         log.debug("[TTS] Qwen3-TTS state unknown", exc_info=True)
-    if _clone_backend_available("qwen3"):
-        return "the neural engine is present but produced no audio for this voice"
-    return ("the neural voice engine is not on this machine (ELI makes its runtime only where an NVIDIA "
-            "GPU has room for it beside the language model)")
+    avail = voice_availability(str(requested) if str(requested).startswith(("natural:", "clone:")) else "natural:")
+    if not avail["ok"]:
+        return avail["why"]
+    return "the neural engine is present but produced no audio for this voice"
 
 
 def _note_neural_fallback(requested) -> None:
@@ -859,7 +908,7 @@ def _note_neural_fallback(requested) -> None:
             log.debug("[TTS_NEURAL] neural voice is working again")
         _NEURAL_FALLBACK = {"active": False, "requested": "", "reason": ""}
         return
-    reason = _neural_unavailable_reason()
+    reason = _neural_unavailable_reason(requested)
     if (not _NEURAL_FALLBACK.get("active")) or _NEURAL_FALLBACK.get("requested") != requested:
         log.warning(
             "[TTS_NEURAL] '%s' could not synthesise — %s. Falling back to the Kokoro "
@@ -949,7 +998,140 @@ def _speaking_lock():
     return _Path(_os.environ.get("ELI_TTS_SPEAKING_LOCK") or temp_path("tts_speaking.lock"))
 
 
+# ── one voice: replies are heard one after another ──────────────────────────
+class _Turn:
+    """One reply's place in the voice's queue: its number (the order it was given in), `cut` once it
+    is stopped (before or while it is heard), and `stop`, what silences it (a SpeechStream's own
+    stop) when every reply is cut."""
+    __slots__ = ("n", "cut", "stop")
+
+    def __init__(self, n: int, stop: Optional[Callable[[], Any]] = None):
+        self.n, self.cut, self.stop = n, threading.Event(), stop
+
+
+class OneVoice:
+    """ELI has one voice. Every reply, whatever path speaks it (a reply read aloud, a voice
+    command's answer, a prompt, conversation mode's stream), is heard after the ones given before
+    it, whole, in the order they were given. Each reply started a player of its own, so when
+    several queued messages were answered in a row, a reply's speech began while the one before
+    was still speaking and two replies were read out at once, sentence by sentence in turn.
+
+    take() a turn when the reply is given (in the giver's thread, so the order is theirs), wait()
+    until it is its turn (False when it was stopped first), done() once it has been heard. drop()
+    stops one reply, cut() the one being heard and every one waiting (conversation mode's rules say
+    when). The thread speaking a turn holds it (holding, mine): what it speaks inside its own turn
+    (a stream's system-voice part) does not wait for itself."""
+
+    def __init__(self):
+        self._cv = threading.Condition()
+        self._turns: Deque[_Turn] = deque()
+        self._n = 0
+        self._local = threading.local()
+
+    def take(self, stop: Optional[Callable[[], Any]] = None) -> _Turn:
+        with self._cv:
+            self._n += 1
+            turn = _Turn(self._n, stop)
+            self._turns.append(turn)
+            return turn
+
+    def wait(self, turn: _Turn) -> bool:
+        """Until the replies given before this one have been heard: True when it is its turn, False
+        when it was stopped first."""
+        with self._cv:
+            if self._turns and self._turns[0] is not turn and turn in self._turns:
+                log.debug(f"[TTS] reply {turn.n} waits for reply {self._turns[0].n} to be heard")
+            while not turn.cut.is_set() and turn in self._turns and self._turns[0] is not turn:
+                self._cv.wait()
+            return not turn.cut.is_set() and bool(self._turns) and self._turns[0] is turn
+
+    def done(self, turn: Optional[_Turn]) -> None:
+        if turn is None:
+            return
+        with self._cv:
+            try:
+                self._turns.remove(turn)
+            except ValueError:
+                pass                              # already dropped or cut: nothing to give up
+            self._cv.notify_all()
+
+    def drop(self, turn: Optional[_Turn]) -> None:
+        """This reply is stopped: silent if it is being heard, never heard if it is waiting."""
+        if turn is None:
+            return
+        turn.cut.set()
+        self.done(turn)
+
+    def cut(self) -> int:
+        """Silence: the reply being heard stops and every reply waiting is dropped. How many were."""
+        with self._cv:
+            turns = list(self._turns)
+            self._turns.clear()
+            for turn in turns:
+                turn.cut.set()
+            self._cv.notify_all()
+        for turn in turns:
+            if turn.stop is not None:
+                try:
+                    turn.stop()
+                except Exception:
+                    log.warning("[TTS] a reply being stopped did not stop cleanly", exc_info=True)
+        if turns:
+            log.debug(f"[TTS] stopped: {len(turns)} repl{'y' if len(turns) == 1 else 'ies'} "
+                      f"({', '.join(str(t.n) for t in turns)})")
+        return len(turns)
+
+    def pending(self) -> int:
+        """Replies being heard or waiting to be."""
+        with self._cv:
+            return len(self._turns)
+
+    def mine(self) -> Optional[_Turn]:
+        """The turn this thread is speaking, None outside one."""
+        return getattr(self._local, "turn", None)
+
+    @contextmanager
+    def holding(self, turn: Optional[_Turn]):
+        before = self.mine()
+        self._local.turn = turn
+        try:
+            yield turn
+        finally:
+            self._local.turn = before
+
+
+_VOICE = OneVoice()
+
+
+def one_voice() -> OneVoice:
+    """The process's one voice (speech_stream takes its turns from it)."""
+    return _VOICE
+
+
+def stop_speaking() -> int:
+    """Silence ELI now: the reply being heard and every reply waiting to be. How many were."""
+    return _VOICE.cut()
+
+
 def _run_tts(text: str, voice_name: str | None = None) -> bool:
+    """Speak `text` and wait until it has been heard: after the replies given before it (OneVoice),
+    in the turn this thread holds when it holds one. A Playback (true when it played)."""
+    turn = _VOICE.mine()
+    own = turn is None
+    if own:
+        turn = _VOICE.take()
+    try:
+        if not _VOICE.wait(turn):
+            log.debug(f"[TTS] reply {turn.n} was stopped before it was heard")
+            return Playback(False, detail="stopped before it was heard")
+        with _VOICE.holding(turn):
+            return _speak_now(text, voice_name)
+    finally:
+        if own:
+            _VOICE.done(turn)
+
+
+def _speak_now(text: str, voice_name: str | None = None) -> bool:
     # Mark the avatar "speaking" for the whole synth+play so the face lip-syncs;
     # cleared in every exit path. Best-effort — never let it block TTS.
     try:
@@ -1077,11 +1259,15 @@ def _speak_kokoro(text: str, voice: str) -> Playback:
     pause = float(prosody.get("sentence_silence") or 0.0)
     ready: "queue.Queue[Optional[bytes]]" = queue.Queue()
     stop = threading.Event()
+    turn = _VOICE.mine()
+
+    def _stopped() -> bool:
+        return stop.is_set() or (turn is not None and turn.cut.is_set())
 
     def _render_all() -> None:
         try:
             for piece in pieces:
-                if stop.is_set():
+                if _stopped():
                     break
                 try:
                     ready.put(_render_piece(piece, voice, prosody))
@@ -1095,11 +1281,15 @@ def _speak_kokoro(text: str, voice: str) -> Playback:
     threading.Thread(target=_render_all, daemon=True, name="eli-tts-render").start()
     played = Playback(False, detail="nothing was spoken")
     spoken = 0
+    reply = f"reply {turn.n} " if turn is not None else ""
     try:
         while True:
             wav = ready.get()
             if wav == b"":
                 break
+            if turn is not None and turn.cut.is_set():
+                log.debug(f"[TTS] {reply}stopped after sentence {spoken} of {len(pieces)}")
+                return Playback(spoken > 0, played.via, f"stopped after sentence {spoken} of {len(pieces)}")
             if not wav:
                 why = _kokoro.load_error() or "the voice could not be synthesised"
                 return Playback(False, detail=why)
@@ -1119,7 +1309,7 @@ def _speak_kokoro(text: str, voice: str) -> Playback:
                         os.unlink(path)
                     except OSError:
                         log.debug("[TTS] temporary voice file not removed: %s", path, exc_info=True)
-            _log_played(f"[TTS] voice={voice} sentence {spoken}/{len(pieces)}", len(wav), played)
+            _log_played(f"[TTS] {reply}voice={voice} sentence {spoken}/{len(pieces)}", len(wav), played)
             if not played:
                 return played
     finally:
@@ -1145,9 +1335,12 @@ def _run_tts_impl(text: str, voice_name: str | None = None) -> bool:
     if not chunks:
         return False
 
+    turn = _VOICE.mine()
     if _is_system_voice(active):
         ok_all = True
         for i, chunk in enumerate(chunks, 1):
+            if turn is not None and turn.cut.is_set():
+                break                                  # stopped: the rest is not said
             log.debug(f"[TTS_SYSTEM] {i}/{len(chunks)} voice={active[:48]} chars={len(chunk)}")
             if not _speak_pyttsx3(chunk, active):
                 ok_all = False
@@ -1180,7 +1373,8 @@ def _run_tts_impl(text: str, voice_name: str | None = None) -> bool:
 
     voice = kokoro_voice(active)
     played = _speak_kokoro(" ".join(chunks), voice)
-    if not played and _os.environ.get("ELI_TTS_FALLBACK", "").strip().lower() in {
+    stopped = turn is not None and turn.cut.is_set()
+    if not played and not stopped and _os.environ.get("ELI_TTS_FALLBACK", "").strip().lower() in {
         "1", "true", "yes", "on", "system", "pyttsx3",
     }:
         sys_voices = _list_system_voices()
@@ -1213,21 +1407,26 @@ def _run_tts_impl(text: str, voice_name: str | None = None) -> bool:
 
 
 def speak(text: str, voice_name: str | None = None) -> bool:
-    """Speak `text` on a thread of its own; True when speech was started. Text with nothing to say
-    (blank, punctuation, a fragment) starts nothing and returns False: it returned True, as if
-    speaking, because blank text is shown as "..." and that was handed on for _run_tts to refuse."""
-    import threading as _threading
-
+    """Speak `text` on a thread of its own, after the replies given before it (OneVoice: its turn is
+    taken here, so replies are heard in the order speak was called); True when speech was started.
+    Text with nothing to say (blank, punctuation, a fragment) starts nothing and returns False: it
+    returned True, as if speaking, because blank text is shown as "..." and that was handed on for
+    _run_tts to refuse."""
     text = _eli_tts_visible_text(text)
     clean = str(text or "").strip()
     if not clean or _eli_tts_is_unspeakable(clean):
         log.debug(f"[TTS] nothing to say in {str(text)[:24]!r}: not speaking")
         return False
+    turn = _VOICE.take()
 
     def _runner():
-        _run_tts(clean, voice_name=voice_name)
+        try:
+            with _VOICE.holding(turn):
+                _run_tts(clean, voice_name=voice_name)
+        finally:
+            _VOICE.done(turn)
 
-    _threading.Thread(target=_runner, daemon=True).start()
+    threading.Thread(target=_runner, daemon=True, name=f"eli-tts-reply-{turn.n}").start()
     return True
 
 

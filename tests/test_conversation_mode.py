@@ -176,6 +176,104 @@ def test_pause_holds_the_place_resume_goes_on_and_stop_drops_the_rest():
     out.close()
 
 
+def test_a_reply_begun_while_another_is_spoken_waits_for_it_and_opens_nothing_meanwhile():
+    """Two replies in a row each played through their own output at once."""
+    first_out, second_out = FakeOutput(), FakeOutput()
+    opened = []
+    second_out.open = lambda real=second_out.open: opened.append(first_out.q.drained.is_set()) or real()
+    first = SpeechStream(render=fake_render, output=first_out, hold_lock=False)
+    first.feed(LONG)
+    first.finish()
+    second = SpeechStream(render=fake_render, output=second_out, hold_lock=False)
+    second.feed(SHORT)
+    second.finish()
+    assert first.wait(timeout=60) and second.wait(timeout=60)
+    first_out.close(), second_out.close()
+    assert opened == [True], "the second reply's output opened while the first was still being heard"
+    assert second_out.q.first_at >= first_out.q.first_at
+    assert first.heard() == speech_stream.speakable(LONG).strip() and second.heard() == SHORT
+
+
+def test_a_reply_whose_writer_fell_over_mid_stream_is_heard_as_written_and_the_next_after_it():
+    """A turn that raised mid-reply left its stream unfinished, holding ELI's one voice: every later
+    reply waited for text that would never come."""
+    first_out, second_out = FakeOutput(), FakeOutput()
+    first = SpeechStream(render=fake_render, output=first_out, hold_lock=False)
+
+    def _turn():
+        try:
+            first.feed("Right, the first part is here. And then")
+            raise RuntimeError("the engine fell over mid-reply")
+        except RuntimeError:
+            pass                                  # the turn ends; nobody finishes its stream
+    writer = threading.Thread(target=_turn)
+    writer.start()
+    writer.join()
+    second = SpeechStream(render=fake_render, output=second_out, hold_lock=False)
+    second.feed(SHORT)
+    second.finish()
+    assert second.wait(timeout=30), "the next reply was never heard"
+    first_out.close(), second_out.close()
+    assert second.heard() == SHORT and first.heard() == "Right, the first part is here. And then"
+    from eli.perception import tts_router
+    assert tts_router.one_voice().pending() == 0
+
+
+def test_the_voice_test_runs_off_the_windows_thread(monkeypatch):
+    """It spoke on the window's thread, which now waits its turn behind a reply being spoken: the
+    window froze. The window goes on while it waits, and the result is shown when it has played."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QLabel
+    from eli.gui.main_window._mixins.conversation import ConversationMixin
+    from eli.perception import tts_router
+    app = QApplication.instance() or QApplication([])
+    spoken, release = threading.Event(), threading.Event()
+
+    def _speak_text(text, **_k):
+        spoken.set()
+        release.wait(10)                          # a reply ahead of it is still being heard
+        return {"ok": True, "played_through": "a stand-in player"}
+    monkeypatch.setattr(tts_router, "speak_text", _speak_text)
+    window = ConversationMixin()
+    window._tts_diag_label = QLabel("TTS")
+    t0 = time.monotonic()
+    window._test_tts_voice()
+    assert time.monotonic() - t0 < 1.0 and spoken.wait(5), "the window waited for the voice"
+    ticks = []
+    timer = QTimer()
+    timer.timeout.connect(lambda: ticks.append(1))
+    timer.start(10)
+    deadline = time.monotonic() + 0.3
+    while time.monotonic() < deadline:
+        app.processEvents()
+    assert ticks, "the window's event loop did not run while the voice test waited"
+    release.set()
+    deadline = time.monotonic() + 5
+    while "a stand-in player" not in window._tts_diag_label.text() and time.monotonic() < deadline:
+        app.processEvents()
+    timer.stop()
+    assert "played through a stand-in player" in window._tts_diag_label.text()
+
+
+def test_stopping_a_reply_drops_the_one_waiting_behind_it():
+    first_out, second_out = FakeOutput(), FakeOutput()
+    first = SpeechStream(render=fake_render, output=first_out, hold_lock=False)
+    first.feed(LONG)
+    first.finish()
+    second = SpeechStream(render=fake_render, output=second_out, hold_lock=False)
+    second.feed(SHORT)
+    second.finish()
+    deadline = time.monotonic() + 10
+    while first_out.q.first_at is None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    from eli.perception import tts_router
+    assert tts_router.stop_speaking() == 2
+    assert first.wait(timeout=5) and second.wait(timeout=5)
+    first_out.close(), second_out.close()
+    assert first.stopped and second_out.q.first_at is None and second.heard() == ""
+    assert tts_router.one_voice().pending() == 0
+
+
 # ── speaking over ELI ─────────────────────────────────────────────────────────
 _ELI_F0, _USER_F0 = 196.0, 118.0
 
@@ -406,8 +504,11 @@ def test_voice_changes_are_made_kept_and_shown(settings, monkeypatch):
 
 class _Stream:
     def __init__(self, heard="Right, so the short answer"):
-        self.paused = self.stopped = False
+        self.paused = self.stopped = self.finished = False
         self._heard = heard
+
+    def finish(self):
+        self.finished = True
 
     def pause(self):
         self.paused = True
@@ -440,6 +541,27 @@ def test_wait_go_on_and_speaking_over_eli(settings):
     assert conversation.cut_off_record(out.cut_off).startswith("Right, so the short answer")
     assert conv.heard("pause").kind == "turn", "with nothing of ELI's playing, pause is for the music"
     assert conv.heard("stop the conversation").kind == "control" and conv.state == "off"
+
+
+def test_a_reply_begun_while_one_is_heard_waits_and_the_stop_rules_drop_both(settings):
+    """The next reply stopped the one being spoken, its rest unheard: now it waits for it. Only the
+    conversation's own rules cut ELI short, and what they cut includes what is waiting."""
+    conv = conversation.Conversation()
+    conv.start()
+    first = conv.begin_reply(_Stream)
+    conv.speaking()
+    second = conv.begin_reply(lambda: _Stream("Second"))
+    assert first.finished and not first.stopped, "the first reply was cut by the next one"
+    assert conv.stream is first, "the reply being heard is the first"
+    conv.barge_in(1.0)
+    assert first.paused and not second.paused
+    conv.barge_in_was_nothing()
+    conv.spoke(first)
+    assert conv.stream is second and conv.state == "speaking"
+    third = conv.begin_reply(lambda: _Stream("Third"))
+    out = conv.heard("stop talking")
+    assert out.control.kind == "hush" and out.cut_off == "Second"
+    assert second.stopped and third.stopped and conv.stream is None and conv.state == "listening"
 
 
 def test_the_conversation_ends_after_longer_quiet_than_the_user_takes_to_answer(settings):

@@ -19,6 +19,13 @@ pause() holds the place (silence at once, the rest kept), resume() goes on from 
 silences it at once and drops the rest; heard() is the reply as far as it was heard, so a turn cut
 off by the user can be recorded as what the user heard. While audio plays the speaking lock is held
 (the microphone's echo guard) and ELI's face moves with the voice's loudness.
+
+A stream is one reply in ELI's one voice (tts_router.OneVoice): its turn is taken when its first text
+comes, and nothing of it plays (and no output is opened) until the replies given before it have been
+heard; it renders its first piece meanwhile. stop() gives its turn up, heard or waiting. A stream
+whose writer has gone (the thread that fed it ended without finish(): a turn that raised mid-reply)
+is finished by itself: what was written is heard, and the voice goes on to the next reply instead of
+waiting for text that will never come.
 """
 from __future__ import annotations
 
@@ -274,11 +281,13 @@ class DeviceOutput:
 
 class PlayerOutput:
     """The system player, piece by piece (no PortAudio device goes through the sound server): pause
-    and stop take effect between pieces, as a player cannot be held mid-file."""
+    takes effect between pieces, as a player cannot be held mid-file; stop ends the player at once
+    (it plays in the reply's turn, `turn`, whose stop ends it)."""
 
-    def __init__(self, rate: int = 24000):
+    def __init__(self, rate: int = 24000, turn=None):
         self.q = _Queue(rate)
         self.latency_s = 0.0
+        self.turn = turn
         self._thread: Optional[threading.Thread] = None
 
     def open(self) -> bool:
@@ -287,6 +296,11 @@ class PlayerOutput:
         return True
 
     def _run(self) -> None:
+        from eli.perception import tts_router
+        with tts_router.one_voice().holding(self.turn):
+            self._play_all()
+
+    def _play_all(self) -> None:
         from eli.perception import tts_kokoro, tts_router
         import tempfile
         q = self.q
@@ -367,6 +381,8 @@ class SpeechStream:
         self._lock_held = False
         self._opened = False
         self._hold = False                 # paused by the user, before or after the output opened
+        self._turn = None                  # its place in ELI's one voice (tts_router.OneVoice)
+        self._writer: Optional[threading.Thread] = None   # the thread that feeds it
         self.started = False
 
     def _voice_now(self) -> str:
@@ -385,6 +401,7 @@ class SpeechStream:
         with self._cv:
             if self._fed_at is None:
                 self._fed_at = self._clock()
+                self._writer = threading.current_thread()
             self._clauses.feed(text)
             self._cv.notify_all()
         self._ensure_started()
@@ -417,7 +434,9 @@ class SpeechStream:
             self._set_speaking(True)
 
     def stop(self) -> str:
-        """Silence now, the rest dropped; what had been heard."""
+        """Silence now, the rest dropped, its turn in the voice given up; what had been heard."""
+        from eli.perception import tts_router
+        tts_router.one_voice().drop(self._turn)
         q = self._q()
         if q is not None:
             with q.lock:
@@ -439,11 +458,20 @@ class SpeechStream:
         q = self._q()
         return bool(q is not None and q.stopped)
 
+    @property
+    def closed(self) -> bool:
+        """No more text will be taken: finished, or stopped."""
+        return bool(self._clauses._done or self.stopped or (self._turn is not None and self._turn.cut.is_set()))
+
     def wait(self, timeout: Optional[float] = None) -> bool:
-        """Until everything fed has been heard (or it was stopped); True when it was."""
+        """Until everything fed has been heard (or it was stopped); True when it was. False while it
+        is still rendering or waiting for its turn: it said True then, as if heard, before its output
+        had opened."""
         t = self._thread
         if t is not None:
             t.join(timeout)
+            if t.is_alive():
+                return False
         q = self._q()
         return bool(q is None or q.drained.wait(timeout))
 
@@ -482,10 +510,13 @@ class SpeechStream:
         return getattr(self._out, "q", None) if self._out is not None else None
 
     def _ensure_started(self) -> None:
+        from eli.perception import tts_router
         with self._cv:
             if self.started:
                 return
             self.started = True
+            # in the caller's thread: replies take their turns in the order they were given
+            self._turn = tts_router.one_voice().take(stop=self.stop)
         self._thread = threading.Thread(target=self._run, daemon=True, name="eli-speech-render")
         self._thread.start()
 
@@ -496,12 +527,21 @@ class SpeechStream:
         if self._out is None:
             self._out = DeviceOutput(self._on_audio)
             if not self._out.open():
-                self._out = PlayerOutput(rate)
+                self._out = PlayerOutput(rate, turn=self._turn)
                 self._out.open()
             return True
         return bool(self._out.open())
 
     def _run(self) -> None:
+        from eli.perception import tts_router
+        voice = tts_router.one_voice()
+        with voice.holding(self._turn):
+            try:
+                self._speak()
+            finally:
+                voice.done(self._turn)
+
+    def _speak(self) -> None:
         try:
             self._render_all()
         except Exception:
@@ -569,6 +609,12 @@ class SpeechStream:
                 if got is None:
                     if self._clauses.finished:
                         return
+                    writer = self._writer
+                    if writer is not None and not writer.is_alive() and not self._clauses._done:
+                        log.warning("[SPEECH] the reply's writer ended without finishing it: what was "
+                                    "written is heard and the voice goes on")
+                        self._clauses.finish()
+                        continue
                     self._cv.wait(timeout=0.05)
                     continue
             piece, ends_sentence = got
@@ -586,6 +632,8 @@ class SpeechStream:
                 continue
             samples, rate = rendered
             self._renders.append((len(piece), took))
+            if not self._opened and not tts_router.one_voice().wait(self._turn):
+                return                              # stopped before the replies ahead of it were heard
             if not self._open_output(int(rate)):
                 return
             q = self._q()

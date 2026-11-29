@@ -844,16 +844,31 @@ class ConversationMixin:
             self._tts_diag_label.setText(f"Failed to read TTS diagnostics: {e}")
 
     def _test_tts_voice(self):
-        try:
-            from eli.perception.tts_router import speak_text
-            r = speak_text("Voice test complete. STT and TTS are wired.") or {}
-            note = (f"played through {r.get('played_through') or 'an unnamed route'}" if r.get("ok")
-                    else f"NOT played: {r.get('error') or 'playback failed'}")
-            self._tts_diag_label.setText(
-                self._tts_diag_label.text() + f"\n\n[Test] 'Voice test complete' {note}."
-            )
-        except Exception as ex:
-            QMessageBox.warning(self, "TTS test failed", str(ex))
+        """Say the test phrase on a thread of its own and show where it played once it has: it waits
+        its turn behind any reply being spoken (ELI has one voice), and on the window's thread that
+        wait froze the window. The result comes back to the window's thread through a signal."""
+        done = getattr(self, "_voice_test_done", None)
+        if done is None:
+            class _Done(QObject):
+                result = pyqtSignal(object)
+            done = self._voice_test_done = _Done()
+            done.result.connect(self._show_voice_test)
+
+        def _run():
+            try:
+                from eli.perception.tts_router import speak_text
+                done.result.emit(speak_text("Voice test complete. STT and TTS are wired.") or {})
+            except Exception as ex:
+                log.warning("[TTS] the voice test failed", exc_info=True)
+                done.result.emit({"ok": False, "error": str(ex)})
+
+        threading.Thread(target=_run, daemon=True, name="eli-voice-test").start()
+
+    def _show_voice_test(self, r) -> None:
+        r = r if isinstance(r, dict) else {}
+        note = (f"played through {r.get('played_through') or 'an unnamed route'}" if r.get("ok")
+                else f"NOT played: {r.get('error') or 'playback failed'}")
+        self._tts_diag_label.setText(self._tts_diag_label.text() + f"\n\n[Test] 'Voice test complete' {note}.")
 
 
     def stop_generation(self):
@@ -1143,11 +1158,11 @@ class ConversationMixin:
                     input_channel_var.set("typed")
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
+            _speech = None
             try:
                 max_tokens  = self.max_tokens_input.value()
                 temperature = self.temperature_input.value()
                 reasoning_mode = getattr(self, '_reasoning_mode', 'quick')
-                _speech = None
                 if _conversing:
                     # a conversation's turn takes the fast mode, whatever the picker says
                     from eli.cognition.reasoning_modes import canonical_mode as _cm
@@ -1367,6 +1382,10 @@ class ConversationMixin:
                 self.chat_response_signal.emit(f"❌ Error: {str(e)}")
                 self._log_turn_failure(e)
             finally:
+                # a turn that raised mid-reply left its voice unfinished, holding ELI's one voice: what
+                # was written of it is heard, and the next reply after it
+                if _speech is not None and not _speech.closed:
+                    self._finish_speech(_speech)
                 self.is_generating = False
                 self._cancel_stream_requested = False
                 try:

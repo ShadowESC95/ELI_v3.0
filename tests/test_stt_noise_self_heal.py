@@ -126,6 +126,34 @@ def test_before_the_room_is_heard_the_configured_start_holds_and_a_hand_set_gate
     assert audio_stt._manual_gate() is None
 
 
+@pytest.mark.parametrize("manual", [None, 2500.0])
+def test_the_mic_check_says_how_the_gate_is_set(manual, caplog):
+    """It printed "threshold=1200" while the gate was automatic: the configured start, which holds
+    only until the room has been heard."""
+    import logging
+
+    class _Source:
+        CHUNK, SAMPLE_WIDTH, SAMPLE_RATE = 1024, 2, 48000
+        stream = types.SimpleNamespace(read=lambda n: (np.full(n, 900, dtype="<i2")).tobytes())
+
+    class _Mic:
+        device_index = 3
+
+        def __enter__(self):
+            return _Source()
+
+        def __exit__(self, *a):
+            return False
+    stt = audio_stt.ELIAudioSTT.__new__(audio_stt.ELIAudioSTT)
+    stt.recognizer = types.SimpleNamespace(energy_threshold=manual or 1200.0)
+    stt.microphone, stt._gate_manual = _Mic(), manual
+    with caplog.at_level(logging.INFO, logger=audio_stt.log.name):
+        stt._verify_mic_delivers_audio()
+    line = next(r.getMessage() for r in caplog.records if "Mic verify" in r.getMessage())
+    assert "threshold=" not in line
+    assert ("gate=2500 (set by hand)" in line) if manual else ("gate=automatic" in line and "1200 until then" in line)
+
+
 # Each room's level at the mic (16-bit RMS); the owner speaks 6 and 12 dB louder than the room.
 _ROOMS = {
     "quiet room": (lambda s: np.random.default_rng(s).standard_normal(fx.SR * 60), 120),
@@ -512,18 +540,21 @@ def _onset_listener(monkeypatch, media_playing=True):
     return stt, calls, changed, threading
 
 
-def test_elis_media_is_lowered_at_the_onset_of_speech_not_after_the_wake_word(monkeypatch):
-    """"computer, tell me the time" over the music: the media went down only once Whisper had read
-    the wake word, so the command was said over the music and heard as "tell me what 20 minute is".
-    It goes down at the onset of speech the output does not explain, and back up when what was said
-    was not for ELI."""
+def test_the_media_goes_down_at_the_wake_word_not_at_every_onset_of_speech(monkeypatch):
+    """With a television on, the media went down at every onset of speech the output did not explain
+    ("ducked output to 18%" then "restored ... gate expired (no speech)", dozens of times): the
+    owner wants it lowered only once the wake word is heard."""
     stt, calls, changed, threading = _onset_listener(monkeypatch)
     stt._on_mic_chunk(b"\x00\x01" * 1024, 48000, 1.0)
     for t in threading.enumerate():
-        if t.name == "eli-onset-duck":
+        if t.name in ("eli-turn-duck", "eli-live-wake"):
             t.join(timeout=2)
-    assert calls == ["duck"] and changed == [True] and stt._eli_duck_snapshot is not None
-    stt._act_on_transcript("i think i lost my mind")          # the song, not the owner
+    assert calls == [] and changed == [] and stt._eli_duck_snapshot is None, "an onset lowered the media"
+    stt._act_on_transcript("computer")
+    assert calls == ["duck", "pause"] and changed == [True]
+    from eli.perception import local_whisper_stt
+    monkeypatch.setattr(local_whisper_stt, "heard_clearly", lambda text: True)
+    stt._act_on_transcript("what time is it")
     assert calls[-1] == ("restore", ("wpctl", "Volume: 0.65")) and changed[-1] is False
     assert stt._eli_duck_snapshot is None
 
@@ -535,10 +566,148 @@ def test_a_wake_word_after_an_onset_duck_still_pauses_the_media(monkeypatch):
     assert "pause" in calls and "duck" not in calls and stt._eli_duck_snapshot == ("wpctl", "Volume: 0.65")
 
 
-def test_without_elis_media_playing_an_onset_changes_nothing(monkeypatch):
-    stt, calls, changed, threading = _onset_listener(monkeypatch, media_playing=False)
-    stt._duck_at_onset()
-    assert calls == [] and stt._eli_duck_snapshot is None
+def test_a_command_not_heard_clearly_is_said_again_over_lowered_media(monkeypatch):
+    """"computer, tell me the time" in one breath was heard over the music at full level; the decoder
+    was not sure and the window opened again, with the music still up."""
+    from eli.perception import local_whisper_stt
+    stt, calls, changed, threading = _onset_listener(monkeypatch)
+    monkeypatch.setattr(local_whisper_stt, "heard_clearly", lambda text: False)
+    stt._act_on_transcript("computer tell me what 20 minute is")
+    assert stt._voice_gate.armed() and calls == ["duck", "pause"]
+
+
+def test_in_conversation_the_users_turn_lowers_the_media_and_nothing_said_puts_it_back(monkeypatch):
+    stt, calls, changed, threading = _onset_listener(monkeypatch)
+    stt._voice_gate.set_conversing(True)
+    stt._on_mic_chunk(b"\x00\x01" * 1024, 48000, 1.0)
+    for t in threading.enumerate():
+        if t.name == "eli-turn-duck":
+            t.join(timeout=2)
+    assert calls == ["duck", "pause"], "a conversation turn (no wake word in one) did not lower the media"
+    stt._act_on_transcript("hmm")                 # a sound VoiceGate drops: nothing for ELI
+    assert calls[-1] == ("restore", ("wpctl", "Volume: 0.65")) and stt._eli_duck_snapshot is None
+    quiet, calls2, _c, _t = _onset_listener(monkeypatch, media_playing=False)
+    quiet._voice_gate.set_conversing(True)
+    quiet._duck_for_turn()
+    assert calls2 == [] and quiet._eli_duck_snapshot is None, "nothing playing, nothing to lower"
+
+
+# ── the wake word heard over a television and music, measured on fixtures ────
+_WAKE = fx.voice(np.random.default_rng(77), 0.7, 118.0, (0.15, 0.25))       # "computer", the owner's voice
+
+
+class _MatchedWake:
+    """A stand-in for the trained wake model (wakeword.WakeDetector): the wake word's own samples
+    found in the window by normalised correlation, its threshold set as the trainer sets the real
+    one, from what output alone scored (a stretch of television and music the tests do not use)."""
+
+    def __init__(self, threshold=0.0):
+        self.threshold = threshold
+
+    def score_audio(self, pcm):
+        win, n = np.asarray(pcm, np.float64) / 32768.0, len(_WAKE)
+        if len(win) < n:
+            return 0.0
+        size = len(win) + n
+        c = np.fft.irfft(np.fft.rfft(win, size) * np.conj(np.fft.rfft(_WAKE, size)), size)[: len(win) - n + 1]
+        cs = np.concatenate([[0.0], np.cumsum(win ** 2)])
+        return float(np.max(np.abs(c) / (np.sqrt(np.maximum(cs[n:] - cs[:-n], 0.0)) * np.linalg.norm(_WAKE) + 1e-12)))
+
+    def is_wake(self, pcm, known_voice=None):
+        return self.score_audio(pcm) >= self.threshold
+
+
+_LEVEL = 3000.0                       # the fixtures' unit RMS in the mic's 16-bit units
+
+
+def _scene(seconds, seed, *, music, wake_at=None, db=-3.0):
+    """A television (and music) on the sink through the room to the mic; with `wake_at`, the owner
+    saying the wake word `db` under it, then a command after a short pause. (sink, mic, marks)."""
+    ref = fx.television(seconds, seed) + (0.5 * fx.music(seconds, seed + 100) if music else 0.0)
+    mic = fx.through_the_room(ref, seed) + 1e-3 * np.random.default_rng(seed).standard_normal(len(ref))
+    marks = None
+    if wake_at is not None:
+        a = int(wake_at * fx.SR)
+        cmd = fx.voice(np.random.default_rng(88), 1.5, 118.0, (0.15, 0.25))
+        c0 = a + len(_WAKE) + int(0.3 * fx.SR)
+        said = np.zeros(len(mic))
+        said[a:a + len(_WAKE)], said[c0:c0 + len(cmd)] = _WAKE, cmd
+        span = slice(a, c0 + len(cmd))
+        gain = np.sqrt(np.mean(mic[span] ** 2)) * 10 ** (db / 20) / np.sqrt(np.mean(said[span] ** 2))
+        mic = mic + gain * fx.through_the_room(said, seed + 5)
+        marks = ((a + len(_WAKE)) / fx.SR, c0 / fx.SR)
+    return ref, mic, marks
+
+
+def _live(monkeypatch, ref, mic, detector, *, back_after):
+    """The listener's live path (_on_mic_chunk) over the fixture, the sink's monitor handed to
+    near_speech as its tap would: when the media went down, and the onsets near_speech reported (each
+    one lowered the media before). It is put back `back_after` seconds after each lowering, as the
+    listener does when what followed was not for ELI."""
+    import threading
+    from eli.perception import near_speech, wakeword
+    stt = audio_stt.ELIAudioSTT.__new__(audio_stt.ELIAudioSTT)
+    stt._voice_gate = audio_stt.VoiceGate()
+    stt._eli_duck_snapshot, stt._eli_ignore_until = None, 0.0
+    stt.recognizer = types.SimpleNamespace(energy_threshold=1200.0, non_speaking_duration=0.35)
+    stt._floor, stt._near, stt._tap = None, near_speech.NearSpeech(), object()
+    onsets, now, ducks = [], [0.0], []
+    real_mic = stt._near.mic
+
+    def _mic(x, t):
+        found = real_mic(x, t)
+        onsets.extend(found)
+        return found
+    stt._near.mic = _mic
+    monkeypatch.setattr(audio_stt, "_ACTIVE_STT", stt)
+    monkeypatch.setattr(audio_stt, "_eli_duck_output", lambda: ducks.append(now[0]) or ("wpctl", "Volume: 0.50"))
+    monkeypatch.setattr(audio_stt, "media_player_duck_pause", lambda: None)
+    monkeypatch.setattr(audio_stt, "_eli_restore_duck", lambda snap: None)
+    monkeypatch.setattr(wakeword, "get_detector", lambda: detector)
+    monkeypatch.setattr(wakeword, "is_trained", lambda: True)
+    pcm = np.clip(mic * _LEVEL, -32768, 32767).astype("<i2")
+    for pos in range(0, len(mic) - _CHUNK, _CHUNK):
+        t = (pos + _CHUNK) / fx.SR
+        now[0] = t
+        stt._near.reference(ref[pos:pos + _CHUNK] * _LEVEL / 32768.0, t)
+        stt._on_mic_chunk(pcm[pos:pos + _CHUNK].tobytes(), fx.SR, t)
+        for th in threading.enumerate():
+            if th.name in ("eli-live-wake", "eli-turn-duck"):
+                th.join()
+        if ducks and stt._eli_duck_snapshot is not None and t - ducks[-1] >= back_after:
+            stt._restore_duck("what followed was not for ELI")
+    return ducks, onsets
+
+
+def _calibrated_wake():
+    det, worst = _MatchedWake(), 0.0
+    from eli.perception import wakeword
+    for seed in (7, 8, 9):
+        for music in (False, True):
+            _ref, neg, _ = _scene(60.0, seed, music=music)
+            neg16 = (neg * _LEVEL).astype(np.int16)
+            worst = max([worst] + [det.score_audio(neg16[i:i + wakeword.CLIP_N])
+                                   for i in range(0, len(neg16) - wakeword.CLIP_N, wakeword.SR // 4)])
+    return _MatchedWake(worst)
+
+
+def test_a_television_does_not_lower_the_media_and_the_wake_word_said_over_it_does(monkeypatch):
+    """Fixtures of two people talking on a television (and with music under them): near_speech
+    reports onsets in the television's own dialogue, each of which lowered the media; now none does.
+    The wake word said 3 dB under the television is heard by the wake model on the live mic, and the
+    media is down within the model's own step (half its window) of the wake word's end."""
+    from eli.perception import wakeword
+    det = _calibrated_wake()
+    ref, mic, _ = _scene(60.0, 3, music=False)
+    ducks, onsets = _live(monkeypatch, ref, mic, det, back_after=audio_stt.MAIN_TIMEOUT)
+    assert len([t for t in onsets if t > 20.0]) >= 10, "the fixture no longer has the onsets that lowered the media"
+    assert [t for t in ducks if t > 20.0] == [], "the television lowered the media"
+    for music in (False, True):
+        ref, mic, (wake_end, cmd_start) = _scene(40.0, 2, music=music, wake_at=30.0)
+        ducks, _onsets = _live(monkeypatch, ref, mic, det, back_after=3.0)
+        heard = [t for t in ducks if 29.0 <= t <= wake_end + 1.0]
+        assert heard, f"the wake word over the television{' and music' if music else ''} was not heard"
+        assert heard[0] - wake_end <= wakeword.CLIP_S / 2 + _CHUNK_S, "the media went down late"
 
 
 def test_what_is_said_while_the_loop_is_not_reading_is_kept(monkeypatch):

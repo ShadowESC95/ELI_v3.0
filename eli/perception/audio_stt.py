@@ -910,12 +910,17 @@ def _word_count(text: str) -> int:
 
 # Safe-direct media wake-word guard
 def _eli_media_probably_audible() -> bool:
-    """
-    Best-effort local check. If playerctl says something is playing, bare media
-    controls should require the wake window to avoid lyrics triggering commands.
-    """
+    """Whether sound is playing where the microphone hears it, so lyrics or a television's dialogue
+    may be taken for the owner (bare media controls then need the wake word). Read from the default
+    sink's monitor where the listener reads it (near_speech: every application's sound, whether or
+    not it is a media player the desktop knows of, and only when the mic hears it); elsewhere from
+    the desktop's media players (playerctl), which knew only the players that report themselves."""
     if os.environ.get("ELI_STT_REQUIRE_WAKE_FOR_BARE_MEDIA", "1").lower() in {"0", "false", "no", "off"}:
         return False
+    stt = _ACTIVE_STT
+    near = getattr(stt, "_near", None)
+    if near is not None and getattr(stt, "_tap", None) is not None:
+        return bool(near.audible())
     try:
         cp = subprocess.run(
             ["playerctl", "-a", "status"],
@@ -1305,9 +1310,16 @@ def speaking_lock_held(path) -> bool:
 # What the STT voice profile learns from: the utterances the voice gate takes as the owner's.
 _VOICE_PROFILE_SOURCE = "accepted utterances"
 
-# ELI's media lowered at the onset of speech its own output does not explain (near_speech), not only
-# once the wake word has been transcribed. ELI_STT_ONSET_DUCK=0 keeps the old behaviour.
+# Speech at the mic that the output does not explain (near_speech): the user speaking over ELI's
+# voice, a conversation turn starting over the media, any application's sound heard at the mic.
+# ELI_STT_ONSET_DUCK=0 turns it off (its name is from when it lowered the media at every onset).
 _ONSET_DUCK = os.environ.get("ELI_STT_ONSET_DUCK", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _wake_acoustic_on() -> bool:
+    """The trained acoustic wake model is used (ELI_WAKE_ACOUSTIC=0 leaves the transcript alone)."""
+    return os.environ.get("ELI_WAKE_ACOUSTIC", "1").lower() not in {"0", "false", "no", "off"}
+
 # The most unread microphone audio kept, seconds: longer than any transcription the loop waits on.
 _MIC_BACKLOG_S = 10.0
 _DUCK_LOCK = threading.Lock()
@@ -1793,10 +1805,15 @@ class ELIAudioSTT:
             finally:
                 _restore_stderr()
             rms = _aop.rms(buf, source.SAMPLE_WIDTH) if buf else 0
+            manual = getattr(self, "_gate_manual", None)
+            # the gate as it is: a number set by hand, or the room's, which is not known yet here (the
+            # configured start, which it printed as "threshold", holds only until the room is heard)
+            gate = (f"gate={manual:.0f} (set by hand)" if manual else
+                    f"gate=automatic (from the room's level once it has been heard; "
+                    f"{self.recognizer.energy_threshold:.0f} until then)")
             log.info(
                 f"[AUDIO] Mic verify: device_index={getattr(self.microphone, 'device_index', '?')} "
-                f"rate={getattr(source, 'SAMPLE_RATE', '?')} peek_rms={rms} "
-                f"threshold={self.recognizer.energy_threshold:.0f}",
+                f"rate={getattr(source, 'SAMPLE_RATE', '?')} peek_rms={rms} {gate}",
             )
             if not buf or rms < 30:
                 log.warning(
@@ -1810,8 +1827,9 @@ class ELIAudioSTT:
 
     # ── Hearing the owner over ELI's own media ───────────────────────────
     def _start_near_speech(self) -> None:
-        """Read what the default sink plays (near_speech.OutputTap) so speech the output does not
-        explain can be told from the music at the mic. Where no recorder reads the sink (no sound
+        """Read what the default sink plays (near_speech.OutputTap: every application's sound) so
+        speech the output does not explain can be told from it at the mic, and the listener knows
+        when sound is playing where the mic hears it. Where no recorder reads the sink (no sound
         server, Windows, macOS) ELI's own voice is the output it knows: the voice hands what it
         plays to reference_output. Nothing with ELI_STT_ONSET_DUCK=0."""
         self._near, self._tap = None, None
@@ -1897,8 +1915,11 @@ class ELIAudioSTT:
         return bool(last and last[0] > 0 and time.monotonic() - last[0] < drain)
 
     def _on_mic_chunk(self, data: bytes, rate: int, t_end: float) -> None:
-        """Every chunk as it is captured: its level for the room's gate (noise_floor), then speech the
-        output does not explain (near_speech)."""
+        """Every chunk as it is captured: its level for the room's gate (noise_floor), the wake word
+        as it is said (_hear_for_wake), then speech the output does not explain (near_speech): the
+        user speaking over ELI, and in conversation mode the start of their turn, which lowers the
+        media as the wake word does outside one. Outside a conversation an onset changes nothing:
+        it lowered the media at every one, and a television's own dialogue made dozens a minute."""
         if np is None or not data:
             return
         pcm = np.frombuffer(data[: len(data) // 2 * 2], dtype="<i2")
@@ -1917,6 +1938,7 @@ class ELIAudioSTT:
             x = resample(x, rate, 16000)
         if not own:
             self._keep_room(x, t_end)
+            self._hear_for_wake(x, t_end)
         if near is None and barge is None:
             return
         onsets = near.mic(x, t_end) if near is not None else []
@@ -1929,8 +1951,8 @@ class ELIAudioSTT:
                 log.debug(f"[VOICE_BARGE_IN] the user spoke over ELI at {hit:.3f}")
                 threading.Thread(target=barge, args=(hit,), daemon=True, name="eli-barge-in").start()
             return
-        if onsets:
-            threading.Thread(target=self._duck_at_onset, daemon=True, name="eli-onset-duck").start()
+        if onsets and self._voice_gate.conversing:
+            threading.Thread(target=self._duck_for_turn, daemon=True, name="eli-turn-duck").start()
 
     # ── The wake word learnt from use (wakeword.learn: clips of confirmed wakes, the rooms they were
     # said in, and training again once enough have gathered) ────────────────────────────────────
@@ -1989,6 +2011,30 @@ class ELIAudioSTT:
         room = np.concatenate(before)[-2 * _ww.CLIP_N:] if before else None
         return clip, room
 
+    def _acoustic_wake(self, audio) -> bool:
+        """Whether the trained acoustic wake model (self-trained, robust over music) hears the wake
+        word in a capture, while the gate is not armed; the voice is a second signal (the owner's
+        wake at a lower score, a television's or a stranger's at a higher one). No model, no capture
+        or an error is False. ELI_WAKE_ACOUSTIC=0 turns it off."""
+        if audio is None or np is None or not _wake_acoustic_on() or self._voice_gate.armed():
+            return False
+        try:
+            from eli.perception import wakeword as _ww
+            det = _ww.get_detector()
+            if det is None:
+                return False
+            raw = audio.get_raw_data()
+            rate = int(getattr(audio, "sample_rate", 16000) or 16000)
+            if int(getattr(audio, "sample_width", 2) or 2) != 2 or not raw:
+                return False
+            pcm = np.frombuffer(raw, dtype=np.int16)
+            if rate != _ww.SR and len(pcm) > 1:
+                pcm = (_ww._resample(pcm.astype("float32") / 32768.0, rate, _ww.SR) * 32767).astype("int16")
+            return bool(det.is_wake(pcm, self._voice_of(pcm, _ww.SR)))
+        except Exception:
+            log.debug("[WAKE] the acoustic wake check failed", exc_info=True)
+            return False
+
     def _confirm_wake(self) -> None:
         """The command after a wake word was acted on: its clip and room are kept, and the detector
         is trained again in the background once enough have gathered."""
@@ -2006,23 +2052,80 @@ class ELIAudioSTT:
         except Exception:
             log.warning("[WAKE] a confirmed wake was not kept", exc_info=True)
 
-    def _duck_at_onset(self) -> None:
-        """Speech began that ELI's output does not explain: ELI's media is lowered now, so the rest of
-        the wake word and the command after it are heard over quieter music. It goes back up when the
-        utterance turns out not to be for ELI (_restore_duck), as after a wake word."""
+    def _duck(self, why: str) -> bool:
+        """The owner is speaking to ELI: the output is lowered and the desktop's media player paused
+        until what they say has been handed on or comes to nothing (_restore_duck). Lowered once: a
+        second wake word keeps the level to put back. True when it was lowered now."""
         with _DUCK_LOCK:
-            if self._eli_duck_snapshot is not None or self._voice_gate.armed():
-                return
+            lowered = self._eli_duck_snapshot is None
+            if lowered:
+                self._eli_duck_snapshot = _eli_duck_output()
+                lowered = self._eli_duck_snapshot is not None
+            else:
+                log.debug("[AUDIO_DUCK] Already ducked — keeping existing snapshot")
+        media_player_duck_pause()
+        if lowered:
+            near = getattr(self, "_near", None)
+            if near is not None:
+                near.output_changed(lowered=True)
+            log.debug(f"[AUDIO_DUCK] media lowered: {why}")
+        return lowered
+
+    def _duck_for_turn(self) -> None:
+        """Conversation mode: speech began that the output does not explain, the user's turn (no wake
+        word in a conversation), so the media goes down for it when any is playing."""
+        if self._eli_duck_snapshot is None and _eli_media_probably_audible():
+            self._duck("the user began a turn in conversation mode")
+
+    def _turn_came_to_nothing(self, why: str) -> None:
+        """Nothing for ELI followed: the level comes back, unless the wake word's window is still
+        open or a conversation's sentence is being held for its rest."""
+        gate = self._voice_gate
+        if not gate.armed() or (gate.conversing and not gate._pending_prefix):
+            self._restore_duck(why)
+
+    # ── the wake word as it is said: the fast acoustic model on the live microphone ───────────
+    def _hear_for_wake(self, x, t_end: float) -> None:
+        """The trained wake model (wakeword) scores the live microphone, a window of its own length
+        every half window (its own step), so the media goes down as the wake word is said, not
+        after the capture holding it has ended and been transcribed: what is said straight after it
+        is heard over the lowered media. One window is scored at a time, on a thread of its own,
+        only while sound plays where the mic hears it (nothing to lower otherwise), nothing is
+        lowered yet and the wake word's window is not open."""
+        if np is None or not _wake_acoustic_on():
+            return
+        if self._eli_duck_snapshot is not None or self._voice_gate.armed():
+            self._wake_ring = None
+            return
+        from eli.perception import wakeword as _ww
+        ring = getattr(self, "_wake_ring", None)
+        ring = x if ring is None else np.concatenate([ring, x])
+        self._wake_ring = ring[-_ww.CLIP_N:]
+        self._wake_fresh = getattr(self, "_wake_fresh", 0) + len(x)
+        if self._wake_fresh < _ww.SR // 2 or len(self._wake_ring) < _ww.CLIP_N:
+            return
+        worker = getattr(self, "_wake_worker", None)
+        if worker is not None and worker.is_alive():
+            return                                  # the last window is still being scored
+        self._wake_fresh = 0
+        if not _ww.is_trained():
+            return                                  # no model here: the transcript alone tells
+        window = (np.clip(self._wake_ring, -1.0, 1.0) * 32767).astype(np.int16)
+        self._wake_worker = threading.Thread(target=self._score_live_wake, args=(window, t_end),
+                                             daemon=True, name="eli-live-wake")
+        self._wake_worker.start()
+
+    def _score_live_wake(self, window, t_end: float) -> None:
+        try:
             if not _eli_media_probably_audible():
                 return
-            snap = _eli_duck_output()
-            if snap is None:
-                return
-            self._eli_duck_snapshot = snap
-        near = getattr(self, "_near", None)
-        if near is not None:
-            near.output_changed(lowered=True)
-        log.debug("[AUDIO_DUCK] media lowered at the onset of speech the output does not explain")
+            from eli.perception import wakeword as _ww
+            det = _ww.get_detector()
+            if det is not None and det.is_wake(window):
+                self._live_wake_at = t_end
+                self._duck("the wake word, heard by the acoustic model as it was said")
+        except Exception:
+            log.debug("[WAKE] the live wake check failed", exc_info=True)
 
     def _restore_duck(self, why: str) -> None:
         with _DUCK_LOCK:
@@ -2456,25 +2559,19 @@ class ELIAudioSTT:
             if wake and action in ("arm", "dispatch"):
                 self._pending_wake = self._wake_candidate(audio, span)
 
-        # Lowered (at the wake word, or at the onset of this utterance) and nothing for ELI followed
-        # (arm → arm_incomplete → the user went silent, or speech that was not to ELI): back up.
-        if action not in ("arm", "arm_incomplete", "dispatch") and not self._voice_gate.armed():
-            self._restore_duck("no command followed")
+        # Lowered (at the wake word, or at the start of a conversation turn) and nothing for ELI
+        # followed (arm → arm_incomplete → the user went silent, or speech that was not to ELI): back up.
+        if action not in ("arm", "arm_incomplete", "dispatch"):
+            self._turn_came_to_nothing("no command followed")
 
         if action == "arm":
             print(f"🔊 [AUDIO] Wake word detected: '{wake}'")
             print("🎧 [AUDIO] Guarded command window armed")
             self._learn_voice(audio)
             try:
-                # Only snapshot+duck if not already ducked: a re-arm (the wake word said twice) or a
-                # duck at the utterance's onset must NOT overwrite the pre-duck volume with the
-                # ducked level. The media is paused either way.
-                with _DUCK_LOCK:
-                    if self._eli_duck_snapshot is None:
-                        self._eli_duck_snapshot = _eli_duck_output()
-                    else:
-                        log.debug("[AUDIO_DUCK] Already ducked — keeping existing snapshot")
-                media_player_duck_pause()
+                # Lowered once: a re-arm (the wake word said twice) or a duck as the wake word was
+                # said must NOT overwrite the level to put back with the lowered one.
+                self._duck("the wake word, read in the transcript")
             except Exception as e:
                 log.debug(f"[AUDIO_DUCK][ERROR] {e}")
             return
@@ -2528,6 +2625,9 @@ class ELIAudioSTT:
                 print(f"❓ [AUDIO] not sure of what was said: {transcript_display!r}; say it again",
                       flush=True)
                 self._voice_gate.arm()
+                # said again over lowered media: the wake word and a command in one breath were
+                # heard over it at full level, which is why the decoder was not sure
+                self._duck("a command not heard clearly, to be said again")
                 _unclear = getattr(self, "on_unclear", None)
                 if callable(_unclear):
                     try:
@@ -2709,8 +2809,8 @@ class ELIAudioSTT:
                         # Restore duck if the gate expired while we were waiting
                         # for the user to speak (covers arm_incomplete → silence → timeout).
                         if not self._voice_gate.armed():
-                            self._restore_duck("gate expired (no speech)")
                             self._pending_wake = None    # no command followed the wake word
+                        self._turn_came_to_nothing("gate expired (no speech)")
                         if _STT_VERBOSE and getattr(source, "stream", None) is not None:
                             try:
                                 import audioop as _aop
@@ -2772,6 +2872,11 @@ class ELIAudioSTT:
                         time.sleep(0.1)
                         continue
 
+                    # The fast acoustic model before Whisper: the media goes down at once, while the
+                    # capture is transcribed, rather than once its transcript has been read.
+                    _acoustic_wake = self._acoustic_wake(audio)
+                    if _acoustic_wake and _tts_mon_last[0] < _listen_start - 0.2:
+                        self._duck("the wake word, heard by the acoustic model in the capture")
                     transcript = self._recognize(audio)
                     # The capture's span, for the room's gate: marked as the owner's speech, not the
                     # room, once the voice gate takes it as theirs (_act_on_transcript). A capture
@@ -2784,35 +2889,17 @@ class ELIAudioSTT:
                     self._capture_span = (None if _used_limit and _cap_s >= float(_used_limit) * 0.95
                                           else (_listen_start, time.monotonic()))
 
-                    # Acoustic wake-word detector (self-trained, robust over music). When unarmed and a local model
-                    # is trained, score the captured audio directly: it catches "computer" even when whisper
-                    # transcribed the music instead. Inject the wake word so VoiceGate arms naturally. No model is a
-                    # no-op, errors are ignored. ELI_WAKE_ACOUSTIC=0 disables it.
-                    if (os.environ.get("ELI_WAKE_ACOUSTIC", "1").lower() not in {"0", "false", "no", "off"}
-                            and not self._voice_gate.armed()):
-                        try:
-                            from eli.perception import wakeword as _ww
-                            _wd = _ww.get_detector()
-                            if _wd is not None:
-                                _raw = audio.get_raw_data()
-                                _sw = int(getattr(audio, "sample_width", 2) or 2)
-                                _asr = int(getattr(audio, "sample_rate", 16000) or 16000)
-                                if _sw == 2 and _raw:
-                                    _pcm = np.frombuffer(_raw, dtype=np.int16)
-                                    if _asr != 16000 and len(_pcm) > 1:
-                                        _pcm = (_ww._resample(_pcm.astype("float32") / 32768.0, _asr, 16000) * 32767).astype("int16")
-                                    # the voice as a second signal: the owner's wake at a lower
-                                    # score, a television's or a stranger's at a higher one
-                                    if _wd.is_wake(_pcm, self._voice_of(_pcm, 16000)):
-                                        _low = (transcript or "").lower()
-                                        if not any(_low.startswith(_w) for _w in WAKE_WORDS):
-                                            transcript = (primary_wake_word() + " " + (transcript or "")).strip()
-                                            _vprint("🔊 [AUDIO] acoustic wake-word detected (over noise/music)", flush=True)
-                        except Exception:
-                            log.debug("suppressed exception", exc_info=True)
+                    # The acoustic model heard the wake word: it is put into the transcript, so the
+                    # VoiceGate arms as for a transcribed one, even when Whisper wrote the music instead.
+                    if _acoustic_wake:
+                        _low = (transcript or "").lower()
+                        if not any(_low.startswith(_w) for _w in WAKE_WORDS):
+                            transcript = (primary_wake_word() + " " + (transcript or "")).strip()
+                            _vprint("🔊 [AUDIO] acoustic wake-word detected (over noise/music)", flush=True)
 
                     if not transcript:
                         self._barge_in_came_to_nothing()
+                        self._turn_came_to_nothing("nothing was said")
                         continue
 
                     # TTS window overlap check. The background monitor stamps _tts_mon_last[0] whenever TTS is

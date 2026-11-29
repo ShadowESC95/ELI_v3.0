@@ -1509,9 +1509,21 @@ def play_wav_blocking(path: str | Path, *, post_play_tail: float | None = None) 
     return bool(play_wav_with_player(path, post_play_tail=post_play_tail))
 
 
-def play_wav_with_player(path: str | Path, *, post_play_tail: float | None = None) -> str:
+# How soon a stop reaches a player that is playing: within a frame of video, so the voice falls silent
+# as the user sees ELI told to stop.
+_PLAYER_STOP_CHECK_S = 1.0 / 30.0
+
+
+def _wav_seconds(wav: Path) -> float:
+    import wave
+    with wave.open(str(wav), "rb") as w:
+        return w.getnframes() / float(w.getframerate() or 1)
+
+
+def play_wav_with_player(path: str | Path, *, post_play_tail: float | None = None, stop=None) -> str:
     """play_wav_blocking, saying what played it: the player's name ("pw-play", "winsound", ...),
-    or "" when nothing could."""
+    or "" when nothing could. `stop` (a threading.Event) cuts it short when it is set: the player is
+    ended at once, so a stopped reply does not play the rest of the sentence it was in."""
     import time
 
     wav = Path(path).expanduser()
@@ -1527,11 +1539,21 @@ def play_wav_with_player(path: str | Path, *, post_play_tail: float | None = Non
         except ValueError:
             post_play_tail = 0.35
 
+    if stop is not None and stop.is_set():
+        return ""
+
     if WINDOWS:
         try:
             import winsound
 
-            winsound.PlaySound(str(wav), winsound.SND_FILENAME | winsound.SND_SYNC)
+            if stop is None:
+                winsound.PlaySound(str(wav), winsound.SND_FILENAME | winsound.SND_SYNC)
+            else:
+                # played asynchronously so it can be stopped: waited for as long as it lasts
+                winsound.PlaySound(str(wav), winsound.SND_FILENAME | winsound.SND_ASYNC)
+                if stop.wait(_wav_seconds(wav)):
+                    winsound.PlaySound(None, 0)
+                    return "winsound"
             if post_play_tail > 0:
                 time.sleep(post_play_tail)
             return "winsound"
@@ -1540,19 +1562,38 @@ def play_wav_with_player(path: str | Path, *, post_play_tail: float | None = Non
 
     for player in wav_player_candidates():
         try:
-            proc = subprocess.run(
-                _wav_player_cmd(player, wav),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                check=False,
-                timeout=max(30, int(wav.stat().st_size / 8000) + 10),
-            )
+            limit = max(30, int(wav.stat().st_size / 8000) + 10)
+            proc = subprocess.Popen(_wav_player_cmd(player, wav), stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.PIPE, text=True)
+            deadline = time.monotonic() + limit
+            stopped = False
+            while True:
+                try:
+                    proc.wait(timeout=_PLAYER_STOP_CHECK_S if stop is not None else max(0.0, deadline - time.monotonic()))
+                    break
+                except subprocess.TimeoutExpired:
+                    if stop is not None and stop.is_set():
+                        stopped = True
+                    elif time.monotonic() < deadline:
+                        continue
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+                    break
+            err = proc.stderr.read() if proc.stderr else ""
+            if proc.stderr:
+                proc.stderr.close()
+            if stopped:
+                log.debug("WAV player %s stopped mid-sentence", player)
+                return Path(player).name
             if proc.returncode == 0:
                 if post_play_tail > 0:
                     time.sleep(post_play_tail)
                 return Path(player).name
-            log.debug("WAV player %s exited %s: %s", player, proc.returncode, (proc.stderr or "")[-300:])
+            log.debug("WAV player %s exited %s: %s", player, proc.returncode, (err or "")[-300:])
         except Exception:
             log.debug("WAV player %s failed", player, exc_info=True)
     return ""
