@@ -134,6 +134,7 @@ def test_the_close_is_prompt_on_a_slow_model(monkeypatch, tmp_path):
     monkeypatch.setattr(lifecycle, "_eli_test_mode", lambda: False)
     monkeypatch.setattr(lifecycle, "_ELI_NATIVE_TEARDOWN_DONE", True)
     monkeypatch.setattr(ib, "_last_foreground_duration", 0.0)
+    monkeypatch.setattr(ib.owner_pace(), "gaps", [])          # no pause of the owner's measured yet this run
     gi.clear_shutdown()
 
     def call(job):

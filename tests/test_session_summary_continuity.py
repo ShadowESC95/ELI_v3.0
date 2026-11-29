@@ -171,6 +171,7 @@ def _at_close(monkeypatch, tmp_path, model, rates):
     monkeypatch.setattr(ib, "measured_seconds_per_token", lambda: rates)
     monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic() - 3600)   # the owner is away
     monkeypatch.setattr(ib, "_last_foreground_duration", 0.0)
+    monkeypatch.setattr(ib.owner_pace(), "gaps", [])          # no pause of the owner's measured yet this run
     install(monkeypatch, model)
     return db
 
