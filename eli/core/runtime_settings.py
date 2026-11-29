@@ -439,9 +439,30 @@ def _session_log_on(out: Dict[str, Any]) -> None:
         out["log_to_file"] = True
 
 
+def _moe_on_to_auto(out: Dict[str, Any]) -> None:
+    """The start-up window offered "On — experts in RAM, all layers on the GPU", "usually much
+    faster", and saved "on", which kept the experts of every layer in RAM whatever the GPUs had free:
+    a 35B model used 2.7 GB of 13 GB free VRAM and answered in 148 s where auto took 52 s. What that
+    text described is auto (every layer on the GPUs, the experts of only as many layers in RAM as the
+    memory requires); keeping every layer's experts in RAM is now its own choice, "all"."""
+    if str(out.get("moe_expert_offload") or "").strip().lower() == "on":
+        out["moe_expert_offload"] = "auto"
+
+
+def _tuned_layer_pins_not_typed(out: Dict[str, Any]) -> None:
+    """A GPU-layer count saved as the user's ("n_gpu_layers_source": "user") by an older build was
+    whatever the Settings box held when a model was tuned, and the box held the tuner's last number:
+    a count planned while the previous model still filled the cards came back at every launch as a
+    ceiling (21 of 42 layers with 14 GB free). Such a count cannot be told from one the user typed,
+    so it is kept as the tuner's: the planner fits what the cards hold, and a number typed from now
+    on is saved as the user's."""
+    if str(out.get("n_gpu_layers_source") or "").strip().lower() == "user":
+        out["n_gpu_layers_source"] = "tuner"
+
+
 # One-time changes to a saved file, in order; the file records how many it has had, so a value the
 # user sets afterwards is left alone.
-_REVISIONS = (_tuner_threads_to_auto, _session_log_on)
+_REVISIONS = (_tuner_threads_to_auto, _session_log_on, _moe_on_to_auto, _tuned_layer_pins_not_typed)
 
 
 def _migrate_legacy_keys(data: Dict[str, Any]) -> tuple[Dict[str, Any], list[str]]:

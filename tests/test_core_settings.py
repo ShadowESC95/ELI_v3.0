@@ -200,6 +200,31 @@ def test_a_thread_count_the_tuner_wrote_goes_back_to_auto_once(monkeypatch):
     assert _bring_up_to_date({"n_threads": 4})[0]["n_threads"] == 4  # not a figure the tuner wrote
 
 
+def test_a_saved_on_for_expert_offload_becomes_auto_once():
+    """The start-up window's "On" kept every layer's experts in RAM while saying "all layers on the
+    GPU ... usually much faster": what it described is auto. "all" is now the choice by that name."""
+    from eli.core.runtime_settings import _bring_up_to_date
+    out, _ = _bring_up_to_date({"settings_revision": 2, "moe_expert_offload": "on"})
+    assert out["moe_expert_offload"] == "auto"
+    out, migrated = _bring_up_to_date({**out, "moe_expert_offload": "all"})    # chosen afterwards: kept
+    assert out["moe_expert_offload"] == "all" and migrated == []
+
+
+def test_a_gpu_layer_count_saved_as_the_users_by_an_older_build_is_the_tuners():
+    """An older build saved the Settings box as the user's whenever a model was tuned, and the box held
+    the tuner's last figure: 21 of 42 layers came back at every launch as a ceiling with 14 GB free.
+    Such a count is kept as the tuner's (no ceiling); one typed afterwards stays the user's."""
+    from eli.core.runtime_settings import _bring_up_to_date, pinned_gpu_layers_for_model
+    old = {"settings_revision": 2, "n_gpu_layers": 21, "n_gpu_layers_source": "user",
+           "n_gpu_layers_model": "nemotron.gguf", "hw_profile_n_gpu_layers": 31}
+    out, _ = _bring_up_to_date(old)
+    assert out["n_gpu_layers_source"] == "tuner"
+    assert pinned_gpu_layers_for_model("/m/nemotron.gguf", out) is None
+    out, migrated = _bring_up_to_date({**out, "n_gpu_layers_source": "user"})
+    assert out["n_gpu_layers_source"] == "user" and migrated == []
+    assert pinned_gpu_layers_for_model("/m/nemotron.gguf", out) == 21
+
+
 # ── _resolve_relative_model_paths ────────────────────────────────────────
 
 def test_relative_path_resolved_to_absolute():
