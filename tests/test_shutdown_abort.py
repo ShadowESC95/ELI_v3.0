@@ -95,3 +95,83 @@ def test_a_call_that_waited_through_the_shutdown_signal_does_not_decode():
     assert calls == [] and out["r"]["choices"][0]["text"] == "", "it decoded on a model being unloaded"
     assert gi._safe_invoke_llm(StandInModel(), "hello", **kw)["choices"][0]["text"] == "decoded"
     assert calls == ["hello"]
+
+
+def test_the_close_is_prompt_on_a_slow_model(monkeypatch, tmp_path):
+    """Measured on the owner's 3.0.172/3.0.173 sessions: a background call that had waited out the
+    conversation ended 502 s (401 s) in, up to 22 calls came back empty, and the session summary took
+    145 s on a slow load before the abort was even signalled. Here, on a slow stand-in model, with a
+    background call decoding, ELI's action-trust quiz waiting for the owner's pause as before, ten
+    readings waiting for that pause and six turns to summarise: the close stops the decode, starts no
+    model call, and leaves the note (longer than the owner's usual pause at this model's measured
+    speed) to be written from the stored turns. Before this change the same close took 61 s with the
+    window's abort, and longer without it."""
+    import sqlite3
+    import threading
+    import time
+    from tests._standin_model import SlowModel, install
+    from eli.cognition import inference_broker as ib
+    from eli.kernel.stages import lifecycle
+    from eli.runtime import profile_extractor as pe
+
+    model = install(monkeypatch, SlowModel(prefill_s=0.002, decode_s=0.2, reply_tokens=300, n_batch=512,
+                                           reply="SUMMARY: rivers and bridges.\nOPEN THREADS: the trip."))
+    monkeypatch.setattr(ib, "measured_seconds_per_token", lambda: (model.prefill_s, model.decode_s))
+    db = tmp_path / "user.sqlite3"
+    pe.ensure_profile_tables(db)
+    con = sqlite3.connect(str(db))
+    con.execute("CREATE TABLE IF NOT EXISTS conversation_turns (id INTEGER PRIMARY KEY, session_id TEXT, "
+                "user_id TEXT, role TEXT, content TEXT, ts REAL, timestamp REAL)")
+    for i in range(6):
+        con.execute("INSERT INTO conversation_turns (session_id, user_id, role, content, ts, timestamp) "
+                    "VALUES ('s-close', 'u-close', ?, ?, ?, ?)",
+                    ("user" if i % 2 == 0 else "assistant", f"turn {i} about rivers", time.time() - 60 + i,
+                     time.time() - 60 + i))
+    con.commit()
+    con.close()
+    monkeypatch.setattr(pe, "_user_db", lambda: db)
+    monkeypatch.setattr(pe, "_pending_path", lambda: tmp_path / "pending.json")
+    monkeypatch.setattr(lifecycle, "_eli_test_mode", lambda: False)
+    monkeypatch.setattr(lifecycle, "_ELI_NATIVE_TEARDOWN_DONE", True)
+    monkeypatch.setattr(ib, "_last_foreground_duration", 0.0)
+    gi.clear_shutdown()
+
+    def call(job):
+        gi.set_background_inference(True)
+        gi.set_job_inference(job)
+        gi.chat_completion("classify this " * 600, system="You are ELI's intent resolver.", max_tokens=200)
+
+    monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic() - 3600)    # the owner was away ...
+    decoding = threading.Thread(target=call, args=(False,), daemon=True)
+    decoding.start()
+    deadline = time.monotonic() + 10
+    while not model.calls and time.monotonic() < deadline:
+        time.sleep(0.01)
+    ib.stamp_foreground_activity()                                                # ... and has just typed
+    waiting = threading.Thread(target=call, args=(True,), daemon=True)
+    waiting.start()
+    for i in range(10):
+        ib.when_idle(lambda i=i: gi.chat_completion(f"what did message {i} say " * 40, system="judge", max_tokens=44))
+
+    class _Engine(lifecycle.LifecycleMixin):
+        memory = None
+        _engagement = None
+        session_id, user_id = "s-close", "u-close"
+
+        def _all_working_memories(self):
+            return []
+
+    before = len(model.calls)
+    try:
+        started = time.monotonic()
+        _Engine().shutdown()
+        took = time.monotonic() - started
+        decoding.join(10)
+        waiting.join(10)
+    finally:
+        gi.clear_shutdown()
+    one_note = (model.calls[0]["prompt_tokens"] * model.prefill_s + model.reply_tokens * model.decode_s)
+    assert took < one_note / 10, f"the close took {took:.2f} s; one note on this model takes {one_note:.0f} s"
+    assert len(model.calls) == before and model.calls[0]["stopped"], "the decode was stopped, nothing new began"
+    assert not decoding.is_alive() and not waiting.is_alive()
+    assert [p["session_id"] for p in pe.pending_session_summaries()] == ["s-close"]

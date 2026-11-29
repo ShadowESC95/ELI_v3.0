@@ -986,6 +986,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
         last_report = datetime.now().date()
         last_news_fetch = 0.0
         last_autonomy = 0.0
+        last_model_seen = None
 
         while self.running:
             try:
@@ -993,6 +994,17 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                 if self.paused:
                     time.sleep(5)
                     continue
+
+                # A model the owner chose has just come up: the hand-off notes an earlier close left to
+                # write from their stored turns are queued for the owner's next pause.
+                try:
+                    from eli.cognition import gguf_inference as _gi_up
+                    _up = id(_gi_up._llm) if _gi_up.is_loaded() else None
+                    if _up is not None and _up != last_model_seen:
+                        self._queue_pending_notes()
+                    last_model_seen = _up
+                except (ImportError, AttributeError, OSError, ValueError) as _notes_err:
+                    log.debug(f"[PROACTIVE] hand-off notes not queued: {_notes_err}")
 
                 # While the user's request is generating, hold back the daemon's LLM-heavy work (insights,
                 # news synthesis, autonomy tick, morning report). On a slow model they wedged multi-minute
@@ -1437,6 +1449,26 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
         self.suggestion_queue.put(("reminder", {"suggestion": said, "title": job.get("name"), "at": time.time(),
                                                 "job": job.get("id")}))
         return said
+
+    def _queue_pending_notes(self, again: bool = True) -> None:
+        """Queue the hand-off notes still to write (profile_extractor.write_pending_session_summaries) on
+        ELI's idle worker, which runs them at the owner's pause. Cut short by a turn, they are queued
+        once more; the next model load queues them again after that."""
+        from eli.runtime.profile_extractor import pending_session_summaries, write_pending_session_summaries
+        if getattr(self, "_notes_queued", False) or not pending_session_summaries():
+            return
+        self._notes_queued = True
+
+        def _write() -> None:
+            try:
+                left = write_pending_session_summaries().get("left")
+            finally:
+                self._notes_queued = False
+            if left and again:
+                self._queue_pending_notes(again=False)
+
+        from eli.cognition.inference_broker import when_idle
+        when_idle(_write)
 
     def stop(self):
         self.running = False

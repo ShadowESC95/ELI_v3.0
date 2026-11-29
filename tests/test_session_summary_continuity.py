@@ -150,3 +150,111 @@ def test_digest_falls_back_to_memories_when_table_empty(tmp_path):
         db_path = str(db)
     out = pu._get_session_narrative(M(), limit=3)
     assert out and "old session narrative" in out[0]
+
+
+# ---- The note at the close: bounded, or written later from the stored turns ----
+
+_NOTE = ("SUMMARY: The user is building the Atlas rig and wants the report filed.\n"
+         "OPEN THREADS: file the report.\nUSER PREFERENCES: in-depth answers.")
+
+
+def _at_close(monkeypatch, tmp_path, model, rates):
+    """Turns stored, `model` loaded, its measured speed `rates` (seconds per prompt token, per written
+    token; None: not measured), and the list of notes still to write in tmp_path."""
+    from tests._standin_model import install
+    from eli.cognition import inference_broker as ib
+    db = tmp_path / "user.sqlite3"
+    _seed_turns(db)
+    monkeypatch.setattr(pe, "_user_db", lambda: db)
+    monkeypatch.setattr(pe, "_pending_path", lambda: tmp_path / "pending.json")
+    monkeypatch.setattr(pe, "_loaded_model_key", lambda: "standin.gguf|1")
+    monkeypatch.setattr(ib, "measured_seconds_per_token", lambda: rates)
+    monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic() - 3600)   # the owner is away
+    monkeypatch.setattr(ib, "_last_foreground_duration", 0.0)
+    install(monkeypatch, model)
+    return db
+
+
+def _source(db):
+    con = sqlite3.connect(str(db))
+    row = con.execute("SELECT source FROM session_summaries WHERE session_id='s1'").fetchone()
+    con.close()
+    return row[0] if row else None
+
+
+def test_the_note_at_the_close_is_held_to_the_time_its_measured_speed_gives(monkeypatch, tmp_path):
+    from tests._standin_model import SlowModel
+    from eli.cognition import inference_broker as ib
+    model = SlowModel(reply=_NOTE, reply_tokens=10)
+    db = _at_close(monkeypatch, tmp_path, model, (0.0001, 0.001))
+    r = pe.write_llm_session_summary(session_id="s1", at_close=True)
+    assert r["llm"] and not r["deferred"] and _source(db) == "session_end"
+    bound = ib.predicted_seconds(model.calls[0]["prompt_tokens"], pe.SUMMARY_BUDGET_TOKENS)
+    assert len(model.calls) == 1 and model.calls[0]["time_bound"] is not None
+    assert model.calls[0]["time_bound"] - model.calls[0]["start"] <= bound + 0.01
+    assert pe.pending_session_summaries() == []
+
+
+def test_a_note_longer_than_the_owners_pause_is_written_later_from_the_stored_turns(monkeypatch, tmp_path):
+    """On a slow load the note held the close for 145 s. At its measured speed this one needs longer
+    than the owner's usual pause: the close does not wait for it, the heuristic summary stands for
+    now, and at a later pause, with a model loaded and the owner away, the note is written from the
+    session's stored turns in its place."""
+    from tests._standin_model import SlowModel
+    from eli.cognition import inference_broker as ib
+    model = SlowModel(reply=_NOTE, reply_tokens=10)
+    db = _at_close(monkeypatch, tmp_path, model, (0.01, 1.0))
+    r = pe.write_llm_session_summary(session_id="s1", at_close=True)
+    assert not r["llm"] and "longer than the owner's usual pause" in r["deferred"]
+    assert model.calls == [] and _source(db) == "session_end_heuristic"
+    assert [p["session_id"] for p in pe.pending_session_summaries()] == ["s1"]
+    monkeypatch.setattr(ib, "background_turn", lambda window=None: "a turn is using the model")
+    assert pe.write_pending_session_summaries() == {"written": 0, "left": 1, "why": "a turn is using the model"}
+    assert model.calls == []
+    monkeypatch.setattr(ib, "background_turn", lambda window=None: "")
+    assert pe.write_pending_session_summaries()["written"] == 1
+    assert model.calls[0]["bg"] and model.calls[0]["tokens"] == 10, "its whole note, as ELI's own work"
+    assert _source(db) == "session_end" and pe.pending_session_summaries() == []
+
+
+def test_a_note_that_runs_past_its_time_is_stopped_and_written_later(monkeypatch, tmp_path):
+    from tests._standin_model import SlowModel
+    import time
+    model = SlowModel(reply=_NOTE, reply_tokens=400, decode_s=0.01)     # slower than it measured
+    db = _at_close(monkeypatch, tmp_path, model, (0.00001, 0.0002))
+    started = time.monotonic()
+    r = pe.write_llm_session_summary(session_id="s1", at_close=True)
+    assert time.monotonic() - started < 1.0, "stopped at its bound, not after the whole budget"
+    assert model.calls[0]["stopped"] and "ran past the time it was given" in r["deferred"]
+    assert _source(db) == "session_end_heuristic" and pe.pending_session_summaries()[0]["session_id"] == "s1"
+
+
+def test_a_model_whose_window_cannot_hold_the_note_writes_none(monkeypatch, tmp_path):
+    """A 1024-token model had the note's prompt cut to fit and answered with no note."""
+    from tests._standin_model import SlowModel
+    from eli.cognition import inference_broker as ib
+    model = SlowModel(reply=_NOTE, reply_tokens=10, n_ctx=1024)
+    _at_close(monkeypatch, tmp_path, model, (0.0001, 0.001))
+    monkeypatch.setattr(pe, "_build_transcript", lambda rows, max_chars=6000: "User: hello there\n" * 120)
+    r = pe.write_llm_session_summary(session_id="s1", at_close=True)
+    assert "window (1024 tokens) cannot hold" in r["deferred"] and model.calls == []
+    monkeypatch.setattr(ib, "background_turn", lambda window=None: "")
+    assert pe.write_pending_session_summaries()["left"] == 1 and model.calls == [], "not with this model later either"
+
+
+def test_a_model_that_answered_with_no_note_is_not_asked_again(monkeypatch, tmp_path):
+    """A model writing "</thought>\\n</thought>..." for the note: it is not kept, and that model is not
+    asked for it again; another model is."""
+    from tests._standin_model import SlowModel
+    from eli.cognition import inference_broker as ib
+    model = SlowModel(reply="</thought>\n</thought>\n</thought><br>\n", reply_tokens=10)
+    db = _at_close(monkeypatch, tmp_path, model, (0.0001, 0.001))
+    r = pe.write_llm_session_summary(session_id="s1", at_close=True)
+    assert not r["llm"] and "none of the note's sections" in r["deferred"]
+    assert pe.pending_session_summaries()[0]["model"] == "standin.gguf|1" and _source(db) == "session_end_heuristic"
+    monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic() - 3600)   # the next launch, owner away
+    monkeypatch.setattr(ib, "background_turn", lambda window=None: "")
+    assert pe.write_pending_session_summaries()["left"] == 1 and len(model.calls) == 1, "not asked again"
+    model.reply = _NOTE
+    monkeypatch.setattr(pe, "_loaded_model_key", lambda: "another.gguf|2")
+    assert pe.write_pending_session_summaries()["written"] == 1 and _source(db) == "session_end"

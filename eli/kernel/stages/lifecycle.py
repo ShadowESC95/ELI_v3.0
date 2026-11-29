@@ -46,10 +46,14 @@ class LifecycleMixin:
         Graceful session shutdown.
 
         Ordering matters — see numbered steps:
+        0. Stop every model call in flight and start no new one, first. A background call waited out
+           the owner's whole conversation (502 s) and ended only here, then two dozen more calls each
+           came back empty, and the abort was signalled only after the session summary.
         1. Stop the proactive daemon before further state changes.
         2-3. Persist working memory + engagement narrative.
-        3.3-3.4. Run the model readings waiting for the owner's pause, then the session summary,
-            both before the inference abort, while the model is loaded.
+        3.3 Drop what waits for the owner's pause: no model call starts once ELI is closing.
+        3.4 The session summary: the one call allowed, bounded by this model's measured speed, or
+            written from the stored turns later (profile_extractor._summarise_at_close).
         4-5. Reflection + self-improvement passes (read-only of memory).
         6.  Close the memory store (final WAL checkpoint, SQLite handles).
         7.  Close the vector-store embedder.
@@ -69,6 +73,16 @@ class LifecycleMixin:
             return
 
         log.debug("[COGNITIVE] Shutdown: flushing session state…")
+
+        # 0. Abort every generation in flight at its next token, and refuse new ones (the summary at 3.4
+        # is the one call exempted). The window's close signals this too (closeEvent); a SIGTERM or an
+        # exit handler comes here without it.
+        try:
+            from eli.cognition import gguf_inference as _ggi_sd
+            _ggi_sd.signal_shutdown()
+            log.debug("[COGNITIVE] Shutdown: inference abort signalled")
+        except Exception as _sd_err:
+            log.debug(f"[COGNITIVE] Shutdown: inference abort signal failed (non-fatal): {_sd_err}")
 
         # 1. Stop the proactive daemon FIRST so no more writes happen
         # during the rest of teardown.
@@ -115,47 +129,40 @@ class LifecycleMixin:
         except Exception as _eng_err:
             log.debug(f"[COGNITIVE] Shutdown: engagement flush failed (non-fatal): {_eng_err}")
 
-        # 3.3 What waits for the owner's pause (inference_broker.when_idle: ELI's model reading what
-        # the last message said of the reply before it) runs now, on this thread, while the model is
-        # still loaded: the owner is not waiting any more. The worker that would have run it dies with
-        # the process, so a reading still waiting when the session ended was lost. With a reply still
-        # being generated the model is not free (a background call gives way to it), so the word
-        # cues' reading, settled at once, stands, and the log says so.
+        # 3.3 What waits for the owner's pause (inference_broker.when_idle: ELI's model reading what the
+        # last message said of the reply before it, the action-trust quiz) is dropped, not run: no model
+        # call starts once ELI is closing. Each was settled at once by the word cues, and that reading
+        # stands. Run here, every one came back empty in a thousandth of a second (the close had already
+        # stopped the model), or, closed without the window, each held the close for a model call.
         try:
-            from eli.cognition.inference_broker import foreground_in_progress, run_idle_work
-            if foreground_in_progress():
-                log.info("[COGNITIVE] Shutdown: a reply was still being generated, so the model's readings "
-                         "waiting for the owner's pause were not run; the word cues' reading stands")
-            else:
-                run_idle_work()
-                log.debug("[COGNITIVE] Shutdown: the readings waiting for the owner's pause are done")
+            from eli.cognition.inference_broker import discard_idle_work
+            _dropped = discard_idle_work()
+            if _dropped:
+                log.info(f"[COGNITIVE] Shutdown: {_dropped} model reading(s) waiting for the owner's pause "
+                         "were not run; the word cues' readings stand")
         except Exception as _iw_err:
-            log.warning(f"[COGNITIVE] Shutdown: the readings waiting for the owner's pause did not run: {_iw_err}")
+            log.warning(f"[COGNITIVE] Shutdown: the work waiting for the owner's pause was not dropped: {_iw_err}")
 
-        # 3.4 The in-depth LLM end-of-session summary (session_summaries, user_patterns, semantic
-        # tier, memories FTS) runs before aborting inference, while shutdown isn't yet signalled;
-        # otherwise _llm_summarise_session bails and every session logs llm=False.
+        # 3.4 The in-depth LLM end-of-session summary (session_summaries, user_patterns, semantic tier,
+        # memories FTS): the one model call made after the abort (allow_one_call_during_shutdown), and
+        # only when this model's measured speed says it is written within the owner's usual pause, and
+        # stopped at that time. Otherwise the heuristic summary is written now and the note from the
+        # stored turns at a later pause with a model loaded (write_pending_session_summaries): on a slow
+        # load it held the close for 145 s. A model whose window cannot hold the note's prompt and
+        # budget writes none.
         try:
             from eli.runtime.profile_extractor import write_llm_session_summary
             _ss = write_llm_session_summary(
                 session_id=str(getattr(self, "session_id", "") or "") or None,
                 user_id=str(getattr(self, "user_id", "") or "") or None,
+                at_close=True,
             )
             if _ss.get("inserted"):
                 log.debug(f"[COGNITIVE] Shutdown: session summary written "
-                          f"(llm={_ss.get('llm')}, turns={_ss.get('turns_count')})")
+                          f"(llm={_ss.get('llm')}, turns={_ss.get('turns_count')})"
+                          + (f"; the note is written later: {_ss['deferred']}" if _ss.get("deferred") else ""))
         except Exception as _ss_err:
             log.debug(f"[COGNITIVE] Shutdown: session summary failed (non-fatal): {_ss_err}")
-
-        # 3.5 Abort in-flight generation after the hand-off note. closeEvent can arrive
-        # while a slow CPU/iGPU stream still holds the broker lock; the summary above
-        # only runs when the model is idle (falls back to heuristic if not).
-        try:
-            from eli.cognition import gguf_inference as _ggi_sd
-            _ggi_sd.signal_shutdown()
-            log.debug("[COGNITIVE] Shutdown: inference abort signalled")
-        except Exception as _sd_err:
-            log.debug(f"[COGNITIVE] Shutdown: inference abort signal failed (non-fatal): {_sd_err}")
 
         # Steps 4-8 touch process-global singletons (memory store, vector
         # embedder, GGUF model). Run them AT MOST ONCE per process — a second
