@@ -228,7 +228,7 @@ def test_a_load_that_finishes_behind_an_unload_closes_what_it_made(monkeypatch):
     monkeypatch.setattr(g, "_llm", None)
     monkeypatch.setattr(g, "_load_model_now", load_while_it_is_unloaded)
     with pytest.raises(RuntimeError, match="unloaded while it was loading"):
-        g.load_model()
+        g.load_model(force_reload=True)
     assert made.closed == 1 and g._llm is None
 
 
@@ -237,7 +237,7 @@ def test_a_load_with_no_unload_hands_over_the_model(monkeypatch):
     made = _Closes()
     monkeypatch.setattr(g, "_llm", None)
     monkeypatch.setattr(g, "_load_model_now", lambda _request=None: made)
-    assert g.load_model() is made and g._llm is made and made.closed == 0
+    assert g.load_model(force_reload=True) is made and g._llm is made and made.closed == 0
     monkeypatch.setattr(g, "_llm", None)
 
 
@@ -257,7 +257,7 @@ def test_an_unload_does_not_wait_for_a_load(monkeypatch):
 
     def loading():
         try:
-            g.load_model()
+            g.load_model(force_reload=True)
         except RuntimeError as err:
             errors.append(str(err))
 
@@ -279,9 +279,179 @@ def test_no_load_starts_during_shutdown(monkeypatch):
     g.signal_shutdown()
     try:
         with pytest.raises(RuntimeError, match="shutting down"):
-            g.load_model()
+            g.load_model(force_reload=True)
     finally:
         g.clear_shutdown()
+
+
+# ── who loads a model, and what a switch does first ─────────────────────────
+# Background callers loaded the saved model on their own: one launch tried a file this llama.cpp
+# cannot read five times with a traceback each, another loaded the saved model before the user had
+# chosen. A switch planned the next model while the old one still filled the cards, and waited for
+# background calls on it (67 s, 73 s).
+
+def test_only_the_users_own_action_loads_a_model(monkeypatch):
+    from eli.cognition import gguf_inference as g
+    from eli.core import load_plan
+    from eli.kernel import request_context as rc
+    made, loads = _Closes(), []
+    monkeypatch.setattr(g, "_llm", None)
+    monkeypatch.setattr(g, "_load_model_now", lambda _request=None: loads.append(1) or made)
+    monkeypatch.setattr(g, "_model_path_to_load", lambda: None)
+    assert g.load_model() is None and loads == [], "outside a turn: a daemon, intent parsing at launch"
+    assert "only the user's own action" in g.get_last_error()
+    token = rc.turn_facts_var.set({})
+    try:
+        g.set_background_inference(True)
+        try:
+            assert g.load_model() is None and loads == [], "background work inside a turn's context"
+        finally:
+            g.set_background_inference(False)
+        load_plan.set_choice_pending(True)
+        try:
+            assert g.load_model() is None and loads == [], "the user is choosing in the start-up window"
+        finally:
+            load_plan.set_choice_pending(False)
+        assert g.load_model() is made and loads == [1], "the user's own message"
+    finally:
+        rc.turn_facts_var.reset(token)
+    monkeypatch.setattr(g, "_llm", None)
+    assert g.load_model(force_reload=True) is made and loads == [1, 1], "a Load, a settings change"
+    monkeypatch.setattr(g, "_llm", None)
+    with g.loads_allowed():
+        assert g.load_model() is made and loads == [1, 1, 1], "the operator starting the server or terminal"
+    monkeypatch.setattr(g, "_llm", None)
+    assert g.load_model() is None and loads == [1, 1, 1], "and no further than that"
+
+
+def test_the_operators_own_start_loads_and_the_windows_server_does_not():
+    """The server's preload loaded the saved model in the window's process before the user chose;
+    on its own the server (and terminal mode) loads at start as the operator's own action."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    server = (root / "api" / "server.py").read_text(encoding="utf-8")
+    i = server.index("def _preload_chat_model")
+    body = server[i:server.index("_th.Thread(target=_preload_chat_model", i)]
+    assert '"eli.gui.main_window.window" in _sys.modules' in body
+    assert body.index("return") < body.index("load_model()") and "with _gi.loads_allowed():" in body
+    assert "with loads_allowed():" in (root / "eli" / "cli" / "headless.py").read_text(encoding="utf-8")
+
+
+def test_a_model_that_failed_is_not_tried_again_until_it_is_picked_again(monkeypatch, tmp_path):
+    import os
+    from eli.cognition import gguf_inference as g
+    from eli.cognition.model_load_diagnostics import ModelLoadError
+    from eli.core.load_plan import Request
+    from eli.kernel import request_context as rc
+    model = tmp_path / "new-arch.gguf"
+    model.write_bytes(b"GGUF")
+    tries = []
+
+    def _fails(_request=None):
+        tries.append(1)
+        raise ModelLoadError("new-arch.gguf cannot run on this ELI")
+    monkeypatch.setattr(g, "_llm", None)
+    monkeypatch.setattr(g, "_FAILED_LOADS", {})
+    monkeypatch.setattr(g, "_load_model_now", _fails)
+    monkeypatch.setattr(g, "_model_path_to_load", lambda: model)
+    token = rc.turn_facts_var.set({})
+    try:
+        with pytest.raises(ModelLoadError):
+            g.load_model()
+        assert g.load_model() is None and g.load_model() is None and len(tries) == 1
+        assert "cannot run on this ELI" in g.get_last_error()
+        with pytest.raises(ModelLoadError):
+            g.load_model(request=Request(model_path=str(model)))         # the user picked it again
+        assert len(tries) == 2 and g.load_model() is None and len(tries) == 2
+        st = model.stat()
+        os.utime(model, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))   # a new copy of the file
+        with pytest.raises(ModelLoadError):
+            g.load_model()
+        assert len(tries) == 3
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
+def _a_call_on(g, model, *, background: bool):
+    """A long generation on `model`, one token at a time, each asking whether to stop."""
+    import time
+    inside, stopped = threading.Event(), threading.Event()
+
+    def _run():
+        g.set_background_inference(background)
+        try:
+            with g._LLM_CALL_LOCK:
+                inside.set()
+                for _ in range(3000):
+                    if g._should_abort_generation(background):
+                        stopped.set()
+                        return
+                    time.sleep(0.01)
+        finally:
+            g.set_background_inference(False)
+    worker = threading.Thread(target=_run, daemon=True)
+    worker.start()
+    assert inside.wait(10)
+    return worker, stopped
+
+
+@pytest.mark.parametrize("background", [True, False])
+def test_letting_go_of_a_model_stops_its_calls_instead_of_waiting(monkeypatch, background):
+    import time
+    from eli.cognition import gguf_inference as g
+    old = _Closes()
+    monkeypatch.setattr(g, "_llm", old)
+    monkeypatch.setitem(g._SAVED_STATES, ("prefix",), {"state": b""})
+    worker, stopped = _a_call_on(g, old, background=background)
+    unloads, t0 = g._unloads, time.monotonic()
+    g._let_go_of_model(count_as_unload=False)
+    assert time.monotonic() - t0 < 10 and stopped.is_set(), "the call stopped; it was not waited for"
+    worker.join(10)
+    assert old.closed == 1 and g._llm is None and not g._SAVED_STATES
+    assert g._unloads == unloads, "a switch's own release does not count as an unload"
+    assert not g._should_abort_generation(background), "the next model's calls are not stopped"
+
+
+def _switch_to(g, monkeypatch, tmp_path, *, cannot_run=""):
+    """_load_model_now for a new file with everything but the order stood in for; returns what the
+    planner saw when it was asked."""
+    import eli.cognition.model_load_diagnostics as mld
+    import eli.core.llama_cpu_compat as lcc
+    from eli.core import load_plan
+    from eli.core.load_plan import Request
+    model = tmp_path / "next.gguf"
+    model.write_bytes(b"GGUF")
+    old = _Closes()
+    monkeypatch.setattr(g, "_llm", old)
+    monkeypatch.setattr(g, "_load_runtime_settings", lambda *a, **k: {})
+    monkeypatch.setattr(g, "_place_embedder", lambda: None)
+    monkeypatch.setattr(mld, "preflight_gguf_model", lambda p: None)
+    monkeypatch.setattr(mld, "cannot_run", lambda p: cannot_run)
+    monkeypatch.setattr(lcc, "preflight_runtime", lambda: None)
+    seen = {}
+
+    def _plan(req):
+        seen.update(old_closed=old.closed, loaded=g._llm)
+        raise RuntimeError("planned")
+    monkeypatch.setattr(load_plan, "plan", _plan)
+    return old, seen, Request(model_path=str(model))
+
+
+def test_a_switch_closes_the_old_model_before_it_plans_the_next(monkeypatch, tmp_path):
+    from eli.cognition import gguf_inference as g
+    old, seen, req = _switch_to(g, monkeypatch, tmp_path)
+    with pytest.raises(RuntimeError, match="planned"):
+        g._load_model_now(req)
+    assert seen == {"old_closed": 1, "loaded": None}
+
+
+def test_a_model_this_llamacpp_cannot_run_leaves_the_loaded_one_in_place(monkeypatch, tmp_path):
+    from eli.cognition import gguf_inference as g
+    from eli.cognition.model_load_diagnostics import ModelLoadError
+    old, seen, req = _switch_to(g, monkeypatch, tmp_path, cannot_run="next.gguf cannot run on this ELI")
+    with pytest.raises(ModelLoadError, match="cannot run on this ELI"):
+        g._load_model_now(req)
+    assert old.closed == 0 and g._llm is old and seen == {}
 
 
 def test_a_call_on_a_model_closed_since_is_refused_before_any_native_call():

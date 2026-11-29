@@ -45,7 +45,9 @@ def run_headless() -> int:
     print("Loading ELI engine…", flush=True)
     try:
         from eli.kernel.engine import CognitiveEngine
-        engine = CognitiveEngine(auto_init_gguf=True)
+        from eli.cognition.gguf_inference import loads_allowed
+        with loads_allowed():           # starting the terminal mode is the user's own action
+            engine = CognitiveEngine(auto_init_gguf=True)
         print("Engine ready.\n", flush=True)
     except Exception as exc:
         print(f"[HEADLESS] Failed to initialise engine: {exc}", file=sys.stderr)

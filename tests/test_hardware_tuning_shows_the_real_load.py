@@ -161,14 +161,17 @@ def test_the_startup_window_prepares_the_load_off_its_thread():
     """Live: pressing OK in the start-up window loaded Whisper, read the GPUs again and had
     llama.cpp simulate the load on the window's thread, past the desktop's patience ("Not Responding").
     The slow part runs through run_pumping and takes the window's values as arguments: no widget is
-    touched off the window's thread."""
+    touched off the window's thread. It no longer plans the load as well: a profile planned there,
+    while the previous model still held the cards, capped the loader's plan."""
     import re
     from pathlib import Path
     src = (Path(__file__).resolve().parents[1] / "eli" / "gui" / "panels" / "startup.py").read_text(encoding="utf-8")
     i = src.index("        def _prepare_load(")
     body = src[i:src.index("        def _accept_wrapper():", i)]
-    assert "detect_hardware" in body and "recommend" in body and "preload_model" in body
+    code = "\n".join(l for l in body.splitlines() if not l.strip().startswith("#") and '"""' not in l)
+    assert "preload_model" in code
+    assert "recommend" not in code and "apply_recommendation" not in code, "a second planner is back"
     assert not re.search(r"\bself\.", body), "the off-thread part reads a widget"
     wrapper = src[src.index("        def _accept_wrapper():"):src.index("        self.accept = _accept_wrapper")]
-    assert "run_pumping(_prepare_load" in wrapper
+    assert "run_pumping(_prepare_load" in wrapper and "run_pumping(cannot_run" in wrapper
     assert "buttons.setEnabled(False)" in wrapper and "_preparing_load" in wrapper

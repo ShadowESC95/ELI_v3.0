@@ -86,9 +86,11 @@ def test_architecture_never_raises_on_a_missing_file():
 # ── classification is by what llama.cpp said, not by model name ────────────
 @pytest.mark.parametrize("log_line,expect", [
     ("llama_model_load: error loading model: missing tensor 'blk.64.ssm_conv1d.weight'",
-     "different tensor set"),
+     "another set of tensors"),
+    ("llama_model_load: error loading model: check_tensor_dims: tensor 'blk.0.ssm_beta.weight' not found",
+     "another set of tensors than this file has (blk.0.ssm_beta.weight)"),
     ("error loading model: unknown model architecture: 'some-future-arch'",
-     "does not support that architecture"),
+     "does not know the 'some-future-arch' architecture"),
     ("ggml_backend_cuda_buffer_type_alloc_buffer: failed to allocate 8000 MiB: out of memory",
      "ran out of"),
     ("llama_model_loader: invalid magic characters",
@@ -100,6 +102,73 @@ def test_failure_is_classified_from_the_log(log_line, expect, tmp_path):
     msg = mld.explain_load_failure(ValueError("Failed to load model"), [log_line], p)
     assert expect in msg, f"got: {msg}"
     assert "any-model.gguf" in msg, "the failing model is not named"
+
+
+@pytest.mark.parametrize("line", [
+    "llama_model_load: error loading model: unknown model architecture: 'maxwell-moe'",
+    "llama_model_load: error loading model: check_tensor_dims: tensor 'blk.0.ssm_beta.weight' not found",
+    "llama_model_load: error loading model: error loading model hyperparameters: key x has wrong array type",
+])
+def test_a_model_this_llamacpp_cannot_run_is_said_plainly(line, tmp_path, monkeypatch):
+    """"Upgrade with pip install -U llama-cpp-python" was the advice in a packaged app whose
+    llama.cpp is pinned and bundled. The answer is that this ELI's llama.cpp, by version, cannot run
+    the file, which a newer llama.cpp made."""
+    monkeypatch.setattr(mld, "gpu_pack_is_too_old", lambda: False)
+    monkeypatch.setattr(mld, "installed_llama_version", lambda: "0.3.36.1")
+    p = tmp_path / "new-model.gguf"; p.write_bytes(b"GGUF")
+    msg = mld.explain_load_failure(ValueError("Failed to load model"), [line], p)
+    assert "cannot run on this ELI" in msg and "llama-cpp-python 0.3.36.1" in msg
+    assert msg.count("llama-cpp-python") == 1, "the version is named once"
+    assert "newer llama.cpp" in msg and "pip" not in msg.lower()
+    assert mld.is_retryable_load_failure([line]) is False
+
+
+def _probe(monkeypatch, *, opens: bool, lines):
+    """cannot_run's llama.cpp: a model build that opens or refuses with `lines`, nothing loaded."""
+    import contextlib
+    import ctypes
+    from eli.core import load_plan
+    from llama_cpp import llama_cpp as lc
+    built = []
+
+    class _Params(ctypes.Structure):
+        _fields_ = [("n_gpu_layers", ctypes.c_int), ("no_alloc", ctypes.c_bool), ("vocab_only", ctypes.c_bool)]
+
+    @contextlib.contextmanager
+    def _log():
+        got = []
+        yield got
+        got.extend(lines)
+
+    def _load(path, params):
+        built.append((path, params.n_gpu_layers, params.no_alloc))
+        return 1 if opens else None
+    monkeypatch.setattr(load_plan, "_runtime_ready", lambda: True)
+    monkeypatch.setattr(lc, "llama_model_default_params", _Params)
+    monkeypatch.setattr(lc, "llama_model_load_from_file", _load)
+    monkeypatch.setattr(lc, "llama_model_free", lambda model: None)
+    monkeypatch.setattr(mld, "capture_llama_log", _log)
+    monkeypatch.setattr(mld, "gpu_pack_is_too_old", lambda: False)
+    monkeypatch.setattr(mld, "_CANNOT_RUN", {})
+    return built
+
+
+def test_what_this_llamacpp_cannot_run_is_found_without_loading_weights(tmp_path, monkeypatch):
+    built = _probe(monkeypatch, opens=False,
+                   lines=["llama_model_load: error loading model: unknown model architecture: 'inkling2_loop'\n"])
+    p = tmp_path / "Inkling.gguf"; p.write_bytes(b"GGUF")
+    said = mld.cannot_run(p)
+    assert "does not know the 'inkling2_loop' architecture" in said
+    assert built == [(str(p).encode("utf-8"), 0, True)], "built once, on no device, with nothing allocated"
+    assert mld.cannot_run(p) == said and len(built) == 1, "asked once for the file as it is"
+
+
+def test_a_file_that_opens_or_is_only_damaged_is_left_to_the_load(tmp_path, monkeypatch):
+    p = tmp_path / "m.gguf"; p.write_bytes(b"GGUF")
+    _probe(monkeypatch, opens=True, lines=[])
+    assert mld.cannot_run(p) == ""
+    _probe(monkeypatch, opens=False, lines=["llama_model_loader: tensor data is not within the file bounds\n"])
+    assert mld.cannot_run(p) == "", "a damaged file is the load's to explain"
 
 
 def test_ssm_hybrid_gets_a_specific_hint(tmp_path):
@@ -149,6 +218,7 @@ def test_loader_routes_failures_through_the_explainer():
 # ── a hopeless load must not be retried thirteen times ─────────────────────
 @pytest.mark.parametrize("line", [
     "llama_model_load: error loading model: missing tensor 'blk.64.ssm_conv1d.weight'",
+    "llama_model_load: error loading model: check_tensor_dims: tensor 'blk.0.ssm_beta.weight' not found",
     "error loading model: unknown model architecture: 'future-arch'",
     "llama_model_loader: invalid magic characters",
     "failed to open model file",
@@ -218,7 +288,7 @@ def test_a_file_newer_than_the_runtime_is_tried_once_and_explained(monkeypatch, 
     with pytest.raises(mld.ModelLoadError) as err:
         gi._build_with_plan(_fake_plan(), object(), "m.gguf")
     assert len(calls) == 1 and err.value.retryable is False
-    assert "newer than the runtime" in str(err.value)
+    assert "made by a newer llama.cpp" in str(err.value)
 
 
 def test_a_load_that_ran_out_of_memory_is_planned_again(monkeypatch):

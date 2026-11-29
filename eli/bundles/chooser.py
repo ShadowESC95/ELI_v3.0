@@ -61,7 +61,19 @@ def choose(bundles: dict[str, Bundle]) -> str | None:
         QVBoxLayout,
     )
 
-    app = QApplication.instance() or QApplication([])  # noqa: F841 - kept alive for the dialog
+    app = QApplication.instance()
+    if app is None:
+        # Named before the application is made, as the main window's is: a desktop reads the name
+        # when the first window maps, and made from an empty argument list GNOME called ELI
+        # "chooser.py" ("chooser.py is not responding"). The desktop entry is the one ELI's
+        # launchers install.
+        import sys
+        from eli.gui.branding import APP_NAME
+        from eli.runtime.desktop_launchers import _desktop_stem
+        QApplication.setApplicationName(APP_NAME)
+        QApplication.setApplicationDisplayName(APP_NAME)
+        QApplication.setDesktopFileName(_desktop_stem())
+        app = QApplication(list(sys.argv) or [APP_NAME])  # noqa: F841 - kept alive for the dialog
     dialog = QDialog()
     dialog.setWindowTitle("ELI")
     dialog.setMinimumWidth(460)

@@ -77,7 +77,8 @@ def test_gpu_pack_status_tries_the_cheap_check_first():
     assert body.index("gpu_pack_looks_installed(dest)") < body.index("gpu_pack_operational(dest)")
     for panel in ("def _refresh_gpu_pack_controls(", "def _wiz_refresh_gpu_pack_controls("):
         assert "_show_gpu_pack_state(" in _function_body(code, panel), panel
-    assert "_gpu_pack_state()" in _function_body(code, "def _show_gpu_pack_state(")
+    # worked out off the window's thread: a pack with no record of working is probed live
+    assert "run_pumping(_gpu_pack_state," in _function_body(code, "def _show_gpu_pack_state(")
 
 
 def test_post_install_verification_still_uses_the_live_probe():

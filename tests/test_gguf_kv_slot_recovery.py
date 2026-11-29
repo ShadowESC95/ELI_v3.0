@@ -222,11 +222,14 @@ def test_a_reload_places_the_embedder_before_it_takes_the_model_lock(monkeypatch
 
 
 def test_a_load_inside_the_model_lock_leaves_the_embedder_alone(monkeypatch, tmp_path):
+    """Outside the model lock the embedder is placed, and only once the model loaded before is let go
+    of: the embedder's lock waits for the model's, which a background call on the old model held for
+    a minute while a switch waited."""
     seen = []
 
     class _Store:
         def ready(self):
-            seen.append(True)
+            seen.append("embedder")
     import eli.memory.vector_store as vs
     monkeypatch.setattr(vs, "get_vector_store", lambda: _Store())
     monkeypatch.setattr(g, "_load_runtime_settings", lambda *a, **k: {})
@@ -234,15 +237,23 @@ def test_a_load_inside_the_model_lock_leaves_the_embedder_alone(monkeypatch, tmp
     model.write_bytes(b"GGUF")
     monkeypatch.setattr(g, "_model_path_to_load", lambda: model)
     import eli.cognition.model_load_diagnostics as mld
-    monkeypatch.setattr(mld, "preflight_gguf_model", lambda p: "stop here")
+    import eli.core.llama_cpu_compat as lcc
+    monkeypatch.setattr(mld, "preflight_gguf_model", lambda p: None)
+    monkeypatch.setattr(mld, "cannot_run", lambda p: "")
+    monkeypatch.setattr(lcc, "preflight_runtime", lambda: None)
+    monkeypatch.setattr(g, "_let_go_of_model", lambda **k: seen.append("let go"))
+
+    def _stop(*a, **k):
+        raise RuntimeError("stop here")
+    monkeypatch.setattr(g, "load_request", _stop)
     import pytest
     with g._LLM_CALL_LOCK:
         with pytest.raises(Exception, match="stop here"):
             g._load_model_now()
-    assert seen == []
+    assert seen == ["let go"]
     with pytest.raises(Exception, match="stop here"):
         g._load_model_now()
-    assert seen == [True]
+    assert seen == ["let go", "let go", "embedder"]
 
 
 def test_a_stream_the_user_stopped_ends_quietly_without_a_fault_message(monkeypatch):

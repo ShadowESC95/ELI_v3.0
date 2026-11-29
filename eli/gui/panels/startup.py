@@ -92,12 +92,87 @@ class _PlanPreviewThread(QThread):
     def run(self):
         try:
             from eli.cognition.gguf_inference import load_request
+            from eli.cognition.model_load_diagnostics import cannot_run
             from eli.core import load_plan
-            plan = load_plan.plan(load_request(self._model_path, **self._overrides))
-            text = plan.describe() + "".join(f"\n{note}" for note in plan.notes)
+            # what this llama.cpp cannot run is said instead of a plan (read without loading weights)
+            why = cannot_run(self._model_path)
+            plan = None if why else load_plan.plan(load_request(self._model_path, **self._overrides))
+            if why or plan is None:
+                text = why or "The model file's tensor table could not be read; it loads with the settings as given."
+            elif plan.cannot_open:
+                text = "\n".join(plan.notes)
+            else:
+                text = plan.describe() + "".join(f"\n{note}" for note in plan.notes)
         except Exception as exc:
             log.debug("load plan preview failed", exc_info=True)
             text = f"No plan could be made: {exc}"
+        self.finished_result.emit(self._generation, text)
+
+
+def _hw_summary_text(ram_pct: int) -> str:
+    """The start-up window's "This machine" line: the processor, memory and cards as read now
+    (nvidia-smi, lspci and the like: seconds), so it is made off the window's thread
+    (_HwSummaryThread)."""
+    from eli.core.hardware_profile import (
+        cpu_ram_budget_mb,
+        detect_hardware,
+        _llama_gpu_offload_available,
+        integrated_gpu_label,
+    )
+    _hw = detect_hardware(force=True)
+    _backend = _llama_gpu_offload_available()
+    _ram_budget = cpu_ram_budget_mb(_hw.available_ram_gb, fraction=int(ram_pct) / 100.0)
+    if not _hw.has_gpu:
+        return (f"CPU: {_hw.cpu_threads} threads  |  "
+                f"RAM: {_hw.ram_gb:.1f} GB ({_hw.available_ram_gb:.1f} GB free)  |  "
+                f"model budget ~{_ram_budget} MB")
+    if _hw.gpu_integrated:
+        _kind = integrated_gpu_label(_hw.gpu_name, _hw.gpu_vendor)
+        return (f"{_kind}  |  RAM: {_hw.ram_gb:.1f} GB  |  "
+                f"shared budget ~{_hw.free_vram_mb} MB  |  "
+                f"model RAM cap ~{_ram_budget} MB  |  "
+                f"GPU backend: {'active' if _backend else _pack_off_label('not installed (CPU until GPU pack)')}")
+    txt = (f"{_hw.gpu_name}  |  "
+           f"VRAM {_hw.free_vram_mb}/{_hw.total_vram_mb} MB  |  "
+           f"RAM spill budget ~{_ram_budget} MB ({int(ram_pct)}%)  |  "
+           f"GPU backend: {'active' if _backend else _pack_off_label('not installed')}")
+    try:
+        from eli.core.hardware_profile import describe_vram_holders, vram_holders
+        _held = describe_vram_holders(vram_holders(), total_mb=_hw.total_vram_mb)
+        if _held:
+            txt += f"\nVRAM in use by other programs: {_held}"
+    except Exception:
+        log.debug("VRAM holders unavailable for the summary", exc_info=True)
+    return txt
+
+
+# Workers of the start-up window kept until they finish, not by the window: one still reading the
+# cards when the window closes would otherwise be destroyed while it runs, which ends the process.
+_WORKERS: set = set()
+
+
+def _run_worker(worker: QThread, on_result) -> None:
+    _WORKERS.add(worker)
+    worker.finished_result.connect(on_result)
+    worker.finished.connect(lambda: _WORKERS.discard(worker))
+    worker.start()
+
+
+class _HwSummaryThread(QThread):
+    """The "This machine" line, read off the window's thread (_hw_summary_text)."""
+    finished_result = pyqtSignal(int, str)
+
+    def __init__(self, generation: int, ram_pct: int, parent=None):
+        super().__init__(parent)
+        self._generation = generation
+        self._ram_pct = int(ram_pct)
+
+    def run(self):
+        try:
+            text = _hw_summary_text(self._ram_pct)
+        except Exception as exc:
+            log.debug("hardware summary failed", exc_info=True)
+            text = f"Hardware probe pending ({exc})"
         self.finished_result.emit(self._generation, text)
 
 
@@ -202,7 +277,9 @@ def _gpu_pack_state() -> Dict[str, Any]:
 
 def _show_gpu_pack_state(owner, status, vulkan_btn, cuda_btn, thread_attr: str) -> None:
     try:
-        state = _gpu_pack_state()
+        # off the window's thread: a pack with no record of working is probed live (up to minutes)
+        from eli.gui.off_thread import run_pumping
+        state = run_pumping(_gpu_pack_state, QApplication.instance())
         status.setText(state["text"])
         vulkan_btn.setText(f"{state['verb']} Vulkan GPU pack")
         cuda_btn.setText(f"{state['verb']} CUDA GPU pack")
@@ -464,6 +541,10 @@ class StartupModelSelectionDialog(QDialog):
         self.setWindowTitle("Startup Model Selection")
         self.setMinimumWidth(760)
         self._models = list(models or [])
+        # While the user chooses, nothing loads the saved model (a background caller did, before)
+        from eli.core import load_plan as _lp_choice
+        _lp_choice.set_choice_pending(True)
+        self.finished.connect(lambda _r: _lp_choice.set_choice_pending(False))
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 14, 14, 14)
@@ -620,22 +701,19 @@ class StartupModelSelectionDialog(QDialog):
         self.target_batch_spin = QSpinBox()
         self.target_batch_spin.setRange(1, 2_147_483_647)     # llama.cpp holds it to the context
         self.target_batch_spin.setSingleStep(16)
-        # Default from the hardware, not a constant. 256 was the same number on
-        # every machine and for every model; hardware_profile.recommend() already
-        # derives a batch from the detected GPU/VRAM (128 on the card this was
-        # diagnosed on). An explicit ELI_TARGET_BATCH still wins.
+        # The batch asked for: ELI_TARGET_BATCH, else the batch setting (the user's, or its own
+        # default). The load plan cuts it to what the cards hold and shows that below. It came from
+        # a second planner run here on the window's thread (hardware_profile.recommend), a figure
+        # for the machine as it was when the window opened.
         _env_batch = (os.environ.get("ELI_TARGET_BATCH") or "").strip()
         if _env_batch.isdigit() and int(_env_batch) > 0:
             _initial_batch = int(_env_batch)
         else:
             try:
-                from eli.core.hardware_profile import detect_hardware as _dh, recommend as _rec
-                _initial_batch = int(getattr(_rec(_dh()), "batch_size", 0) or 0)
+                from eli.core.runtime_settings import DEFAULTS as _rs_defaults, load_settings as _ls_batch
+                _initial_batch = int((_ls_batch() or {}).get("batch_size") or _rs_defaults["batch_size"])
             except Exception:
-                _initial_batch = 0
-            if _initial_batch <= 0:
-                # No hardware read — leave the box at its own minimum rather than
-                # asserting a number for a machine we could not inspect.
+                log.debug("batch setting unreadable for the start-up window", exc_info=True)
                 _initial_batch = self.target_batch_spin.minimum()
         self.target_batch_spin.setValue(_initial_batch)
         form.addRow("Target batch", self.target_batch_spin)
@@ -651,12 +729,18 @@ class StartupModelSelectionDialog(QDialog):
         form.addRow("Compute mode", self.compute_mode_combo)
 
         self.moe_offload_combo = QComboBox()
-        self.moe_offload_combo.addItem("Auto — only when a mixture-of-experts model does not fit the GPU", "auto")
-        self.moe_offload_combo.addItem("On — experts in RAM, all layers on the GPU", "on")
+        self.moe_offload_combo.addItem(
+            "Auto — every layer on the GPU, experts in RAM only as far as the GPU memory requires", "auto")
+        self.moe_offload_combo.addItem(
+            "All experts in RAM — frees GPU memory for context; replies are slower", "all")
         self.moe_offload_combo.addItem("Off — split by layers", "off")
         self.moe_offload_combo.setToolTip(
-            "Mixture-of-experts models only. Keeps the expert weights in system memory and the rest on the GPU, "
-            "which is usually much faster on a small card. Needs RAM for the experts."
+            "Mixture-of-experts models only. Auto puts every layer on the GPU and keeps in system memory the "
+            "experts of only as many layers as the GPU's free memory requires (measured by llama.cpp before the "
+            "load), none when the whole model fits; on a small card this is much faster than splitting by layers. "
+            "All experts in RAM keeps every layer's experts in system memory whatever the GPU has free: the "
+            "experts then run on the processor, so replies are slower, and it needs RAM for all of them, but it "
+            "leaves the most GPU memory for context. Off splits the model by layers."
         )
         try:
             from eli.core.runtime_settings import load_settings as _ls_moe
@@ -781,7 +865,6 @@ class StartupModelSelectionDialog(QDialog):
         self.plan_preview_label.setStyleSheet("color:#8aa4c8;font-size:11px;")
         form.addRow("Load plan", self.plan_preview_label)
         self._plan_generation = 0
-        self._plan_threads: List[QThread] = []
         self._plan_timer = QTimer(self)
         self._plan_timer.setSingleShot(True)
         self._plan_timer.timeout.connect(self._start_plan_preview)
@@ -815,6 +898,7 @@ class StartupModelSelectionDialog(QDialog):
         self.model_path_input.textChanged.connect(lambda _t: self._refresh_hw_summary())
         self.gguf_combo.currentIndexChanged.connect(lambda _i: self._refresh_hw_summary())
         self.compute_mode_combo.currentIndexChanged.connect(lambda _i: self._schedule_plan_preview())
+        self.moe_offload_combo.currentIndexChanged.connect(self._on_moe_choice_changed)
         self._refresh_hw_summary()
         self._refresh_gpu_pack_controls()
 
@@ -939,9 +1023,12 @@ class StartupModelSelectionDialog(QDialog):
         _old_accept = super().accept
 
         def _prepare_load(selected_path: str, chosen: str) -> None:
-            """The OK step's slow part: Whisper loaded, the GPUs read again and the load planned
-            by llama.cpp. Seconds, so it runs off the window's thread (_accept_wrapper); it touches
-            no widget, the window's values come in as arguments."""
+            """The OK step's slow part: Whisper loaded on its card before the language model is
+            planned. Seconds, so it runs off the window's thread (_accept_wrapper); it touches no
+            widget, the window's values come in as arguments. The load itself is planned once, by
+            the loader (eli/core/load_plan.py), after the model loaded now is closed: a profile
+            planned here, while that model still held the cards, capped the load (Qwen3-8B loaded
+            31 of 36 layers with 6 GB to spare)."""
             # Preload faster-whisper FIRST (warmed up on a GPU) so the memory it holds is taken before
             # the language model is planned against what each card has free; otherwise the plan
             # filled the card and Whisper ran out of memory on the first utterance.
@@ -954,69 +1041,34 @@ class StartupModelSelectionDialog(QDialog):
                     )
             except Exception as _wp_err:
                 log.debug(f"[STARTUP_DIALOG][AUDIO_PRELOAD] skipped: {_wp_err}")
-            try:
-                if selected_path:
-                    os.environ["ELI_MODEL_PATH"] = selected_path
-                # Whisper is loaded first, so the load plan measures what each card has free after it
-                # and sizes the batch from that (eli/core/load_plan.py). A fixed batch of 128 used to be
-                # forced whenever Whisper ran on the GPU, whatever the card.
-                from eli.core.hardware_profile import (
-                    detect_hardware as _hp_detect,
-                    discover_models as _hp_models,
-                    recommend as _hp_recommend,
-                    apply_recommendation as _hp_apply,
-                    _is_embedder_path as _hp_is_embedder,
-                )
-                _hw   = _hp_detect(force=True)
-                _mods = _hp_models()
-                # Compute hw-profile specifically for the model the user chose,
-                # not for the largest model that partially fits on GPU. Without
-                # this, a 24B model on disk gets chosen (12 layers, batch=192)
-                # and those params are applied to the 7B the user actually loads.
-                _sel = chosen
-                _rec_models = _mods
-                if _sel:
-                    try:
-                        _sp = Path(_sel).expanduser().resolve()
-                        if (_sp.exists() and _sp.suffix.lower() == ".gguf"
-                                and not _hp_is_embedder(_sp)):
-                            _sz = _sp.stat().st_size
-                            _rec_models = [{
-                                "name": _sp.name,
-                                "path": str(_sp),
-                                "size_bytes": _sz,
-                                "size_gb": bytes_to_gib(_sz),
-                            }]
-                    except Exception:
-                        log.debug("suppressed exception", exc_info=True)
-                # Honour the user's "Direct context window" choice (ELI_FORCE_CTX,
-                # just set by _apply_env) so the regenerated profile reflects what
-                # they asked for — not the auto target.
-                _forced_ctx = (os.environ.get("ELI_FORCE_CTX") or "").strip()
-                _pin_ctx = int(_forced_ctx) if _forced_ctx.isdigit() and int(_forced_ctx) > 0 else None
-                _rec  = _hp_recommend(_hw, _rec_models, user_ctx=_pin_ctx)
-                _hp_apply(_rec)
-                log.debug(
-                    "[STARTUP_DIALOG][HW_OPT] regenerated profile "
-                    f"ctx={_rec.n_ctx} gpu_layers={_rec.n_gpu_layers} "
-                    f"batch={_rec.batch_size} gpu={_hw.gpu_name} "
-                    f"free_vram={_hw.free_vram_mb}MB"
-                )
-            except Exception as _err:
-                log.debug(f"[STARTUP_DIALOG][HW_OPT] regeneration failed: {_err}")
+            if selected_path:
+                os.environ["ELI_MODEL_PATH"] = selected_path
 
         def _accept_wrapper():
             if getattr(self, "_preparing_load", False):
                 return              # OK pressed again while the first press is being prepared
-            _apply_env()
             selected_path = self.model_path_input.text().strip()
             chosen = selected_path or str(self.gguf_combo.currentData() or "").strip()
+            from eli.gui.off_thread import run_pumping
+            if self.selected_provider() != "ollama" and chosen and self.should_load_now():
+                # What this ELI's llama.cpp cannot run is said before anything is let go of (read
+                # from the file without loading its weights), and the user carries on as they choose.
+                from eli.cognition.model_load_diagnostics import cannot_run
+                self._preparing_load = True
+                buttons.setEnabled(False)
+                try:
+                    why = run_pumping(cannot_run, QApplication.instance(), chosen)
+                finally:
+                    buttons.setEnabled(True)
+                    self._preparing_load = False
+                if why and not self._carry_on_without_loading(why):
+                    return          # back to the window to choose another model
+            _apply_env()
             # On the window's thread this froze it past the desktop's patience ("Not Responding")
             # every time OK was pressed: the window is kept alive while it runs.
             self._preparing_load = True
             buttons.setEnabled(False)
             try:
-                from eli.gui.off_thread import run_pumping
                 run_pumping(_prepare_load, QApplication.instance(), selected_path, chosen)
             finally:
                 buttons.setEnabled(True)
@@ -1039,8 +1091,11 @@ class StartupModelSelectionDialog(QDialog):
         self._sync_provider_controls()
 
     def _fetch_ollama_names(self, timeout: int = 5):
+        """The models the Ollama server holds; asked off the window's thread (an unreachable host
+        waits out its timeout), the host read here on it."""
         host = self.ollama_host_input.text().strip() or "http://localhost:11434"
-        return _query_ollama_tags(host, timeout)
+        from eli.gui.off_thread import run_pumping
+        return run_pumping(_query_ollama_tags, QApplication.instance(), host, timeout)
 
     def _populate_ollama_combo(self, names):
         current = self.ollama_model_combo.currentText().strip()
@@ -1124,61 +1179,50 @@ class StartupModelSelectionDialog(QDialog):
         os.environ["ELI_RAM_BUDGET_PERCENT"] = str(int(self.ram_budget_spin.value()))
         self._refresh_hw_summary()
 
+    def _on_moe_choice_changed(self, _index: int) -> None:
+        # the plan below is made with the choice shown (load_plan reads moe_offload.mode())
+        os.environ["ELI_MOE_EXPERT_OFFLOAD"] = str(self.moe_offload_combo.currentData() or "auto")
+        self._schedule_plan_preview()
+
     def _on_fit_profile_changed(self, _index: int) -> None:
         _mode = str(self.fit_priority_combo.currentData() or "balanced")
         os.environ["ELI_FIT_PRIORITY"] = _mode
         self._refresh_hw_summary()
 
     def _refresh_hw_summary(self) -> None:
-        try:
-            from eli.core.hardware_profile import (
-                cpu_ram_budget_mb,
-                detect_hardware,
-                _llama_gpu_offload_available,
-                integrated_gpu_label,
-            )
-            _hw = detect_hardware(force=True)
-            _backend = _llama_gpu_offload_available()
-            _ram_pct = int(self.ram_budget_spin.value())
-            os.environ["ELI_RAM_BUDGET_PERCENT"] = str(_ram_pct)
-            _fit_mode = str(self.fit_priority_combo.currentData() or "balanced")
-            os.environ["ELI_FIT_PRIORITY"] = _fit_mode
-            _ram_budget = cpu_ram_budget_mb(
-                _hw.available_ram_gb, fraction=_ram_pct / 100.0)
-            # How the chosen model will load is the load plan below (the loader's own planner);
-            # this line is the machine.
-            self._schedule_plan_preview()
-            if not _hw.has_gpu:
-                txt = (
-                    f"CPU: {_hw.cpu_threads} threads  |  "
-                    f"RAM: {_hw.ram_gb:.1f} GB ({_hw.available_ram_gb:.1f} GB free)  |  "
-                    f"model budget ~{_ram_budget} MB"
-                )
-            elif _hw.gpu_integrated:
-                _kind = integrated_gpu_label(_hw.gpu_name, _hw.gpu_vendor)
-                txt = (
-                    f"{_kind}  |  RAM: {_hw.ram_gb:.1f} GB  |  "
-                    f"shared budget ~{_hw.free_vram_mb} MB  |  "
-                    f"model RAM cap ~{_ram_budget} MB  |  "
-                    f"GPU backend: {'active' if _backend else _pack_off_label('not installed (CPU until GPU pack)')}"
-                )
-            else:
-                txt = (
-                    f"{_hw.gpu_name}  |  "
-                    f"VRAM {_hw.free_vram_mb}/{_hw.total_vram_mb} MB  |  "
-                    f"RAM spill budget ~{_ram_budget} MB ({_ram_pct}%)  |  "
-                    f"GPU backend: {'active' if _backend else _pack_off_label('not installed')}"
-                )
-                try:
-                    from eli.core.hardware_profile import describe_vram_holders, vram_holders
-                    _held = describe_vram_holders(vram_holders(), total_mb=_hw.total_vram_mb)
-                    if _held:
-                        txt += f"\nVRAM in use by other programs: {_held}"
-                except Exception:
-                    log.debug("VRAM holders unavailable for the summary", exc_info=True)
-            self.hw_summary_label.setText(txt)
-        except Exception as exc:
-            self.hw_summary_label.setText(f"Hardware probe pending ({exc})")
+        """The machine line and the load plan again, once the choices stop changing
+        (_schedule_plan_preview). Both read the cards (nvidia-smi, llama.cpp: seconds), so both are
+        made off the window's thread: read on it for every key typed in the path box, they froze the
+        window ("not responding")."""
+        os.environ["ELI_RAM_BUDGET_PERCENT"] = str(int(self.ram_budget_spin.value()))
+        os.environ["ELI_FIT_PRIORITY"] = str(self.fit_priority_combo.currentData() or "balanced")
+        self._schedule_plan_preview()
+
+    def _start_hw_summary(self) -> None:
+        self._hw_generation = getattr(self, "_hw_generation", 0) + 1
+        if not self.hw_summary_label.text():
+            self.hw_summary_label.setText("Reading this machine…")
+        _run_worker(_HwSummaryThread(self._hw_generation, int(self.ram_budget_spin.value())), self._on_hw_summary)
+
+    def _on_hw_summary(self, generation: int, text: str) -> None:
+        if generation == getattr(self, "_hw_generation", 0):
+            self.hw_summary_label.setText(text)
+
+    def _carry_on_without_loading(self, why: str) -> bool:
+        """Tell the user this model cannot run here; True when they carry on without loading it,
+        False to choose another."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("This model cannot run on this ELI")
+        box.setText(why)
+        other = box.addButton("Choose another model", QMessageBox.ButtonRole.RejectRole)
+        box.addButton("Carry on without loading it", QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(other)
+        box.exec()
+        if box.clickedButton() is other:
+            return False
+        self.load_now_checkbox.setChecked(False)
+        return True
 
     def _gpu_choice(self) -> Dict[str, Any]:
         """The window's GPU choices as the loader reads them: gpu_devices ("" = every card),
@@ -1208,6 +1252,7 @@ class StartupModelSelectionDialog(QDialog):
             timer.start(600)
 
     def _start_plan_preview(self) -> None:
+        self._start_hw_summary()
         model_path = self.model_path_input.text().strip()
         if not model_path or not Path(model_path).is_file():
             self.plan_preview_label.setText("Choose a model to see how it will load.")
@@ -1219,14 +1264,12 @@ class StartupModelSelectionDialog(QDialog):
             "fit_priority": str(self.fit_priority_combo.currentData() or "balanced"),
             "gpu_devices": choice["gpu_devices"], "tensor_split": choice["tensor_split"],
             "cpu_only": choice["cpu_only"] or str(self.compute_mode_combo.currentData() or "auto") == "cpu",
+            # the plan the load will make: the model loaded now is closed first
+            "as_if_unloaded": True,
         }
         self._plan_generation += 1
         self.plan_preview_label.setText("Working out how the model will load…")
-        worker = _PlanPreviewThread(self._plan_generation, model_path, overrides, self)
-        worker.finished_result.connect(self._on_plan_preview)
-        worker.finished.connect(lambda: self._plan_threads.remove(worker) if worker in self._plan_threads else None)
-        self._plan_threads.append(worker)
-        worker.start()
+        _run_worker(_PlanPreviewThread(self._plan_generation, model_path, overrides), self._on_plan_preview)
 
     def _on_plan_preview(self, generation: int, text: str) -> None:
         if generation == self._plan_generation:     # a newer choice has a newer plan coming
