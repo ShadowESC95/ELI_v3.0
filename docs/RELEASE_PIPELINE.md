@@ -41,6 +41,17 @@ weights remain first-run downloads into the per-user `ELI_v3` root.
 | `packaging/gpl_sources.py` | `--leave-out`, in each build right after its last install: uninstalls the GPL packages PyAutoGUI declares and ELI runs without (MouseInfo, PyMsgBox, python3-xlib; `LEFT_OUT`) and reinstalls python-xlib, whose Xlib python3-xlib overwrote. `ELI.spec` then stops a build whose environment still holds a package under the GPL (the build's own tools aside) or whose python-xlib is not intact. `--check-wheels` refuses a wheelhouse holding a GPL package, and `--kept-dependencies` names what PyAutoGUI needs on Windows besides them. Run in the Linux build: fetches the exact source of every GPL package the build carries (and what their builds compile in) and lists where each LGPL package's source is, for the release's `gpl-sources` archive; a source it cannot get stops the release. |
 | `requirements-build.txt` | Pinned build tooling (PyInstaller etc.) for reproducible builds. |
 | `.github/workflows/release.yml` | The pipeline: version guard → 3 parallel builds → Release upload. |
+| `.github/workflows/gpu-packs.yml` | The GPU packs: CUDA and Vulkan builds of the bundled llama-cpp-python (`packaging/llama_source.py`, at `packaging/llama_cpp_constraints.txt`'s version) for Linux x86_64 and Windows x64, published to this repository's `gpu-packs` pre-release. Builds only the packs that version does not have yet; never replaces a published one. |
+
+## GPU packs before the tag
+
+Installed apps take their GPU pack from this repository's `gpu-packs` release, and only at the
+version they bundle. When the pin in `packaging/llama_cpp_constraints.txt` moves, the packs of the
+new version must be published before the release: run `gh workflow run gpu-packs.yml --ref main`
+(it also runs by itself on a push to `main` that changes the pin or `llama_source.py`), wait for it
+(the CUDA builds take the longest), then tag. The version guard stops a tagged release whose four
+packs (`cuda-`/`vulkan-`, `linux_x86_64`/`win_amd64`) are not published; a manual dry run only
+warns. The Linux job bundles that version's Linux packs in the portable package.
 
 ## The Linux build image decides who can run the download
 

@@ -612,7 +612,7 @@ Post-install GPU acceleration for frozen builds. CPU llama-cpp ships in bundle; 
 
 **Invoke:** `ELI --install-gpu-pack [--vulkan] [--force]`
 
-Backends: NVIDIA (abetlen CUDA wheel index), AMD/Intel (Vulkan from `gpu-packs` GitHub release), Apple Metal (built-in).
+Backends: NVIDIA (CUDA) and AMD/Intel/Qualcomm (Vulkan) from ELI v3's own `gpu-packs` GitHub release, built by `.github/workflows/gpu-packs.yml` at the bundled runtime's exact version (the abetlen CUDA index only when it has that version), Apple Metal (built-in).
 
 ---
 
