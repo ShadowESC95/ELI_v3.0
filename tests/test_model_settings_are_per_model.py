@@ -12,9 +12,10 @@ unconditionally. Two hardcodes sat behind it:
   * the first-run fallback was a flat DEFAULT_N_CTX (16384), as arbitrary for a
     1M-context model as for a 4k one, when the box already documents "0 = auto"
     and auto derives fraction x THAT model's trained length, VRAM-fitted;
-  * the target-batch default was a flat 256 on every machine, while
-    hardware_profile.recommend() already derives one from the detected GPU
-    (128 on the card this was diagnosed on).
+  * the target-batch default was a flat 256 on every machine. It then came from
+    hardware_profile.recommend(), a second planner run on the window's thread when
+    it opened; it is now the batch setting (the user's, or its own default), which
+    the load plan cuts to what the cards hold and shows.
 
 The association has to be explicit. settings["model_path"] is rewritten every
 time a model loads while n_ctx is not, so comparing against it would always
@@ -85,12 +86,13 @@ def test_the_first_run_fallback_is_auto_not_a_constant():
     assert "_initial_ctx = 0" in code, "auto is no longer the fallback"
 
 
-def test_the_batch_default_comes_from_the_hardware():
+def test_the_batch_default_is_the_batch_setting():
     src = STARTUP.read_text(encoding="utf-8")
     code = "\n".join(l for l in src.splitlines() if not l.lstrip().startswith("#"))
     assert 'os.environ.get("ELI_TARGET_BATCH", "256")' not in code, \
         "flat 256 batch default is back"
-    assert "recommend" in code, "batch no longer derives from detected hardware"
+    assert '.get("batch_size") or _rs_defaults["batch_size"]' in code, "the batch is not the setting's"
+    assert "_rec(_dh())" not in code, "a second planner runs on the window's thread again"
 
 
 # ── the derivation it falls back to is real ────────────────────────────────

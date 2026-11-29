@@ -22,6 +22,26 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
+# What the window sets for the load when OK is pressed or a choice changes (its _apply_env, the RAM
+# and fit choices), kept to the test: the window's CPU choice on a machine with no GPU runtime set
+# ELI_FORCE_GPU_LAYERS=0, and every later recommendation in the run came out at 0 layers.
+_WINDOW_ENV = ("ELI_FORCE_CTX", "ELI_RAM_BUDGET_PERCENT", "ELI_FIT_PRIORITY", "ELI_GPU_DEVICES",
+               "ELI_GGUF_TENSOR_SPLIT", "ELI_CTX_FRACTION", "ELI_TARGET_BATCH", "ELI_VRAM_RESERVE_MB",
+               "ELI_FORCE_GPU_LAYERS", "ELI_MOE_EXPERT_OFFLOAD", "ELI_MODEL_TRAIN_CTX", "ELI_MODEL_PATH")
+
+
+@pytest.fixture(autouse=True)
+def _the_window_leaves_nothing_behind(monkeypatch, tmp_path):
+    for name in _WINDOW_ENV:
+        monkeypatch.setenv(name, os.environ.get(name, "unset"))
+        if os.environ[name] == "unset":
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_path / "settings.json"))
+    yield
+    from eli.core import load_plan
+    load_plan.set_choice_pending(False)       # a window a test made and never closed
+
+
 def _dialog(models, path):
     return StartupModelDialog(models=models, current_provider="custom_gguf", current_model_path=path)
 
@@ -90,3 +110,63 @@ def test_a_browsed_model_is_what_the_list_shows(app, tmp_path, monkeypatch):
     monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(picked), "")))
     d._browse_gguf_file()
     assert d.gguf_combo.currentData() == str(picked) == d.model_path_input.text()
+
+
+# ── the window stays live, and the choice is the user's ─────────────────────
+
+def _settle(app, until, timeout=10.0):
+    import time
+    end = time.monotonic() + timeout
+    while not until() and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.02)
+    return until()
+
+
+def test_typing_a_path_reads_the_machine_off_the_windows_thread(app, tmp_path, monkeypatch):
+    """Typing a path ran detect_hardware(force=True) and vram_holders() on the window's thread for
+    every key: "chooser.py is not responding". They run once the typing stops, on a thread of their
+    own, and the line is filled in when they return."""
+    import threading
+    from eli.core import hardware_profile as hp
+    on_window_thread = []
+
+    def _reading(*a, **k):
+        on_window_thread.append(threading.current_thread() is threading.main_thread())
+        return hp.HardwareProfile(ram_gb=32.0, available_ram_gb=24.0)
+    monkeypatch.setattr(hp, "detect_hardware", _reading)
+    monkeypatch.setattr(hp, "vram_holders", lambda *a, **k: [] if on_window_thread.append(
+        threading.current_thread() is threading.main_thread()) is None else [])
+    d = _dialog([], "")
+    del on_window_thread[:]
+    for i in range(1, 12):
+        d.model_path_input.setText(str(tmp_path / ("m" * i)))
+    assert on_window_thread == [], "the machine was read on the window's thread while typing"
+    assert _settle(app, lambda: bool(on_window_thread) and "CPU" in d.hw_summary_label.text())
+    assert not any(on_window_thread)
+    d.reject()
+
+
+def test_nothing_loads_the_saved_model_while_the_user_chooses(app):
+    from eli.core import load_plan
+    d = _dialog([], "")
+    assert load_plan.choice_pending()
+    d.reject()
+    assert not load_plan.choice_pending()
+
+
+def test_a_model_this_elis_llamacpp_cannot_run_is_said_before_ok_and_the_user_carries_on(app, tmp_path, monkeypatch):
+    import eli.cognition.model_load_diagnostics as mld
+    import eli.gui.panels.startup as st
+    model = tmp_path / "new-arch.gguf"
+    model.write_bytes(b"GGUF")
+    monkeypatch.setattr(mld, "cannot_run", lambda p: "new-arch.gguf cannot run on this ELI")
+    monkeypatch.setattr(st.StartupModelSelectionDialog, "_carry_on_without_loading", lambda self, why: False)
+    d = _dialog([], str(model))
+    d.accept()
+    assert d.result() != d.DialogCode.Accepted and d.should_load_now(), "back to the window to choose another"
+    monkeypatch.setattr(st.StartupModelSelectionDialog, "_carry_on_without_loading",
+                        lambda self, why: (self.load_now_checkbox.setChecked(False), True)[1])
+    d.show()
+    d.accept()
+    assert d.result() == d.DialogCode.Accepted and not d.should_load_now(), "carried on without loading it"

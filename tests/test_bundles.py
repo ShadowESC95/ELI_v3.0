@@ -154,6 +154,18 @@ def test_the_start_up_choice_follows_what_was_remembered(monkeypatch):
     assert chooser.target_at_startup([]) is None
 
 
+def test_the_chooser_names_eli_before_it_makes_the_application():
+    """Made from an empty argument list before the window set the name, the application was called
+    "chooser.py" by GNOME ("chooser.py is not responding"). The name and the desktop entry are set
+    before the application is made."""
+    import inspect
+    src = inspect.getsource(chooser.choose)
+    made = src.index("QApplication(list(sys.argv)")
+    assert -1 < src.index("setApplicationName(APP_NAME)") < made
+    assert -1 < src.index("setDesktopFileName(_desktop_stem())") < made
+    assert "QApplication([])" not in src
+
+
 def _served_on(monkeypatch, port):
     """ELI's local server, as far as bundles can tell: answering on this port, or absent."""
     import contextlib
