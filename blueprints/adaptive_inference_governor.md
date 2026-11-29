@@ -168,7 +168,7 @@ because llama-cpp-python does not expose it).
   Load time fell from 63 s to 5 s. Through `load_model` the same model went from 10.7 to 20.8 tok/s.
 - When: the model is MoE (`GGUFModelProfile.is_moe`), it would not fit in free VRAM, and available RAM
   covers about three quarters of the expert weights. Otherwise the ordinary layer split is used.
-- Switch: the "Expert offload (MoE)" choice in the startup dialog, the setting `moe_expert_offload` or env `ELI_MOE_EXPERT_OFFLOAD` = `auto` (default), `on`, `off`.
+- Switch: the "Expert offload (MoE)" choice in the startup dialog, the setting `moe_expert_offload` or env `ELI_MOE_EXPERT_OFFLOAD` = `auto` (default: every layer on the GPU, the experts of only as many layers in RAM as the GPU's free memory requires), `all` (every layer's experts in RAM: frees GPU memory for context, replies are slower), `off`. A saved `on`, the window's old name for `all` offered as "all layers on the GPU ... usually much faster", is read and migrated as `auto`.
   `ELI_MOE_EXPERT_FRACTION` adjusts the assumed expert share of the file (default 0.90).
 - The live runtime snapshot carries `moe_expert_offload`.
 
