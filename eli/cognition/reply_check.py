@@ -1,0 +1,84 @@
+"""Whether what the model wrote is a reply a person can be shown.
+
+A weak or heavily compressed model (ELI was run with a 2-bit file of a model with one billion active
+parameters) sometimes writes its reasoning about the request as plain prose, with no marker for ELI
+to cut it at ("Okay, let's break down what the user is asking for..."), stops after a word
+("Hello,"), or gives nothing readable ("-"). ELI showed each of those as its answer.
+
+    problem(text, asked)    EMPTY, REASONING, CUT_SHORT, or None for a reply
+    ready(head)             enough of a streamed reply's start to judge it
+    held_back(kind)         what ELI says instead, when asking again did not help
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+EMPTY = "empty"
+REASONING = "reasoning"
+CUT_SHORT = "cut short"
+
+# Opens the way reasoning about a request does ...
+_OPENING = re.compile(
+    r"(?is)^\W*(?:(?:okay|ok|alright|all\s+right|so|hmm+|well|right)\b[\s,.!-]*)?"
+    r"(?:let(?:'s|\s+me|\s+us)\s+(?:break\s+(?:this\s+|it\s+)?down|think|analy[sz]e|figure\s+out|parse|unpack)\b"
+    r"|(?:first|to\s+start),?\s+(?:i|we)\s+(?:need|should|have)\s+to\b"
+    r"|i\s+need\s+to\s+(?:figure\s+out|understand|work\s+out|determine|decide)\b)"
+)
+# ... about the request, the instructions or the person, named in the third person ...
+_ABOUT_REQUEST = re.compile(
+    r"(?i)\b(?:the\s+user|the\s+(?:request|instructions?|system\s+prompt|prompt|query|guidelines|rules|format)"
+    r"|what\s+(?:they|he|she)(?:'re|\s+are|'s|\s+is)\s+asking)\b"
+)
+# ... or talks about "the user" doing something: a reply to them says "you".
+_THE_USER = re.compile(
+    r"(?i)\bthe\s+user(?:'s)?\s+(?:is|was|has|had|wants?|wanted|asks?|asked|says?|said|seems?|might|may|"
+    r"just|provided|providing|greets?|greeted|greeting|request|message|query|question|input|mood|tone)\b"
+)
+_WORD = re.compile(r"[^\W_]+", re.UNICODE)
+_YOU = re.compile(r"(?i)\byou(?:r|rs|'re|'ve|'ll|'d)?\b")
+_SENTENCE_END = re.compile(r"[.!?…](?:\s|$)|\n")
+# How much of a streamed reply is held back before it is shown, at most.
+HEAD_CHARS = 240
+
+
+def problem(text: object, asked: object = "") -> Optional[str]:
+    """What is wrong with `text` as a reply to `asked` (the person's message), or None when it is
+    one. "The user" in a reply counts against it only when the person did not speak of users."""
+    t = str(text or "").strip()
+    words = _WORD.findall(t)
+    if not words:
+        return EMPTY
+    head = t[:400]
+    about_users = "user" in str(asked or "").lower()
+    if not about_users and _THE_USER.search(head):
+        return REASONING
+    if _OPENING.match(t):
+        # reasoning speaks of the person; a reply speaks to them
+        end = _SENTENCE_END.search(head)
+        first = head[: end.end()] if end else head
+        named = _ABOUT_REQUEST.search(first)
+        if named and named.group(0).lower() not in str(asked or "").lower() and not _YOU.search(first):
+            return REASONING
+    if len(words) <= 2 and t[-1] in ",;:-–—(":
+        return CUT_SHORT
+    return None
+
+
+def ready(head: str) -> bool:
+    """Enough of a streamed reply's start to judge it: a finished sentence of three words or more,
+    or HEAD_CHARS characters."""
+    if len(head) >= HEAD_CHARS:
+        return True
+    end = _SENTENCE_END.search(head)
+    return bool(end) and len(_WORD.findall(head[: end.end()])) >= 3
+
+
+def held_back(kind: str) -> str:
+    """What ELI says when the model's reply could not be shown, asking again included."""
+    if kind == REASONING:
+        what = "My model wrote out its working instead of a reply, so I've held it back."
+    else:
+        what = "My model gave me nothing to say there."
+    return f"{what} Say that again, or pick a stronger model if it keeps happening."

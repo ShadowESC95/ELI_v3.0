@@ -1717,8 +1717,14 @@ def _llm_summarise_session(
                 temperature=0.3,
                 background=background,
             ) or "").strip()
-        # Reject degenerate output (a lone '-', whitespace, no letters).
-        if len(out) < 20 or not re.search(r"[A-Za-z]", out):
+        # Reject degenerate output: a lone '-', whitespace, no letters, or no section of the ones
+        # asked for. A weak model's "</thought>\n</dusc\n</deduction>..." has letters, and was kept
+        # as the session's summary for ELI to read the next time.
+        words = re.sub(r"</?[A-Za-z_][\w-]*\s*/?>", " ", out)
+        if len(out) < 20 or len(re.findall(r"[A-Za-z]", words)) < 20:
+            return ""
+        if not re.search(r"(?im)^\W*(?:SUMMARY|DECISIONS|OPEN THREADS|USER PREFERENCES|CURRENT WORK|"
+                         r"USER FACTS)\s*:", out):
             return ""
         return out
     except Exception:

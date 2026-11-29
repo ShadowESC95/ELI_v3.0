@@ -314,9 +314,11 @@ def test_the_engines_stream_read_from_different_threads_leaves_nothing_held(monk
 
 def test_the_engines_stream_stopped_midway_leaves_nothing_held(monkeypatch):
     import concurrent.futures as cf
-    eng = _engine_streaming(monkeypatch, ["one", " two", " three"])
+    # a reply's opening sentence comes as one piece, once it is plainly a reply
+    # (eli/cognition/reply_check.py); what follows streams as it comes
+    eng = _engine_streaming(monkeypatch, ["The tide turns ", "twice a day. ", "It is the moon's pull."])
     stream = eng._stream_model_response("tell me about tides", "")
     with cf.ThreadPoolExecutor(max_workers=1) as reader:
-        assert reader.submit(next, stream).result() == "one"
+        assert reader.submit(next, stream).result() == "The tide turns twice a day. "
     stream.close()
     assert _free_elsewhere(eng._gguf_lock), "a stream stopped midway kept the engine's lock"
