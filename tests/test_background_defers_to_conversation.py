@@ -160,7 +160,8 @@ def test_a_job_someone_asked_for_waits_and_is_not_told_nothing(monkeypatch):
     _Llm.calls = 0
     busy = [True, True, False]
     monkeypatch.setattr(ib, "foreground_recently_active", lambda window=30.0: busy.pop(0) if busy else False)
-    monkeypatch.setattr(gi.time, "sleep", lambda s: None)
+    waits = []
+    monkeypatch.setattr(gi, "_wait_or_shutdown", lambda s: waits.append(s) or False)
     gi.set_background_inference(True)
     gi.set_job_inference(True)
     try:
@@ -169,6 +170,9 @@ def test_a_job_someone_asked_for_waits_and_is_not_told_nothing(monkeypatch):
     finally:
         gi.set_job_inference(False)
         gi.set_background_inference(False)
+    # it waited twice, each time for what was left of the owner's pause, not a second at a time
+    window = ib._effective_window(ib.background_defer_window())
+    assert len(waits) == 2 and all(1.0 < w <= window for w in waits)
 
 
 def test_work_waiting_for_the_owners_pause_runs_when_the_caller_says_the_owner_is_away(monkeypatch):
@@ -239,3 +243,110 @@ def test_a_reading_still_waiting_when_the_session_ends_is_run_before_eli_closes(
     assert order == ["summary", "stop"] and any("word cues' reading stands" in m for m in seen)
     monkeypatch.setattr(ib, "foreground_in_progress", lambda: False)
     assert ib.run_idle_work(timeout=5.0) is True and order[-1] == ("reading", False)
+
+
+def test_nothing_starts_until_the_owner_has_been_quiet_since_the_model_they_chose_loaded(monkeypatch):
+    """At every launch ELI's own work went to the model the moment it was up: five 3,000-token resolver
+    calls before the owner had typed, and a model switch waited behind one for 43 s. The model the
+    owner loads counts on the activity clock as a turn just ended: ELI's own work waits their usual
+    pause after it, says why, and goes ahead once it is over."""
+    _Llm.calls = 0
+    monkeypatch.setattr(ib, "_last_foreground_ts", 0.0)                       # no turn yet this run
+    monkeypatch.setattr(ib, "_last_foreground_duration", 0.0)
+    monkeypatch.setattr(gi, "_llm", _Llm())
+    monkeypatch.setattr(gi, "_live_runtime_params", {"ts": ib._time.time()}, raising=False)  # it has just loaded
+    assert ib.foreground_recently_active() and "finishing its load" in ib.background_turn()
+    gi.set_background_inference(True)
+    try:
+        assert _invoke()["choices"][0]["text"] == "" and _Llm.calls == 0
+        assert "finishing its load" in gi.last_call_held_back()
+        monkeypatch.setattr(gi, "_live_runtime_params", {"ts": ib._time.time() - 2 * ib._effective_window(
+            ib.background_defer_window())}, raising=False)                     # the owner's pause is over
+        assert ib.background_turn() == ""
+        assert _invoke()["choices"][0]["text"] == "generated" and _Llm.calls == 1
+        assert gi.last_call_held_back() == ""
+    finally:
+        gi.set_background_inference(False)
+    monkeypatch.setattr(gi, "_llm", None)
+    assert ib.background_turn() == "no model is loaded", "ELI's own work never loads one"
+
+
+def test_a_person_waiting_is_counted_until_the_last_of_them_has_the_model():
+    """Each waiter set one flag and cleared it: an embedding of the message that got the lock cleared it
+    while the turn's own call still waited, and a background call took the model in between."""
+    from eli.runtime.native_locks import FOREGROUND_WAITING, foreground_waiting
+    with foreground_waiting():
+        with foreground_waiting():
+            assert FOREGROUND_WAITING.is_set()
+        assert FOREGROUND_WAITING.is_set(), "one waiter is still waiting"
+        assert ib.foreground_recently_active(0.0) and gi._should_abort_generation(background=True)
+    assert not FOREGROUND_WAITING.is_set()
+    assert not gi._should_abort_generation(background=True)
+
+
+def test_a_background_call_that_waited_behind_a_turn_gives_the_model_back(monkeypatch):
+    """Waiting for the lock behind a turn, a background call took it the moment the turn gave it back and
+    started a decode the owner's next message then had to stop. It gives the model straight back."""
+    import threading
+    import time
+    _Llm.calls = 0
+    monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic() - 3600)
+    monkeypatch.setattr(ib, "_last_foreground_duration", 0.0)
+    out = {}
+
+    def background():
+        gi.set_background_inference(True)
+        try:
+            out["text"] = _invoke()["choices"][0]["text"]
+            out["why"] = gi.last_call_held_back()
+        finally:
+            gi.set_background_inference(False)
+
+    gi._LLM_CALL_LOCK.acquire()                                               # the turn has the model
+    try:
+        waiter = threading.Thread(target=background)
+        waiter.start()
+        time.sleep(0.2)
+        ib.stamp_foreground_activity()                                        # ... and ends now
+    finally:
+        gi._LLM_CALL_LOCK.release()
+    waiter.join(10)
+    assert out == {"text": "", "why": out["why"]} and "owner was active" in out["why"] and _Llm.calls == 0
+    assert not gi._LLM_CALL_LOCK.locked(), "nothing is left holding the model"
+
+
+class _StoppedLlm(_Llm):
+    """Stopped by ELI's own abort the way llama.cpp is: the abort callback, read during the prompt."""
+
+    def __call__(self, prompt, **kw):
+        if gi._should_abort_generation(gi.is_background_inference()):
+            raise RuntimeError("llama_decode returned 2")
+        return super().__call__(prompt, **kw)
+
+
+def test_a_background_call_a_turn_stops_is_one_quiet_line_and_no_flag_is_left_behind(monkeypatch, caplog):
+    """A turn stopping the resolver's background call left a traceback in the log ("grammar decode failed
+    ... llama_decode returned 2"); the calls after it came back empty in a thousandth of a second, said
+    by nothing. The stopped call comes back empty with one line saying why, no traceback; and the next
+    call on that thread is not decided by the flags the stopped one left."""
+    import logging
+    _Llm.calls = 0
+    monkeypatch.setenv("ELI_BG_DEFER_WINDOW", "0")
+    gi.set_background_inference(True)
+    try:
+        with caplog.at_level(logging.DEBUG, logger="eli.cognition.gguf_inference"):
+            gi._FG_PRIORITY.set()                                             # a person's turn waits
+            try:
+                assert gi._safe_invoke_llm(_StoppedLlm(), "hello", temperature=0.1, max_tokens=16, top_p=0.9,
+                                           top_k=40, repeat_penalty=1.0, stop=None, stream=False,
+                                           grammar=None)["choices"][0]["text"] == ""
+            finally:
+                gi._FG_PRIORITY.clear()
+        assert gi.last_call_held_back() == "a person's turn took the model"
+        said = [r for r in caplog.records if "call not answered" in r.getMessage()]
+        assert len(said) == 1 and not said[0].exc_info
+        assert not any(r.exc_info for r in caplog.records), "no traceback"
+        assert _invoke()["choices"][0]["text"] == "generated" and gi.last_call_held_back() == ""
+        assert not getattr(gi._bg_tls, "cut_short", False)
+    finally:
+        gi.set_background_inference(False)

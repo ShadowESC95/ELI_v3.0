@@ -281,6 +281,14 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
     catalogue = _catalogue()
     if not catalogue:
         return {"action": "CHAT", "args": {"message": text}, "confidence": 0.5}
+    # ELI's own work (the action-trust quiz, a goal of the owner's planned by the scheduler) asks only
+    # when it may use the model (inference_broker.background_turn): never to load one, never while a
+    # person waits or has just been active. Not asked is not CHAT: its caller is told it was deferred.
+    if _in_background():
+        from eli.cognition.inference_broker import background_turn
+        _why = background_turn()
+        if _why:
+            return _deferred(text, _why)
 
     valid = set(catalogue) | {"CHAT"}
     try:
@@ -322,13 +330,21 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
                 log.debug("llm_intent: grammar-constrained decode over %d actions", len(catalogue))
             except TypeError:
                 response = None  # backend does not accept a grammar kwarg
-            except Exception:
+            except Exception as exc:
+                # A decode that was stopped (a turn took the model, Stop, shutdown) is not a grammar
+                # failure: one line, and no second call without the grammar.
+                if _was_stopped(exc):
+                    return _deferred(text, _held_back() or "the model was stopped")
                 log.debug("llm_intent: grammar decode failed — falling back", exc_info=True)
                 response = None
+        if response is not None and not response and _held_back():
+            return _deferred(text, _held_back())
         if response is None:
             response = gguf_inference.chat_completion(
                 prompt, system=system, max_tokens=200, temperature=0.1,
             )
+            if not response and _held_back():
+                return _deferred(text, _held_back())
 
         # Tolerate markdown-fenced JSON (Phi-4 emits ```json, Qwen bare JSON) and leave enough
         # budget that long-arg JSON isn't cut off mid-object. Both made routing collapse to CHAT and
@@ -377,9 +393,38 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
         return {"action": action, "args": args, "confidence": conf,
                 "meta": {"matched_by": "llm_intent.resolver"}}
     except Exception as e:
+        if _was_stopped(e):
+            return _deferred(text, _held_back() or "the model was stopped")
         log.debug(f"[LLM_INTENT] resolve failed: {e}")
         return {"action": "CHAT", "args": {"message": text}, "confidence": 0.5,
                 "meta": {"matched_by": "llm_intent.failed"}}
+
+
+def _in_background() -> bool:
+    fn = getattr(gguf_inference, "is_background_inference", None)
+    return bool(fn()) if callable(fn) else False
+
+
+def _held_back() -> str:
+    """Why the model's last call on this thread came back without an answer ('' when it answered)."""
+    fn = getattr(gguf_inference, "last_call_held_back", None)
+    return str(fn() or "") if callable(fn) else ""
+
+
+def _was_stopped(exc: BaseException) -> bool:
+    """The call was stopped on purpose (llama.cpp's "aborted", code 2: ELI's own abort), not broken."""
+    return re.search(r"llama_decode returned 2\b", str(exc)) is not None
+
+
+DEFERRED = "llm_intent.deferred"
+
+
+def _deferred(text: str, why: str) -> Dict[str, Any]:
+    """The model was not asked, or was stopped before it answered: said in one line, and marked so the
+    caller does not read it as the model's CHAT (action trust counted such answers as talk)."""
+    log.debug("llm_intent: not resolved now (%s)", why)
+    return {"action": "CHAT", "args": {"message": text}, "confidence": 0.0,
+            "meta": {"matched_by": DEFERRED, "why": str(why)}}
 
 
 def parse_cached(text: str, context: str = "") -> Dict[str, Any]:
@@ -391,6 +436,8 @@ def parse_cached(text: str, context: str = "") -> Dict[str, Any]:
         if key in _cache:
             return _cache[key]
     result = parse_with_llm(text, context)
+    if (result.get("meta") or {}).get("matched_by") in (DEFERRED, "llm_intent.failed"):
+        return result               # no answer: the same words are asked again next time
     with _cache_lock:
         if len(_cache) >= _CACHE_MAX:
             for k in list(_cache.keys())[: _CACHE_MAX // 2]:

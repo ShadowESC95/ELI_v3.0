@@ -460,7 +460,8 @@ recent conversation, merged and reranked (§7).
   focus, recurring errors, active project); runs an autonomy tick every 30 minutes.
 - **Self-improvement loop** (`runtime/self_improvement.py`): started at boot, analyses
   failures immediately and then every 24 hours. Repair by the coding agent is opt-in and
-  bounded. A failure is stored with a capsule (input, versions, model, error class), and a
+  bounded, and starts only with a model the owner loaded, once they are away (quiet for longer than
+  any pause of theirs this session). A failure is stored with a capsule (input, versions, model, error class), and a
   candidate patch is tried on a hard-linked copy of the tree and compared with the same tests on
   the untouched tree: only a candidate that fixes something and breaks nothing is applied, every
   candidate stays in the archive (`code_patches`) with its verdict and cost, and the tests, the

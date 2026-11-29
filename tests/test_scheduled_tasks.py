@@ -279,3 +279,21 @@ def test_a_task_skipped_because_the_model_was_not_up_is_kept_said_and_run_once_i
         while any(e["pid"] == pid for e in ST._load_store()) and time.time() < deadline:
             time.sleep(0.02)
         _clear_store()
+
+
+def test_a_job_waiting_for_the_model_or_the_owners_pause_lets_eli_close(monkeypatch):
+    """A job's worker slept through its wait for the model (up to 15 minutes) and for the owner's pause,
+    and ELI's exit waits for every worker thread: a close waited it out. Closing ends either wait."""
+    import time
+    import eli.runtime.scheduled_tasks as ST
+    import eli.cognition.gguf_inference as gi
+    monkeypatch.setattr("eli.cognition.inference_broker.foreground_recently_active", lambda window=None: True)
+    gi.signal_shutdown()
+    try:
+        started = time.monotonic()
+        assert ST._wait_foreground_idle()["reason"] == "shutting_down"
+        assert ST._pause(ST._MODEL_WAIT_TIMEOUT) is True
+        assert time.monotonic() - started < 1.0
+    finally:
+        gi.clear_shutdown()
+    assert ST._pause(0.0) is False

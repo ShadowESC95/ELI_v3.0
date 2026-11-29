@@ -75,10 +75,32 @@ class CallLock:
 # points behind one process-local lock to avoid cross-context heap corruption.
 LLAMA_CPP_NATIVE_LOCK = CallLock()
 
-# Set while the user's turn waits for LLAMA_CPP_NATIVE_LOCK. A background generation holding the lock
-# (news synthesis, insights, the morning report) checks it at every token and during prompt
-# evaluation and yields (eli.cognition.gguf_inference), so the user's message never queues behind a chore.
+# Set while a person waits for LLAMA_CPP_NATIVE_LOCK (foreground_waiting). A background generation
+# holding the lock (news synthesis, insights, the morning report) checks it at every token and during
+# prompt evaluation and yields (eli.cognition.gguf_inference), so the user's message never queues
+# behind a chore.
 FOREGROUND_WAITING = threading.Event()
+_waiting_lock = threading.Lock()
+_waiting = 0
+
+
+@contextmanager
+def foreground_waiting():
+    """A person waits on llama.cpp for as long as this is held: a turn's model call, the embedding of
+    their message, a model switch or load. Background generations yield at their next token and none
+    starts meanwhile. Counted: each waiter set and cleared one flag, so an embedding that got the lock
+    cleared it while the turn still waited, and a background call took the model in between."""
+    global _waiting
+    with _waiting_lock:
+        _waiting += 1
+        FOREGROUND_WAITING.set()
+    try:
+        yield
+    finally:
+        with _waiting_lock:
+            _waiting = max(0, _waiting - 1)
+            if not _waiting:
+                FOREGROUND_WAITING.clear()
 
 
 @contextmanager
@@ -88,12 +110,10 @@ def hold_llama_lock(*, foreground: bool):
     generations did: embedding a typed "close settings" into memory waited 92 s behind a news
     synthesis."""
     if foreground:
-        FOREGROUND_WAITING.set()
-    try:
+        with foreground_waiting():
+            LLAMA_CPP_NATIVE_LOCK.acquire()
+    else:
         LLAMA_CPP_NATIVE_LOCK.acquire()
-    finally:
-        if foreground:
-            FOREGROUND_WAITING.clear()
     try:
         yield
     finally:

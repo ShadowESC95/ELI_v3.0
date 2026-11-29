@@ -698,10 +698,20 @@ except Exception:
 # (news, insight, morning report) could stall the user's turn for minutes. A foreground call
 # sets _FG_PRIORITY and background calls yield at the next token. ELI_FG_PREEMPT=0 turns it off.
 # The same event as native_locks.FOREGROUND_WAITING, which the embedder raises for the user's turn too.
+# A model switch or load the person asked for holds foreground_waiting() while it waits for the model,
+# so a background call gives way to it as it does to a turn.
 try:
-    from eli.runtime.native_locks import FOREGROUND_WAITING as _FG_PRIORITY
+    from eli.runtime.native_locks import FOREGROUND_WAITING as _FG_PRIORITY, foreground_waiting
 except Exception:
     _FG_PRIORITY = threading.Event()
+
+    @contextmanager
+    def foreground_waiting():
+        _FG_PRIORITY.set()
+        try:
+            yield
+        finally:
+            _FG_PRIORITY.clear()
 # Keep the ctypes abort callback alive for the process lifetime.
 _LLAMA_ABORT_CB = None
 # Set at shutdown to abort every in-flight generation at the next token. A native call can't be
@@ -767,6 +777,42 @@ def set_job_inference(flag: bool) -> None:
     _bg_tls.job = bool(flag)
 
 
+def is_job_inference() -> bool:
+    return bool(getattr(_bg_tls, "job", False))
+
+
+def note_held_back(reason: str) -> None:
+    """This thread's call comes back empty without the model having answered it, for `reason`: one
+    quiet line in the log, and last_call_held_back() tells the caller. Empty answers came back in a
+    thousandth of a second with nothing said, and callers read them as the model's answer (CHAT)."""
+    _bg_tls.held_back = str(reason or "it was held back")
+    log.debug("[GGUF] call not answered: %s", _bg_tls.held_back)
+
+
+def last_call_held_back() -> str:
+    """Why this thread's last model call came back empty without the model answering it (a turn took
+    the model, the owner is active, ELI is shutting down, it ran out of its time); '' when it ran."""
+    return str(getattr(_bg_tls, "held_back", "") or "")
+
+
+@contextmanager
+def time_bound(seconds: float):
+    """Model calls on this thread stop at the next token once `seconds` have passed; such a call comes
+    back empty and last_call_held_back() says it ran out of time. The caller derives `seconds` (the
+    session summary at shutdown: from this model's measured speed and the summary's token budget)."""
+    before = getattr(_bg_tls, "deadline", None)
+    _bg_tls.deadline = time.monotonic() + max(0.0, float(seconds))
+    try:
+        yield
+    finally:
+        _bg_tls.deadline = before
+
+
+def _past_time_bound() -> bool:
+    deadline = getattr(_bg_tls, "deadline", None)
+    return deadline is not None and time.monotonic() >= deadline
+
+
 def _fg_preempt_enabled() -> bool:
     return os.environ.get("ELI_FG_PREEMPT", "1").strip().lower() not in ("0", "false", "no", "off")
 
@@ -783,13 +829,16 @@ def _should_abort_generation(background: bool) -> bool:
     signalled (aborts ANY call, except one deliberately exempted via
     allow_one_call_during_shutdown), the user clicked Stop (aborts ANY call), or — for
     BACKGROUND calls with preemption enabled — a foreground turn is waiting on the
-    shared lock."""
+    shared lock. A call under time_bound() also stops once its time is up."""
     if _USER_CANCEL.is_set():
         return True
     if _SHUTDOWN.is_set() and not getattr(_bg_tls, "allow_during_shutdown", False):
         return True
     if bool(background) and _fg_preempt_enabled() and _FG_PRIORITY.is_set():
         _bg_tls.cut_short = True
+        return True
+    if _past_time_bound():
+        _bg_tls.cut_short = _bg_tls.out_of_time = True
         return True
     return False
 
@@ -1626,6 +1675,58 @@ def _note_token_confidence(recorder) -> None:
         facts["generation"] = summary
 
 
+def _wait_or_shutdown(seconds: float) -> bool:
+    """Wait `seconds`, or less if ELI starts shutting down; True when it is."""
+    return _SHUTDOWN.wait(max(0.0, float(seconds)))
+
+
+def _background_must_wait(job: bool, *, holding: bool = False) -> bool:
+    """Whether a background call gives way now. ELI's own work gives way while a turn runs or a person
+    waits for the model (a message, a switch, a load), and until the owner has been quiet for their
+    usual pause since their last turn or since the model they chose finished loading
+    (inference_broker.held_back_for): it comes back empty and says why, and its caller's next round
+    tries again. A job someone asked for waits for that pause instead, as long as the activity clock
+    says is left (it polled each second before), and gives way only to shutdown. `holding`: the model
+    lock is held, so this only says whether to give it straight back."""
+    try:
+        from eli.cognition.inference_broker import held_back_for
+        reason, left = held_back_for()
+    except Exception:
+        _SWLOG.debug("background admission check failed", exc_info=True)
+        return False
+    if not reason:
+        return False
+    if holding or not job:
+        if not job:
+            note_held_back(reason)
+        return True
+    while reason:
+        if _wait_or_shutdown(left):
+            note_held_back("ELI is shutting down")
+            return True
+        reason, left = held_back_for()
+    return False
+
+
+def _stopped_mid_call(bg: bool, job: bool) -> bool:
+    """A call stopped part way by what ELI asked of it comes back empty, said in one line: one that ran
+    past its time_bound(), and a background one stopped by shutdown or by a person's turn taking the
+    model (cut_short stays set: a job's chat_completion runs that call again after the turn). Its
+    partial text is no answer, and callers took it, or the traceback of the aborted decode, for one."""
+    if getattr(_bg_tls, "out_of_time", False):
+        note_held_back("it ran past the time it was given")
+        return True
+    if not bg:
+        return False
+    if _stopped_by_shutdown():
+        note_held_back("ELI is shutting down")
+        return True
+    if getattr(_bg_tls, "cut_short", False):
+        note_held_back("a person's turn took the model")
+        return True
+    return False
+
+
 def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, top_k, repeat_penalty, stop, stream, grammar):
     """
     Invoke llama.cpp safely:
@@ -1640,6 +1741,11 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
         full_prompt = _fit_prompt
     last_exc = None
     bg = is_background_inference()
+    job = bool(getattr(_bg_tls, "job", False))
+    # Each call starts with nothing said against it: a turn that cut an earlier call short, or an earlier
+    # empty answer, must not decide this one (cut_short stayed set on a daemon's thread for good).
+    _bg_tls.cut_short = _bg_tls.out_of_time = False
+    _bg_tls.held_back = ""
     if not bg:
         # On the turn's audit row: how many times the model ran and how much it was given to read.
         try:
@@ -1650,23 +1756,12 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                 _facts["prompt_chars"] = int(_facts.get("prompt_chars") or 0) + len(full_prompt or "")
         except Exception:
             _SWLOG.debug("suppressed exception", exc_info=True)
-    if bg:
-        # Background work does not start while a conversation is live or has just finished: it would take the
-        # single model the next message needs, and prompt evaluation cannot be interrupted once begun.
-        try:
-            from eli.cognition.inference_broker import background_defer_window, foreground_recently_active
-            _defer = background_defer_window()
-            if _defer > 0 and foreground_recently_active(_defer):
-                if not getattr(_bg_tls, "job", False):
-                    return iter(()) if stream else {"choices": [{"text": ""}]}
-                # A job is started by a message, so a conversation is always live when it begins:
-                # told "" here, 17 PDFs were "summarised" in 4 s with a blank summary.
-                while foreground_recently_active(_defer) and not _SHUTDOWN.is_set():
-                    time.sleep(1.0)
-        except Exception:
-            _SWLOG.debug("background deferral check failed", exc_info=True)
+    _nothing = (lambda: iter(())) if stream else (lambda: {"choices": [{"text": ""}]})
+    if bg and _background_must_wait(job):
+        return _nothing()
     if _stopped_by_shutdown():
-        return iter(()) if stream else {"choices": [{"text": ""}]}
+        note_held_back("ELI is shutting down")
+        return _nothing()
     # Every generation carries a cooperative abort: it yields at the next token when
     # shutdown is signalled (so teardown never blocks on a long native call) and, for
     # background work, when a foreground turn announces priority on the shared lock.
@@ -1686,7 +1781,9 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
 
     _fg_started = [0.0]   # set while this call counts as a user-facing generation in progress
 
-    def _acquire_lock_fg_priority():
+    def _acquire_lock_fg_priority() -> bool:
+        """The model lock for this call; False (and not held) for a background call that has to give
+        way after all: a person turned up while it waited for the lock (_background_must_wait)."""
         if not bg:
             try:
                 from eli.cognition.inference_broker import foreground_call_started
@@ -1695,12 +1792,23 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
             except Exception:
                 _SWLOG.debug("suppressed exception", exc_info=True)
             if _fg_preempt_enabled():
-                _FG_PRIORITY.set()
-        try:
+                with foreground_waiting():
+                    _LLM_CALL_LOCK.acquire()
+            else:
+                _LLM_CALL_LOCK.acquire()
+            return True
+        # A call made inside this thread's own call already has the model: nothing can be given way to.
+        nested = _native_lock_held_here()
+        while True:
             _LLM_CALL_LOCK.acquire()
-        finally:
-            if not bg and _fg_preempt_enabled():
-                _FG_PRIORITY.clear()
+            # Waiting for the lock a background call can be overtaken: the turn that held it has just
+            # ended, or another waits. It gives the model straight back instead of starting a decode;
+            # a job then waits for the owner's pause again and comes back for it.
+            if nested or not _background_must_wait(job, holding=True):
+                return True
+            _LLM_CALL_LOCK.release()
+            if not job or _background_must_wait(job):
+                return False
 
     def _safe_release():
         # Given back by whoever ends the call (native_locks.CallLock: the hold is the call's, not the
@@ -1747,10 +1855,15 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                     _stream_extra["stopping_criteria"] = type(_sc)(
                         list(_sc) + [lambda _ids, _logits: _consumer_gone.is_set()])
 
+                _holding = [False]          # whether this stream holds the model, for its reader's end
+
                 def _open_stream(_max=attempt_max, _prompt=full_prompt, _kw=_stream_extra):
-                    _acquire_lock_fg_priority()
+                    if not _acquire_lock_fg_priority():
+                        return iter(())          # gave way, holding nothing (_background_must_wait)
+                    _holding[0] = True
                     try:
                         if _stopped_by_shutdown():
+                            note_held_back("ELI is shutting down")
                             return iter(())      # the reader's end gives the lock back (_stream_done)
                         _resume()
                         return llm(
@@ -1766,11 +1879,14 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                             **_kw,
                         )
                     except BaseException:
+                        _holding[0] = False
                         _safe_release()
                         raise
 
                 def _stream_done():
-                    _safe_release()
+                    if _holding[0]:
+                        _holding[0] = False
+                        _safe_release()
                     _note_token_confidence(_confidence)
 
                 if not _native_lock_held_here():
@@ -1790,10 +1906,12 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
 
                 return _locked_stream()
 
-            _acquire_lock_fg_priority()
+            if not _acquire_lock_fg_priority():
+                return _nothing()
             try:
                 if _stopped_by_shutdown():
-                    return {"choices": [{"text": ""}]}
+                    note_held_back("ELI is shutting down")
+                    return _nothing()
                 _resume()
                 _result = llm(
                     full_prompt,
@@ -1810,6 +1928,8 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
             finally:
                 _safe_release()
             _note_token_confidence(_confidence)
+            if _stopped_mid_call(bg, job):
+                return _nothing()            # part of an answer is not an answer (said: _stopped_mid_call)
             return _result
         except Exception as e:
             last_exc = e
@@ -1818,9 +1938,13 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
             # 2 is llama.cpp's "aborted": ELI's own abort callback stopped the decode (Stop, shutdown,
             # or a turn taking the model from a background call). Nothing is wrong with the cache. Read
             # as a full cache, the background call cleared it and the saved model state the turn was
-            # about to reuse, then retried into the same abort, three times over. The background
-            # caller tries again after the turn (chat_completion); a stopped turn stops.
+            # about to reuse, then retried into the same abort, three times over. A background call
+            # stopped so comes back empty with one line saying why (_stopped_mid_call), not a
+            # traceback in whoever asked; a job tries again after the turn (chat_completion); a stopped
+            # turn stops.
             if _code == "2":
+                if not stream and _stopped_mid_call(bg, job):
+                    return _nothing()
                 if getattr(_bg_tls, "cut_short", False) or _USER_CANCEL.is_set() or _SHUTDOWN.is_set():
                     raise
                 log.debug("[GGUF] decode aborted with nothing asking it to stop; trying again as it was")
@@ -1909,11 +2033,12 @@ def _decode_on_own_thread(open_stream, done, consumer_gone: threading.Event):
     pieces: "_queue.Queue" = _queue.Queue()
     started: "_queue.Queue" = _queue.Queue(maxsize=1)
     flags = {name: getattr(_bg_tls, name, False) for name in ("background", "job", "allow_during_shutdown")}
+    flags["deadline"] = getattr(_bg_tls, "deadline", None)
 
     def _produce():
         for name, value in flags.items():
             setattr(_bg_tls, name, value)
-        _bg_tls.cut_short = False
+        _bg_tls.cut_short = _bg_tls.out_of_time = False
         try:
             response = open_stream()
         except BaseException as exc:          # the lock is already given back (open_stream)

@@ -451,7 +451,8 @@ class LifecycleMixin:
         try:
             from eli.runtime.self_improvement import get_self_improvement
             get_self_improvement().start_self_improvement_loop(interval_hours=24)
-            log.debug("[COGNITIVE] Self-improvement loop scheduled (analyses now, then every 24h)")
+            log.debug("[COGNITIVE] Self-improvement loop scheduled (analyses now; proposes fixes once a "
+                      "model is loaded and the owner is away; then every 24h)")
         except Exception as e:
             log.debug(f"[COGNITIVE] Self-improvement loop failed to start: {e}")
 
