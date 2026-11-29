@@ -2108,6 +2108,8 @@ class ELIAudioSTT:
         if worker is not None and worker.is_alive():
             return                                  # the last window is still being scored
         self._wake_fresh = 0
+        if not _ww.is_trained():
+            return                                  # no model here: the transcript alone tells
         window = (np.clip(self._wake_ring, -1.0, 1.0) * 32767).astype(np.int16)
         self._wake_worker = threading.Thread(target=self._score_live_wake, args=(window, t_end),
                                              daemon=True, name="eli-live-wake")

@@ -664,6 +664,7 @@ def _live(monkeypatch, ref, mic, detector, *, back_after):
     monkeypatch.setattr(audio_stt, "media_player_duck_pause", lambda: None)
     monkeypatch.setattr(audio_stt, "_eli_restore_duck", lambda snap: None)
     monkeypatch.setattr(wakeword, "get_detector", lambda: detector)
+    monkeypatch.setattr(wakeword, "is_trained", lambda: True)
     pcm = np.clip(mic * _LEVEL, -32768, 32767).astype("<i2")
     for pos in range(0, len(mic) - _CHUNK, _CHUNK):
         t = (pos + _CHUNK) / fx.SR
