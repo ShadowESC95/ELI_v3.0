@@ -2138,6 +2138,102 @@ def context_window() -> int:
         return 0
 
 
+class _CallTiming:
+    """Where one call's time went: waiting for the model, reading the prompt, writing the reply.
+
+    Counted by llama.cpp itself where it keeps the counts (prompt and generation milliseconds and
+    tokens of this model's context, `llama_perf_context`, read with the model lock held so the model
+    cannot be freed under the read), measured here otherwise: the time to the first piece is the
+    prompt, the rest is the reply, and each streamed piece is a token. The wait is the time this call
+    spent for the model lock before anything of its own ran: another call held it. Noted on the
+    turn (`model_timing`), where the turn's audit row says it and a question about ELI's speed is
+    answered from it; logged with the rest of the TIMING lines."""
+
+    def __init__(self, llm, prompt_tokens: int, *, stream: bool):
+        self.llm, self.prompt_tokens, self.stream = llm, int(prompt_tokens or 0), bool(stream)
+        asked = time.perf_counter()
+        _held = getattr(_LLM_CALL_LOCK, "locked", None)
+        self.busy = bool(callable(_held) and _held()) and not _native_lock_held_here()
+        self.before = self._counters(wait=True)
+        self.started = time.perf_counter()
+        self.waited = (self.started - asked) if self.busy else 0.0
+        self.first: Optional[float] = None
+        self.pieces = 0
+
+    def _counters(self, *, wait: bool) -> Optional[tuple]:
+        """(prompt ms, generation ms, prompt tokens, generated tokens) so far, or None. Waiting for the
+        lock, a foreground call says so and a background one holding it yields (native_locks)."""
+        if wait and _fg_preempt_enabled():
+            _FG_PRIORITY.set()
+        try:
+            got = _LLM_CALL_LOCK.acquire() if wait else _LLM_CALL_LOCK.acquire(blocking=False)
+        finally:
+            if wait and _fg_preempt_enabled():
+                _FG_PRIORITY.clear()
+        if not got:
+            return None
+        try:
+            ctx = getattr(getattr(self.llm, "_ctx", None), "ctx", None)
+            if ctx is None or not isinstance(self.llm, Llama):
+                return None
+            import llama_cpp as _native
+            data = _native.llama_perf_context(ctx)
+            return (float(data.t_p_eval_ms), float(data.t_eval_ms), int(data.n_p_eval), int(data.n_eval))
+        except Exception:
+            _SWLOG.debug("llama.cpp timings unreadable", exc_info=True)
+            return None
+        finally:
+            _LLM_CALL_LOCK.release()
+
+    def pieces_of(self, chunks):
+        """The stream, passed through, with the time of its first piece and the count of all."""
+        for chunk in chunks:
+            if self.first is None:
+                self.first = time.perf_counter()
+            self.pieces += 1
+            yield chunk
+
+    def finish(self, *, completion_tokens: int = 0) -> Dict[str, Any]:
+        ended = time.perf_counter()
+        after = self._counters(wait=False)
+        out: Dict[str, Any] = {"prompt_tokens": self.prompt_tokens, "stream": self.stream,
+                               "waited_s": round(self.waited, 2) if self.busy else 0.0}
+        if self.before is not None and after is not None and after[2] >= self.before[2] \
+                and after[3] >= self.before[3]:
+            p_ms, g_ms, p_n, g_n = (a - b for a, b in zip(after, self.before))
+            # the first token is sampled from the prompt's own pass: written, though never decoded alone
+            written = g_n + 1 if (g_n or p_n) else 0
+            out.update(timed_by="llama.cpp", prompt_read=int(p_n), prompt_s=round(p_ms / 1000.0, 2),
+                       generated=int(written), generation_s=round(g_ms / 1000.0, 2))
+        elif self.stream:
+            first = self.first if self.first is not None else ended
+            out.update(timed_by="measured", prompt_read=self.prompt_tokens, prompt_s=round(first - self.started, 2),
+                       generated=int(self.pieces), generation_s=round(ended - first, 2))
+        else:
+            # one reply handed back whole: how long reading took and how long writing took are not known apart
+            out.update(timed_by="measured", prompt_read=self.prompt_tokens, prompt_s=0.0,
+                       generated=int(completion_tokens), generation_s=0.0, total_s=round(ended - self.started, 2))
+        return out
+
+
+def _note_call_timing(timing: Dict[str, Any]) -> None:
+    """The call's timing in the log, and on the turn when a turn made it."""
+    def _rate(n, s):
+        return f"{n / s:.1f}" if s and s > 0 and n else "-"
+    log.debug(f"[GGUF][TIMING] prompt_read={timing.get('prompt_read')} prompt_eval={timing.get('prompt_s')}s "
+              f"({_rate(timing.get('prompt_read'), timing.get('prompt_s'))} tok/s) "
+              f"generated={timing.get('generated')} generation={timing.get('generation_s')}s "
+              f"({_rate(timing.get('generated'), timing.get('generation_s'))} tok/s) "
+              f"waited={timing.get('waited_s')}s timed_by={timing.get('timed_by')}")
+    try:
+        from eli.kernel.request_context import turn_facts_var as _turn_facts
+        facts = _turn_facts.get()
+        if facts is not None:
+            facts["model_timing"] = list(facts.get("model_timing") or []) + [dict(timing)]
+    except Exception:
+        _SWLOG.debug("call timing not noted on the turn", exc_info=True)
+
+
 def _generate_legacy(
     prompt: str,
     system: Optional[str] = None,
@@ -2231,9 +2327,11 @@ def _generate_legacy(
     seen = set()
     stop = [s for s in stop if s not in seen and not seen.add(s)]
 
+    _timed = not is_background_inference() and not _stopped_by_shutdown()
     if stream:
         prompt_tokens = _estimate_prompt_tokens(llm, full_prompt)
         log.debug(f"[GGUF][TIMING] prompt_tokens={prompt_tokens} prompt_chars={len(full_prompt)} max_tokens={max_tokens}")
+        timing = _CallTiming(llm, prompt_tokens, stream=True) if _timed else None
         started = time.perf_counter()
         response = _safe_invoke_llm(
             llm,
@@ -2248,12 +2346,18 @@ def _generate_legacy(
             grammar=grammar,
         )
         _streamed_any = False
-        for chunk in _stream_clean_chunks(_strip_think_stream(
-                {"response": c["choices"][0]["text"]} for c in response)):
-            cleaned = chunk.get("response", "")
-            if cleaned:
-                _streamed_any = True
-                yield {"response": cleaned}
+        try:
+            for chunk in _stream_clean_chunks(_strip_think_stream(
+                    {"response": c["choices"][0]["text"]}
+                    for c in (timing.pieces_of(response) if timing is not None else response))):
+                cleaned = chunk.get("response", "")
+                if cleaned:
+                    _streamed_any = True
+                    yield {"response": cleaned}
+        finally:
+            # a reader that stops early still leaves the call's timing (what it read and wrote so far)
+            if timing is not None:
+                _note_call_timing(timing.finish())
         # A reasoning model can spend its whole budget inside <think> → the stream strips to
         # nothing → dead turn. (The broker handles this for non-stream calls; the streaming
         # main-answer path doesn't go through it.) Retry ONCE forcing no-think so it answers.
@@ -2279,6 +2383,7 @@ def _generate_legacy(
     else:
         prompt_tokens = _estimate_prompt_tokens(llm, full_prompt)
         log.debug(f"[GGUF][TIMING] prompt_tokens={prompt_tokens} prompt_chars={len(full_prompt)} max_tokens={max_tokens}")
+        timing = _CallTiming(llm, prompt_tokens, stream=False) if _timed else None
         started = time.perf_counter()
         response = _safe_invoke_llm(
             llm,
@@ -2297,6 +2402,12 @@ def _generate_legacy(
         _note_headroom()
         _raw_text = response["choices"][0]["text"]
         log.debug(f"[GGUF][RAW_TEXT] {_raw_text[:400]!r}")
+        if timing is not None:
+            try:
+                _done = int((response.get("usage") or {}).get("completion_tokens") or 0)
+            except (AttributeError, TypeError, ValueError):
+                _done = 0
+            _note_call_timing(timing.finish(completion_tokens=_done))
         # Record live decode speed (tokens/sec) so the speed-aware tier can cap multi-pass modes
         # on a slow/CPU-offloaded model. Prefer the model's own completion-token count; fall back
         # to a chars/4 estimate.

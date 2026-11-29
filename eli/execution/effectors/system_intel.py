@@ -74,23 +74,24 @@ def gpu_use_facts(report: Dict[str, Any]) -> Dict[str, Any]:
     except Exception:
         log.debug("model layers unread", exc_info=True)
         w = None
+    from eli.runtime.truth_report import _layers_on_gpu, load_record_lines, placement_line
     if w is not None and on_gpu is not None:
         n = int(on_gpu)
-        layers_gpu = min(n, w.blocks)
-        experts_in_ram = bool(snap.get("moe_expert_offload"))
-        gpu_bytes = w.gpu_bytes(n, experts_in_ram=experts_in_ram)
+        layers_gpu = _layers_on_gpu(n, w.blocks)
+        # the plan keeps the experts of as few leading layers in RAM as the GPUs need, not all of them
+        kept = snap.get("moe_experts_in_ram_layers") or bool(snap.get("moe_expert_offload"))
+        gpu_bytes = w.gpu_bytes(n, experts_in_ram=kept)
         all_bytes = sum(w.block_bytes) + sum(w.expert_bytes) + w.output_bytes
         offload = {"layers_on_gpu": layers_gpu, "layers": w.blocks, "layers_on_cpu": w.blocks - layers_gpu,
                    "weights_on_gpu_mb": gpu_bytes / 2 ** 20, "weights_mb": all_bytes / 2 ** 20}
-        lines.append(f"The model: {layers_gpu} of its {w.blocks} layers on the GPUs, {w.blocks - layers_gpu} on "
-                     f"the CPU; {gpu_bytes / 2 ** 30:.1f} GB of its {all_bytes / 2 ** 30:.1f} GB of weights on the "
-                     f"GPUs" + (" (its expert weights stay in system RAM)" if experts_in_ram else "") + ".")
+        # how the model is placed, said by the one formatter every runtime surface uses (truth_report)
+        lines.append(placement_line(snap, w))
     split = snap.get("tensor_split")
     if isinstance(split, (list, tuple)) and len(split) > 1 and any(float(x or 0) for x in split):
-        total = sum(float(x or 0) for x in split)
-        share = ", ".join(f"GPU {i} {float(x) / total:.0%}" for i, x in enumerate(split))
         offload["tensor_split"] = list(split)
-        lines.append(f"Split between the cards (tensor_split {list(split)}): {share} of the GPU layers.")
+    # what the model file is, what the load was asked for and the plan's notes: why it is placed as it is
+    # ("asked ctx=43000 is past the 4096 tokens the model was trained on"), where a guess put it on the cards
+    lines += load_record_lines(snap, placement=False)
     return {"lines": lines, "devices": devices, "generating": generating, "during": during, "offload": offload}
 
 
