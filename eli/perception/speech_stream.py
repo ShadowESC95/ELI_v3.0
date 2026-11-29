@@ -281,11 +281,13 @@ class DeviceOutput:
 
 class PlayerOutput:
     """The system player, piece by piece (no PortAudio device goes through the sound server): pause
-    and stop take effect between pieces, as a player cannot be held mid-file."""
+    takes effect between pieces, as a player cannot be held mid-file; stop ends the player at once
+    (it plays in the reply's turn, `turn`, whose stop ends it)."""
 
-    def __init__(self, rate: int = 24000):
+    def __init__(self, rate: int = 24000, turn=None):
         self.q = _Queue(rate)
         self.latency_s = 0.0
+        self.turn = turn
         self._thread: Optional[threading.Thread] = None
 
     def open(self) -> bool:
@@ -294,6 +296,11 @@ class PlayerOutput:
         return True
 
     def _run(self) -> None:
+        from eli.perception import tts_router
+        with tts_router.one_voice().holding(self.turn):
+            self._play_all()
+
+    def _play_all(self) -> None:
         from eli.perception import tts_kokoro, tts_router
         import tempfile
         q = self.q
@@ -520,7 +527,7 @@ class SpeechStream:
         if self._out is None:
             self._out = DeviceOutput(self._on_audio)
             if not self._out.open():
-                self._out = PlayerOutput(rate)
+                self._out = PlayerOutput(rate, turn=self._turn)
                 self._out.open()
             return True
         return bool(self._out.open())

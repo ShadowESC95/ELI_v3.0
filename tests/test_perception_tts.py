@@ -683,6 +683,47 @@ def test_the_sound_server_is_the_socket_a_client_would_reach(tmp_path, monkeypat
         s.close()
 
 
+def test_a_stop_ends_the_system_player_mid_sentence(tmp_path, monkeypatch):
+    """On the system player a stop waited for the sentence playing to end (seconds of it, a long
+    sentence): the player process is kept and ended at the stop. The player is a stand-in process
+    that would run for a minute; nothing is played."""
+    import subprocess
+    import sys
+    from eli.utils import platform_compat as pc
+    from eli.perception import tts_router as tr
+    started = []
+    real_popen = subprocess.Popen
+
+    def _popen(cmd, **kw):
+        proc = real_popen([sys.executable, "-c", "import time; time.sleep(60)"], **kw)
+        started.append(proc)
+        return proc
+    monkeypatch.setattr(pc, "WINDOWS", False)
+    monkeypatch.setattr(pc, "wav_player_candidates", lambda: ["/usr/bin/pw-play"])
+    wav = tmp_path / "sentence.wav"
+    wav.write_bytes(_wav(1.0))
+    stop = threading.Event()
+    with monkeypatch.context() as only_the_player:
+        only_the_player.setattr(pc.subprocess, "Popen", _popen)
+        threading.Timer(0.3, stop.set).start()
+        t0 = time.monotonic()
+        assert pc.play_wav_with_player(wav, post_play_tail=0.0, stop=stop) == "pw-play"
+        took = time.monotonic() - t0
+    assert took < 0.3 + 2.0 + pc._PLAYER_STOP_CHECK_S, "the player was not ended at the stop"
+    assert started and started[0].poll() is not None, "the player process was left running"
+    # a reply stopped while the system player plays it: its turn's stop reaches the player
+    seen = []
+    monkeypatch.setattr(tr, "_platform_play_wav", lambda path, post_play_tail=None, stop=None: seen.append(stop) or "pw-play")
+    monkeypatch.setattr(tr, "_portaudio_output", lambda sd: None)
+    turn = tr.one_voice().take()
+    try:
+        with tr.one_voice().holding(turn):
+            assert tr._play_wav_blocking(str(wav), post_play_tail=0.0)
+    finally:
+        tr.one_voice().done(turn)
+    assert seen == [turn.cut]
+
+
 # ── A voice for the reply's language ─────────────────────────────────────────
 
 @pytest.mark.parametrize("text,lang", [

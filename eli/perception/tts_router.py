@@ -311,8 +311,11 @@ def _play_wav_blocking(wav_path, *, post_play_tail: float | None = None) -> Play
         feeder = _threading.Thread(target=_amplitude_from_samples, args=(data, int(sr), _es, stop),
                                    daemon=True, name="eli-tts-lipsync")
         feeder.start()
+    held = _VOICE.mine()
     try:
-        player = _platform_play_wav(path, post_play_tail=post_play_tail)
+        # a reply that is stopped ends the player too, mid-sentence
+        player = (_platform_play_wav(path, post_play_tail=post_play_tail, stop=held.cut) if held is not None
+                  else _platform_play_wav(path, post_play_tail=post_play_tail))
     finally:
         stop.set()
         if feeder is not None:

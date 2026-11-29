@@ -464,8 +464,12 @@ heard after the ones given before it, whole: several queued messages answered in
 player of its own, and two replies were read out at once ("sentence 14/33" between "sentence 1/15"
 and "2/15"). The speaking lock is taken when a turn starts playing and given back when it ends; a stream
 renders its first piece while it waits, but opens no output. `stop_speaking()` silences the reply being
-heard (at once on a PortAudio stream, after the sentence playing on the system player) and drops every
-one waiting; conversation mode's stop rules call it. The log numbers each reply (`[TTS] reply 3 voice=…`).
+heard at once (a PortAudio stream falls silent; the system player's process is ended,
+`platform_compat.play_wav_with_player(stop=)`) and drops every one waiting; conversation mode's stop
+rules call it. A stream whose writer ended without finishing it (a turn that raised mid-reply) is
+finished by itself, so the replies after it are heard; the window's turn worker also finishes its
+stream on the way out. The window's voice test speaks off the window's thread, so waiting its turn does
+not freeze the window. The log numbers each reply (`[TTS] reply 3 voice=…`).
 
 *Where speech plays.* Through the desktop's sound server wherever one runs
 (`platform_compat.sound_server()`: PipeWire or PulseAudio found by the socket a client would
