@@ -141,6 +141,61 @@ def usable(kind: str = "custom") -> bool:
     return choose(kind) is not None
 
 
+def _gb(n: float) -> str:
+    return f"{n / 1e9:.1f} GB"
+
+
+def needs(kind: str = "custom") -> Dict[str, Any]:
+    """What a Qwen3-TTS voice (`kind` 'custom': the natural voices; 'base': the cloned ones) needs on
+    this machine, said plainly once a voice of that kind is chosen and it cannot speak:
+    {"ok": it can speak now, "can_make": the GPU has room and only its runtime is missing (ELI can make
+    it), "making", "need_mb": GPU memory the smallest model takes, "room_mb": the most any NVIDIA card
+    has beside the language model (None: no card, or no way to tell), "card", "weights_bytes": the
+    download of the model it would load, "runtime_bytes": the runtime's own download once it has been
+    made here (None before: uv picks the PyTorch build for the card's CUDA), "why": one sentence}."""
+    from eli.perception import qwen3_runtime
+    from eli.perception.gpu_room import nvidia_cards, room_mb
+    smallest = MODELS[kind][-1]
+    out: Dict[str, Any] = {"ok": False, "can_make": False, "making": qwen3_runtime.state().get("state") == "making",
+                           "need_mb": None, "room_mb": None, "card": "",
+                           "weights_bytes": smallest["bytes"], "runtime_bytes": None, "why": ""}
+    made = qwen3_runtime.ready()
+    if made:
+        out["runtime_bytes"] = made.get("download_bytes")
+    if _disabled():
+        out["why"] = "Qwen3-TTS is switched off here (ELI_QWEN3_TTS=0)"
+        return out
+    pick = choose(kind) if made else room_for(kind)
+    if pick is not None:
+        out["weights_bytes"] = pick[0]["bytes"]
+    cards = nvidia_cards()
+    if cards:
+        best = max(((room_mb(c, i), i) for i, c in enumerate(cards)), key=lambda r: (r[0] is not None, r[0] or 0.0))
+        out["room_mb"], out["card"] = best[0], f"GPU {best[1]} ({cards[best[1]].get('name') or 'NVIDIA'})"
+        out["need_mb"] = round(_need_mb(cards[best[1]], smallest))
+    if pick is not None and made:
+        out["ok"] = True
+        out["why"] = f"Qwen3-TTS speaks on {pick[1]} ({pick[0]['repo'].split('/')[-1]})"
+        return out
+    if pick is not None:
+        out["can_make"] = not out["making"]
+        out["why"] = (f"its runtime is {'being made' if out['making'] else 'not made yet'}: ELI fetches it once "
+                      f"(uv, a Python of its own, PyTorch for this card's CUDA and qwen-tts, its size set by the "
+                      f"CUDA build), then {_gb(out['weights_bytes'])} of weights the first time it speaks; "
+                      f"{out['card']} has room for it beside the language model")
+        return out
+    if not cards:
+        out["why"] = "Qwen3-TTS needs an NVIDIA GPU, and this machine has none"
+    elif out["room_mb"] is None:
+        out["why"] = ("Qwen3-TTS needs an NVIDIA GPU with room beside the language model, and the language "
+                      "model's plan already takes all the cards hold (or their free memory could not be read)")
+    else:
+        out["why"] = (f"Qwen3-TTS needs {out['need_mb']} MiB of GPU memory beside the language model (its "
+                      f"smallest model); the most any card has beside the current model is "
+                      f"{max(0, round(out['room_mb']))} MiB, on {out['card']}")
+    return out
+
+
 def _weights_dir() -> Path:
     try:
         from eli.core.paths import models_dir

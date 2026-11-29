@@ -165,6 +165,17 @@ def check(root: Optional[Path] = None) -> Dict[str, Any]:
         return {"ok": False, "error": (out.stderr or "no answer").strip()[-300:]}
 
 
+def _folder_bytes(folder: Path) -> int:
+    total = 0
+    for dirpath, _dirs, files in os.walk(folder):
+        for name in files:
+            try:
+                total += (Path(dirpath) / name).stat().st_size
+            except OSError:
+                log.debug("[TTS] a runtime file vanished while it was measured", exc_info=True)
+    return total
+
+
 def make(root: Optional[Path] = None, *, torch_backend: str = "", require_cuda: bool = True) -> Dict[str, Any]:
     """Make (or finish making) the runtime: uv, a Python, PyTorch for this machine's CUDA (uv's
     `--torch-backend auto`; ELI_QWEN3_TTS_TORCH_BACKEND names another, a ROCm build say), the pinned
@@ -189,6 +200,10 @@ def make(root: Optional[Path] = None, *, torch_backend: str = "", require_cuda: 
             info = check(root)
             if not info.get("ok") or (require_cuda and not info.get("cuda")):
                 raise RuntimeError(f"the runtime does not see CUDA or lacks a package: {info}")
+            # what was fetched for it (uv's downloads, measured before they go) and what it holds on disk,
+            # so what a natural voice needs can be said in numbers (tts_qwen3.needs)
+            info["download_bytes"] = _folder_bytes(root / "cache")
+            info["disk_bytes"] = _folder_bytes(root) - info["download_bytes"]
             if require_cuda:
                 (root / _READY).write_text(json.dumps(info, indent=1), encoding="utf-8")
             shutil.rmtree(root / "cache", ignore_errors=True)   # uv's downloads: the environment holds what it needs

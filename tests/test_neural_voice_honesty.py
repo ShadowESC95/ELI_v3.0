@@ -163,6 +163,57 @@ def test_room_without_its_runtime_is_not_yet_a_voice_and_a_cpu_machine_never_has
     assert qwen.room_for("base") is None, "switched off"
 
 
+def _runtime(monkeypatch, made):
+    from eli.perception import qwen3_runtime, tts_qwen3
+    monkeypatch.setattr(qwen3_runtime, "ready", lambda root=None: {"ok": True, "cuda": True,
+                                                                  "download_bytes": 3_000_000_000} if made else None)
+    monkeypatch.setattr(tts_qwen3, "installed", lambda: made)
+
+
+def test_what_a_natural_voice_needs_is_said_in_numbers(qwen, monkeypatch):
+    """A natural voice chosen where Qwen3-TTS cannot run fell back to Kokoro on every reply, saying only
+    "the neural voice engine is not on this machine"."""
+    small = qwen.MODELS["custom"][-1]
+    need_mb = round(small["bytes"] / 1_048_576)
+    _runtime(monkeypatch, made=False)
+    _cards(monkeypatch, [])
+    n = qwen.needs("custom")
+    assert not n["ok"] and not n["can_make"] and "NVIDIA GPU" in n["why"]
+    _cards(monkeypatch, [need_mb - 900.4, need_mb - 400.0])
+    n = qwen.needs("custom")
+    assert not n["ok"] and not n["can_make"] and n["need_mb"] == need_mb
+    assert f"{need_mb} MiB" in n["why"] and f"{need_mb - 400} MiB" in n["why"] and "GPU 1 (Card 1)" in n["why"]
+    _cards(monkeypatch, [need_mb + 1.0])
+    n = qwen.needs("custom")
+    assert n["can_make"] and not n["ok"] and f"{small['bytes'] / 1e9:.1f} GB of weights" in n["why"]
+    _runtime(monkeypatch, made=True)
+    qwen._reset_for_tests()
+    n = qwen.needs("custom")
+    assert n["ok"] and not n["can_make"] and n["runtime_bytes"] == 3_000_000_000
+
+
+def test_choosing_a_voice_that_cannot_speak_here_says_once_what_it_needs(qwen, monkeypatch, tmp_path, caplog):
+    import logging
+    settings = tmp_path / "settings.json"
+    settings.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("ELI_SETTINGS_FILE", str(settings))
+    monkeypatch.delenv("ELI_TTS_VOICE", raising=False)
+    monkeypatch.setattr(tts_router, "_UNAVAILABLE_SAID", {})
+    _runtime(monkeypatch, made=False)
+    _cards(monkeypatch, [10.0])
+    with caplog.at_level(logging.WARNING, logger=tts_router.log.name):
+        first = tts_router.set_active_voice("natural:serena")
+        again = tts_router.set_active_voice("natural:serena")
+    said = [r.getMessage() for r in caplog.records if "cannot speak on this machine" in r.getMessage()]
+    assert not first["ok"] and first == again and len(said) == 1
+    assert "MiB of GPU memory beside the language model" in said[0] and "Neural: serena" in said[0]
+    assert tts_router.get_active_voice() == "natural:serena", "the choice was not kept"
+    tts_router._note_neural_fallback("natural:serena")
+    assert "MiB of GPU memory" in tts_router.neural_fallback_state()["reason"]
+    assert "MiB of GPU memory" in tts_router.available_backends()["active_voice_needs"]
+    assert tts_router.voice_availability("af_heart")["ok"], "Kokoro's voices need nothing more"
+
+
 def test_the_choice_is_made_once_a_run(qwen, monkeypatch):
     rooms = [10 ** 6]
     _cards(monkeypatch, rooms)
@@ -416,3 +467,28 @@ def test_the_worker_keeps_its_answers_apart_from_what_libraries_print(tmp_path):
             % str(REPO))
     got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
     assert got.stdout.strip() == '{"ok": true}' and "noise from a library" in got.stderr
+
+
+def test_the_voice_card_says_what_the_natural_voices_need_and_offers_to_make_them(qwen, monkeypatch):
+    from PySide6.QtWidgets import QApplication, QFormLayout, QWidget
+    from eli.gui.main_window._mixins.settings_model import SettingsModelMixin
+    from eli.perception import qwen3_runtime
+    QApplication.instance() or QApplication([])
+    monkeypatch.setenv("ELI_TTS_VOICE", "af_heart")
+    _runtime(monkeypatch, made=False)
+    _cards(monkeypatch, [10 ** 6])
+    asked = []
+    monkeypatch.setattr(qwen3_runtime, "make_if_room", lambda background=False: asked.append(background) or
+                        {"ok": True, "started": True})
+    card = SettingsModelMixin()
+    page = QWidget()
+    card._build_natural_voice_row(QFormLayout(page))
+    assert not card._natural_voice_note.isHidden() and "not made yet" in card._natural_voice_note.text()
+    assert not card._natural_voice_make_btn.isHidden()
+    card._natural_voice_make_btn.click()
+    assert asked == [True] and "in the background" in card._natural_voice_note.text()
+    assert not card._natural_voice_make_btn.isEnabled()
+    _cards(monkeypatch, [10.0])
+    monkeypatch.setenv("ELI_TTS_VOICE", "natural:serena")
+    text, can_make = card._natural_voice_status()
+    assert "Your chosen voice, Neural: serena, cannot speak here yet" in text and "MiB" in text and not can_make

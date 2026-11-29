@@ -572,13 +572,69 @@ class SettingsModelMixin:
         self.refresh_model_choices()
 
     def _choose_voice(self, voice_id: str):
-        """Make this ELI's voice now (saved as the Runtime page's selector saves it)."""
+        """Make this ELI's voice now (saved as the Runtime page's selector saves it); one that cannot
+        speak here is said so on the voice card, with what it needs (_natural_voice_status)."""
         try:
             from eli.perception.tts_router import resolve_voice_id, set_active_voice
             set_active_voice(resolve_voice_id(str(voice_id or "")) or str(voice_id or ""))
             self._reload_voice_selectors()
         except (ImportError, OSError, ValueError, RuntimeError) as ex:
             log.debug(f"[TTS] voice choice failed: {ex}", exc_info=True)
+
+    def _natural_voice_status(self) -> tuple:
+        """(what the natural voices need here, in a sentence, or "" when they can speak; whether ELI
+        can make them now: the GPU has room and only their runtime is missing). The voice lists offer
+        only voices that can speak now; this says what the others need."""
+        from eli.perception.tts_router import get_active_voice, voice_availability, voice_display_name
+        active = get_active_voice()
+        avail = voice_availability(active if active.startswith(("natural:", "clone:")) else "natural:")
+        if avail["ok"]:
+            return "", False
+        if active.startswith(("natural:", "clone:")):
+            text = (f"Your chosen voice, {voice_display_name(active)}, cannot speak here yet: {avail['why']}. "
+                    "Kokoro's voice speaks until it can.")
+        else:
+            text = f"Natural voices (Qwen3-TTS) are not offered here: {avail['why']}."
+        return text, bool(avail["can_make"])
+
+    def _build_natural_voice_row(self, form, _backends=None) -> None:
+        """What the natural voices need on this machine, and a button to make them where they can be."""
+        try:
+            text, can_make = self._natural_voice_status()
+        except Exception:
+            log.debug("[TTS] natural voice status unknown", exc_info=True)
+            return
+        self._natural_voice_note = QLabel(text)
+        self._natural_voice_note.setWordWrap(True)
+        self._natural_voice_note.setStyleSheet("color:#d6b25e; font-size:11px;")
+        self._natural_voice_note.setVisible(bool(text))
+        form.addRow(self._natural_voice_note)
+        self._natural_voice_make_btn = QPushButton("Make the natural voices")
+        self._natural_voice_make_btn.setToolTip(
+            "Fetch Qwen3-TTS's runtime once (uv, a Python of its own, PyTorch for this GPU and qwen-tts); "
+            "its weights follow the first time it speaks. Kokoro speaks meanwhile.")
+        self._natural_voice_make_btn.setVisible(can_make)
+        self._natural_voice_make_btn.clicked.connect(self._make_natural_voices)
+        form.addRow(self._natural_voice_make_btn)
+
+    def _make_natural_voices(self) -> None:
+        """Make Qwen3-TTS's runtime in the background (qwen3_runtime.make_if_room); the voice lists
+        are filled again when it is ready."""
+        try:
+            from eli.perception import qwen3_runtime
+            res = qwen3_runtime.make_if_room(background=True)
+        except Exception as ex:
+            log.warning("[TTS] the natural voices' runtime was not started", exc_info=True)
+            res = {"ok": False, "skipped": str(ex)}
+        note = getattr(self, "_natural_voice_note", None)
+        btn = getattr(self, "_natural_voice_make_btn", None)
+        if btn is not None:
+            btn.setEnabled(not res.get("ok"))
+        if note is not None:
+            note.setText("Making the natural voices' runtime in the background; they appear in the voice "
+                         "list once it is ready." if res.get("ok") else
+                         f"Not made: {res.get('skipped') or res.get('error') or 'unknown reason'}.")
+            note.setVisible(True)
 
     # The test phrase in each language a Kokoro voice reads (tts_kokoro.ACCENT_LANGUAGE): a voice is tested in
     # its own language, else the router hands an English phrase on to an English voice (voice_for_reply).
@@ -638,6 +694,15 @@ class SettingsModelMixin:
                 combo.blockSignals(False)
             except Exception as ex:
                 log.debug(f"[GUI] voice combo repopulate failed: {ex}", exc_info=True)
+        note = getattr(self, "_natural_voice_note", None)
+        if note is not None:
+            try:
+                text, can_make = self._natural_voice_status()
+                note.setText(text)
+                note.setVisible(bool(text))
+                self._natural_voice_make_btn.setVisible(can_make)
+            except Exception:
+                log.debug("[TTS] natural voice status not refreshed", exc_info=True)
 
     @staticmethod
     def _cpu_threads_box() -> QSpinBox:
@@ -736,11 +801,12 @@ class SettingsModelMixin:
             _status_lines = [
                 f"Kokoro (CPU):     {'✅' if _be.get('kokoro') else '❌ not installed'}"
                 + ("" if _be.get("kokoro_ready") else "  (files fetched the first time ELI speaks)"),
-                f"Qwen3-TTS (GPU):  {'✅ natural voices and cloning' if _be.get('neural_available') else '— not on this machine'}",
+                f"Qwen3-TTS (GPU):  {'✅ natural voices and cloning' if _be.get('neural_available') else '— not available yet'}",
             ]
             _tts_lbl = QLabel("\n".join(_status_lines))
             _tts_lbl.setStyleSheet("color:#8aa4c8; font-family:monospace; font-size:11px;")
             tts_form.addRow(_tts_lbl)
+            self._build_natural_voice_row(tts_form, _be)
 
             # Voice selector — uses qt_compat-loaded QComboBox (PySide6 / PyQt6 / PyQt5)
             self._voice_selector = QComboBox()

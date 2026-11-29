@@ -616,14 +616,45 @@ def get_active_voice() -> str:
     return _DEFAULT_VOICE
 
 
-def set_active_voice(voice_name: str) -> None:
-    """Persist the selected voice to settings."""
+def voice_availability(voice: str) -> Dict[str, Any]:
+    """Whether `voice` can speak on this machine now: {"ok", "voice", "why", "can_make", "needs"}. A
+    natural or cloned voice needs Qwen3-TTS (tts_qwen3.needs: the GPU memory beside the language model,
+    its runtime and weights to fetch); every other voice is spoken by Kokoro or the system."""
+    vid = str(voice or "")
+    if not vid.startswith(("natural:", "clone:")):
+        return {"ok": True, "voice": vid, "why": "", "can_make": False, "needs": {}}
+    try:
+        from eli.perception import tts_qwen3
+        need = tts_qwen3.needs("base" if vid.startswith("clone:") else "custom")
+    except Exception as exc:
+        log.debug("[TTS] what Qwen3-TTS needs is unknown", exc_info=True)
+        need = {"ok": False, "can_make": False, "why": f"Qwen3-TTS could not be checked ({exc})"}
+    return {"ok": bool(need.get("ok")), "voice": vid, "why": str(need.get("why") or ""),
+            "can_make": bool(need.get("can_make")), "needs": need}
+
+
+_UNAVAILABLE_SAID: Dict[str, str] = {}
+
+
+def set_active_voice(voice_name: str) -> Dict[str, Any]:
+    """Persist the selected voice to settings. A natural or cloned voice that cannot speak here is
+    kept as chosen and said so once, plainly, with what it needs (voice_availability); Kokoro's
+    default speaks meanwhile. That was found only in a warning, and every reply fell back silently.
+    Returns voice_availability(voice_name)."""
     os.environ["ELI_TTS_VOICE"] = voice_name
     try:
         from eli.core.runtime_settings import save_settings
         save_settings({"tts_voice": voice_name})
     except Exception:
         log.debug("suppressed exception", exc_info=True)
+    avail = voice_availability(voice_name)
+    if not avail["ok"] and _UNAVAILABLE_SAID.get(voice_name) != avail["why"]:
+        _UNAVAILABLE_SAID[voice_name] = avail["why"]
+        log.warning("[TTS] %s cannot speak on this machine yet: %s.%s Until it can, %s speaks.",
+                    voice_display_name(voice_name), avail["why"],
+                    " ELI can make it: Settings ▸ Voice ▸ Make the natural voices." if avail["can_make"] else "",
+                    voice_display_name(_DEFAULT_VOICE))
+    return avail
 
 
 # ── a voice for the reply's language (eli/perception/reply_language) ─────────
@@ -781,6 +812,8 @@ def available_backends() -> dict:
         "pyttsx3": True,
         # the neural engine: Qwen3-TTS (Apache-2.0, on a GPU with room) for natural and cloned voices
         "qwen3": _clone_backend_available("qwen3"),
+        # what the active voice needs when it cannot speak here (a natural or cloned one), else ""
+        "active_voice_needs": voice_availability(active)["why"],
         "last_playback": last_playback(),
     }
 
@@ -849,22 +882,19 @@ def _tts_chunks(text, max_chars=None):
 _NEURAL_FALLBACK: Dict[str, Any] = {"active": False, "requested": "", "reason": ""}
 
 
-def _neural_unavailable_reason() -> str:
-    """Why a neural voice cannot synthesise right now, in one line."""
+def _neural_unavailable_reason(requested: str = "") -> str:
+    """Why a neural voice cannot synthesise right now, in one line: what it needs here and has not
+    got (voice_availability), or the error Qwen3-TTS gave."""
     try:
-        from eli.perception import qwen3_runtime, tts_qwen3
-        if qwen3_runtime.state().get("state") == "making":
-            return "its runtime is being made (a download of a few GB, once); the default voice speaks meanwhile"
-        if tts_qwen3.installed() and not tts_qwen3.usable("custom") and not tts_qwen3.usable("base"):
-            return "no GPU on this machine has room for Qwen3-TTS beside the language model"
+        from eli.perception import tts_qwen3
         if tts_qwen3.last_error():
             return f"Qwen3-TTS failed: {tts_qwen3.last_error()}"
     except Exception:
         log.debug("[TTS] Qwen3-TTS state unknown", exc_info=True)
-    if _clone_backend_available("qwen3"):
-        return "the neural engine is present but produced no audio for this voice"
-    return ("the neural voice engine is not on this machine (ELI makes its runtime only where an NVIDIA "
-            "GPU has room for it beside the language model)")
+    avail = voice_availability(str(requested) if str(requested).startswith(("natural:", "clone:")) else "natural:")
+    if not avail["ok"]:
+        return avail["why"]
+    return "the neural engine is present but produced no audio for this voice"
 
 
 def _note_neural_fallback(requested) -> None:
@@ -875,7 +905,7 @@ def _note_neural_fallback(requested) -> None:
             log.debug("[TTS_NEURAL] neural voice is working again")
         _NEURAL_FALLBACK = {"active": False, "requested": "", "reason": ""}
         return
-    reason = _neural_unavailable_reason()
+    reason = _neural_unavailable_reason(requested)
     if (not _NEURAL_FALLBACK.get("active")) or _NEURAL_FALLBACK.get("requested") != requested:
         log.warning(
             "[TTS_NEURAL] '%s' could not synthesise — %s. Falling back to the Kokoro "
