@@ -146,6 +146,18 @@ def _hw_summary_text(ram_pct: int) -> str:
     return txt
 
 
+# Workers of the start-up window kept until they finish, not by the window: one still reading the
+# cards when the window closes would otherwise be destroyed while it runs, which ends the process.
+_WORKERS: set = set()
+
+
+def _run_worker(worker: QThread, on_result) -> None:
+    _WORKERS.add(worker)
+    worker.finished_result.connect(on_result)
+    worker.finished.connect(lambda: _WORKERS.discard(worker))
+    worker.start()
+
+
 class _HwSummaryThread(QThread):
     """The "This machine" line, read off the window's thread (_hw_summary_text)."""
     finished_result = pyqtSignal(int, str)
@@ -853,7 +865,6 @@ class StartupModelSelectionDialog(QDialog):
         self.plan_preview_label.setStyleSheet("color:#8aa4c8;font-size:11px;")
         form.addRow("Load plan", self.plan_preview_label)
         self._plan_generation = 0
-        self._plan_threads: List[QThread] = []
         self._plan_timer = QTimer(self)
         self._plan_timer.setSingleShot(True)
         self._plan_timer.timeout.connect(self._start_plan_preview)
@@ -1191,11 +1202,7 @@ class StartupModelSelectionDialog(QDialog):
         self._hw_generation = getattr(self, "_hw_generation", 0) + 1
         if not self.hw_summary_label.text():
             self.hw_summary_label.setText("Reading this machine…")
-        worker = _HwSummaryThread(self._hw_generation, int(self.ram_budget_spin.value()), self)
-        worker.finished_result.connect(self._on_hw_summary)
-        worker.finished.connect(lambda: self._plan_threads.remove(worker) if worker in self._plan_threads else None)
-        self._plan_threads.append(worker)
-        worker.start()
+        _run_worker(_HwSummaryThread(self._hw_generation, int(self.ram_budget_spin.value())), self._on_hw_summary)
 
     def _on_hw_summary(self, generation: int, text: str) -> None:
         if generation == getattr(self, "_hw_generation", 0):
@@ -1262,11 +1269,7 @@ class StartupModelSelectionDialog(QDialog):
         }
         self._plan_generation += 1
         self.plan_preview_label.setText("Working out how the model will load…")
-        worker = _PlanPreviewThread(self._plan_generation, model_path, overrides, self)
-        worker.finished_result.connect(self._on_plan_preview)
-        worker.finished.connect(lambda: self._plan_threads.remove(worker) if worker in self._plan_threads else None)
-        self._plan_threads.append(worker)
-        worker.start()
+        _run_worker(_PlanPreviewThread(self._plan_generation, model_path, overrides), self._on_plan_preview)
 
     def _on_plan_preview(self, generation: int, text: str) -> None:
         if generation == self._plan_generation:     # a newer choice has a newer plan coming
