@@ -74,6 +74,20 @@ _libs_lock = threading.Lock()
 _libs: Dict[str, Tuple[Any, Any]] = {}
 
 
+# The libggml functions the device list calls, as ggml-backend.h declares them: name -> (library,
+# return type, argument types). llama-cpp-python binds none of them; tests/test_llama_runtime_pin.py
+# holds these to the installed headers.
+GGML_FUNCTIONS = {
+    "ggml_backend_dev_count": ("ggml", ctypes.c_size_t, []),
+    "ggml_backend_dev_get": ("ggml", ctypes.c_void_p, [ctypes.c_size_t]),
+    "ggml_backend_dev_name": ("ggml-base", ctypes.c_char_p, [ctypes.c_void_p]),
+    "ggml_backend_dev_description": ("ggml-base", ctypes.c_char_p, [ctypes.c_void_p]),
+    "ggml_backend_dev_type": ("ggml-base", ctypes.c_int, [ctypes.c_void_p]),
+    "ggml_backend_dev_memory": ("ggml-base", None, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
+                                                    ctypes.POINTER(ctypes.c_size_t)]),
+}
+
+
 def _ggml():
     """libggml (the device registry) and libggml-base (device queries) of the llama.cpp in use."""
     import llama_cpp
@@ -83,21 +97,12 @@ def _ggml():
     with _libs_lock:
         if key in _libs:
             return _libs[key]
-        reg = ext.load_shared_library("ggml", libdir)
-        base = ext.load_shared_library("ggml-base", libdir)
-        reg.ggml_backend_dev_count.restype = ctypes.c_size_t
-        reg.ggml_backend_dev_get.restype = ctypes.c_void_p
-        reg.ggml_backend_dev_get.argtypes = [ctypes.c_size_t]
-        for fn in ("ggml_backend_dev_name", "ggml_backend_dev_description"):
-            getattr(base, fn).restype = ctypes.c_char_p
-            getattr(base, fn).argtypes = [ctypes.c_void_p]
-        base.ggml_backend_dev_type.restype = ctypes.c_int
-        base.ggml_backend_dev_type.argtypes = [ctypes.c_void_p]
-        base.ggml_backend_dev_memory.restype = None
-        base.ggml_backend_dev_memory.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
-                                                 ctypes.POINTER(ctypes.c_size_t)]
-        _libs[key] = (reg, base)
-        return reg, base
+        libs = {name: ext.load_shared_library(name, libdir) for name in ("ggml", "ggml-base")}
+        for fn, (lib, restype, argtypes) in GGML_FUNCTIONS.items():
+            getattr(libs[lib], fn).restype = restype
+            getattr(libs[lib], fn).argtypes = argtypes
+        _libs[key] = (libs["ggml"], libs["ggml-base"])
+        return _libs[key]
 
 
 def _runtime_ready() -> bool:

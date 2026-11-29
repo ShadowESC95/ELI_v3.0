@@ -189,7 +189,8 @@ Iris/AMD; CUDA packs vendor cudart/cublas or fail closed.
 **Symptom:** Dialog says no CUDA wheel; logs show NetGuard blocking `abetlen.github.io`.
 **Cause (≤3.0.115):** GPU pack install used raw `urlopen` without `allow_network()`.
 **Fix (v3.0.116+):** install opens a scoped NetGuard allow and falls back to CI `cuda-` packs
-on the shared `gpu-packs` GitHub release.
+on ELI v3's own `gpu-packs` GitHub release (built by `gpu-packs.yml` at the bundled runtime's
+version; v3 took ELI v2's packs before it had a llama.cpp of its own).
 
 ---
 

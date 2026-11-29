@@ -201,11 +201,24 @@ bundled copy via `sys.path`.
   older pack is retried too: a failed download used to be recorded as a CPU choice for good.
 - **One source for the runtime**: the bundled `llama-cpp-python` and every pack are built from
   `packaging/llama_source.py`: pinned llama-cpp-python and llama.cpp archives checked against their
-  SHA-256, the binding changes a newer llama.cpp needs, and the version in
-  `packaging/llama_cpp_constraints.txt` (a label of its own, so installed packs are replaced when it
-  moves). A pack of a different build than the llama.cpp already running in the process is left for
-  the next start: the two share library names, and two builds in one process freed each other's
-  memory.
+  SHA-256 (0.3.38 with llama.cpp v1.1.0), the binding changes a newer llama.cpp needs, and the
+  version in `packaging/llama_cpp_constraints.txt` (`0.3.38.1`, a label of its own, so installed
+  packs are replaced when it moves). The build stops when the bindings disagree with the headers
+  (`check_bindings`: structure fields, function arguments, structures passed by value, constants)
+  or when llama.cpp no longer writes a log line `load_plan.parse_footprint` reads (`LOG_FORMATS`).
+  `tests/test_llama_runtime_pin.py` holds an installed runtime to the headers it carries, ELI's own
+  declarations (`moe_offload.BufferOverride`, `load_plan.GGML_FUNCTIONS`) with it, and plans, loads
+  and saves and restores a state of a tiny model it makes, on the processor. A pack of a different
+  build than the llama.cpp already running in the process is left for the next start: the two share
+  library names, and two builds in one process freed each other's memory.
+- **v3's own packs**: `.github/workflows/gpu-packs.yml` builds CUDA and Vulkan packs for Linux x86_64
+  and Windows x64 at the pin and publishes them to ELI v3's own `gpu-packs` release
+  (`eli_gpu_pack.PACK_REPOSITORY`); v3 used to take ELI v2's, which stay at v2's own llama.cpp.
+  Only the runtime's version is ever installed, bundled or downloaded, including the names tried
+  when GitHub's API is out (`_fallback_assets`), and run from source the runtime is the
+  `llama_cpp` installed for ELI's Python (`bundled_runtime_version`), so a pack left from an
+  earlier llama.cpp is reported as outdated instead of shadowing a newer runtime. `release.yml`
+  stops a tagged release whose packs are not published and bundles only that version's.
 
 ## What a load reports
 

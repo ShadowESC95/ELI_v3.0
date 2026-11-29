@@ -60,8 +60,16 @@ measures on the loaded model:
 ## The runtime
 
 `packaging/llama_source.py` builds every bundle and GPU pack from upstream llama-cpp-python with a
-newer llama.cpp, so architectures upstream's release cannot load do load. Its version is in
-`packaging/llama_cpp_constraints.txt`. A model newer than the runtime is refused before anything
+newer llama.cpp, so architectures upstream's release cannot load do load: today llama-cpp-python
+0.3.38 with llama.cpp v1.1.0 (`inkling2_loop`, and qwen35 files with merged tensors). Its version
+is in `packaging/llama_cpp_constraints.txt` (`0.3.38.1`, a label upstream never publishes). Each
+build holds the bindings to the headers of the llama.cpp it builds (every structure's fields, every
+bound function's arguments, every constant; upstream's own bindings are not always right for the
+llama.cpp they ship) and checks that llama.cpp still writes the log lines the load planner reads;
+a difference stops the build. The GPU packs are built from the same source at the same version by
+`.github/workflows/gpu-packs.yml` and published to this repository's own `gpu-packs` release. An
+architecture no llama.cpp release has (`maxwell-moe`, still an open pull request) is refused with
+the plain explanation below. A model newer than the runtime is refused before anything
 is let go of, with an explanation from `explain_load_failure` that names the architecture and this
 ELI's llama.cpp version and says a newer ELI may run it (no pip advice: the runtime is part of ELI). Installs from source take upstream's
 release from PyPI, so they load fewer of the newest architectures until upstream catches up.
