@@ -46,7 +46,9 @@ measures on the loaded model:
   (`cognition/chat_template.py`). Control tokens to strip come from its vocabulary
   (`model_output_tokens.learn_control_tokens`).
 - **Choosing actions**: each model file is quizzed once in the background with ordinary remarks and
-  ordinary commands, through the same resolver it would use (`cognition/action_trust.py`). A model
+  ordinary commands, through the same resolver it would use (`cognition/action_trust.py`), at the
+  owner's pause; a quiz a turn cuts short goes on from the question it stopped at, and a question the
+  model was not asked is not counted as its answer. A model
   that picks actions for talk gets the rules and chat only, and never the 165-action resolver.
   The verdict is kept in `runtime/action_trust.json`. `ELI_MODEL_CHOOSES_ACTIONS=1` or `0` decides
   it by hand.

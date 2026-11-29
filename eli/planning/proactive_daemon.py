@@ -395,9 +395,14 @@ class ProactiveDaemon:
             _recent_cutoff = time.time() - float(
                 os.environ.get("ELI_RECURRING_ERROR_WINDOW_S", str(48 * 3600))
             )
+            # Rows noted from turns that went wrong without anything raising (source 'anomaly': the
+            # person rejected a reply, a claim was dropped, a promise was not kept, a job failed) are
+            # evidence for calibration, held with the person's own words: never a recurring failure to
+            # fix. Read as one, an angry sentence of the owner's became a self-repair goal.
             cur.execute(
                 "SELECT error, occurrence_count FROM failures "
                 "WHERE occurrence_count >= 2 "
+                "AND COALESCE(source, '') <> 'anomaly' "
                 "AND COALESCE(status, 'open') NOT IN ('resolved', 'closed') "
                 "AND COALESCE(last_seen, timestamp, ts, 0) >= ? "
                 "ORDER BY COALESCE(last_seen, timestamp, ts, 0) DESC LIMIT 10",

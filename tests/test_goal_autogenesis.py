@@ -6,6 +6,8 @@ deduped by a stable id, capped, and thresholded.
 """
 import importlib
 
+import pytest
+
 
 def _fresh(monkeypatch, tmp_path):
     monkeypatch.setenv("ELI_GOAL_STORE", str(tmp_path / "goals.json"))
@@ -133,3 +135,47 @@ def test_a_goal_the_work_finished_no_longer_holds_a_place(monkeypatch, tmp_path)
     work_loop._persist(goal, {"status": "done", "steps": [], "attempts": 1, "no_progress": 0})
     assert {g.goal_id: g.status for g in gs.load_goals()}[goal.goal_id] == "done"
     assert len(ga.propose_goals_from_signals(patterns + _errors("a new failure", count=40))) == 1
+
+
+def test_a_failure_goal_says_what_serves_it(monkeypatch, tmp_path):
+    """Its objective is ELI's words about its own failure record, never something to read as a request:
+    the goal carries its route (the coding agent's proposals), and the planner takes that."""
+    ga, gs = _fresh(monkeypatch, tmp_path)
+    ga.propose_goals_from_signals(_errors("index rebuild timed out"))
+    goal = gs.load_goals()[0]
+    assert goal.metadata["route"] == {"action": "SELF_IMPROVE", "args": {"mode": "propose"}}
+    from eli.planning.goal_execution import plan_goal
+    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: pytest.fail("resolver asked"))
+    assert plan_goal(goal)["action"] == "SELF_IMPROVE"
+
+
+def test_the_persons_own_words_are_never_a_recurring_failure(monkeypatch, tmp_path):
+    """Turns that went wrong without anything raising are noted with the person's words (source
+    'anomaly'). Read as recurring errors, an angry sentence of the owner's became a goal to fix."""
+    import sqlite3
+    from eli.planning.proactive_daemon import ProactiveDaemon
+    db = tmp_path / "agent.sqlite3"
+    con = sqlite3.connect(str(db))
+    con.execute("CREATE TABLE failures (id INTEGER PRIMARY KEY, error TEXT, occurrence_count INTEGER, status TEXT, "
+                "source TEXT, last_seen REAL, timestamp REAL, ts REAL)")
+    import time
+    now = time.time()
+    con.execute("INSERT INTO failures (error, occurrence_count, status, source, last_seen) VALUES (?,?,?,?,?)",
+                ("anomaly (rejected): the person rejected the reply to the turn before", 9, "open", "anomaly", now))
+    con.execute("INSERT INTO failures (error, occurrence_count, status, source, last_seen) VALUES (?,?,?,?,?)",
+                ("index rebuild timed out", 6, "open", "manual", now))
+    con.commit()
+    con.close()
+    from types import SimpleNamespace
+    user_db = tmp_path / "user.sqlite3"
+    ucon = sqlite3.connect(str(user_db))
+    ucon.execute("CREATE TABLE conversation_turns (timestamp REAL, content TEXT, role TEXT)")
+    ucon.execute("INSERT INTO conversation_turns VALUES (?, 'tell me about rivers', 'user')", (now,))
+    ucon.commit()
+    ucon.close()
+    daemon = object.__new__(ProactiveDaemon)
+    daemon.db_path = db
+    daemon.user_mem = SimpleNamespace(db_path=str(user_db))
+    daemon.agent_mem = SimpleNamespace(db_path=str(db))
+    errors = [p["error"] for p in daemon.analyze_user_patterns() if p.get("type") == "recurring_error"]
+    assert errors == ["index rebuild timed out"]

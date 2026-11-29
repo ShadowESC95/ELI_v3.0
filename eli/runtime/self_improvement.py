@@ -937,6 +937,11 @@ class SelfImprovementEngine:
                         "tags": ["self_improve", "verified_fix" if verified else "candidate_fix"],
                         "enabled": True,
                         "status": "active",
+                        # what serves it is the owner's yes to the candidate, nothing else (goal_execution
+                        # routes it by this, never by reading its words as a request)
+                        "metadata": ({"route": {"action": "APPROVE_CANDIDATE",
+                                                "args": {"candidate_id": int(pr["candidate_id"])}}}
+                                     if pr.get("candidate_id") else {}),
                     }))
                     made += 1
                 except Exception:

@@ -206,6 +206,55 @@ def test_a_model_changed_during_the_questions_is_not_given_the_verdict(tmp_path,
     assert not (tmp_path / "trust.json").exists()
 
 
+def test_a_quiz_a_turn_cuts_short_goes_on_from_where_it_stopped_at_the_owners_next_pause(tmp_path, monkeypatch):
+    """The quiz ran as a job a turn started, waited out the conversation (502 s), was cut off by the
+    close, and every later turn started it again from the first question ("asking again on a later
+    turn"). An answer the model was not asked for read as CHAT. Now a question not answered stops the
+    quiz with what it has; it is queued once for the owner's next pause and asks only what is left."""
+    from eli.cognition import action_trust as at, gguf_inference, inference_broker, llm_intent
+    monkeypatch.setattr(at, "_record_path", lambda: tmp_path / "trust.json")
+    monkeypatch.setattr(at, "_model_key", lambda: "some-model|1")
+    monkeypatch.setattr(at, "_partial", {})
+    monkeypatch.setattr(at, "_measuring", {"some-model|1"})
+    monkeypatch.setattr(gguf_inference, "is_loaded", lambda: True)
+    monkeypatch.setattr(gguf_inference, "is_shutting_down", lambda: False)
+    answers = dict((t, a[0]) for t, a in at._COMMANDS)
+    asked, busy = [], [True]
+
+    def resolve(text):
+        if len(asked) == 3 and busy[0]:
+            busy[0] = False
+            return {"action": "CHAT", "meta": {"matched_by": llm_intent.DEFERRED, "why": "a turn is using the model"}}
+        asked.append(text)
+        return {"action": answers.get(text, "CHAT"), "meta": {"matched_by": "llm_intent.resolver"}}
+
+    monkeypatch.setattr(llm_intent, "parse_with_llm", resolve)
+    queued = []
+    monkeypatch.setattr(inference_broker, "when_idle", queued.append)
+    at._measure_when_idle("some-model|1")
+    assert len(asked) == 3 and len(queued) == 1 and not (tmp_path / "trust.json").exists()
+    queued.pop()()                                   # the owner's next pause
+    assert len(asked) == at._QUESTIONS and len(set(asked)) == at._QUESTIONS, "nothing asked twice"
+    assert at._records()["some-model|1"]["trusted"] is True and queued == []
+    assert "some-model|1" not in at._measuring and at._partial == {}
+
+
+def test_closing_eli_stops_the_quiz_without_asking_again(tmp_path, monkeypatch):
+    from eli.cognition import action_trust as at, gguf_inference, inference_broker, llm_intent
+    monkeypatch.setattr(at, "_record_path", lambda: tmp_path / "trust.json")
+    monkeypatch.setattr(at, "_model_key", lambda: "some-model|1")
+    monkeypatch.setattr(at, "_partial", {})
+    monkeypatch.setattr(at, "_measuring", {"some-model|1"})
+    monkeypatch.setattr(gguf_inference, "is_loaded", lambda: True)
+    monkeypatch.setattr(gguf_inference, "is_shutting_down", lambda: True)
+    monkeypatch.setattr(llm_intent, "parse_with_llm", lambda text: {
+        "action": "CHAT", "meta": {"matched_by": llm_intent.DEFERRED, "why": "ELI is shutting down"}})
+    queued = []
+    monkeypatch.setattr(inference_broker, "when_idle", queued.append)
+    at._measure_when_idle("some-model|1")
+    assert queued == [] and not (tmp_path / "trust.json").exists() and "some-model|1" not in at._measuring
+
+
 class _Closes:
     closed = 0
 
@@ -368,12 +417,12 @@ def test_the_model_that_is_loaded_is_measured_even_when_the_configured_path_is_m
     monkeypatch.setattr(gguf_inference, "_llm", object(), raising=False)
     monkeypatch.setattr(gguf_inference, "_ELI_EFFECTIVE_RUNTIME_REPORT", {"model_path": str(model)}, raising=False)
     assert at._model_key() == f"Loaded-Model.gguf|{model.stat().st_size}"
-    started = []
-    monkeypatch.setattr(at.threading, "Thread", lambda **kw: types.SimpleNamespace(
-        start=lambda: started.append(kw["args"])))
+    queued = []
+    from eli.cognition import inference_broker
+    monkeypatch.setattr(inference_broker, "when_idle", queued.append)
     monkeypatch.setattr(at, "_measuring", set())
     assert at.may_choose_actions() is False          # not measured yet: rules and chat this turn
-    assert started == [(at._model_key(),)], "the loaded model is asked"
+    assert len(queued) == 1 and at._model_key() in at._measuring, "the loaded model is asked, at the owner's pause"
 
 
 def test_a_loaded_model_whose_file_cannot_be_read_is_still_measured_for_this_load(tmp_path, monkeypatch):
