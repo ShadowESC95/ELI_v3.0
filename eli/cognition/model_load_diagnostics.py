@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import inspect
 import struct
 import threading
@@ -384,6 +385,10 @@ def kv_cache_refused(log_lines) -> bool:
 # or under keys it does not know. Properties of the file and the runtime: retrying cannot help.
 _NEWER_THAN_RUNTIME = ("error loading model hyperparameters", "error loading model vocabulary",
                        "has wrong type", "has wrong array type", "key not found in model", "exceeds max")
+# What it says when the file's tensors are not the set this build expects for the architecture: a
+# tensor missing ("check_tensor_dims: tensor 'blk.0.ssm_beta.weight' not found", from a file made by
+# a newer llama.cpp for an architecture this one knows in an older form), or of another shape.
+_TENSOR_SET_DIFFERS = ("missing tensor", "check_tensor_dims", "has wrong shape", "wrong number of tensors")
 
 
 def is_retryable_load_failure(log_lines) -> bool:
@@ -402,10 +407,10 @@ def is_retryable_load_failure(log_lines) -> bool:
     text = "\n".join(str(l) for l in (log_lines or [])).lower()
     if not text:
         return True
-    terminal = ("missing tensor", "unknown model architecture",
+    terminal = ("unknown model architecture",
                 "unsupported model architecture", "invalid magic",
                 "not a valid gguf", "wrong magic", "unexpected eof",
-                "no such file", "failed to open") + _NEWER_THAN_RUNTIME
+                "no such file", "failed to open") + _NEWER_THAN_RUNTIME + _TENSOR_SET_DIFFERS
     if any(k in text for k in terminal):
         return False
     return True
@@ -622,7 +627,9 @@ def _runtime_note() -> str:
 
 
 def _newer_than_runtime(what: str, hint: str) -> str:
-    """The remedy for a file newer than the runtime reading it, said once for every way it shows."""
+    """The answer for a file made for a newer llama.cpp than this ELI's, said once for every way it
+    shows. ELI's llama.cpp is part of ELI (a pinned build, bundled in the packaged app, and the GPU
+    pack made from the same version): upgrading it with pip is not a remedy, a newer ELI is."""
     if gpu_pack_is_too_old():
         _is_pack, _pv = _active_llama_is_gpu_pack()
         return ("could not load: the active runtime is the downloaded GPU pack "
@@ -631,9 +638,9 @@ def _newer_than_runtime(what: str, hint: str) -> str:
                 "    ELI_DISABLE_GPU_PACK=1 <the ELI command you used>\n"
                 "  That runs on CPU (slower) but loads the model. For GPU speed the pack itself has to be "
                 "rebuilt against a newer llama.cpp.")
-    return (f"could not load: this llama.cpp build {what}, so the file is newer than the runtime.{hint} "
-            "A newer ELI release (or pip install -U "
-            "llama-cpp-python, from source) reads it; or use a GGUF converted for this build.")
+    return (f"cannot run on this ELI: its llama.cpp (llama-cpp-python {installed_llama_version() or 'of unknown version'}) "
+            f"{what}.{hint} The file was made by a newer llama.cpp; an ELI release with a newer llama.cpp "
+            "may run it. Choose another model, or a copy of this one converted for this llama.cpp.")
 
 
 def explain_load_failure(exc: BaseException, log_lines, model_path,
@@ -646,7 +653,10 @@ def explain_load_failure(exc: BaseException, log_lines, model_path,
     text = "\n".join(str(l) for l in (log_lines or []))
     low = text.lower()
     name = Path(str(model_path)).name
-    arch = gguf_architecture(model_path) or "unknown"
+    arch = gguf_architecture(model_path) or ""
+    if not arch:                         # the header unread: llama.cpp names it when it refuses it
+        said = re.search(r"model architecture: '([^']+)'", text)
+        arch = said.group(1) if said else "unknown"
     from eli.core.gguf_sizes import missing_parts, model_parts
     absent = missing_parts(model_path)
     if absent and len(model_parts(model_path)) > 1:
@@ -661,30 +671,34 @@ def explain_load_failure(exc: BaseException, log_lines, model_path,
 
     def _msg(body: str) -> str:
         tail = f"\n  llama.cpp said: {detail}" if detail else ""
-        return f"{name} (architecture '{arch}'{_runtime_note()}) {body}{tail}"
+        # an answer that names this ELI's llama.cpp itself does not name it twice
+        note = "" if "llama-cpp-python" in body else _runtime_note()
+        return f"{name} (architecture '{arch}'{note}) {body}{tail}"
 
-    if "missing tensor" in low:
+    if any(k in low for k in _TENSOR_SET_DIFFERS):
         missing = ""
         for line in text.splitlines():
+            m = re.search(r"tensor '([^']+)'", line) if any(k in line.lower() for k in _TENSOR_SET_DIFFERS) else None
+            if m:
+                missing = m.group(1)
+                break
             if "missing tensor" in line.lower():
                 missing = line.split("missing tensor", 1)[1].strip(" :'\"")
                 break
         hint = ""
         if any(k in missing.lower() for k in ("ssm_", "mamba", "conv1d")):
-            hint = (" The missing tensor is a state-space (Mamba/SSM) layer, so this is a "
-                    "hybrid attention+SSM model whose tensor layout this build predates.")
-        return _msg(_newer_than_runtime("expects a different tensor set", hint))
+            hint = (" The tensor is a state-space (Mamba/SSM) layer's, so this is a "
+                    "hybrid attention+SSM model whose tensor layout this llama.cpp predates.")
+        return _msg(_newer_than_runtime(
+            f"reads the '{arch}' architecture with another set of tensors than this file has"
+            + (f" ({missing})" if missing else ""), hint))
     if any(k in low for k in _NEWER_THAN_RUNTIME):
         return _msg(_newer_than_runtime("cannot read how the file describes the model (its settings are "
                                         "stored in a newer form)", ""))
     if "unknown model architecture" in low or "unsupported model architecture" in low:
         if is_draft_only_gguf(model_path, arch):
             return draft_only_load_message(model_path, arch)
-        return _msg(
-            "could not load: this llama.cpp build does not support that architecture at all. "
-            "Upgrade with pip install -U llama-cpp-python, or pick a model whose "
-            "architecture this build knows."
-        )
+        return _msg(_newer_than_runtime(f"does not know the '{arch}' architecture", ""))
     if any(k in low for k in ("out of memory", "cudamalloc", "failed to allocate",
                               "unable to allocate", "oom")):
         where = "VRAM" if (gpu_layers or 0) > 0 else "RAM"
@@ -704,7 +718,57 @@ def explain_load_failure(exc: BaseException, log_lines, model_path,
     return _msg(f"could not load. Underlying error: {type(exc).__name__}: {exc}")
 
 
-__all__ = ["ModelLoadError", "deactivate_gpu_pack", "harden_llama_destructor",
+_CANNOT_RUN: dict = {}       # (path, size, change time) -> cannot_run()'s answer
+
+
+def cannot_run(model_path) -> str:
+    """Why this ELI's llama.cpp cannot run the file, found without loading its weights: llama.cpp
+    builds the model with nothing allocated (no_alloc, as the load planner's simulation does) and,
+    on a build without that, reads the architecture and vocabulary only. A refusal that is this
+    llama.cpp's own limit (an architecture it does not know, a tensor set or settings in a newer
+    form) is explained (explain_load_failure); "" when it opens, when the file is damaged (the load
+    says so) or when there is no llama.cpp to ask. Answered once per file as it is: the start-up
+    window asks when a model is chosen, the loader before it lets go of the model that is loaded."""
+    p = Path(str(model_path or ""))
+    try:
+        st = p.stat()
+        key = (str(p.resolve()), int(st.st_size), int(st.st_mtime_ns))
+    except OSError:
+        return ""
+    if key in _CANNOT_RUN:
+        return _CANNOT_RUN[key]
+    from eli.core import load_plan
+    if not p.is_file() or not load_plan._runtime_ready():
+        return ""
+    try:
+        from llama_cpp import llama_cpp as lc
+        mp = lc.llama_model_default_params()
+        fields = {f[0] for f in type(mp)._fields_}
+        mp.n_gpu_layers = 0
+        if "no_alloc" in fields:
+            mp.no_alloc = True
+            if "load_mode" in fields and hasattr(lc, "LLAMA_LOAD_MODE_NONE"):
+                mp.load_mode = lc.LLAMA_LOAD_MODE_NONE
+        else:
+            mp.vocab_only = True
+        with load_plan._simulate_lock, capture_llama_log() as lines:
+            model = lc.llama_model_load_from_file(str(p).encode("utf-8"), mp)
+            if model:
+                lc.llama_model_free(model)
+    except Exception:
+        log.debug("the model could not be checked before loading", exc_info=True)
+        return ""
+    text = "\n".join(str(ln) for ln in lines).lower()
+    # only what is this llama.cpp's own limit: a damaged or partial file is the load's to explain
+    runtime_limit = any(k in text for k in ("unknown model architecture", "unsupported model architecture")
+                        + _NEWER_THAN_RUNTIME + _TENSOR_SET_DIFFERS)
+    said = "" if model or not runtime_limit else explain_load_failure(
+        ValueError("llama.cpp could not open the file"), lines, p)
+    _CANNOT_RUN[key] = said
+    return said
+
+
+__all__ = ["ModelLoadError", "cannot_run", "deactivate_gpu_pack", "harden_llama_destructor",
            "GGUFModelProfile", "gguf_architecture", "gguf_metadata",
            "gguf_model_profile", "architecture_requires_modern_runtime",
            "installed_llama_version", "installed_llama_version_tuple",

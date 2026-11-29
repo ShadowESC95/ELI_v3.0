@@ -61,6 +61,7 @@ measures on the loaded model:
 
 `packaging/llama_source.py` builds every bundle and GPU pack from upstream llama-cpp-python with a
 newer llama.cpp, so architectures upstream's release cannot load do load. Its version is in
-`packaging/llama_cpp_constraints.txt`. A model newer than the runtime fails with an explanation
-from `explain_load_failure`, which names the architecture. Installs from source take upstream's
+`packaging/llama_cpp_constraints.txt`. A model newer than the runtime is refused before anything
+is let go of, with an explanation from `explain_load_failure` that names the architecture and this
+ELI's llama.cpp version and says a newer ELI may run it (no pip advice: the runtime is part of ELI). Installs from source take upstream's
 release from PyPI, so they load fewer of the newest architectures until upstream catches up.
