@@ -229,6 +229,16 @@ def test_a_note_that_runs_past_its_time_is_stopped_and_written_later(monkeypatch
     assert _source(db) == "session_end_heuristic" and pe.pending_session_summaries()[0]["session_id"] == "s1"
 
 
+def test_a_close_during_a_model_load_does_not_wait_for_it(monkeypatch, tmp_path):
+    from tests._standin_model import SlowModel
+    from eli.cognition import inference_broker as ib
+    model = SlowModel(reply=_NOTE, reply_tokens=10)
+    _at_close(monkeypatch, tmp_path, model, (0.0001, 0.001))
+    monkeypatch.setattr(ib, "_model_load_in_progress", lambda: True)
+    r = pe.write_llm_session_summary(session_id="s1", at_close=True)
+    assert r["deferred"] == "a model was being loaded" and model.calls == []
+
+
 def test_a_model_whose_window_cannot_hold_the_note_writes_none(monkeypatch, tmp_path):
     """A 1024-token model had the note's prompt cut to fit and answered with no note."""
     from tests._standin_model import SlowModel

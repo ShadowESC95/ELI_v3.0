@@ -1766,6 +1766,8 @@ def _summarise_at_close(transcript: str) -> tuple:
     llm = getattr(gi, "_llm", None)
     if llm is None:
         return "", "no model was loaded", ""
+    if ib._model_load_in_progress():
+        return "", "a model was being loaded", ""     # a load cannot be stopped: the close does not wait on it
     too_small = _window_problem(transcript)
     if too_small:
         return "", too_small, ""
