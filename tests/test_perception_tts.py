@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import threading
+import time
 import wave
 from pathlib import Path
 from unittest.mock import patch
@@ -326,6 +327,80 @@ def test_the_speaking_lock_is_held_for_the_whole_reply(tmp_path, monkeypatch):
     monkeypatch.setattr(tr, "_run_tts_impl", lambda text, voice_name=None: seen.append(lock.read_text()) or True)
     assert tr._run_tts("hello there", voice_name="any") is True
     assert seen == [str(os.getpid())] and not lock.exists()
+
+
+# ── One voice: replies are heard one after another ───────────────────────────
+
+def _timed_player(monkeypatch, seconds=0.03):
+    """A stand-in player that takes `seconds` per sentence and notes, for each, the reply it belongs
+    to (its turn in the voice), when it started and ended, and whether the speaking lock was held."""
+    from eli.perception import tts_router as tr
+    heard = []
+
+    def _play(path, *, post_play_tail=None):
+        turn = tr.one_voice().mine()
+        start = time.monotonic()
+        time.sleep(seconds)
+        heard.append((turn.n if turn else None, start, time.monotonic(),
+                      tr._speaking_lock().exists()))
+        return tr.Playback(True, "a stand-in player")
+    monkeypatch.setattr(tr, "_play_wav_blocking", _play)
+    return heard
+
+
+def _replies_heard_whole(heard):
+    """[(reply, sentences)] in the order heard; a reply heard in two runs is there twice."""
+    runs = []
+    for n, *_ in heard:
+        if runs and runs[-1][0] == n:
+            runs[-1][1] += 1
+        else:
+            runs.append([n, 1])
+    return [tuple(r) for r in runs]
+
+
+def test_replies_given_in_a_row_are_heard_one_after_another(kokoro_here, monkeypatch, tmp_path):
+    """Several queued messages were answered in a row and each reply's speech started while the one
+    before was still playing: "sentence 14/33" and "sentence 1/15" came out of two players at once."""
+    from eli.perception import tts_router as tr
+    monkeypatch.setenv("ELI_TTS_SPEAKING_LOCK", str(tmp_path / "speaking.lock"))
+    monkeypatch.setenv("ELI_TTS_PROSODY", "0")
+    heard = _timed_player(monkeypatch)
+    replies = ["First one. It has three. Sentences in it.", "Second reply here. Two of them.",
+               "And a third."]
+    for text in replies:
+        assert tr.speak(text, voice_name="af_heart")
+    deadline = time.monotonic() + 10
+    while (len(heard) < 6 or tr.one_voice().pending()) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    runs = _replies_heard_whole(heard)
+    assert [s for _n, s in runs] == [3, 2, 1], f"replies interleaved: {runs}"
+    assert [n for n, _s in runs] == sorted(n for n, _s in runs), "heard out of the order given"
+    assert all(a[2] <= b[1] for a, b in zip(heard, heard[1:])), "two sentences played at once"
+    assert all(lock for *_x, lock in heard), "the microphone's speaking lock was let go between replies"
+    assert not (tmp_path / "speaking.lock").exists()
+
+
+def test_a_blocking_reply_waits_for_the_one_being_spoken_and_stopping_drops_the_rest(
+        kokoro_here, monkeypatch, tmp_path):
+    from eli.perception import tts_router as tr
+    monkeypatch.setenv("ELI_TTS_SPEAKING_LOCK", str(tmp_path / "speaking.lock"))
+    monkeypatch.setenv("ELI_TTS_PROSODY", "0")
+    heard = _timed_player(monkeypatch, seconds=0.05)
+    assert tr.speak("One. Two. Three. Four. Five. Six.", voice_name="af_heart")
+    done = []
+    later = threading.Thread(target=lambda: done.append(tr.speak_text("Waiting its turn.", voice="af_heart")))
+    later.start()
+    while len(heard) < 2:
+        time.sleep(0.005)
+    assert tr.one_voice().pending() == 2 and not done, "the second reply did not wait"
+    assert tr.stop_speaking() == 2
+    later.join(5)
+    assert done and done[0]["ok"] is False, "a reply dropped by a stop was spoken anyway"
+    time.sleep(0.2)
+    assert {n for n, *_ in heard} == {heard[0][0]} and len(heard) < 6, \
+        "the reply being heard went on after the stop, or the dropped one was heard"
+    assert tr.one_voice().pending() == 0
 
 
 # ── The Kokoro engine ────────────────────────────────────────────────────────
