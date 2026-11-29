@@ -317,7 +317,7 @@ class FeaturesMixin:
 
         top = QHBoxLayout()
         name = QLabel(title)
-        name.setStyleSheet("color:#8eaac8;font-size:10px;font-weight:700;letter-spacing:0.7px;")
+        name.setStyleSheet("color:#8aa4c8;font-size:10px;font-weight:700;letter-spacing:0.7px;")
         value = QLabel("--%")
         value.setStyleSheet(f"color:{accent};font-size:20px;font-weight:800;")
         top.addWidget(name)
@@ -361,7 +361,7 @@ class FeaturesMixin:
         card = QFrame()
         card.setObjectName("liveRuntimeMonitor")
         card.setStyleSheet(
-            "QFrame#liveRuntimeMonitor{background:#1e2230;border-radius:8px;}"
+            "QFrame#liveRuntimeMonitor{background:#0d1421;border-radius:8px;}"
             "QLabel{background:transparent;}"
         )
         layout = QVBoxLayout(card)
@@ -369,12 +369,12 @@ class FeaturesMixin:
         layout.setSpacing(10)
 
         title = QLabel("LIVE SYSTEM MONITOR")
-        title.setStyleSheet("color:#5e81ac;font-size:9px;font-weight:700;letter-spacing:0.8px;")
+        title.setStyleSheet("color:#60a5fa;font-size:9px;font-weight:700;letter-spacing:0.8px;")
         layout.addWidget(title)
 
         self.runtime_monitor_summary_label = QLabel("Sampling live CPU, RAM, and VRAM telemetry...")
         self.runtime_monitor_summary_label.setWordWrap(True)
-        self.runtime_monitor_summary_label.setStyleSheet("color:#c8d0e0;font-size:12px;font-weight:600;")
+        self.runtime_monitor_summary_label.setStyleSheet("color:#dbeafe;font-size:12px;font-weight:600;")
         layout.addWidget(self.runtime_monitor_summary_label)
 
         self.runtime_monitor_meta_label = QLabel("Refresh cadence: 2s")
@@ -385,9 +385,9 @@ class FeaturesMixin:
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(10)
 
-        self._cpu_monitor = self._live_monitor_panel("CPU LOAD", "#88c0d0")
-        self._ram_monitor = self._live_monitor_panel("RAM USAGE", "#a3be8c")
-        self._vram_monitor = self._live_monitor_panel("VRAM USAGE", "#ebcb8b")
+        self._cpu_monitor = self._live_monitor_panel("CPU LOAD", "#22d3ee")
+        self._ram_monitor = self._live_monitor_panel("RAM USAGE", "#34f5c5")
+        self._vram_monitor = self._live_monitor_panel("VRAM USAGE", "#ffd166")
 
         grid.addWidget(self._cpu_monitor["widget"], 0, 0)
         grid.addWidget(self._ram_monitor["widget"], 0, 1)
@@ -659,17 +659,17 @@ class FeaturesMixin:
             if hasattr(self, "_gaze_status_label"):
                 if running:
                     self._gaze_status_label.setText("● running")
-                    self._gaze_status_label.setStyleSheet("color:#88c0d0;font-size:11px;font-weight:600;")
+                    self._gaze_status_label.setStyleSheet("color:#22d3ee;font-size:11px;font-weight:600;")
                 else:
                     self._gaze_status_label.setText("● stopped")
-                    self._gaze_status_label.setStyleSheet("color:#6b7a90;font-size:11px;")
+                    self._gaze_status_label.setStyleSheet("color:#8aa4c8;font-size:11px;")
             if hasattr(self, "_gaze_cal_label"):
                 if calibrated:
                     self._gaze_cal_label.setText(f"Calibration: ✅  {st.get('calibration_path','')}")
-                    self._gaze_cal_label.setStyleSheet("color:#a3be8c;font-size:10px;")
+                    self._gaze_cal_label.setStyleSheet("color:#34f5c5;font-size:10px;")
                 else:
                     self._gaze_cal_label.setText("Calibration: ⚠  not found — run: gaze calibrate")
-                    self._gaze_cal_label.setStyleSheet("color:#bf616a;font-size:10px;")
+                    self._gaze_cal_label.setStyleSheet("color:#ff5d73;font-size:10px;")
         except Exception:
             if hasattr(self, "_gaze_status_label"):
                 self._gaze_status_label.setText("● unavailable")

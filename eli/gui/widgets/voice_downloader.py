@@ -66,7 +66,7 @@ class VoiceDownloadDialog(QDialog):
             "For a custom timbre, clone your own reference clip in Settings (the GPU voice)."
         )
         blurb.setWordWrap(True)
-        blurb.setStyleSheet("color:#8eaac8;")
+        blurb.setStyleSheet("color:#8aa4c8;")
         root.addWidget(blurb)
 
         filters = QHBoxLayout()
@@ -103,7 +103,7 @@ class VoiceDownloadDialog(QDialog):
 
         self.status = QLabel("Select a voice to install.")
         self.status.setWordWrap(True)
-        self.status.setStyleSheet("color:#8eaac8;")
+        self.status.setStyleSheet("color:#8aa4c8;")
         root.addWidget(self.status)
 
         self.progress = QProgressBar()

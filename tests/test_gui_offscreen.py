@@ -410,7 +410,7 @@ def test_a_run_with_no_results_is_shown_as_no_tests_ran(qapp):
                       "stdout": "collecting ...\n/usr/bin/python: No module named pytest\n"})
     text = tab._summary.text()
     assert text.startswith("No tests ran") and "No module named pytest" in text
-    assert "all green" not in text and "#a3be8c" not in tab._summary.styleSheet()
+    assert "all green" not in text and "#34f5c5" not in tab._summary.styleSheet()  # ELI's green (design.GOOD)
     assert "No module named pytest" in tab._detail.toPlainText()
     tab._on_run_done({"ok": True, "totals": {"total": 3, "passed": 3, "failed": 0, "errored": 0},
                       "failures": [], "options": [], "stdout": ""})

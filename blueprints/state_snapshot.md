@@ -12,7 +12,7 @@ agent's system python. Deeper detail lives in the companion blueprints
   server `api/server.py`, ~3,884 lines, with an embedded dashboard PWA).
 - **208** manifest capabilities (`capability_manifest.json`); **174** in the
   executor `SUPPORTED_ACTIONS`, plugin/route-backed remainder.
-- **13 main GUI tabs** (Chat, Proactive, Images, Quick Actions, Screen, Files, Labs,
+- **12 main GUI tabs** (Chat, Proactive, Quick Actions, Screen, Files, Labs,
   Coding, Tasks, Report Builder, Eli's World, Extensions, Settings — Test & Review +
   Orchestration + Training are Labs sub-tabs); **15** bus agents + the CodeAgent;
   **4** SQLite stores (user / agent / system_index / coding_memory).

@@ -36,10 +36,10 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-_OK = "#a3be8c"
-_WARN = "#ebcb8b"
-_BAD = "#bf616a"
-_DIM = "#6c7086"
+_OK = "#34f5c5"
+_WARN = "#ffd166"
+_BAD = "#ff5d73"
+_DIM = "#8aa4c8"
 
 _VERDICT_COLOR = {"ok": _OK, "flag": _WARN, "reject": _BAD}
 _DECISION_COLOR = {"approved": _OK, "pending": _WARN, "rejected": _DIM}
@@ -145,7 +145,7 @@ class TrainingTab(QWidget):
         self._pages.setCurrentIndex(index)
         names = ["1 · Hardware", "2 · Target", "3 · Data", "4 · Train"]
         self._crumbs.setText("   ".join(
-            f"<b style='color:#88c0d0'>{n}</b>" if i == index else f"<span style='color:{_DIM}'>{n}</span>"
+            f"<b style='color:#22d3ee'>{n}</b>" if i == index else f"<span style='color:{_DIM}'>{n}</span>"
             for i, n in enumerate(names)))
         self._back_btn.setEnabled(index > 0)
         self._next_btn.setEnabled(index < self._pages.count() - 1)
@@ -162,7 +162,7 @@ class TrainingTab(QWidget):
         v = QVBoxLayout(w)
         v.addWidget(QLabel(
             "<b>Can this machine train?</b><br>"
-            "<span style='color:#6c7086'>Training a LoRA adapter teaches ELI your own "
+            "<span style='color:#8aa4c8'>Training a LoRA adapter teaches ELI your own "
             "conversations. It needs a GPU to be practical, and the parts below have to "
             "be present. Nothing here changes anything — it only reports.</span>"))
         self._hw_text = QTextEdit()
@@ -245,7 +245,7 @@ class TrainingTab(QWidget):
         v = QVBoxLayout(w)
         v.addWidget(QLabel(
             "<b>What are you training?</b><br>"
-            "<span style='color:#6c7086'>A target pairs a base model with its dataset and "
+            "<span style='color:#8aa4c8'>A target pairs a base model with its dataset and "
             "adapter. ELI will only train targets you have declared here.</span>"))
 
         self._target_table = QTableWidget(0, 5)
@@ -393,7 +393,7 @@ class TrainingTab(QWidget):
         v = QVBoxLayout(w)
         v.addWidget(QLabel(
             "<b>Which of your conversations should it learn from?</b><br>"
-            "<span style='color:#6c7086'>Nothing trains until you approve it. Rows that are "
+            "<span style='color:#8aa4c8'>Nothing trains until you approve it. Rows that are "
             "obviously unusable are rejected for you; the rest are yours to judge.</span>"))
 
         top = QHBoxLayout()
@@ -624,7 +624,7 @@ class TrainingTab(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
         v.addWidget(QLabel(
-            "<b>Train</b><br><span style='color:#6c7086'>ELI checks every gate again before "
+            "<b>Train</b><br><span style='color:#8aa4c8'>ELI checks every gate again before "
             "it starts. Your existing adapter is never overwritten — the result is written "
             "beside it for you to keep or discard.</span>"))
 

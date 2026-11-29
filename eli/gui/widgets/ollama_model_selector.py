@@ -43,7 +43,7 @@ from eli.gui.qt_compat import (
 log = logging.getLogger(__name__)
 
 _BTN_STYLE = (
-    "QPushButton { background: #313244; color: #cdd6f4; border: 1px solid #444; "
+    "QPushButton { background: #313244; color: #dbeafe; border: 1px solid #444; "
     "border-radius: 3px; font-size: 13px; padding: 0 4px; } "
     "QPushButton:hover { background: #45475a; }"
 )
@@ -375,12 +375,12 @@ class OllamaModelSelector(_PullsModels, QWidget):
         self._combo.setToolTip("Select Ollama model — click ⚙ for host and pull options")
         self._combo.setStyleSheet("""
             QComboBox {
-                background: #1e1e2e; color: #cdd6f4; border: 1px solid #444;
+                background: #1e1e2e; color: #dbeafe; border: 1px solid #444;
                 border-radius: 3px; padding: 2px 6px; font-size: 11px;
             }
             QComboBox::drop-down { border: none; }
             QComboBox QAbstractItemView {
-                background: #1e1e2e; color: #cdd6f4; selection-background-color: #313244;
+                background: #1e1e2e; color: #dbeafe; selection-background-color: #313244;
             }
         """)
         self._combo.currentTextChanged.connect(self._on_selection_changed)

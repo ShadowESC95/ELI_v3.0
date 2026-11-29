@@ -60,7 +60,7 @@ class LabsTab(QWidget):
         hdr = QLabel("⚗️  Labs — Scientific Workspace")
         hdr.setStyleSheet(
             "font-size:13px;font-weight:bold;padding:4px 8px;"
-            "background:#1a1f2e;color:#e0e6f0;"
+            "background:#0a1019;color:#e0e6f0;"
         )
         layout.addWidget(hdr)
 

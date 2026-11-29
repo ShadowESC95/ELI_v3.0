@@ -97,7 +97,7 @@ class _SimIDETab(QWidget):
         # ── Toolbar ───────────────────────────────────────────────────────
         tb = QHBoxLayout()
         self._file_label = QLabel("Unsaved")
-        self._file_label.setStyleSheet("color:#7d8ba2;")
+        self._file_label.setStyleSheet("color:#8aa4c8;")
         tb.addWidget(self._file_label)
         tb.addStretch()
 
