@@ -8,6 +8,7 @@ installer can find.
 
     eli_env.py pick                 print the interpreter a new install should use
     eli_env.py versions             print the Python versions ELI declares, oldest first
+    eli_env.py newest               print the newest Python ELI runs on (3.12)
     eli_env.py torch-index KIND     print the PyTorch indexes with a KIND build (cuda, rocm, xpu, cpu)
                                     for the Python running this, newest first
     eli_env.py status [ROOT]        exit 0 when ROOT/.venv is usable, 3 when it is not
@@ -64,6 +65,32 @@ def declared_minimum(root: str = ROOT) -> Optional[Tuple[int, int]]:
 
 
 MINIMUM = declared_minimum() or (3, 10)
+
+
+def declared_ceiling(root: str = ROOT) -> Optional[Tuple[int, int]]:
+    """The first Python ELI does not run on, as pyproject.toml declares it (requires-python's "<"),
+    or None when it names none."""
+    m = re.search(r'requires-python\s*=\s*["\'][^"\']*<\s*(\d+)\.(\d+)', _pyproject(root))
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+# Below 3.13 since misaki (ELI's voice) is published for nothing newer: pip will not install ELI on a
+# newer Python, so a new install never takes one, however many packages come ready-made for it.
+CEILING = declared_ceiling()
+_DECLARED: object = object()
+
+
+def supported(version: Optional[Tuple[int, int]], ceiling: object = _DECLARED) -> bool:
+    """ELI runs on `version`: no older than MINIMUM and below the ceiling (CEILING unless given)."""
+    top = CEILING if ceiling is _DECLARED else ceiling
+    return bool(version) and version >= MINIMUM and (top is None or version < top)  # type: ignore[operator]
+
+
+def runs_on() -> str:
+    """The Pythons ELI runs on, said for a person: "3.10 to 3.12", or "3.10 or newer"."""
+    if CEILING and CEILING[1] > 0:
+        return "%d.%d to %d.%d" % (MINIMUM + (CEILING[0], CEILING[1] - 1))
+    return "%d.%d or newer" % MINIMUM
 
 
 def declared_versions(root: str = ROOT) -> List[Tuple[int, int]]:
@@ -174,11 +201,12 @@ def _candidates(minor: Optional[Tuple[int, int]] = None) -> List[str]:
 
 def prefer(versions: Iterable[Tuple[int, int]],
            gaps: Optional[Dict[Tuple[int, int], List[str]]] = None,
-           unfinished: Iterable[Tuple[int, int]] = ()) -> Optional[Tuple[int, int]]:
-    """Of the versions on offer, the one with the fewest `gaps` (wheel_gaps), newest first on a tie.
-    A version only installed as an `unfinished` release (alpha, beta, candidate) is taken when
-    there is no finished one. None when none will do."""
-    on_offer = {v for v in versions if v and v >= MINIMUM}
+           unfinished: Iterable[Tuple[int, int]] = (),
+           ceiling: object = _DECLARED) -> Optional[Tuple[int, int]]:
+    """Of the versions ELI runs on (supported), the one with the fewest `gaps` (wheel_gaps), newest
+    first on a tie. A version only installed as an `unfinished` release (alpha, beta, candidate) is
+    taken when there is no finished one. None when none will do."""
+    on_offer = {v for v in versions if supported(v, ceiling)}
     if not on_offer:
         return None
     not_yet = set(unfinished)
@@ -351,7 +379,7 @@ def pick_python(root: str = ROOT) -> Optional[str]:
         if version not in by_version or final:      # a finished install of a version replaces a preview of it
             by_version[version] = path
             (unfinished.discard if final else unfinished.add)(version)
-    usable = sorted(v for v in by_version if v >= MINIMUM)
+    usable = sorted(v for v in by_version if supported(v))
     gaps = wheel_gaps(usable, root) if len(usable) > 1 else None
     best = prefer(by_version, gaps, unfinished)
     if gaps and best:
@@ -415,6 +443,22 @@ def torch_indexes(kind: str) -> List[str]:
         if _TORCH_INDEX % local not in seen:
             seen.append(_TORCH_INDEX % local)
     return seen
+
+
+def newest_supported() -> str:
+    """The newest Python ELI runs on, as "3.12": the newest the classifiers list below the ceiling."""
+    listed = [v for v in declared_versions() if supported(v)]
+    top = listed[-1] if listed else ((CEILING[0], CEILING[1] - 1) if CEILING else MINIMUM)
+    return "%d.%d" % top
+
+
+def how_to_get(version: str) -> str:
+    """How a person installs Python `version` on this system, beside the one they have."""
+    if sys.platform == "darwin":
+        return "brew install python@%s, or https://www.python.org/downloads/" % version
+    if WINDOWS:
+        return "winget install Python.Python.%s, or https://www.python.org/downloads/" % version
+    return "your package manager's python%s, or https://www.python.org/downloads/" % version
 
 
 def find_python(minor: Tuple[int, int]) -> Optional[str]:
@@ -613,6 +657,10 @@ def create(root: str, python: Optional[str] = None) -> Dict[str, object]:
         return {"ok": False, "say": "Python %d.%d is older than ELI runs on (%d.%d or newer)." % (version + MINIMUM),
                 "fix": "Install a newer Python from https://www.python.org/downloads/ or your package manager, "
                        "then run the installer again; it finds it by itself."}
+    if not supported(version):
+        return {"ok": False, "say": "Python %d.%d is newer than ELI runs on (%s)." % (version + (runs_on(),)),
+                "fix": "Install Python %s beside it (%s), then run the installer again; it finds it by itself."
+                       % (newest_supported(), how_to_get(newest_supported()))}
     if not _can_make_environments(python):
         command = _system_package(version)
         if command:
@@ -798,10 +846,13 @@ def main(argv: List[str]) -> int:
     if command == "pick":
         python = pick_python(root)
         if not python:
-            print("No Python %d.%d or newer was found. Install one from https://www.python.org/downloads/ and run this again."
-                  % MINIMUM, file=sys.stderr)
+            print("No Python %s was found (ELI runs on %s). Install it (%s) and run this again."
+                  % (newest_supported(), runs_on(), how_to_get(newest_supported())), file=sys.stderr)
             return 2
         print(python)
+        return 0
+    if command == "newest":
+        print(newest_supported())
         return 0
     if command == "versions":
         print("\n".join("%d.%d" % v for v in declared_versions(root)))

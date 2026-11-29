@@ -58,16 +58,59 @@ def _packages_dir(root: Path) -> Path:
 ])
 def test_a_new_install_takes_the_python_most_packages_come_ready_made_for_and_never_refuses_a_new_one(
         on_offer, gaps, chosen):
-    assert eli_env.prefer(on_offer, gaps) == chosen
+    """With no ceiling declared (requires-python names no "<"): the next test has one."""
+    assert eli_env.prefer(on_offer, gaps, ceiling=None) == chosen
+
+
+@pytest.mark.parametrize("on_offer,gaps,chosen", [
+    ([(3, 12), (3, 14)], None, (3, 12)),
+    ([(3, 11), (3, 12), (3, 13), (3, 14)], {(3, 11): ["x"], (3, 12): ["x"], (3, 13): ["x"], (3, 14): ["x"]}, (3, 12)),
+    ([(3, 12), (3, 14)], {(3, 12): ["numpy"], (3, 14): []}, (3, 12)),    # fewer to build, but ELI does not run on it
+    ([(3, 13), (3, 14)], None, None),                                    # only newer ones: none (the installer gets one)
+])
+def test_a_new_install_never_takes_a_python_newer_than_eli_runs_on(on_offer, gaps, chosen):
+    """pyproject.toml says below 3.13 (misaki is published for nothing newer): the installer took
+    Python 3.14 on a Mac that also had 3.11 and 3.12, as the newest of a tie, and pip then refused to
+    install ELI on it."""
+    assert eli_env.prefer(on_offer, gaps, ceiling=(3, 13)) == chosen
+
+
+def test_the_ceiling_is_the_one_pyproject_declares():
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    declared = next(line for line in text.splitlines() if line.startswith("requires-python"))
+    assert eli_env.declared_ceiling(str(ROOT)) == eli_env.CEILING
+    assert ("<3.13" in declared) == (eli_env.CEILING == (3, 13))
+    assert eli_env.supported(eli_env.MINIMUM) and not eli_env.supported((eli_env.MINIMUM[0], eli_env.MINIMUM[1] - 1))
+    if eli_env.CEILING:
+        assert not eli_env.supported(eli_env.CEILING)
+        newest = tuple(int(x) for x in eli_env.newest_supported().split("."))
+        assert eli_env.supported(newest) and newest in eli_env.declared_versions(str(ROOT))
+
+
+def test_a_python_newer_than_eli_runs_on_is_refused_with_the_way_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(eli_env, "CEILING", (3, 13))
+    monkeypatch.setattr(eli_env, "_version_of", lambda python: (3, 14))
+    got = eli_env.create(str(tmp_path), sys.executable)
+    assert got["ok"] is False and "newer than ELI runs on" in got["say"]
+    assert eli_env.newest_supported() in got["fix"] and "python.org" in got["fix"]
+    assert not (tmp_path / ".venv").exists()
+
+
+def test_the_installers_get_or_ask_for_a_python_eli_runs_on():
+    """A Mac with only a newer Python gets the newest ELI runs on from Homebrew; Windows is told."""
+    sh = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert 'eli_env.py" newest' in sh and 'brew install "python@$_want"' in sh
+    ps1 = (ROOT / "install.ps1").read_text(encoding="utf-8")
+    assert "$EnvHelper newest" in ps1 and "winget install Python.Python.$Top" in ps1
 
 
 def test_an_unfinished_python_is_taken_only_when_there_is_no_finished_one():
     """With PyPI unreachable nothing is measured and the newest wins: an alpha of the next
     Python, installed beside a finished one, was the newest."""
     preview = {(3, 15)}
-    assert eli_env.prefer([(3, 14), (3, 15)], None, preview) == (3, 14)
-    assert eli_env.prefer([(3, 14), (3, 15)], {(3, 14): ["numpy"], (3, 15): []}, preview) == (3, 14)
-    assert eli_env.prefer([(3, 15)], None, preview) == (3, 15)             # the only one there is
+    assert eli_env.prefer([(3, 14), (3, 15)], None, preview, ceiling=None) == (3, 14)
+    assert eli_env.prefer([(3, 14), (3, 15)], {(3, 14): ["numpy"], (3, 15): []}, preview, ceiling=None) == (3, 14)
+    assert eli_env.prefer([(3, 15)], None, preview, ceiling=None) == (3, 15)             # the only one there is
     assert eli_env._is_final(sys.executable) == (sys.version_info.releaselevel == "final")
     assert eli_env._is_final("/no/such/python") is False
 
@@ -80,7 +123,7 @@ def test_the_python_picked_on_this_machine_exists_and_is_new_enough(monkeypatch)
     monkeypatch.setattr(eli_env, "wheel_gaps", lambda versions, root=None: None)     # PyPI is not asked from a test
     python = eli_env.pick_python()
     assert python and os.path.isfile(python)
-    assert eli_env._version_of(python) >= eli_env.MINIMUM
+    assert eli_env.supported(eli_env._version_of(python))
 
 
 def test_an_interpreter_that_does_not_run_has_no_version(tmp_path):
