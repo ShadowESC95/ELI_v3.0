@@ -847,8 +847,9 @@ def test_the_debian_package_depends_on_what_the_install_builds_with_and_the_wind
 
 # ── a Python fetched when the system has none ELI runs on ────────────────────
 
-def _python_archive(tmp_path, members):
-    """A python-build-standalone-shaped archive (everything under python/) and its SHA-256."""
+def _python_archive(tmp_path, members, links=()):
+    """A python-build-standalone-shaped archive (everything under python/) and its SHA-256.
+    `links`: (name, target, "sym" | "hard"), recorded as tar records them."""
     import hashlib
     import io
     import tarfile
@@ -859,6 +860,10 @@ def _python_archive(tmp_path, members):
             info = tarfile.TarInfo(name)
             info.size, info.mode = len(data), mode
             tar.addfile(info, io.BytesIO(data))
+        for name, target, kind in links:
+            info = tarfile.TarInfo(name)
+            info.type, info.linkname = (tarfile.SYMTYPE if kind == "sym" else tarfile.LNKTYPE), target
+            tar.addfile(info)
     return archive.as_uri(), hashlib.sha256(archive.read_bytes()).hexdigest()
 
 
@@ -872,7 +877,12 @@ def test_a_python_is_fetched_checked_kept_per_user_and_found_again(tmp_path, mon
     Python and pip refused to install ELI. The installer now fetches one, kept per user."""
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    url, digest = _python_archive(tmp_path, [_FAKE_PYTHON, ("python/lib/os.py", "", 0o644)])
+    # the real archives hold both kinds of link: python3 -> python3.12, and hard links in terminfo
+    # (Ubuntu 22.04's Python refused those with tarfile's own filter)
+    url, digest = _python_archive(
+        tmp_path, [_FAKE_PYTHON, ("python/lib/os.py", "", 0o644), ("python/share/terminfo/a/adm1178", "x", 0o644)],
+        links=[("python/bin/python3.12", "python3", "sym"),
+               ("python/share/terminfo/1/1178", "python/share/terminfo/a/adm1178", "hard")])
     got = eli_env.fetch_python(url=url, sha256=digest)
     assert got["ok"], got
     kept = Path(eli_env.standalone_home())
@@ -899,6 +909,19 @@ def test_an_archive_reaching_outside_its_folder_is_refused(tmp_path, monkeypatch
     got = eli_env.fetch_python(url=url, sha256=digest)
     assert not got["ok"] and "outside its own folder" in str(got["say"])
     assert not (tmp_path / "escaped").exists() and not any(Path(eli_env.standalone_home()).iterdir())
+
+
+@pytest.mark.parametrize("link", [("python/bin/evil", "../../../outside", "sym"),
+                                  ("python/bin/evil", "/etc/passwd", "sym"),
+                                  ("python/share/evil", "../outside", "hard"),
+                                  ("python/share/evil", "/etc/passwd", "hard")])
+def test_a_link_reaching_outside_the_archive_is_refused(tmp_path, monkeypatch, link):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "data"))
+    url, digest = _python_archive(tmp_path, [_FAKE_PYTHON], links=[link])
+    got = eli_env.fetch_python(url=url, sha256=digest)
+    assert not got["ok"] and "outside its own folder" in str(got["say"])
+    assert not any(Path(eli_env.standalone_home()).iterdir())
 
 
 def test_the_pinned_pythons_cover_every_desktop_eli_ships_for():

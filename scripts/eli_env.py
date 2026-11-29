@@ -519,10 +519,20 @@ def _standalone_python(folder: str) -> str:
 
 
 def _inside(member: tarfile.TarInfo) -> bool:
-    """A member that stays inside the archive's own python/ folder (no absolute path, no ..)."""
-    name = member.name.replace("\\", "/")
-    parts = name.split("/")
-    return not name.startswith("/") and ".." not in parts and parts[0] == "python"
+    """A member that stays inside the archive's own python/ folder (no absolute path, no ..), and
+    a link that points inside it too: a symbolic link from its own folder, a hard link from the
+    archive's top, as tar records them."""
+    def within(path: str) -> bool:
+        parts = os.path.normpath(path.replace("\\", "/")).replace("\\", "/").split("/")
+        return not path.startswith(("/", "\\")) and not os.path.isabs(path) and parts[0] == "python" \
+            and ".." not in parts
+    if not within(member.name) or ".." in member.name.replace("\\", "/").split("/"):
+        return False
+    if member.issym():
+        return within(os.path.join(os.path.dirname(member.name), member.linkname))
+    if member.islnk():
+        return within(member.linkname)
+    return member.isfile() or member.isdir()
 
 
 def fetch_python(*, url: Optional[str] = None, sha256: Optional[str] = None) -> Dict[str, object]:
@@ -564,11 +574,13 @@ def fetch_python(*, url: Optional[str] = None, sha256: Optional[str] = None) -> 
             members = tar.getmembers()
             if not members or not all(_inside(m) for m in members):
                 return {"ok": False, "say": "The Python archive holds files outside its own folder; nothing was installed."}
-            if hasattr(tarfile, "data_filter"):
-                tar.extractall(work, members, filter="data")
-            else:                                                            # Pythons before the filter
-                tar.extractall(work, [m for m in members if not (m.issym() or m.islnk())
-                                      or not os.path.isabs(m.linkname)])
+            # Every member and link was checked above, and the file is the one pinned by its SHA-256.
+            # tarfile's own "data" filter is not used: on Ubuntu 22.04's Python (3.10.12) it read a
+            # hard link inside the archive as reaching outside it, and refused Python's own terminfo.
+            if hasattr(tarfile, "fully_trusted_filter"):
+                tar.extractall(work, members, filter="fully_trusted")
+            else:
+                tar.extractall(work, members)
         if os.path.isdir(target):                                            # a half-made one from before
             shutil.rmtree(target, ignore_errors=True)
         os.replace(os.path.join(work, "python"), target)
