@@ -121,7 +121,7 @@ class AgentCreateDialog(QDialog):
         root = QVBoxLayout(self)
         root.addWidget(QLabel(
             "<b>A custom agent runs alongside ELI's main reply.</b><br>"
-            "<span style='color:#6c7086'>Author as many agents as you need — each is a "
+            "<span style='color:#8aa4c8'>Author as many agents as you need — each is a "
             "specification (not code), saved under your ELI data directory, validated, and "
             "registered on the agent bus. No built-in limit on count; IDs must be unique.</span>"))
 
@@ -134,7 +134,7 @@ class AgentCreateDialog(QDialog):
 
         self._problems = QLabel("")
         self._problems.setWordWrap(True)
-        self._problems.setStyleSheet("color:#bf616a;padding:4px;")
+        self._problems.setStyleSheet("color:#ff5d73;padding:4px;")
         root.addWidget(self._problems)
 
         row = QHBoxLayout()
@@ -185,7 +185,7 @@ class AgentCreateDialog(QDialog):
         v = QVBoxLayout(w)
         v.addWidget(QLabel(
             "<b>When should this agent wake up?</b><br>"
-            "<span style='color:#6c7086'>At least one is required — without a trigger the "
+            "<span style='color:#8aa4c8'>At least one is required — without a trigger the "
             "agent is registered and then never runs. Avoid <i>always</i> unless you mean "
             "it: it costs time on every single turn.</span>"))
         self.trigger_list = QListWidget()
@@ -213,7 +213,7 @@ class AgentCreateDialog(QDialog):
         v = QVBoxLayout(w)
         v.addWidget(QLabel(
             "<b>How would you know this agent did its job?</b><br>"
-            "<span style='color:#6c7086'>Checks ELI can actually run on the answer. This is "
+            "<span style='color:#8aa4c8'>Checks ELI can actually run on the answer. This is "
             "the part people skip, and it is why it is required: an agent that fails its own "
             "test contributes nothing, instead of quietly adding noise to your replies.</span>"))
         self.check_list = QListWidget()
@@ -237,7 +237,7 @@ class AgentCreateDialog(QDialog):
         v.addLayout(row)
 
         v.addWidget(QLabel(
-            "<span style='color:#6c7086'>Common set: <i>non_empty</i> + <i>min_length 120</i> "
+            "<span style='color:#8aa4c8'>Common set: <i>non_empty</i> + <i>min_length 120</i> "
             "(no stub answers) + <i>not_contains \"as an AI\"</i> (no assistant "
             "boilerplate).</span>"))
         return w
@@ -273,7 +273,7 @@ class AgentCreateDialog(QDialog):
         self.perm_box = QGroupBox("Capabilities this agent may use")
         pv = QVBoxLayout(self.perm_box)
         pv.addWidget(QLabel(
-            "<span style='color:#6c7086'>Each one is asked for at first use, like a phone "
+            "<span style='color:#8aa4c8'>Each one is asked for at first use, like a phone "
             "permission. Leave unchecked what it does not need.</span>"))
         self._perm_checks = {}
         try:
@@ -377,10 +377,10 @@ class AgentCreateDialog(QDialog):
             note = ("Specification is valid."
                     + ("  Warnings: " + "; ".join(result["warnings"])
                        if result["warnings"] else ""))
-            self._problems.setStyleSheet("color:#a3be8c;padding:4px;")
+            self._problems.setStyleSheet("color:#34f5c5;padding:4px;")
             self._problems.setText(note)
             return True
-        self._problems.setStyleSheet("color:#bf616a;padding:4px;")
+        self._problems.setStyleSheet("color:#ff5d73;padding:4px;")
         self._problems.setText("• " + "<br>• ".join(result["problems"]))
         return False
 

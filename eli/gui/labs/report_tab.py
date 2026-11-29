@@ -287,7 +287,7 @@ class _ReportTab(QWidget):
             "Profile changes the drafting prompt, section plan, formatting, "
             "depth, and evidence rules."
         )
-        profile_hint.setStyleSheet("color:#8eaac8;")
+        profile_hint.setStyleSheet("color:#8aa4c8;")
         profile_row.addWidget(profile_hint, stretch=1)
         outer.addWidget(profile_group)
 
@@ -538,7 +538,7 @@ class _ReportTab(QWidget):
         rv.addWidget(right_tabs, stretch=1)
 
         self._status = QLabel("Ready.")
-        self._status.setStyleSheet("color:#8eaac8; padding:4px 6px;")
+        self._status.setStyleSheet("color:#8aa4c8; padding:4px 6px;")
         rv.addWidget(self._status)
 
         splitter_main.addWidget(right)

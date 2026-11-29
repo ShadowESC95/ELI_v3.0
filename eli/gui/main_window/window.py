@@ -4,7 +4,7 @@ from eli.gui.main_window._common import *  # noqa: F401,F403
 
 from eli.gui.main_window.adapters import CentralMemoryAdapter, ExecutorBridge
 from eli.gui.main_window.models import LocalModelManager, OllamaModelManager
-from eli.gui.main_window.widgets import _CapabilityList, _GlobalScrollZoom, _MiniTelemetryGraph, _QABoard, _ZoomableImagePreview, _ZoomableSettingsView  # noqa: F401
+from eli.gui.main_window.widgets import _CapabilityList, _FlowLayout, _GlobalScrollZoom, _MiniTelemetryGraph, _QABoard, _ZoomableImagePreview, _ZoomableSettingsView  # noqa: F401
 
 
 if CENTRAL_IMPORTS_AVAILABLE and get_memory:
@@ -150,6 +150,7 @@ executor_bridge = ExecutorBridge(memory_system)
 from eli.gui.main_window._mixins.chrome_io import ChromeIoMixin
 from eli.gui.main_window._mixins.conversation import ConversationMixin
 from eli.gui.main_window._mixins.features import FeaturesMixin
+from eli.gui import design
 from eli.gui.main_window._mixins.image import ImageMixin
 from eli.gui.main_window._mixins.quick_actions import QuickActionsMixin
 from eli.gui.main_window._mixins.screen_capture import ScreenCaptureMixin
@@ -179,10 +180,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
 
     proactive_insights_signal = pyqtSignal(str)
 
-    image_generation_done_signal = pyqtSignal(object, dict)
-
-    image_generation_failed_signal = pyqtSignal(str)
-
     chat_image_generation_done_signal = pyqtSignal(object, dict, str)
 
     chat_image_generation_failed_signal = pyqtSignal(str)
@@ -194,8 +191,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
     _sc_capture_sig  = pyqtSignal(str)
 
     _qa_result_sig   = pyqtSignal(str)
-
-    _image_chat_sig  = pyqtSignal(str)
 
     _generated_artifact_open_sig = pyqtSignal(object)
 
@@ -245,7 +240,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self._held_chat = []            # transcript lines held while a reply is being written
         self.conversation_history = []
         self.current_theme = "dark"
-        self._user_text_color = "#a3be8c"  # user message colour (changeable via picker)
+        self._user_text_color = "#34f5c5"  # user message colour (changeable via picker)
         # Agent wizard state
         self._agent_wizard_state: Optional[dict] = None
         self.ollama_manager = OllamaModelManager()
@@ -291,8 +286,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.proactive_suggestions_signal.connect(self._update_suggestions_display, Qt.ConnectionType.QueuedConnection)
         self.proactive_summary_signal.connect(self._update_summary_display, Qt.ConnectionType.QueuedConnection)
         self.proactive_insights_signal.connect(self._update_insights_display, Qt.ConnectionType.QueuedConnection)
-        self.image_generation_done_signal.connect(self._image_generation_done, Qt.ConnectionType.QueuedConnection)
-        self.image_generation_failed_signal.connect(self._image_generation_failed, Qt.ConnectionType.QueuedConnection)
         self.chat_image_generation_done_signal.connect(self._chat_image_generation_done, Qt.ConnectionType.QueuedConnection)
         self.chat_image_generation_failed_signal.connect(self._chat_image_generation_failed, Qt.ConnectionType.QueuedConnection)
         self.wizard_say_signal.connect(self._wizard_display_message, Qt.ConnectionType.QueuedConnection)
@@ -300,7 +293,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self._conf_meta_update_sig.connect(self._update_confidence_meta_label, Qt.ConnectionType.QueuedConnection)
         self._ran_now_sig.connect(self._on_ran_now, Qt.ConnectionType.QueuedConnection)
         self.conversation_state_signal.connect(self._on_conversation_state, Qt.ConnectionType.QueuedConnection)
-        self._image_chat_sig.connect(self._on_image_chat_response, Qt.ConnectionType.QueuedConnection)
         self._generated_artifact_open_sig.connect(
             self._open_generated_artifact_from_result,
             Qt.ConnectionType.QueuedConnection,
@@ -452,7 +444,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         info_layout = QHBoxLayout(info_frame)
         info_layout.setContentsMargins(6, 0, 6, 4)
         self.model_info_label = QLabel("● Model: not loaded")
-        self.model_info_label.setStyleSheet("color: #888; font-size: 11px;")
+        self.model_info_label.setStyleSheet(f"color: {design.MUTED};")
         info_layout.addWidget(self.model_info_label)
         info_layout.addStretch()
         layout.addWidget(info_frame)
@@ -540,33 +532,17 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.chat_input.installEventFilter(self)
         self.chat_input.textChanged.connect(self._on_chat_typing)   # typing is the user being there
         input_layout.addWidget(self.chat_input)
-        btn_layout = QHBoxLayout()
-        btn_layout.setSpacing(4)
-        # Compact bottom-row stylesheet shared by all chat controls.
-        _BTN_BASE = (
-            "QPushButton { color:white; font-weight:600; border-radius:4px;"
-            " padding:3px 8px; min-height:24px; max-height:26px; font-size:11px; }"
-        )
-        _COMBO_BASE = (
-            "QComboBox { background:#1e2535; color:#88c0d0;"
-            " border:1px solid #88c0d0; border-radius:4px;"
-            " padding:2px 6px; min-height:24px; max-height:26px; font-size:11px; }"
-            "QComboBox QAbstractItemView { background:#1e2535; color:#ccc;"
-            " selection-background-color:#3e3e3e; }"
-        )
+        # The row wraps onto a second line when the window is narrow, rather than cutting each
+        # button's words short (they were squeezed into one line with a small fixed type size,
+        # which zoom could not change).
+        btn_row = QWidget()
+        btn_layout = _FlowLayout(btn_row, 6, 6)
+        btn_layout.setContentsMargins(0, 2, 0, 0)
+        # The chat row's controls in ELI's design (eli/gui/design.py).
 
         self.send_btn = QPushButton("Send")
-        self._send_btn_style = (
-            _BTN_BASE +
-            "QPushButton { background-color:#4CAF50; }"
-            "QPushButton:hover { background-color:#45a049; }"
-            "QPushButton:disabled { background-color:#5b6470; color:#cfd6e2; }"
-        )
-        self._stop_btn_style = (
-            _BTN_BASE +
-            "QPushButton { background-color:#c62828; }"
-            "QPushButton:hover { background-color:#e53935; }"
-        )
+        self._send_btn_style = design.button("send")
+        self._stop_btn_style = design.button("stop")
         self.send_btn.setStyleSheet(self._send_btn_style)
         self.send_btn.clicked.connect(self.send_message)
         btn_layout.addWidget(self.send_btn)
@@ -582,10 +558,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self._note_waiting()
 
         clear_btn = QPushButton("Clear")
-        clear_btn.setStyleSheet(
-            _BTN_BASE + "QPushButton { background-color:#5a6373; }"
-            "QPushButton:hover { background-color:#6a7484; }"
-        )
+        clear_btn.setStyleSheet(design.button("plain"))
         clear_btn.clicked.connect(self.clear_chat)
         btn_layout.addWidget(clear_btn)
 
@@ -597,24 +570,14 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             "ON = say 'computer' before commands.\n"
             "OFF = all speech is treated as a command (direct listen mode)."
         )
-        self.wake_word_btn.setStyleSheet(
-            _BTN_BASE
-            + "QPushButton:checked { background-color:#4CAF50; }"
-            "QPushButton:!checked { background-color:#F44336; }"
-            "QPushButton:checked:hover { background-color:#388E3C; }"
-            "QPushButton:!checked:hover { background-color:#C62828; }"
-        )
+        self.wake_word_btn.setStyleSheet(design.switch(design.GOOD, off_warn=design.WARN))
         self.wake_word_btn.toggled.connect(self._on_wake_word_toggled)
         btn_layout.addWidget(self.wake_word_btn)
 
         self.auto_speak_btn = QPushButton("🔇 Auto")
         self.auto_speak_btn.setCheckable(True)
         self.auto_speak_btn.setToolTip("Auto-speak every ELI response")
-        self.auto_speak_btn.setStyleSheet(
-            _BTN_BASE + "QPushButton { background-color:#607D8B; }"
-            "QPushButton:checked { background-color:#2196F3; }"
-            "QPushButton:hover { background-color:#455A64; }"
-        )
+        self.auto_speak_btn.setStyleSheet(design.switch(design.BRAND_A))
         self.auto_speak_btn.toggled.connect(self._on_auto_speak_toggled)
         btn_layout.addWidget(self.auto_speak_btn)
 
@@ -634,11 +597,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             "enables a reasoning channel).\n"
             "ON = higher quality, slower.  OFF = faster.\n"
             "Routing / summaries never think. No effect on non-reasoning models.")
-        self.thinking_btn.setStyleSheet(
-            _BTN_BASE + "QPushButton { background-color:#607D8B; }"
-            "QPushButton:checked { background-color:#9C27B0; }"
-            "QPushButton:hover { background-color:#455A64; }"
-        )
+        self.thinking_btn.setStyleSheet(design.switch(design.VIOLET))
         try:
             import os as _os_think
             _os_think.environ["ELI_MODEL_THINK"] = "1" if _think_on else "0"
@@ -663,13 +622,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             "OFF — fully offline; all AI runs locally with no network calls.\n"
             "The flip itself is recorded either way."
         )
-        self.net_btn.setStyleSheet(
-            _BTN_BASE
-            + "QPushButton:checked { background-color:#4CAF50; }"
-            "QPushButton:!checked { background-color:#607D8B; }"
-            "QPushButton:checked:hover { background-color:#388E3C; }"
-            "QPushButton:!checked:hover { background-color:#455A64; }"
-        )
+        self.net_btn.setStyleSheet(design.switch(design.GOOD))
         self.net_btn.toggled.connect(self._on_network_toggled)
         btn_layout.addWidget(self.net_btn)
 
@@ -691,13 +644,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             "OFF — normal: offline-by-default, gated self-editing, approval-gated autonomy,\n"
             "      fail-closed command safety."
         )
-        self.full_control_btn.setStyleSheet(
-            _BTN_BASE
-            + "QPushButton:checked { background-color:#D32F2F; }"
-            "QPushButton:!checked { background-color:#607D8B; }"
-            "QPushButton:checked:hover { background-color:#B71C1C; }"
-            "QPushButton:!checked:hover { background-color:#455A64; }"
-        )
+        self.full_control_btn.setStyleSheet(design.switch(design.BAD))
         self.full_control_btn.toggled.connect(self._on_full_control_toggled)
         btn_layout.addWidget(self.full_control_btn)
 
@@ -718,13 +665,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             "OFF — ELI only looks when you ask.\n"
             "Note: each glance briefly swaps in the vision model (~slow on this GPU)."
         )
-        self.ambient_vision_btn.setStyleSheet(
-            _BTN_BASE
-            + "QPushButton:checked { background-color:#4CAF50; }"
-            "QPushButton:!checked { background-color:#607D8B; }"
-            "QPushButton:checked:hover { background-color:#388E3C; }"
-            "QPushButton:!checked:hover { background-color:#455A64; }"
-        )
+        self.ambient_vision_btn.setStyleSheet(design.switch(design.GOOD))
         self.ambient_vision_btn.toggled.connect(self._on_ambient_vision_toggled)
         btn_layout.addWidget(self.ambient_vision_btn)
 
@@ -747,13 +688,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             "OFF — no eye tracking.\n"
             "Needs a calibrated profile (say \"calibrate gaze\" for steps)."
         )
-        self.gaze_btn.setStyleSheet(
-            _BTN_BASE
-            + "QPushButton:checked { background-color:#4CAF50; }"
-            "QPushButton:!checked { background-color:#607D8B; }"
-            "QPushButton:checked:hover { background-color:#388E3C; }"
-            "QPushButton:!checked:hover { background-color:#455A64; }"
-        )
+        self.gaze_btn.setStyleSheet(design.switch(design.GOOD))
         self.gaze_btn.toggled.connect(self._on_gaze_toggled)
         btn_layout.addWidget(self.gaze_btn)
 
@@ -765,7 +700,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             "Kokoro voices (US and UK English) + Style presets (ffmpeg effects on them). "
             "Not copyrighted character impersonations — use voice cloning for custom timbres."
         )
-        self.voice_combo.setStyleSheet(_COMBO_BASE)
+        self.voice_combo.setStyleSheet(design.combo())
         try:
             from eli.perception.tts_router import (
                 list_voices as _lv, get_active_voice as _gav, voice_display_name,
@@ -789,11 +724,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.stt_btn = QPushButton("🎤 Mic")
         self.stt_btn.setCheckable(True)
         self.stt_btn.setToolTip("Toggle voice input on/off")
-        self.stt_btn.setStyleSheet(
-            _BTN_BASE + "QPushButton { background-color:#607D8B; }"
-            "QPushButton:checked { background-color:#FF5722; }"
-            "QPushButton:hover { background-color:#455A64; }"
-        )
+        self.stt_btn.setStyleSheet(design.switch("#fb923c"))
         self.stt_btn.toggled.connect(self._stt_toggle)
         btn_layout.addWidget(self.stt_btn)
 
@@ -805,19 +736,15 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             "and speaks as it writes. Speak over it to cut in; say “wait” / “go on” to pause and go on,\n"
             "“speak slower / softer / calmer”, “use the British voice”. Say or type “stop the\n"
             "conversation” to end it (it also ends after a long quiet). Typing works too.")
-        self.converse_btn.setStyleSheet(
-            _BTN_BASE + "QPushButton { background-color:#607D8B; }"
-            "QPushButton:checked { background-color:#00897B; }"
-            "QPushButton:hover { background-color:#455A64; }"
-        )
+        self.converse_btn.setStyleSheet(design.switch(design.BRAND_A))
         self.converse_btn.toggled.connect(self._on_conversation_toggled)
         btn_layout.addWidget(self.converse_btn)
         self.conversation_state_label = QLabel("")
-        self.conversation_state_label.setStyleSheet("color:#88c0d0; font-weight:bold; padding:0 4px;")
+        self.conversation_state_label.setStyleSheet(f"color:{design.BRAND_A}; font-weight:bold; padding:0 4px;")
         self.conversation_state_label.setVisible(False)
         btn_layout.addWidget(self.conversation_state_label)
         self.conversation_voice_label = QLabel("")
-        self.conversation_voice_label.setStyleSheet("color:#8a93a6; font-size:10px; padding:0 4px;")
+        self.conversation_voice_label.setStyleSheet(f"color:{design.MUTED}; padding:0 4px;")
         self.conversation_voice_label.setToolTip("ELI's voice as it is set now (say “speak normally” to reset it)")
         btn_layout.addWidget(self.conversation_voice_label)
         self._show_delivery()
@@ -831,7 +758,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.reasoning_mode_combo.setMinimumWidth(110)
         self.reasoning_mode_combo.setMaximumWidth(140)
         self.reasoning_mode_combo.setToolTip('Reasoning mode')
-        self.reasoning_mode_combo.setStyleSheet(_COMBO_BASE)
+        self.reasoning_mode_combo.setStyleSheet(design.combo())
         btn_layout.addWidget(self.reasoning_mode_combo)
         self.reasoning_mode_combo.currentTextChanged.connect(self.change_reasoning_mode)
 
@@ -844,11 +771,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             "When enabled, the reasoning mode is auto-selected from prompt keywords "
             "(e.g. 'prove', 'step by step', 'explore branches', 'critique then revise')."
         )
-        self.auto_mode_btn.setStyleSheet(
-            _BTN_BASE + "QPushButton { background-color:#3a4f7a; }"
-            "QPushButton:checked { background-color:#5a8de0; color:#0f1424; }"
-            "QPushButton:hover { background-color:#4a6394; }"
-        )
+        self.auto_mode_btn.setStyleSheet(design.switch("#60a5fa"))
         self.auto_mode_btn.toggled.connect(self._on_auto_mode_toggled)
         self._auto_reasoning_mode = True
         btn_layout.addWidget(self.auto_mode_btn)
@@ -856,14 +779,10 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         user_color_btn = QPushButton("🎨")
         user_color_btn.setMaximumWidth(34)
         user_color_btn.setToolTip("Pick colour for your messages")
-        user_color_btn.setStyleSheet(
-            _BTN_BASE + "QPushButton { background-color:#4a5160; padding:2px 4px; }"
-            "QPushButton:hover { background-color:#5a6373; }"
-        )
+        user_color_btn.setStyleSheet(design.button("plain"))
         user_color_btn.clicked.connect(self._pick_user_color)
         btn_layout.addWidget(user_color_btn)
-        btn_layout.addStretch()
-        input_layout.addLayout(btn_layout)
+        input_layout.addWidget(btn_row)
         layout.addWidget(input_group, stretch=2)
         self.tabs.addTab(chat_widget, "💬 Chat")
 

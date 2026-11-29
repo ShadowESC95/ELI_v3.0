@@ -6,18 +6,23 @@ from eli.gui.main_window.widgets import _CapabilityList, _QABoard, _ZoomableImag
 
 class TabsMixin:
     def init_ui(self):
-        central = QWidget()
+        # ELI's ground behind every page, and the rail that chooses the page (eli/gui/shell.py):
+        # the look of every ELI application. The pages are the tabs they were; their bar is hidden.
+        from eli.gui.shell import Backdrop
+        central = Backdrop()
+        central.setObjectName("eliBody")
         self.setCentralWidget(central)
-        main_layout = QVBoxLayout(central)
+        self._backdrop = central
+        main_layout = QHBoxLayout(central)
         main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
-        self.tabs.setMovable(True)
         self.tabs.setUsesScrollButtons(True)
-        main_layout.addWidget(self.tabs)
         self.create_chat_tab()
         self.create_proactive_tab()
-        self.create_image_tab()
+        # Pictures are made in ELI Creation Station, ELI's studio for them (its Images took this
+        # tab's kinds, colours and quality). A picture asked for in the chat is still made here.
         self.create_quick_actions_tab()
         self.create_screen_control_tab()
         self.create_files_tab()
@@ -39,6 +44,14 @@ class TabsMixin:
         # open. Installing someone else's code is a first-class act, not a preference.
         self.create_extensions_tab()
         self.create_settings_tab()
+        from eli.gui.shell import Rail
+        self.rail = Rail(self.tabs, version=str(APP_VERSION or ""))
+        main_layout.addWidget(self.rail)
+        main_layout.addWidget(self.tabs, 1)
+        _narrow = QAction("Narrow or Widen the Rail", self)
+        _narrow.setShortcut("Ctrl+B")
+        _narrow.triggered.connect(self.rail.flip)
+        self.addAction(_narrow)
         self.create_top_toolbar()
         self.status_bar = self.statusBar()
         self.status_label = QLabel("🔴 Model not loaded")
@@ -46,7 +59,7 @@ class TabsMixin:
         # Confidence / grounding metadata badge — updated after each response
         self._confidence_meta_label = QLabel("")
         self._confidence_meta_label.setStyleSheet(
-            "color:#7a9cbf;font-size:10px;padding:0 6px;"
+            "color:#8aa4c8;font-size:10px;padding:0 6px;"
         )
         self.status_bar.addWidget(self._confidence_meta_label)
         # Proactive daemon status indicator (right side of status bar)
@@ -86,10 +99,6 @@ class TabsMixin:
         open_settings.setShortcut("Ctrl+,")
         open_settings.triggered.connect(self.open_settings_tab)
         view_menu.addAction(open_settings)
-        open_images = QAction("Open Image Studio", self)
-        open_images.setShortcut("Ctrl+Shift+I")
-        open_images.triggered.connect(self.open_image_studio_tab)
-        view_menu.addAction(open_images)
         view_menu.addSeparator()
         zoom_in = QAction("Zoom In", self)
         zoom_in.setShortcuts([QKeySequence("Ctrl++"), QKeySequence("Ctrl+=")])
@@ -360,295 +369,6 @@ class TabsMixin:
         widget = self._build_habits_panel()
         self.tabs.addTab(widget, "⏰ Habits")
 
-    def create_image_tab(self):
-        self.image_tab_widget = QWidget()
-        root_layout = QVBoxLayout(self.image_tab_widget)
-        root_layout.setContentsMargins(0, 0, 0, 0)
-        root_layout.setSpacing(0)
-
-        workspace = QWidget()
-        workspace.setObjectName("imageStudioWorkspace")
-        layout = QVBoxLayout(workspace)
-        layout.setContentsMargins(14, 14, 14, 14)
-        layout.setSpacing(10)
-
-        header_row = QHBoxLayout()
-
-        header = QLabel("🖼️ Image Studio")
-        header.setStyleSheet("font-size:18px; font-weight:bold; padding:10px;")
-        header_row.addWidget(header)
-        header_row.addStretch()
-
-        workspace_zoom_out = QPushButton("A-")
-        workspace_zoom_out.setToolTip("Zoom out the full Images workspace (Ctrl+-)")
-        workspace_zoom_out.clicked.connect(lambda: self._image_zoom_view.zoom_out())
-        header_row.addWidget(workspace_zoom_out)
-
-        workspace_zoom_reset = QPushButton("100%")
-        workspace_zoom_reset.setToolTip("Reset Images workspace zoom (Ctrl+0)")
-        workspace_zoom_reset.clicked.connect(lambda: self._image_zoom_view.zoom_reset())
-        header_row.addWidget(workspace_zoom_reset)
-
-        workspace_zoom_in = QPushButton("A+")
-        workspace_zoom_in.setToolTip("Zoom in the full Images workspace (Ctrl+=)")
-        workspace_zoom_in.clicked.connect(lambda: self._image_zoom_view.zoom_in())
-        header_row.addWidget(workspace_zoom_in)
-        layout.addLayout(header_row)
-
-        sub = QLabel(
-            "Generate local images with either the lightweight procedural engine or a real diffusion model. Photoreal and 3D-style results require a local diffusion checkpoint, ideally under models/image/. Use Ctrl+scroll or Ctrl+plus/minus to zoom this whole workspace."
-        )
-        sub.setWordWrap(True)
-        sub.setStyleSheet("color:#7d8ba2;padding:0 10px 10px 10px;")
-        layout.addWidget(sub)
-
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setChildrenCollapsible(False)
-
-        left = QWidget()
-        left_layout = QVBoxLayout(left)
-
-        prompt_group = QGroupBox("Prompt")
-        prompt_layout = QVBoxLayout(prompt_group)
-        self.image_prompt_input = QTextEdit()
-        self.image_prompt_input.setPlaceholderText("Describe the image you want ELI to generate...")
-        self.image_prompt_input.setMinimumHeight(120)
-        prompt_layout.addWidget(self.image_prompt_input)
-
-        prompt_btn_row = QHBoxLayout()
-        recent_btn = QPushButton("Use Recent Context")
-        recent_btn.clicked.connect(self.use_recent_context_for_image_prompt)
-        prompt_btn_row.addWidget(recent_btn)
-        clear_btn = QPushButton("Clear")
-        clear_btn.clicked.connect(self.image_prompt_input.clear)
-        prompt_btn_row.addWidget(clear_btn)
-        prompt_btn_row.addStretch()
-        prompt_layout.addLayout(prompt_btn_row)
-        left_layout.addWidget(prompt_group)
-
-        options_group = QGroupBox("Generation Options")
-        options_layout = QFormLayout(options_group)
-        self.image_preset_combo = QComboBox()
-        options_layout.addRow("Preset", self.image_preset_combo)
-
-        self.image_project_input = QLineEdit()
-        self.image_project_input.setPlaceholderText("Optional folder with image/text references")
-        project_row = QHBoxLayout()
-        project_row.addWidget(self.image_project_input)
-        project_btn = QPushButton("Browse…")
-        project_btn.clicked.connect(self.browse_image_project_folder)
-        project_row.addWidget(project_btn)
-        options_layout.addRow("Project", project_row)
-
-        self.image_scene_combo = QComboBox()
-        self.image_scene_combo.addItems(["auto", "portrait", "landscape", "poster", "abstract", "emblem", "product", "cityscape", "space"])
-        options_layout.addRow("Scene", self.image_scene_combo)
-
-        self.image_style_combo = QComboBox()
-        self.image_style_combo.addItems(["auto", "balanced", "cinematic", "minimal", "luxury", "neon", "fantasy"])
-        options_layout.addRow("Style", self.image_style_combo)
-
-        self.image_palette_combo = QComboBox()
-        self.image_palette_combo.addItems(["auto", "blue_dawn", "crimson_sunset", "emerald_aurora", "golden_storm", "monochrome_luxury", "neon_noir", "rose_steel", "solar_glass", "violet_dusk"])
-        options_layout.addRow("Palette", self.image_palette_combo)
-
-        self.image_backend_combo = QComboBox()
-        self.image_backend_combo.addItems(["auto", "diffusion", "procedural"])
-        options_layout.addRow("Backend", self.image_backend_combo)
-
-        model_row = QHBoxLayout()
-        self.image_model_combo = QComboBox()
-        self.image_model_combo.setEditable(True)
-        self.image_model_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.image_model_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        self.image_model_combo.setMinimumContentsLength(28)
-        model_row.addWidget(self.image_model_combo, stretch=1)
-        refresh_models_btn = QPushButton("Refresh")
-        refresh_models_btn.clicked.connect(self.refresh_image_model_sources)
-        model_row.addWidget(refresh_models_btn)
-        browse_model_btn = QPushButton("Path…")
-        browse_model_btn.clicked.connect(self.browse_image_model_path)
-        model_row.addWidget(browse_model_btn)
-        options_layout.addRow("Model", model_row)
-
-        self.image_device_combo = QComboBox()
-        self.image_device_combo.addItems(["auto", "cuda", "cpu"])
-        options_layout.addRow("Device", self.image_device_combo)
-
-        self.image_quality_preset_combo = QComboBox()
-        self.image_quality_preset_combo.addItems(["draft", "balanced", "ultra", "extreme"])
-        self.image_quality_preset_combo.currentTextChanged.connect(self._apply_image_quality_preset)
-        options_layout.addRow("Quality", self.image_quality_preset_combo)
-
-        render_row = QHBoxLayout()
-        self.image_steps_input = QSpinBox()
-        self.image_steps_input.setRange(8, 120)
-        self.image_steps_input.setValue(36)
-        self.image_guidance_input = QDoubleSpinBox()
-        self.image_guidance_input.setRange(1.0, 20.0)
-        self.image_guidance_input.setSingleStep(0.1)
-        self.image_guidance_input.setValue(7.2)
-        render_row.addWidget(QLabel("Steps"))
-        render_row.addWidget(self.image_steps_input)
-        render_row.addSpacing(8)
-        render_row.addWidget(QLabel("CFG"))
-        render_row.addWidget(self.image_guidance_input)
-        options_layout.addRow("Render", render_row)
-
-        self.image_negative_input = QTextEdit()
-        self.image_negative_input.setMaximumHeight(72)
-        self.image_negative_input.setPlaceholderText("Optional negative prompt: cartoon, flat, blurry, low quality, malformed anatomy...")
-        options_layout.addRow("Negative", self.image_negative_input)
-
-        self.image_backend_note = QLabel("No local diffusion checkpoint detected yet. Drop one into models/image/ or paste a full local path to unlock photoreal rendering.")
-        self.image_backend_note.setWordWrap(True)
-        self.image_backend_note.setStyleSheet("color:#7d8ba2;font-size:11px;")
-        options_layout.addRow("", self.image_backend_note)
-
-        size_row = QHBoxLayout()
-        self.image_width_input = QSpinBox()
-        self.image_width_input.setRange(256, 4096)
-        self.image_width_input.setSingleStep(64)
-        self.image_width_input.setValue(1400)
-        self.image_height_input = QSpinBox()
-        self.image_height_input.setRange(256, 4096)
-        self.image_height_input.setSingleStep(64)
-        self.image_height_input.setValue(900)
-        size_row.addWidget(self.image_width_input)
-        size_row.addWidget(QLabel("×"))
-        size_row.addWidget(self.image_height_input)
-        options_layout.addRow("Size", size_row)
-
-        batch_row = QHBoxLayout()
-        self.image_count_input = QSpinBox()
-        self.image_count_input.setRange(1, 24)
-        self.image_count_input.setValue(1)
-        self.image_seed_input = QSpinBox()
-        self.image_seed_input.setRange(1, 999999)
-        self.image_seed_input.setValue(77)
-        # Lock OFF by default → each generation uses a fresh random seed, so
-        # repeated prompts don't produce the identical image (user-reported, 2026-06-06:
-        # "just getting repeated images"). Tick to pin the seed and reproduce one.
-        self.image_seed_lock = QCheckBox("🔒 Lock seed")
-        self.image_seed_lock.setChecked(False)
-        self.image_seed_lock.setToolTip("Off = a new random seed each time (varied images).\n"
-                                        "On = reuse the seed below to reproduce the same image.")
-        batch_row.addWidget(self.image_count_input)
-        batch_row.addWidget(QLabel("Seed"))
-        batch_row.addWidget(self.image_seed_input)
-        batch_row.addWidget(self.image_seed_lock)
-        options_layout.addRow("Batch", batch_row)
-
-        self.image_personalize_checkbox = QCheckBox("Personalise with saved user/image identity")
-        self.image_personalize_checkbox.setChecked(True)
-        options_layout.addRow("", self.image_personalize_checkbox)
-
-        self.image_chat_context_checkbox = QCheckBox("Blend recent chat context into the prompt")
-        self.image_chat_context_checkbox.setChecked(True)
-        options_layout.addRow("", self.image_chat_context_checkbox)
-
-        self.image_proactive_context_checkbox = QCheckBox("Blend proactive patterns/habits into the prompt")
-        self.image_proactive_context_checkbox.setChecked(True)
-        options_layout.addRow("", self.image_proactive_context_checkbox)
-
-        self.image_prompt_context_display = QTextEdit()
-        self.image_prompt_context_display.setReadOnly(True)
-        self.image_prompt_context_display.setMaximumHeight(130)
-        self.image_prompt_context_display.setPlaceholderText("Applied prompt context and personalisation notes will appear here.")
-        options_layout.addRow("Context", self.image_prompt_context_display)
-
-        left_layout.addWidget(options_group)
-
-        generate_row = QHBoxLayout()
-        self.image_generate_btn = QPushButton("Generate Images")
-        self.image_generate_btn.setMinimumHeight(40)
-        self.image_generate_btn.clicked.connect(self.generate_images_from_studio)
-        generate_row.addWidget(self.image_generate_btn)
-        self.image_open_output_btn = QPushButton("Open Output Folder")
-        self.image_open_output_btn.clicked.connect(self.open_image_output_folder)
-        generate_row.addWidget(self.image_open_output_btn)
-        left_layout.addLayout(generate_row)
-        left_layout.addStretch()
-
-        right = QWidget()
-        right_layout = QVBoxLayout(right)
-        self.image_preview = _ZoomableImagePreview()
-
-        preview_head = QHBoxLayout()
-        preview_title = QLabel("Preview")
-        preview_title.setStyleSheet("font-weight:bold; font-size:14px;")
-        preview_head.addWidget(preview_title)
-        preview_head.addStretch()
-        zoom_out = QPushButton("−")
-        zoom_out.clicked.connect(lambda: self.image_preview.zoom_out())
-        preview_head.addWidget(zoom_out)
-        zoom_reset = QPushButton("100%")
-        zoom_reset.clicked.connect(self.image_preview.zoom_reset)
-        preview_head.addWidget(zoom_reset)
-        zoom_in = QPushButton("+")
-        zoom_in.clicked.connect(lambda: self.image_preview.zoom_in())
-        preview_head.addWidget(zoom_in)
-        right_layout.addLayout(preview_head)
-
-        right_layout.addWidget(self.image_preview, stretch=5)
-
-        self.image_results_list = QListWidget()
-        self.image_results_list.itemSelectionChanged.connect(self._show_selected_image_result)
-        self.image_results_list.itemDoubleClicked.connect(lambda _item: self.open_selected_image_output())
-        right_layout.addWidget(self.image_results_list, stretch=2)
-
-        self.image_summary_display = QTextEdit()
-        self.image_summary_display.setReadOnly(True)
-        self.image_summary_display.setMaximumHeight(170)
-        self.image_summary_display.setPlaceholderText("Generation summary, applied prompt, and output paths will appear here.")
-        right_layout.addWidget(self.image_summary_display)
-
-        # ── ELI Image Chat ──────────────────────────────────────────────────
-        img_chat_group = QGroupBox("Ask ELI About This Image")
-        img_chat_layout = QVBoxLayout(img_chat_group)
-        img_chat_layout.setSpacing(4)
-
-        # Label showing which image ELI will talk about
-        self.image_eli_context_label = QLabel("No image selected — generate or click one in the list above.")
-        self.image_eli_context_label.setStyleSheet(
-            "color: #88aacc; font-size: 9px; font-style: italic; padding: 0 2px;"
-        )
-        self.image_eli_context_label.setWordWrap(True)
-        img_chat_layout.addWidget(self.image_eli_context_label)
-
-        self.image_eli_response = QTextEdit()
-        self.image_eli_response.setReadOnly(True)
-        self.image_eli_response.setMaximumHeight(100)
-        self.image_eli_response.setPlaceholderText("ELI's answer will appear here…")
-        img_chat_layout.addWidget(self.image_eli_response)
-
-        img_chat_row = QHBoxLayout()
-        self.image_eli_input = QLineEdit()
-        self.image_eli_input.setPlaceholderText("Describe it, critique it, suggest edits…")
-        self.image_eli_input.returnPressed.connect(self._ask_eli_about_image)
-        img_chat_row.addWidget(self.image_eli_input, stretch=1)
-        ask_img_btn = QPushButton("Ask ELI")
-        ask_img_btn.setFixedWidth(90)
-        ask_img_btn.clicked.connect(self._ask_eli_about_image)
-        img_chat_row.addWidget(ask_img_btn)
-        img_chat_layout.addLayout(img_chat_row)
-
-        right_layout.addWidget(img_chat_group)
-        self._current_image_path = None
-        # ── end ELI Image Chat ──────────────────────────────────────────────
-
-        splitter.addWidget(left)
-        splitter.addWidget(right)
-        splitter.setSizes([520, 760])
-        layout.addWidget(splitter)
-
-        self._image_zoom_view = _ZoomableSettingsView(workspace)
-        root_layout.addWidget(self._image_zoom_view)
-        self.tabs.addTab(self.image_tab_widget, "🖼️ Images")
-        self.refresh_image_presets()
-        self.refresh_image_model_sources()
-        self.refresh_image_gallery()
-
     def _build_self_improve_panel(self) -> QWidget:
         widget = QWidget()
         layout = QVBoxLayout(widget)
@@ -827,7 +547,7 @@ class TabsMixin:
             "Drag any capability from the list on the left onto the board — "
             "or double-click to pin it instantly."
         )
-        sub.setStyleSheet("font-size:10px;color:#8899aa;padding-bottom:6px;")
+        sub.setStyleSheet("font-size:10px;color:#8aa4c8;padding-bottom:6px;")
         sub.setWordWrap(True)
         root.addWidget(sub)
 
@@ -849,8 +569,8 @@ class TabsMixin:
         self._qa_search = QLineEdit()
         self._qa_search.setPlaceholderText("🔍 filter…")
         self._qa_search.setStyleSheet(
-            "background:#1a1d23;border:1px solid #3b4060;"
-            "border-radius:4px;padding:4px 8px;color:#c8d0e0;font-size:11px;"
+            "background:#0a1019;border:1px solid #173444;"
+            "border-radius:4px;padding:4px 8px;color:#dbeafe;font-size:11px;"
         )
         self._qa_search.textChanged.connect(self._qa_filter)
         ll.addWidget(self._qa_search)
@@ -867,12 +587,12 @@ class TabsMixin:
             b.setCheckable(True)
             b.setChecked(label == "All")
             b.setStyleSheet(
-                "QPushButton{background:#14171f;color:#8899aa;"
-                "border:1px solid #2a2d3a;border-radius:4px;"
+                "QPushButton{background:#14171f;color:#8aa4c8;"
+                "border:1px solid #111b2b;border-radius:4px;"
                 "padding:3px 6px;font-size:9px;}"
-                "QPushButton:checked{background:#2e3a5a;color:#88c0d0;"
+                "QPushButton:checked{background:#2e3a5a;color:#22d3ee;"
                 "border:1px solid #5a6c8e;}"
-                "QPushButton:hover{background:#1e2230;}"
+                "QPushButton:hover{background:#0d1421;}"
             )
             b.clicked.connect(lambda _checked, n=label: self._qa_set_category(n))
             self._qa_category_buttons[label] = b
@@ -884,11 +604,11 @@ class TabsMixin:
         self._qa_cap_list.setDragEnabled(True)
         self._qa_cap_list.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
         self._qa_cap_list.setStyleSheet(
-            "QListWidget{background:#14171f;border:1px solid #2a2d3a;"
-            "border-radius:4px;color:#c8d0e0;font-size:10px;}"
-            "QListWidget::item{padding:4px 8px;border-bottom:1px solid #1e2230;}"
-            "QListWidget::item:hover{background:#1e2230;}"
-            "QListWidget::item:selected{background:#2e3a5a;color:#88c0d0;}"
+            "QListWidget{background:#14171f;border:1px solid #111b2b;"
+            "border-radius:4px;color:#dbeafe;font-size:10px;}"
+            "QListWidget::item{padding:4px 8px;border-bottom:1px solid #0d1421;}"
+            "QListWidget::item:hover{background:#0d1421;}"
+            "QListWidget::item:selected{background:#2e3a5a;color:#22d3ee;}"
         )
         self._qa_cap_list.itemDoubleClicked.connect(
             lambda it: self._qa_board.add_card(
@@ -901,7 +621,7 @@ class TabsMixin:
         btn_row = QHBoxLayout()
         refresh_btn = QPushButton("🔄 Refresh List")
         refresh_btn.setStyleSheet(
-            "QPushButton{background:#1e2230;color:#88c0d0;border:1px solid #3b4060;"
+            "QPushButton{background:#0d1421;color:#22d3ee;border:1px solid #173444;"
             "border-radius:4px;padding:4px 8px;font-size:10px;}"
             "QPushButton:hover{background:#2e3a5a;}"
         )
@@ -923,14 +643,14 @@ class TabsMixin:
 
         board_hdr = QHBoxLayout()
         board_lbl = QLabel("Button Board  —  drop here")
-        board_lbl.setStyleSheet("font-size:10px;color:#8899aa;")
+        board_lbl.setStyleSheet("font-size:10px;color:#8aa4c8;")
         board_hdr.addWidget(board_lbl)
         board_hdr.addStretch()
 
         add_all_btn = QPushButton("➕ Pin All Visible")
         add_all_btn.setToolTip("Pin every currently visible (filtered) capability")
         add_all_btn.setStyleSheet(
-            "QPushButton{background:#1e2230;color:#a3be8c;border:1px solid #3d6b56;"
+            "QPushButton{background:#0d1421;color:#34f5c5;border:1px solid #3d6b56;"
             "border-radius:4px;padding:3px 8px;font-size:10px;}"
             "QPushButton:hover{background:#2d4a3e;}"
         )
@@ -939,7 +659,7 @@ class TabsMixin:
 
         clear_btn = QPushButton("🗑️ Clear Board")
         clear_btn.setStyleSheet(
-            "QPushButton{background:#1e2230;color:#bf616a;border:1px solid #5e3030;"
+            "QPushButton{background:#0d1421;color:#ff5d73;border:1px solid #5e3030;"
             "border-radius:4px;padding:3px 8px;font-size:10px;}"
             "QPushButton:hover{background:#3b1f1f;}"
         )
@@ -953,7 +673,7 @@ class TabsMixin:
         )
         self._qa_drop_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._qa_drop_hint.setStyleSheet(
-            "color:#3b4060;font-size:13px;border:2px dashed #2a2d3a;"
+            "color:#5b6b86;font-size:13px;border:2px dashed #173444;"
             "border-radius:8px;padding:20px;background:#10121a;"
         )
         rl.addWidget(self._qa_drop_hint)
@@ -962,7 +682,7 @@ class TabsMixin:
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setStyleSheet(
-            "QScrollArea{background:#10121a;border:2px solid #2a2d3a;border-radius:6px;}"
+            "QScrollArea{background:#10121a;border:2px solid #111b2b;border-radius:6px;}"
         )
         self._qa_board = _QABoard(self._qa_run_action)
         self._qa_board.setStyleSheet("background:#10121a;")
@@ -980,8 +700,8 @@ class TabsMixin:
         self._qa_result.setReadOnly(True)
         self._qa_result.setMaximumHeight(100)
         self._qa_result.setStyleSheet(
-            "background:#0d0f14;color:#a3be8c;font-size:10px;"
-            "border:1px solid #2a2d3a;border-radius:4px;"
+            "background:#0d0f14;color:#34f5c5;font-size:10px;"
+            "border:1px solid #111b2b;border-radius:4px;"
         )
         self._qa_result.setPlaceholderText("Action results appear here…")
         rl.addWidget(self._qa_result)
@@ -1013,13 +733,13 @@ class TabsMixin:
         sub = QLabel("Capture the screen, then “Ask ELI” to look at it with local vision "
                      "(Moondream/Qwen-VL) + OCR. OCR is optional — it adds exact text as "
                      "ground truth.")
-        sub.setStyleSheet("font-size:11px; color:#8899aa; padding-bottom:6px;")
+        sub.setStyleSheet("font-size:11px; color:#8aa4c8; padding-bottom:6px;")
         layout.addWidget(sub)
 
         # ── Screen analysis settings (all local — no URLs) ─────────────────
         cfg_box = QGroupBox("Screen analysis settings")
         cfg_box.setStyleSheet(
-            "QGroupBox { color:#8eaac8; font-weight:bold; border:1px solid #2a2d3a; "
+            "QGroupBox { color:#8aa4c8; font-weight:bold; border:1px solid #111b2b; "
             "border-radius:6px; margin-top:8px; padding-top:8px; }"
             "QGroupBox::title { subcontrol-origin: margin; left:10px; padding:0 4px; }"
         )
@@ -1036,11 +756,11 @@ class TabsMixin:
         cfg_form.addRow("Analysis depth", self._sc_depth_combo)
 
         self._sc_use_memory_cb = QCheckBox("Include prior screen memories when relevant")
-        self._sc_use_memory_cb.setStyleSheet("color:#c8d0e0;")
+        self._sc_use_memory_cb.setStyleSheet("color:#dbeafe;")
         cfg_form.addRow("", self._sc_use_memory_cb)
 
         self._sc_use_research_cb = QCheckBox("Relate to my research/projects when asked")
-        self._sc_use_research_cb.setStyleSheet("color:#c8d0e0;")
+        self._sc_use_research_cb.setStyleSheet("color:#dbeafe;")
         cfg_form.addRow("", self._sc_use_research_cb)
 
         self._sc_ground_combo = QComboBox()
@@ -1069,7 +789,7 @@ class TabsMixin:
         cfg_form.addRow("Computer-use agent", self._sc_agent_combo)
 
         self._sc_ambient_cb = QCheckBox("Ambient screen watch (periodic local glances → memory)")
-        self._sc_ambient_cb.setStyleSheet("color:#c8d0e0;")
+        self._sc_ambient_cb.setStyleSheet("color:#dbeafe;")
         cfg_form.addRow("", self._sc_ambient_cb)
 
         self._sc_interval_spin = QSpinBox()
@@ -1115,37 +835,37 @@ class TabsMixin:
 
         # ── Screenshot preview ────────────────────────────────────────────
         preview_label = QLabel("Screenshot Preview:")
-        preview_label.setStyleSheet("font-size:10px; color:#8899aa; margin-top:4px;")
+        preview_label.setStyleSheet("font-size:10px; color:#8aa4c8; margin-top:4px;")
         layout.addWidget(preview_label)
 
         self._sc_preview = QLabel()
         self._sc_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._sc_preview.setStyleSheet("background:#12141a; border:1px solid #2a2d3a; border-radius:4px;")
+        self._sc_preview.setStyleSheet("background:#05070d; border:1px solid #111b2b; border-radius:4px;")
         self._sc_preview.setMinimumHeight(160)
         self._sc_preview.setText("(no screenshot yet)")
         layout.addWidget(self._sc_preview)
 
         # ── OCR output ────────────────────────────────────────────────────
         ocr_label = QLabel("Extracted Text (OCR):")
-        ocr_label.setStyleSheet("font-size:10px; color:#8899aa; margin-top:6px;")
+        ocr_label.setStyleSheet("font-size:10px; color:#8aa4c8; margin-top:6px;")
         layout.addWidget(ocr_label)
 
         self._sc_ocr_text = QTextEdit()
         self._sc_ocr_text.setReadOnly(False)
         self._sc_ocr_text.setPlaceholderText("OCR text will appear here — you can also type or paste text to analyse.")
-        self._sc_ocr_text.setStyleSheet("background:#1a1d23; color:#c8d0e0; font-size:11px; border-radius:4px;")
+        self._sc_ocr_text.setStyleSheet("background:#0a1019; color:#dbeafe; font-size:11px; border-radius:4px;")
         self._sc_ocr_text.setMaximumHeight(140)
         layout.addWidget(self._sc_ocr_text)
 
         # ── ELI response ──────────────────────────────────────────────────
         resp_label = QLabel("ELI Analysis:")
-        resp_label.setStyleSheet("font-size:10px; color:#8899aa; margin-top:6px;")
+        resp_label.setStyleSheet("font-size:10px; color:#8aa4c8; margin-top:6px;")
         layout.addWidget(resp_label)
 
         self._sc_response = QTextEdit()
         self._sc_response.setReadOnly(True)
         self._sc_response.setPlaceholderText("ELI's analysis of the screen content will appear here.")
-        self._sc_response.setStyleSheet("background:#1a1d23; color:#c8d0e0; font-size:11px; border-radius:4px;")
+        self._sc_response.setStyleSheet("background:#0a1019; color:#dbeafe; font-size:11px; border-radius:4px;")
         layout.addWidget(self._sc_response)
 
         self._sc_screenshot_path: str = ""
@@ -1417,7 +1137,7 @@ class TabsMixin:
         layout.addLayout(conv_row)
         self.convert_status_label = QLabel("")
         self.convert_status_label.setWordWrap(True)
-        self.convert_status_label.setStyleSheet("color:#7a9cbf;font-size:11px;")
+        self.convert_status_label.setStyleSheet("color:#8aa4c8;font-size:11px;")
         layout.addWidget(self.convert_status_label)
 
         self.tabs.addTab(files_widget, "📁 Files")
@@ -1446,7 +1166,7 @@ class TabsMixin:
                 padding: 8px 0;
             }
             QListWidget::item {
-                color: #8b9ab0;
+                color: #8aa4c8;
                 font-size: 11px;
                 font-weight: 500;
                 padding: 7px 14px;
@@ -1460,7 +1180,7 @@ class TabsMixin:
             QListWidget::item:selected {
                 color: #ffffff;
                 background: #2a3040;
-                border-left: 3px solid #5e81ac;
+                border-left: 3px solid #60a5fa;
                 font-weight: 700;
             }
         """)
@@ -1472,7 +1192,7 @@ class TabsMixin:
         # ── RIGHT content stack (wrapped in zoomable view) ────────────────────
         self._settings_stack = QStackedWidget()
         self._settings_stack.setStyleSheet(
-            "QStackedWidget { background: #1a1d23; border: none; }"
+            "QStackedWidget { background: #0a1019; border: none; }"
         )
         self._settings_stack.addWidget(self._build_settings_model_page())
         self._settings_stack.addWidget(self._build_settings_runtime_page())
@@ -1498,7 +1218,7 @@ class TabsMixin:
         footer = QWidget()
         footer.setFixedHeight(42)
         footer.setStyleSheet(
-            "QWidget { background: #12141a; border-top: 1px solid #2a2d36; }"
+            "QWidget { background: #05070d; border-top: 1px solid #111b2b; }"
         )
         footer_layout = QHBoxLayout(footer)
         footer_layout.setContentsMargins(14, 6, 14, 6)
@@ -1506,9 +1226,9 @@ class TabsMixin:
         save_btn = QPushButton("💾  Save")
         save_btn.setFixedHeight(28)
         save_btn.setStyleSheet(
-            "QPushButton{background:#5e81ac;color:#fff;font-weight:bold;"
+            "QPushButton{background:#60a5fa;color:#fff;font-weight:bold;"
             "border:none;border-radius:5px;padding:0 14px;font-size:11px;}"
-            "QPushButton:hover{background:#81a1c1;}"
+            "QPushButton:hover{background:#60a5fa;}"
         )
         save_btn.clicked.connect(self.save_settings)
         footer_layout.addWidget(save_btn)
@@ -1516,9 +1236,9 @@ class TabsMixin:
         detect_btn = QPushButton("🔍  Auto-Detect")
         detect_btn.setFixedHeight(28)
         detect_btn.setStyleSheet(
-            "QPushButton{background:#3b4252;color:#d8dee9;font-weight:500;"
+            "QPushButton{background:#173444;color:#dbeafe;font-weight:500;"
             "border:none;border-radius:5px;padding:0 14px;font-size:11px;}"
-            "QPushButton:hover{background:#4c566a;}"
+            "QPushButton:hover{background:#173444;}"
         )
         detect_btn.clicked.connect(self.detect_optimal_settings)
         footer_layout.addWidget(detect_btn)
@@ -1527,9 +1247,9 @@ class TabsMixin:
         zoom_out_btn.setFixedHeight(28)
         zoom_out_btn.setToolTip("Zoom out settings (Ctrl+-)")
         zoom_out_btn.setStyleSheet(
-            "QPushButton{background:#2e3440;color:#d8dee9;font-weight:600;"
+            "QPushButton{background:#111b2b;color:#dbeafe;font-weight:600;"
             "border:none;border-radius:5px;padding:0 10px;font-size:10px;}"
-            "QPushButton:hover{background:#3b4252;color:#ffffff;}"
+            "QPushButton:hover{background:#173444;color:#ffffff;}"
         )
         zoom_out_btn.clicked.connect(self._settings_zoom_view.zoom_out)
         footer_layout.addWidget(zoom_out_btn)
@@ -1538,9 +1258,9 @@ class TabsMixin:
         zoom_reset_btn.setFixedHeight(28)
         zoom_reset_btn.setToolTip("Reset settings zoom (Ctrl+0)")
         zoom_reset_btn.setStyleSheet(
-            "QPushButton{background:#2e3440;color:#d8dee9;font-weight:600;"
+            "QPushButton{background:#111b2b;color:#dbeafe;font-weight:600;"
             "border:none;border-radius:5px;padding:0 10px;font-size:10px;}"
-            "QPushButton:hover{background:#3b4252;color:#ffffff;}"
+            "QPushButton:hover{background:#173444;color:#ffffff;}"
         )
         zoom_reset_btn.clicked.connect(
             lambda: self._settings_zoom_view.zoom_reset()
@@ -1551,9 +1271,9 @@ class TabsMixin:
         zoom_in_btn.setFixedHeight(28)
         zoom_in_btn.setToolTip("Zoom in settings (Ctrl+=)")
         zoom_in_btn.setStyleSheet(
-            "QPushButton{background:#2e3440;color:#d8dee9;font-weight:600;"
+            "QPushButton{background:#111b2b;color:#dbeafe;font-weight:600;"
             "border:none;border-radius:5px;padding:0 10px;font-size:10px;}"
-            "QPushButton:hover{background:#3b4252;color:#ffffff;}"
+            "QPushButton:hover{background:#173444;color:#ffffff;}"
         )
         zoom_in_btn.clicked.connect(self._settings_zoom_view.zoom_in)
         footer_layout.addWidget(zoom_in_btn)

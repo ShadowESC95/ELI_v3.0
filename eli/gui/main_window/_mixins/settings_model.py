@@ -8,7 +8,7 @@ class SettingsModelMixin:
         self._reasoning_mode = self._REASONING_MODE_LABELS.get(label, "quick")
         try:
             self.chat_display.append(
-                f'<span style="color:#88c0d0;font-size:11px;">⚙️ Mode: {label}</span><br>'
+                f'<span style="color:#22d3ee;font-size:11px;">⚙️ Mode: {label}</span><br>'
             )
         except Exception:
             log.debug("suppressed exception", exc_info=True)
@@ -43,7 +43,7 @@ class SettingsModelMixin:
                 self._reasoning_mode = detected
                 try:
                     self.chat_display.append(
-                        f'<span style="color:#88c0d0;font-size:11px;">'
+                        f'<span style="color:#22d3ee;font-size:11px;">'
                         f'🤖 Auto-mode → {label}</span><br>'
                     )
                 except Exception:
@@ -81,8 +81,8 @@ class SettingsModelMixin:
         html = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", text)
         html = html.replace("\n", "<br>")
         self.chat_display.append(
-            f'<br><b><span style="color:#88c0d0;">🤖 ELI Wizard [{ts}]:</span></b>'
-            f'<br><span style="color:#d8dee9;">{html}</span><br>'
+            f'<br><b><span style="color:#22d3ee;">🤖 ELI Wizard [{ts}]:</span></b>'
+            f'<br><span style="color:#dbeafe;">{html}</span><br>'
         )
         self.chat_display.ensureCursorVisible()
 
@@ -141,7 +141,7 @@ class SettingsModelMixin:
         vbox.addWidget(h)
         if subtitle:
             s = QLabel(subtitle)
-            s.setStyleSheet("font-size:10px;color:#606880;margin-top:-4px;")
+            s.setStyleSheet("font-size:10px;color:#8aa4c8;margin-top:-4px;")
             s.setWordWrap(True)
             vbox.addWidget(s)
 
@@ -160,22 +160,22 @@ class SettingsModelMixin:
 
     def _field_label(self, text: str) -> QLabel:
         lbl = QLabel(text)
-        lbl.setStyleSheet("color:#8b9ab0;font-size:10px;font-weight:600;letter-spacing:0.3px;")
+        lbl.setStyleSheet("color:#8aa4c8;font-size:10px;font-weight:600;letter-spacing:0.3px;")
         return lbl
 
     def _section_card(self, parent_layout, section_title: str = "") -> QFormLayout:
         """Add a card section, return its QFormLayout."""
         card = QWidget()
         card.setStyleSheet(
-            "QWidget{background:#1e2230;border-radius:6px;}"
-            "QLabel{color:#c8d0e0;}"
+            "QWidget{background:#0d1421;border-radius:6px;}"
+            "QLabel{color:#dbeafe;}"
         )
         card_vbox = QVBoxLayout(card)
         card_vbox.setContentsMargins(14, 10, 14, 10)
         card_vbox.setSpacing(7)
         if section_title:
             t = QLabel(section_title)
-            t.setStyleSheet("color:#5e81ac;font-size:9px;font-weight:700;letter-spacing:0.8px;")
+            t.setStyleSheet("color:#60a5fa;font-size:9px;font-weight:700;letter-spacing:0.8px;")
             card_vbox.addWidget(t)
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -204,7 +204,7 @@ class SettingsModelMixin:
 
         self.system_recommendation_label = QLabel("Recommendation pending.")
         self.system_recommendation_label.setWordWrap(True)
-        self.system_recommendation_label.setStyleSheet("color:#606880;font-size:12px;")
+        self.system_recommendation_label.setStyleSheet("color:#8aa4c8;font-size:12px;")
         form.addRow(self._field_label("Hardware"), self.system_recommendation_label)
 
         btn_row = QHBoxLayout()
@@ -271,7 +271,7 @@ class SettingsModelMixin:
         form5.addRow("", vision_btns)
         self.vision_note = QLabel("")
         self.vision_note.setWordWrap(True)
-        self.vision_note.setStyleSheet("color:#606880;font-size:11px;")
+        self.vision_note.setStyleSheet("color:#8aa4c8;font-size:11px;")
         form5.addRow("", self.vision_note)
         self._vision_pick = ("", "")
         self._vision_fast_pick = ("", "")
@@ -312,7 +312,7 @@ class SettingsModelMixin:
         voice_btns.addStretch()
         form7.addRow("", voice_btns)
         voice_note = QLabel("To make a voice from a recording of someone, use the Runtime page.")
-        voice_note.setStyleSheet("color:#606880;font-size:11px;")
+        voice_note.setStyleSheet("color:#8aa4c8;font-size:11px;")
         form7.addRow("", voice_note)
 
         # Speech to text
@@ -323,7 +323,7 @@ class SettingsModelMixin:
         stt_note = QLabel("Takes effect at the next transcription. A model not on this computer downloads "
                           "on first use. ELI_WHISPER_MODEL in the environment overrides this.")
         stt_note.setWordWrap(True)
-        stt_note.setStyleSheet("color:#606880;font-size:11px;")
+        stt_note.setStyleSheet("color:#8aa4c8;font-size:11px;")
         form8.addRow("", stt_note)
 
         # Model folders: the one list every scanner reads
@@ -354,7 +354,7 @@ class SettingsModelMixin:
         embed_note = QLabel("Memory's index is built for this embedder. To use another, set ELI_EMBED_MODEL_PATH "
                             "and rebuild the index (Advanced → Rebuild FAISS).")
         embed_note.setWordWrap(True)
-        embed_note.setStyleSheet("color:#606880;font-size:11px;")
+        embed_note.setStyleSheet("color:#8aa4c8;font-size:11px;")
         form10.addRow("", embed_note)
 
         vbox.addStretch()
@@ -711,11 +711,11 @@ class SettingsModelMixin:
         form.addRow(self._field_label("KV cache V"), self.cache_type_v_combo)
 
         self.auto_load_checkbox = QCheckBox("Auto-load backend on startup")
-        self.auto_load_checkbox.setStyleSheet("color:#c8d0e0;")
+        self.auto_load_checkbox.setStyleSheet("color:#dbeafe;")
         form.addRow("", self.auto_load_checkbox)
 
         self.startup_model_picker_checkbox = QCheckBox("Show startup model picker")
-        self.startup_model_picker_checkbox.setStyleSheet("color:#c8d0e0;")
+        self.startup_model_picker_checkbox.setStyleSheet("color:#dbeafe;")
         self.startup_model_picker_checkbox.setChecked(True)
         form.addRow("", self.startup_model_picker_checkbox)
 
@@ -739,16 +739,16 @@ class SettingsModelMixin:
                 f"Qwen3-TTS (GPU):  {'✅ natural voices and cloning' if _be.get('neural_available') else '— not on this machine'}",
             ]
             _tts_lbl = QLabel("\n".join(_status_lines))
-            _tts_lbl.setStyleSheet("color:#8eaac8; font-family:monospace; font-size:11px;")
+            _tts_lbl.setStyleSheet("color:#8aa4c8; font-family:monospace; font-size:11px;")
             tts_form.addRow(_tts_lbl)
 
             # Voice selector — uses qt_compat-loaded QComboBox (PySide6 / PyQt6 / PyQt5)
             self._voice_selector = QComboBox()
             self._voice_selector.setStyleSheet(
-                "QComboBox { background:#1e2535; color:#c8d0e0; border:1px solid #3a4560;"
+                "QComboBox { background:#0d1421; color:#dbeafe; border:1px solid #3a4560;"
                 " border-radius:4px; padding:4px 8px; min-height:28px; }"
                 "QComboBox::drop-down { border:none; }"
-                "QComboBox QAbstractItemView { background:#1e2535; color:#c8d0e0; }"
+                "QComboBox QAbstractItemView { background:#0d1421; color:#dbeafe; }"
             )
             _voices = _list_voices()
             _active = _get_active_voice()
@@ -766,7 +766,7 @@ class SettingsModelMixin:
                 "reference clip below (spoken by Qwen3-TTS on a GPU with room for it)."
             )
             _styles_note.setWordWrap(True)
-            _styles_note.setStyleSheet("color:#8eaac8; font-size:11px;")
+            _styles_note.setStyleSheet("color:#8aa4c8; font-size:11px;")
             tts_form.addRow(_styles_note)
 
             def _on_voice_changed(_name: str):
@@ -787,7 +787,7 @@ class SettingsModelMixin:
             _voice_row_layout.setContentsMargins(0, 0, 0, 0)
             _voice_row_layout.setSpacing(8)
             _voice_lbl = QLabel("Voice:")
-            _voice_lbl.setStyleSheet("color:#8eaac8; min-width:50px;")
+            _voice_lbl.setStyleSheet("color:#8aa4c8; min-width:50px;")
             _voice_row_layout.addWidget(_voice_lbl)
             _voice_row_layout.addWidget(self._voice_selector, 1)
             tts_form.addRow(_voice_row_widget)
@@ -1227,15 +1227,15 @@ class SettingsModelMixin:
         form2.addRow(self._field_label("Palette bias"), self.image_palette_profile_combo)
 
         self.image_auto_personalize_checkbox = QCheckBox("Blend image prompts with user/profile context")
-        self.image_auto_personalize_checkbox.setStyleSheet("color:#c8d0e0;")
+        self.image_auto_personalize_checkbox.setStyleSheet("color:#dbeafe;")
         form2.addRow("", self.image_auto_personalize_checkbox)
 
         self.image_use_chat_context_checkbox = QCheckBox("Use recent chat context in image prompting")
-        self.image_use_chat_context_checkbox.setStyleSheet("color:#c8d0e0;")
+        self.image_use_chat_context_checkbox.setStyleSheet("color:#dbeafe;")
         form2.addRow("", self.image_use_chat_context_checkbox)
 
         self.image_use_proactive_context_checkbox = QCheckBox("Use proactive patterns and habits in image prompting")
-        self.image_use_proactive_context_checkbox.setStyleSheet("color:#c8d0e0;")
+        self.image_use_proactive_context_checkbox.setStyleSheet("color:#dbeafe;")
         form2.addRow("", self.image_use_proactive_context_checkbox)
 
         form3 = self._section_card(vbox, "IMAGE STUDIO DEFAULTS")
@@ -1270,7 +1270,7 @@ class SettingsModelMixin:
         form3.addRow(self._field_label("Default size"), size_row)
 
         self.image_auto_open_checkbox = QCheckBox("Auto-preview the first generated image")
-        self.image_auto_open_checkbox.setStyleSheet("color:#c8d0e0;")
+        self.image_auto_open_checkbox.setStyleSheet("color:#dbeafe;")
         form3.addRow("", self.image_auto_open_checkbox)
 
         form4 = self._section_card(vbox, "IMAGE RENDER BACKEND")
@@ -1380,7 +1380,7 @@ class SettingsModelMixin:
         self.mic_level_bar.setTextVisible(False)
         self.mic_level_bar.setMaximumHeight(10)
         self.mic_level_label = QLabel("Microphone off")
-        self.mic_level_label.setStyleSheet("color:#8a93a6; font-size:10px;")
+        self.mic_level_label.setStyleSheet("color:#8aa4c8; font-size:10px;")
         mic_card.addRow(self._field_label("Level"), self.mic_level_bar)
         mic_card.addRow("", self.mic_level_label)
         try:
@@ -1425,7 +1425,7 @@ class SettingsModelMixin:
         wake_card.addRow(self._field_label("Wake phrase"), _wake_row)
         self.wake_status_label = QLabel("")
         self.wake_status_label.setWordWrap(True)
-        self.wake_status_label.setStyleSheet("color:#8a93a6; font-size:10px;")
+        self.wake_status_label.setStyleSheet("color:#8aa4c8; font-size:10px;")
         wake_card.addRow("", self.wake_status_label)
         self.echo_cancel_checkbox = QCheckBox("Take ELI's own sound and music out of the microphone (echo cancellation)")
         self.echo_cancel_checkbox.setToolTip(
@@ -1442,8 +1442,8 @@ class SettingsModelMixin:
 
         self._stt_diag_label = QLabel("Loading…")
         self._stt_diag_label.setStyleSheet(
-            "color:#c8d0e0; padding:6px 10px; "
-            "background:#14171f; border:1px solid #2a2d3a; border-radius:4px; "
+            "color:#dbeafe; padding:6px 10px; "
+            "background:#14171f; border:1px solid #111b2b; border-radius:4px; "
             "font-family:'Courier New',monospace; font-size:10px;"
         )
         self._stt_diag_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -1466,8 +1466,8 @@ class SettingsModelMixin:
 
         self._tts_diag_label = QLabel("Loading…")
         self._tts_diag_label.setStyleSheet(
-            "color:#c8d0e0; padding:6px 10px; "
-            "background:#14171f; border:1px solid #2a2d3a; border-radius:4px; "
+            "color:#dbeafe; padding:6px 10px; "
+            "background:#14171f; border:1px solid #111b2b; border-radius:4px; "
             "font-family:'Courier New',monospace; font-size:10px;"
         )
         self._tts_diag_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -1505,7 +1505,7 @@ class SettingsModelMixin:
             "own Wi-Fi. Inference stays on this machine — the browser is just a screen.",
         )
         self._srv_status = QLabel("● Stopped")
-        self._srv_status.setStyleSheet("font-size:12px;font-weight:700;color:#bf616a;")
+        self._srv_status.setStyleSheet("font-size:12px;font-weight:700;color:#ff5d73;")
         vbox.addWidget(self._srv_status)
 
         row = QHBoxLayout()
@@ -1516,14 +1516,14 @@ class SettingsModelMixin:
         self._srv_btn_rotate.setToolTip(
             "Mint a fresh access token. Kicks off every currently-paired device — "
             "re-open the link on each phone to pair again.")
-        for b, col in ((self._srv_btn_local, "#5e81ac"), (self._srv_btn_lan, "#5e81ac"),
-                       (self._srv_btn_stop, "#3b4252"), (self._srv_btn_rotate, "#4c566a")):
+        for b, col in ((self._srv_btn_local, "#60a5fa"), (self._srv_btn_lan, "#60a5fa"),
+                       (self._srv_btn_stop, "#173444"), (self._srv_btn_rotate, "#173444")):
             b.setFixedHeight(30)
             b.setStyleSheet(
                 f"QPushButton{{background:{col};color:#fff;font-weight:600;border:none;"
                 "border-radius:5px;padding:0 14px;font-size:11px;}"
-                "QPushButton:hover{background:#81a1c1;}"
-                "QPushButton:disabled{background:#2a2d36;color:#5b6275;}")
+                "QPushButton:hover{background:#60a5fa;}"
+                "QPushButton:disabled{background:#111b2b;color:#5b6275;}")
             row.addWidget(b)
         row.addStretch()
         vbox.addLayout(row)
@@ -1535,7 +1535,7 @@ class SettingsModelMixin:
         # Server port — move ELI off a busy port. Saved; applied on the next Start.
         port_row = QHBoxLayout()
         _port_lbl = QLabel("Server port:")
-        _port_lbl.setStyleSheet("color:#d8dee9;font-size:11px;")
+        _port_lbl.setStyleSheet("color:#dbeafe;font-size:11px;")
         port_row.addWidget(_port_lbl)
         self._srv_port_spin = QSpinBox()
         self._srv_port_spin.setRange(1024, 65535)
@@ -1558,12 +1558,12 @@ class SettingsModelMixin:
         self._srv_url.setReadOnly(True)
         self._srv_url.setPlaceholderText("The address to open will appear here when running…")
         self._srv_url.setStyleSheet(
-            "QLineEdit{background:#12141a;color:#a3be8c;border:1px solid #2a2d36;"
+            "QLineEdit{background:#05070d;color:#34f5c5;border:1px solid #111b2b;"
             "border-radius:5px;padding:7px;font-size:12px;}")
         vbox.addWidget(self._srv_url)
 
         qr_title = QLabel("Scan with your phone (Connect tab also has these)")
-        qr_title.setStyleSheet("color:#88c0d0;font-size:12px;font-weight:700;margin-top:10px;")
+        qr_title.setStyleSheet("color:#22d3ee;font-size:12px;font-weight:700;margin-top:10px;")
         vbox.addWidget(qr_title)
         qr_row = QHBoxLayout()
         self._srv_qr_http = QLabel("HTTP QR appears when phone/Wi-Fi mode is running…")
@@ -1574,8 +1574,8 @@ class SettingsModelMixin:
         self._srv_qr_https.setMinimumSize(200, 200)
         for lab in (self._srv_qr_http, self._srv_qr_https):
             lab.setStyleSheet(
-                "QLabel{background:#eafcff;border:1px solid #2a2d36;border-radius:8px;"
-                "padding:8px;color:#4c566a;font-size:10px;}")
+                "QLabel{background:#eafcff;border:1px solid #111b2b;border-radius:8px;"
+                "padding:8px;color:#5b6b86;font-size:10px;}")
             qr_row.addWidget(lab)
         qr_row.addStretch()
         vbox.addLayout(qr_row)
@@ -1584,7 +1584,7 @@ class SettingsModelMixin:
         self._srv_https_url.setReadOnly(True)
         self._srv_https_url.setPlaceholderText("HTTPS link for phone microphone (port 8443)…")
         self._srv_https_url.setStyleSheet(
-            "QLineEdit{background:#12141a;color:#88c0d0;border:1px solid #2a2d36;"
+            "QLineEdit{background:#05070d;color:#22d3ee;border:1px solid #111b2b;"
             "border-radius:5px;padding:7px;font-size:12px;}")
         vbox.addWidget(self._srv_https_url)
 
@@ -1593,7 +1593,7 @@ class SettingsModelMixin:
             "accept the one-time “connection not private” warning on the phone. "
             "Do not use https:// on port 8081 (that causes “Invalid HTTP request” errors).")
         https_note.setWordWrap(True)
-        https_note.setStyleSheet("color:#606880;font-size:10px;")
+        https_note.setStyleSheet("color:#8aa4c8;font-size:10px;")
         vbox.addWidget(https_note)
 
         hint = QLabel(
@@ -1601,11 +1601,11 @@ class SettingsModelMixin:
             "link — open it once on the phone and it’s remembered. Keep this on your own "
             "network; don’t expose it to the public internet.")
         hint.setWordWrap(True)
-        hint.setStyleSheet("color:#606880;font-size:10px;")
+        hint.setStyleSheet("color:#8aa4c8;font-size:10px;")
         vbox.addWidget(hint)
 
         fw_title = QLabel("Phone can't connect? — Firewall (one-time)")
-        fw_title.setStyleSheet("color:#88c0d0;font-size:12px;font-weight:700;margin-top:8px;")
+        fw_title.setStyleSheet("color:#22d3ee;font-size:12px;font-weight:700;margin-top:8px;")
         vbox.addWidget(fw_title)
         self._srv_fw_note = QLabel(
             "If your phone is on the same Wi-Fi but cannot open ELI, your computer's "
@@ -1619,7 +1619,7 @@ class SettingsModelMixin:
         self._srv_fw_cmd.setReadOnly(True)
         self._srv_fw_cmd.setPlaceholderText("Firewall command appears here when phone/Wi-Fi mode is used…")
         self._srv_fw_cmd.setStyleSheet(
-            "QLineEdit{background:#12141a;color:#ebcb8b;border:1px solid #2a2d36;"
+            "QLineEdit{background:#05070d;color:#ffd166;border:1px solid #111b2b;"
             "border-radius:5px;padding:7px;font-size:11px;font-family:monospace;}")
         vbox.addWidget(self._srv_fw_cmd)
         fw_row = QHBoxLayout()
@@ -1628,9 +1628,9 @@ class SettingsModelMixin:
         for b in (self._srv_fw_copy, self._srv_fw_term):
             b.setFixedHeight(28)
             b.setStyleSheet(
-                "QPushButton{background:#3b4252;color:#eceff4;border:none;border-radius:5px;"
+                "QPushButton{background:#173444;color:#dbeafe;border:none;border-radius:5px;"
                 "padding:0 12px;font-size:11px;font-weight:600;}"
-                "QPushButton:hover{background:#4c566a;}")
+                "QPushButton:hover{background:#173444;}")
             fw_row.addWidget(b)
         fw_row.addStretch()
         vbox.addLayout(fw_row)
@@ -1660,7 +1660,7 @@ class SettingsModelMixin:
         # Read by the reply worker, which must not touch the widget.
         self._autosave_enabled = True
         self.auto_save_checkbox.toggled.connect(lambda on: setattr(self, "_autosave_enabled", bool(on)))
-        self.auto_save_checkbox.setStyleSheet("color:#c8d0e0;")
+        self.auto_save_checkbox.setStyleSheet("color:#dbeafe;")
         form.addRow("", self.auto_save_checkbox)
 
         self.log_to_file_checkbox = QCheckBox("Write session log to file")
@@ -1668,14 +1668,14 @@ class SettingsModelMixin:
         # and a save then wrote it off
         from eli.core.runtime_settings import DEFAULTS as _settings_defaults
         self.log_to_file_checkbox.setChecked(bool(_settings_defaults.get("log_to_file")))
-        self.log_to_file_checkbox.setStyleSheet("color:#c8d0e0;")
+        self.log_to_file_checkbox.setStyleSheet("color:#dbeafe;")
         form.addRow("", self.log_to_file_checkbox)
 
         form_web = self._section_card(vbox, "WEB SEARCH")
 
         self.web_safe_search_checkbox = QCheckBox("Filter adult content from web results")
         self.web_safe_search_checkbox.setChecked(True)
-        self.web_safe_search_checkbox.setStyleSheet("color:#c8d0e0;")
+        self.web_safe_search_checkbox.setStyleSheet("color:#dbeafe;")
         self.web_safe_search_checkbox.setToolTip(
             "Asks every search provider for strict filtering (DuckDuckGo kp=1,\n"
             "SearXNG safesearch=2, Bing adlt=strict) and screens the results\n"
@@ -1719,7 +1719,7 @@ class SettingsModelMixin:
 
         card = QWidget()
         card.setStyleSheet(
-            "QWidget{background:#1e2230;border-radius:8px;}"
+            "QWidget{background:#0d1421;border-radius:8px;}"
         )
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(16, 14, 16, 14)
@@ -1735,16 +1735,16 @@ class SettingsModelMixin:
         )
         wizard_label.setWordWrap(True)
         wizard_label.setStyleSheet(
-            "color:#8b9ab0;font-size:11px;background:transparent;"
+            "color:#8aa4c8;font-size:11px;background:transparent;"
         )
         card_layout.addWidget(wizard_label)
 
         launch_btn = QPushButton("🤖  Launch Agent Creator Wizard")
         launch_btn.setFixedHeight(34)
         launch_btn.setStyleSheet(
-            "QPushButton{background:#5e81ac;color:#fff;font-weight:700;"
+            "QPushButton{background:#60a5fa;color:#fff;font-weight:700;"
             "border:none;border-radius:6px;font-size:11px;}"
-            "QPushButton:hover{background:#81a1c1;}"
+            "QPushButton:hover{background:#60a5fa;}"
         )
         launch_btn.clicked.connect(self.open_agent_wizard)
         card_layout.addWidget(launch_btn)
@@ -1764,7 +1764,7 @@ class SettingsModelMixin:
 
         self.gaze_enabled_checkbox = QCheckBox("Enable gaze engine on startup")
         self.gaze_enabled_checkbox.setChecked(False)
-        self.gaze_enabled_checkbox.setStyleSheet("color:#c8d0e0;")
+        self.gaze_enabled_checkbox.setStyleSheet("color:#dbeafe;")
         self.gaze_enabled_checkbox.toggled.connect(self._on_gaze_toggle)
         form.addRow("", self.gaze_enabled_checkbox)
 
@@ -1776,7 +1776,7 @@ class SettingsModelMixin:
         self.gaze_camera_input = QLineEdit("auto")
         self.gaze_camera_input.setFixedWidth(60)
         self.gaze_camera_input.setStyleSheet(
-            "QLineEdit{background:#252930;color:#c8d0e0;border:1px solid #3a3f4b;"
+            "QLineEdit{background:#252930;color:#dbeafe;border:1px solid #3a3f4b;"
             "border-radius:4px;padding:2px 6px;font-size:11px;}"
         )
         self.gaze_camera_input.setToolTip(
@@ -1790,19 +1790,19 @@ class SettingsModelMixin:
         form2 = self._section_card(vbox, "STATUS")
 
         self._gaze_status_label = QLabel("● stopped")
-        self._gaze_status_label.setStyleSheet("color:#6b7a90;font-size:11px;")
+        self._gaze_status_label.setStyleSheet("color:#8aa4c8;font-size:11px;")
         form2.addRow("", self._gaze_status_label)
 
         self._gaze_cal_label = QLabel("Calibration: unknown")
-        self._gaze_cal_label.setStyleSheet("color:#6b7a90;font-size:10px;")
+        self._gaze_cal_label.setStyleSheet("color:#8aa4c8;font-size:10px;")
         form2.addRow("", self._gaze_cal_label)
 
         refresh_btn = QPushButton("↻  Refresh status")
         refresh_btn.setFixedHeight(26)
         refresh_btn.setStyleSheet(
-            "QPushButton{background:#2e3440;color:#8b9ab0;font-size:10px;"
+            "QPushButton{background:#111b2b;color:#8aa4c8;font-size:10px;"
             "border:1px solid #3a3f4b;border-radius:4px;}"
-            "QPushButton:hover{background:#3b4252;color:#d8dee9;}"
+            "QPushButton:hover{background:#173444;color:#dbeafe;}"
         )
         refresh_btn.clicked.connect(self._refresh_gaze_status)
         form2.addRow("", refresh_btn)
@@ -1847,15 +1847,15 @@ class SettingsModelMixin:
             "webcam active and follow the on-screen dot targets (~2 min)."
         )
         cal_info.setWordWrap(True)
-        cal_info.setStyleSheet("color:#6b7a90;font-size:10px;background:transparent;")
+        cal_info.setStyleSheet("color:#8aa4c8;font-size:10px;background:transparent;")
         form4.addRow("", cal_info)
 
         cal_btn = QPushButton("📋  Show calibration instructions")
         cal_btn.setFixedHeight(28)
         cal_btn.setStyleSheet(
-            "QPushButton{background:#3b4252;color:#d8dee9;font-weight:500;"
+            "QPushButton{background:#173444;color:#dbeafe;font-weight:500;"
             "border:none;border-radius:5px;padding:0 14px;font-size:11px;}"
-            "QPushButton:hover{background:#4c566a;}"
+            "QPushButton:hover{background:#173444;}"
         )
         cal_btn.clicked.connect(self._gaze_calibrate_info)
         form4.addRow("", cal_btn)
@@ -1878,42 +1878,42 @@ class SettingsModelMixin:
                 "View, edit, enable or disable every agent in the bus.\nAdjust timeout, persona, and description per agent.",
                 lambda: self.open_advanced_settings("agents"),
                 "Manage Agents",
-                "#5e81ac",
+                "#60a5fa",
             ),
             (
                 "🧠  Cognition",
                 "Tune knowledge-gathering & context limits: how many memory facts, KG\nfacts, rerank depth, and the synthesis prompt cap ELI uses per answer.",
                 lambda: self.open_advanced_settings("cognition"),
                 "Tune Cognition",
-                "#b48ead",
+                "#c4a5ff",
             ),
             (
                 "🔌  Plugins",
                 "Install plugins (each one verified, scanned and asked about first), enable,\ndisable or remove them, in the Extensions tab.",
                 lambda: self.open_extensions_page("installed"),
                 "Manage Plugins",
-                "#88c0d0",
+                "#22d3ee",
             ),
             (
                 "🔄  Self-Upgrade",
                 "Run improvement cycles, rebuild the FAISS index, update the capability manifest, and refresh ELI's persona.",
                 lambda: self.open_advanced_settings("upgrade"),
                 "Open Upgrade Tools",
-                "#a3be8c",
+                "#34f5c5",
             ),
             (
                 "🧹  Clear Memory / Factory Reset",
                 "Wipe all learned memory + identity (databases, vector index, profile,\nconversations). Table schema is kept and everything is backed up first.\nELI restarts as a blank slate and asks your name again.",
                 self.clear_memory_dialog,
                 "Clear Memory",
-                "#bf616a",
+                "#ff5d73",
             ),
         ]
 
         for icon_title, desc, callback, btn_label, color in _ADVANCED_CARDS:
             card = QWidget()
             card.setStyleSheet(
-                f"QWidget{{background:#1e2230;border-radius:8px;border-left:3px solid {color};}}"
+                f"QWidget{{background:#0d1421;border-radius:8px;border-left:3px solid {color};}}"
                 "QLabel{background:transparent;}"
             )
             cl = QHBoxLayout(card)
@@ -1925,7 +1925,7 @@ class SettingsModelMixin:
             title_lbl.setStyleSheet("color:#e8eaf0;font-size:11px;")
             desc_lbl = QLabel(desc)
             desc_lbl.setWordWrap(True)
-            desc_lbl.setStyleSheet("color:#6b7a90;font-size:10px;")
+            desc_lbl.setStyleSheet("color:#8aa4c8;font-size:10px;")
             text_col.addWidget(title_lbl)
             text_col.addWidget(desc_lbl)
             cl.addLayout(text_col, stretch=1)
@@ -1934,9 +1934,9 @@ class SettingsModelMixin:
             action_btn.setFixedHeight(28)
             action_btn.setFixedWidth(130)
             action_btn.setStyleSheet(
-                f"QPushButton{{background:{color};color:#1a1d23;font-weight:700;"
+                f"QPushButton{{background:{color};color:#0a1019;font-weight:700;"
                 f"border:none;border-radius:5px;font-size:10px;}}"
-                f"QPushButton:hover{{background:#fff;color:#1a1d23;}}"
+                f"QPushButton:hover{{background:#fff;color:#0a1019;}}"
             )
             action_btn.clicked.connect(callback)
             cl.addWidget(action_btn)
@@ -2743,7 +2743,7 @@ class SettingsModelMixin:
             self._first_run_complete = bool(s.get("first_run_complete", False))
             self.current_theme = s.get("theme", self.current_theme)
             self._user_text_color = s.get(
-                "user_text_color", getattr(self, "_user_text_color", "#a3be8c"))
+                "user_text_color", getattr(self, "_user_text_color", "#34f5c5"))
         except Exception as e:
             print(f"⚠️ Failed to apply GUI flags: {e}")
 
@@ -2790,21 +2790,6 @@ class SettingsModelMixin:
             self.image_default_count_input.setValue(int(s.get("image_default_count", 1) or 1))
             self.image_default_width_input.setValue(int(s.get("image_default_width", 1400) or 1400))
             self.image_default_height_input.setValue(int(s.get("image_default_height", 900) or 900))
-
-            self.image_project_input.setText(str(s.get("image_default_project_path", "") or ""))
-            self.image_count_input.setValue(int(s.get("image_default_count", 1) or 1))
-            self.image_width_input.setValue(int(s.get("image_default_width", 1400) or 1400))
-            self.image_height_input.setValue(int(s.get("image_default_height", 900) or 900))
-            self.image_backend_combo.setCurrentText(str(s.get("image_backend", "auto") or "auto"))
-            self.image_model_combo.setEditText(str(s.get("image_model_path", "") or ""))
-            self.image_device_combo.setCurrentText(str(s.get("image_device", "auto") or "auto"))
-            self.image_quality_preset_combo.setCurrentText(str(s.get("image_quality_preset", "ultra") or "ultra"))
-            self.image_steps_input.setValue(int(s.get("image_steps", 36) or 36))
-            self.image_guidance_input.setValue(float(s.get("image_guidance", 7.2) or 7.2))
-            self.image_negative_input.setPlainText(str(s.get("image_negative_prompt", "") or ""))
-            self.image_personalize_checkbox.setChecked(bool(s.get("image_auto_personalize", True)))
-            self.image_chat_context_checkbox.setChecked(bool(s.get("image_use_chat_context", True)))
-            self.image_proactive_context_checkbox.setChecked(bool(s.get("image_use_proactive_context", True)))
         except Exception as e:
             print(f"⚠️ Failed to apply identity/image settings: {e}")
 
@@ -2864,7 +2849,7 @@ class SettingsModelMixin:
             "show_startup_model_picker": bool(getattr(self, "startup_model_picker_checkbox", None).isChecked()) if hasattr(self, "startup_model_picker_checkbox") else bool(getattr(self, "_show_startup_model_picker", True)),
             "first_run_complete": bool(getattr(self, "_first_run_complete", False)),
             "theme": self.current_theme,
-            "user_text_color": getattr(self, "_user_text_color", "#a3be8c"),
+            "user_text_color": getattr(self, "_user_text_color", "#34f5c5"),
             "user_name": self.user_name_input.text().strip(),
             "communication_style": self.communication_style_combo.currentText().strip() if hasattr(self, "communication_style_combo") else "",
             "image_style_profile": self.image_style_profile_combo.currentText().strip(),
@@ -3026,152 +3011,23 @@ class SettingsModelMixin:
         self.apply_theme()
 
     def apply_theme(self):
-        if self.current_theme == "dark":
-            _qss = ("""
-                QMainWindow, QWidget {
-                    background: #141821;
-                    color: #e6ecf5;
-                }
-                QMenuBar {
-                    background: #10141c;
-                    color: #dce4f2;
-                    border-bottom: 1px solid #232b38;
-                }
-                QMenuBar::item {
-                    background: transparent;
-                    padding: 6px 10px;
-                }
-                QMenuBar::item:selected {
-                    background: #243043;
-                    border-radius: 4px;
-                }
-                QMenu {
-                    background: #18202c;
-                    color: #e6ecf5;
-                    border: 1px solid #2b3647;
-                }
-                QMenu::item:selected {
-                    background: #273449;
-                }
-                QToolBar {
-                    background: #0f131a;
-                    border-bottom: 1px solid #232b38;
-                    spacing: 6px;
-                    padding: 6px 8px;
-                }
-                QToolButton, QPushButton {
-                    background: #232b38;
-                    color: #edf3fb;
-                    border: 1px solid #334055;
-                    padding: 8px 10px;
-                    border-radius: 8px;
-                }
-                QToolButton:hover, QPushButton:hover {
-                    background: #2c384d;
-                    border-color: #4e6a91;
-                }
-                QToolButton:pressed, QPushButton:pressed {
-                    background: #1c2431;
-                }
-                QTextEdit, QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QListWidget {
-                    background: #10151e;
-                    color: #edf3fb;
-                    border: 1px solid #2c384c;
-                    border-radius: 8px;
-                    padding: 6px;
-                    selection-background-color: #35507a;
-                }
-                QComboBox QAbstractItemView, QListWidget {
-                    background: #121925;
-                }
-                QGroupBox {
-                    border: 1px solid #2b3647;
-                    border-radius: 10px;
-                    margin-top: 12px;
-                    padding-top: 12px;
-                    background: #181e29;
-                }
-                QGroupBox::title {
-                    subcontrol-origin: margin;
-                    left: 12px;
-                    padding: 0 6px;
-                    color: #94a8c6;
-                }
-                QWidget {
-                    font-size: 11px;
-                }
-                QLabel {
-                    font-size: 11px;
-                }
-                QPushButton {
-                    font-size: 11px;
-                    padding: 3px 8px;
-                }
-                QGroupBox {
-                    font-size: 11px;
-                }
-                QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {
-                    font-size: 11px;
-                }
-                QMenuBar {
-                    font-size: 11px;
-                }
-                QMenu {
-                    font-size: 11px;
-                }
-                QToolBar QToolButton {
-                    font-size: 11px;
-                }
-                QTabWidget::pane {
-                    border: 1px solid #243043;
-                    background: #141821;
-                }
-                QTabBar::tab {
-                    background: #111723;
-                    color: #9fb0c9;
-                    padding: 3px 8px;
-                    border: 1px solid #243043;
-                    border-bottom: none;
-                    border-top-left-radius: 5px;
-                    border-top-right-radius: 5px;
-                    margin-right: 1px;
-                    font-size: 11px;
-                    min-width: 0px;
-                }
-                QTabBar::tab:selected {
-                    background: #1f2a3a;
-                    color: #ffffff;
-                }
-                QSplitter::handle {
-                    background: #202938;
-                }
-                QScrollBar:vertical {
-                    background: #10151d;
-                    width: 12px;
-                    margin: 2px;
-                }
-                QScrollBar::handle:vertical {
-                    background: #334055;
-                    border-radius: 6px;
-                    min-height: 26px;
-                }
-                QStatusBar {
-                    background: #10141c;
-                    color: #dce4f2;
-                    border-top: 1px solid #232b38;
-                }
-            """)
-            # The stylesheet's px font rules override the QApplication font,
-            # which froze Ctrl+scroll zoom in dark theme (light theme has no
-            # stylesheet, so it zoomed fine). Derive the size from the live
-            # app font so zoom scales BOTH themes; the zoom filter re-applies
-            # the theme after each font change.
-            try:
-                _app_font_pt = int(QApplication.instance().font().pointSize())
-            except Exception:
-                _app_font_pt = 0
-            if _app_font_pt > 0:
-                _qss = _qss.replace("font-size: 11px", f"font-size: {_app_font_pt}pt")
-            self.setStyleSheet(_qss)
-        else:
-            self.setStyleSheet("")
+        """The dark theme is ELI's own design (eli/gui/design.py), as every ELI application draws it;
+        the light theme is the system's look. The rail and the ground behind the pages follow."""
+        dark = self.current_theme == "dark"
+        # The application's too, not only this window's: the Settings pages sit in a zoomable
+        # scene (_ZoomableSettingsView) as windows of their own, and dialogs are windows of their
+        # own, and the window's stylesheet reaches neither: their choosers and buttons drew in the
+        # system's dark text on ELI's dark cards.
+        from eli.gui import design
+        sheet = design.stylesheet() if dark else ""
+        self.setStyleSheet(sheet)
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(sheet)
+        rail = getattr(self, "rail", None)
+        if rail is not None:
+            rail.set_light(not dark)
+        ground = getattr(self, "_backdrop", None)
+        if ground is not None:
+            ground.light = not dark
+            ground.update()

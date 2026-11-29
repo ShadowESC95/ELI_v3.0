@@ -406,8 +406,9 @@ topic, not only reminders.
 ### 🎨 Making images
 - "make an image of a red bike by the sea" · "generate a picture of …"
 - Two engines: a fast **procedural** one (always available) and **diffusion** (SSD-1B) for
-  photoreal results — ELI briefly frees the model's VRAM to run it. The **Images** tab has the
-  controls; results save locally.
+  photoreal results — ELI briefly frees the model's VRAM to run it. Results save locally; the
+  defaults are in Settings → Identity. For a studio of its own (kinds, colours, styles, quality,
+  variations, editing), use **ELI Creation Station**.
 
 ### 🧩 Coding & building things
 - "solve this: implement a function that …" → ELI plans it, writes it, then **verifies and
@@ -825,7 +826,7 @@ You can also just **drop any `.gguf` file** into the `models/` folder and ELI fi
   chosen as one pair, and a smaller pair for quick glances. *Auto* takes the largest and the
   smallest pair found. **Browse model…** takes a GGUF and finds its mmproj file beside it.
 - **Image generation**: the diffusion model folder or checkpoint, from what was detected or by
-  **Browse…**. The same choice shows in Image Studio.
+  **Browse…**. A picture asked for in the chat is made with it.
 - **Voice**: the voice ELI speaks with, applied at once, with **Test** and the voice library
   (**More voices / accents…**). To make a voice from a recording, use the Runtime page.
 - **Speech to text**: the faster-whisper model. The list marks which are already on this

@@ -604,25 +604,16 @@ class ConversationMixin:
         backend_choice = self.image_backend_combo.currentText().strip() if hasattr(self, "image_backend_combo") else "auto"
         if backend_choice == "diffusion" and not self._selected_image_model_path():
             self.chat_response_signal.emit(
-                "❌ Diffusion backend selected, but no image model path is configured. Set one in Image Studio or Settings → Identity."
+                "❌ Diffusion backend selected, but no image model path is configured. Set one in Settings → Identity."
             )
             return
-        if hasattr(self, "image_generate_btn") and not self.image_generate_btn.isEnabled():
+        if getattr(self, "_chat_image_busy", False):
             self.chat_response_signal.emit("🖼️ Image generation is already running. Wait for it to finish, then send the next prompt.")
             return
+        self._chat_image_busy = True
 
         self._chat_image_prompt = prompt
         self._chat_image_source_text = source_text or prompt
-        self.open_image_studio_tab()
-        if hasattr(self, "image_prompt_input"):
-            self.image_prompt_input.setPlainText(prompt)
-        if hasattr(self, "image_prompt_context_display"):
-            self.image_prompt_context_display.setPlainText("Chat request received. Generating a subject-focused image now…")
-        if hasattr(self, "image_summary_display"):
-            self.image_summary_display.setPlainText("Generating image from chat request…")
-        if hasattr(self, "image_generate_btn"):
-            self.image_generate_btn.setEnabled(False)
-            self.image_generate_btn.setText("Generating...")
 
         self.chat_response_signal.emit(f"🖼️ Generating an image for: {prompt}")
         self.status_signal.emit("🖼️ Generating image from chat request…")
@@ -636,8 +627,9 @@ class ConversationMixin:
                 if hasattr(self, "image_proactive_context_checkbox") and self.image_proactive_context_checkbox.isChecked():
                     proactive_ground = self._build_proactive_ground_truth(query=prompt)
 
-                width = int(getattr(self, "image_width_input", None).value()) if hasattr(self, "image_width_input") else 1408
-                height = int(getattr(self, "image_height_input", None).value()) if hasattr(self, "image_height_input") else 896
+                # the size kept in Settings → Identity (the Image Studio's own fields are gone)
+                width = int(settings.get("image_default_width", 1408) or 1408)
+                height = int(settings.get("image_default_height", 896) or 896)
                 req = ImageGenerationRequest(
                     prompt=prompt,
                     project=self.image_project_input.text().strip() if hasattr(self, "image_project_input") else "",
@@ -676,6 +668,7 @@ class ConversationMixin:
         threading.Thread(target=worker, daemon=True, name="image-chat-generate").start()
 
     def _chat_image_generation_done(self, result, settings: Dict[str, Any], prompt: str):
+        self._chat_image_busy = False
         self._image_generation_done(result, settings)
         message = f"🖼️ Generated {len(result.saved_paths)} image(s) for: {prompt}"
         if result.saved_paths:
@@ -686,18 +679,13 @@ class ConversationMixin:
         self._chat_image_source_text = ""
 
     def _chat_image_generation_failed(self, error_text: str):
+        self._chat_image_busy = False
         self._image_generation_failed(error_text)
         message = f"❌ Image generation failed: {error_text}"
         self.conversation_history.append({"role": "assistant", "content": message})
         self.chat_response_signal.emit(message)
         self._chat_image_prompt = ""
         self._chat_image_source_text = ""
-
-    def _on_image_chat_response(self, text: str):
-        """Main-thread slot — updates the image chat response widget safely."""
-        self.image_eli_response.setPlainText(text)
-        if hasattr(self, "ask_img_btn_ref"):
-            self.ask_img_btn_ref.setEnabled(True)
 
     def send_to_chat(self, text: str) -> None:
         """Submit `text` to the main chat programmatically so a panel's reply streams
@@ -1074,7 +1062,7 @@ class ConversationMixin:
             self._append_chat_response(text)
             return
         if kind == "user":
-            _uc = getattr(self, '_user_text_color', '#a3be8c')
+            _uc = getattr(self, '_user_text_color', '#34f5c5')
             self.chat_display.append(
                 f'\n<b><span style="color:{_uc};">🧑 You [{now_hms()}]:</span></b>'
                 f'<br>{text}<br>'
@@ -1475,8 +1463,8 @@ class ConversationMixin:
 
     def _append_chat_response(self, text: str):
         """Handle streamed tokens and complete responses (always on GUI thread)."""
-        _ELI_HEADER_COLOR = "#88c0d0"   # nordic blue for ELI's name
-        _ELI_BODY_COLOR   = "#d8dee9"   # light grey for ELI's response text
+        _ELI_HEADER_COLOR = "#22d3ee"   # nordic blue for ELI's name
+        _ELI_BODY_COLOR   = "#dbeafe"   # light grey for ELI's response text
 
         if text == "__STREAM_START__":
             self._stream_buffer = []
@@ -1522,7 +1510,7 @@ class ConversationMixin:
             cursor.movePosition(cursor.MoveOperation.End)
             stop_fmt = QTextCharFormat()
             stop_fmt.setFontWeight(QFont.Weight.Normal)
-            stop_fmt.setForeground(QColor("#bf616a"))
+            stop_fmt.setForeground(QColor("#ff5d73"))
             cursor.setCharFormat(stop_fmt)
             cursor.insertText("\n[Generation stopped.]")
             self._new_block(cursor)

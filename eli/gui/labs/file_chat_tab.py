@@ -37,7 +37,7 @@ class _FileChatTab(QWidget):
         layout.addLayout(top)
 
         self._file_info = QLabel("No file loaded")
-        self._file_info.setStyleSheet("color:#7d8ba2;padding:2px;")
+        self._file_info.setStyleSheet("color:#8aa4c8;padding:2px;")
         layout.addWidget(self._file_info)
 
         self._preview = QTextEdit()

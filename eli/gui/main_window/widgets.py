@@ -124,9 +124,9 @@ class _QABoard(QWidget):
         card = QFrame()
         card.setFixedSize(148, 88)
         card.setStyleSheet(
-            "QFrame{background:#1e2230;border:1px solid #3b4060;"
+            "QFrame{background:#0d1421;border:1px solid #173444;"
             "border-radius:8px;}"
-            "QLabel{background:transparent;color:#c8d0e0;}"
+            "QLabel{background:transparent;color:#dbeafe;}"
             "QPushButton{border-radius:4px;padding:3px 6px;font-size:10px;}"
         )
         vl = QVBoxLayout(card)
@@ -136,15 +136,15 @@ class _QABoard(QWidget):
         # Top row: label + close
         top = QHBoxLayout()
         lbl = QLabel(action_name)
-        lbl.setStyleSheet("font-size:10px;font-weight:bold;color:#88c0d0;")
+        lbl.setStyleSheet("font-size:10px;font-weight:bold;color:#22d3ee;")
         lbl.setWordWrap(True)
         top.addWidget(lbl, 1)
 
         close_btn = QPushButton("✕")
         close_btn.setFixedSize(18, 18)
         close_btn.setStyleSheet(
-            "QPushButton{background:#3b1f1f;color:#bf616a;border:none;font-size:9px;}"
-            "QPushButton:hover{background:#bf616a;color:#fff;}"
+            "QPushButton{background:#3b1f1f;color:#ff5d73;border:none;font-size:9px;}"
+            "QPushButton:hover{background:#ff5d73;color:#fff;}"
         )
         close_btn.clicked.connect(lambda: self.remove_card(action_name))
         top.addWidget(close_btn)
@@ -153,7 +153,7 @@ class _QABoard(QWidget):
         # Run button
         run_btn = QPushButton("▶  Run")
         run_btn.setStyleSheet(
-            "QPushButton{background:#2d4a3e;color:#a3be8c;border:1px solid #3d6b56;}"
+            "QPushButton{background:#2d4a3e;color:#34f5c5;border:1px solid #3d6b56;}"
             "QPushButton:hover{background:#3d6b56;}"
             "QPushButton:pressed{background:#2a5c48;}"
         )
@@ -212,7 +212,7 @@ class _ZoomableSettingsView(QGraphicsView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setBackgroundBrush(QBrush(QColor("#1a1d23")))
+        self.setBackgroundBrush(QBrush(QColor("#0a1019")))
         self.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
 
     def resizeEvent(self, event):
@@ -266,7 +266,7 @@ class _ZoomableSettingsView(QGraphicsView):
 class _MiniTelemetryGraph(QWidget):
     """Small sparkline-style history graph for live runtime telemetry."""
 
-    def __init__(self, accent: str = "#88c0d0", parent=None):
+    def __init__(self, accent: str = "#22d3ee", parent=None):
         super().__init__(parent)
         self._values: list[float] = []
         self._accent = QColor(accent)

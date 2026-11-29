@@ -54,7 +54,7 @@ class _TestReviewTab(QWidget):
         self._summary = QLabel("No run yet.")
         self._summary.setWordWrap(True)
         self._summary.setStyleSheet("padding:5px;font-weight:bold;border-radius:4px;"
-                                    "background:#2e3440;color:#d8dee9;")
+                                    "background:#111b2b;color:#dbeafe;")
         lay.addWidget(self._summary)
 
         # Split: failing-test table | detail + Fix button.
@@ -82,7 +82,7 @@ class _TestReviewTab(QWidget):
 
         # ELI natural-language summary + result-driven option buttons.
         self._eli_summary = QLabel(""); self._eli_summary.setWordWrap(True)
-        self._eli_summary.setStyleSheet("padding:4px;color:#cdd6f4;")
+        self._eli_summary.setStyleSheet("padding:4px;color:#dbeafe;")
         lay.addWidget(self._eli_summary)
         self._opts_host = QWidget(); self._opts_layout = QHBoxLayout(self._opts_host)
         lay.addWidget(self._opts_host)
@@ -108,7 +108,7 @@ class _TestReviewTab(QWidget):
         self._set_busy(True)
         self._clear_options()
         self._summary.setStyleSheet("padding:5px;font-weight:bold;border-radius:4px;"
-                                    "background:#2e3440;color:#d8dee9;")
+                                    "background:#111b2b;color:#dbeafe;")
         self._summary.setText(
             "Running the eval board…"
             + (" engine cases are graded by ELI's own model and take several minutes."
@@ -122,7 +122,7 @@ class _TestReviewTab(QWidget):
         self._set_busy(True)
         self._clear_options()
         self._summary.setStyleSheet("padding:5px;font-weight:bold;border-radius:4px;"
-                                    "background:#2e3440;color:#d8dee9;")
+                                    "background:#111b2b;color:#dbeafe;")
         self._summary.setText(f"Running {target} … (full suite can take a few minutes)")
         self._table.setRowCount(0); self._detail.clear(); self._fix_btn.setEnabled(False)
         self._eli_summary.setText("")
@@ -139,7 +139,7 @@ class _TestReviewTab(QWidget):
         if not isinstance(res, dict) or res.get("__error__") or res.get("error"):
             msg = (res.get("__error__") or res.get("error")) if isinstance(res, dict) else res
             self._summary.setStyleSheet("padding:5px;font-weight:bold;border-radius:4px;"
-                                        "background:#bf616a;color:#1a1f2e;")
+                                        "background:#ff5d73;color:#0a1019;")
             self._summary.setText(f"Test run failed: {msg}")
             return
         self._last = res
@@ -150,7 +150,7 @@ class _TestReviewTab(QWidget):
             # green as "0 passed of 0, all green".
             said = [ln for ln in str(res.get("stdout") or "").splitlines() if ln.strip()]
             self._summary.setStyleSheet("padding:5px;font-weight:bold;border-radius:4px;"
-                                        "background:#bf616a;color:#1a1f2e;")
+                                        "background:#ff5d73;color:#0a1019;")
             self._summary.setText("No tests ran" + (f": {said[-1].strip()}" if said else "."))
             self._table.setRowCount(0)
             self._fail_modules = []
@@ -158,9 +158,9 @@ class _TestReviewTab(QWidget):
             self._clear_options()
             return
         failed = int(t.get("failed", 0)) + int(t.get("errored", 0))
-        bg = "#a3be8c" if failed == 0 else "#bf616a"
+        bg = "#34f5c5" if failed == 0 else "#ff5d73"
         self._summary.setStyleSheet(f"padding:5px;font-weight:bold;border-radius:4px;"
-                                    f"background:{bg};color:#1a1f2e;")
+                                    f"background:{bg};color:#0a1019;")
         self._summary.setText(
             f"{t.get('passed',0)} passed · {t.get('failed',0)} failed · "
             f"{t.get('errored',0)} errored · {t.get('xfailed',0)} known-gap of {t.get('total',0)}"

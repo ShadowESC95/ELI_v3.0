@@ -420,12 +420,12 @@ class HardwareTuningDock(QDockWidget):
         layout.setSpacing(8)
 
         self.status_label = QLabel("Idle")
-        self.status_label.setStyleSheet("font-weight:700;color:#88c0d0;")
+        self.status_label.setStyleSheet("font-weight:700;color:#22d3ee;")
         layout.addWidget(self.status_label)
 
         self.summary_label = QLabel("No tuning run yet.")
         self.summary_label.setWordWrap(True)
-        self.summary_label.setStyleSheet("color:#c8d0e0;")
+        self.summary_label.setStyleSheet("color:#dbeafe;")
         layout.addWidget(self.summary_label)
 
         self.log_view = QPlainTextEdit()
@@ -477,7 +477,7 @@ class StartupModelSelectionDialog(QDialog):
             "Hardware tuning applies to GGUF only. Ollama manages its own VRAM."
         )
         intro.setWordWrap(True)
-        intro.setStyleSheet("color:#c8d0e0;")
+        intro.setStyleSheet("color:#dbeafe;")
         layout.addWidget(intro)
 
         form = QFormLayout()
@@ -778,7 +778,7 @@ class StartupModelSelectionDialog(QDialog):
             self.gpu_split_combo.currentIndexChanged.connect(lambda _i: self._sync_gpu_split_controls())
         self.plan_preview_label = QLabel("")
         self.plan_preview_label.setWordWrap(True)
-        self.plan_preview_label.setStyleSheet("color:#9aa5b5;font-size:11px;")
+        self.plan_preview_label.setStyleSheet("color:#8aa4c8;font-size:11px;")
         form.addRow("Load plan", self.plan_preview_label)
         self._plan_generation = 0
         self._plan_threads: List[QThread] = []
@@ -789,7 +789,7 @@ class StartupModelSelectionDialog(QDialog):
 
         self.gpu_pack_status_label = QLabel("")
         self.gpu_pack_status_label.setWordWrap(True)
-        self.gpu_pack_status_label.setStyleSheet("color:#9aa5b5;font-size:11px;")
+        self.gpu_pack_status_label.setStyleSheet("color:#8aa4c8;font-size:11px;")
         form.addRow("GPU pack", self.gpu_pack_status_label)
         _gpu_btn_row = QHBoxLayout()
         self.gpu_pack_vulkan_btn = QPushButton("Install Vulkan GPU pack")
@@ -806,7 +806,7 @@ class StartupModelSelectionDialog(QDialog):
 
         self.hw_summary_label = QLabel("")
         self.hw_summary_label.setWordWrap(True)
-        self.hw_summary_label.setStyleSheet("color:#9aa5b5;font-size:11px;")
+        self.hw_summary_label.setStyleSheet("color:#8aa4c8;font-size:11px;")
         form.addRow("This machine", self.hw_summary_label)
         self.ram_budget_spin.valueChanged.connect(self._on_ram_budget_changed)
         self.fit_priority_combo.currentIndexChanged.connect(self._on_fit_profile_changed)
@@ -1495,39 +1495,39 @@ _WIZARD_QSS = """
 QDialog { background: #16181d; }
 QWidget { color: #cdd6e4; font-size: 13px; }
 QLineEdit, QComboBox {
-    background: #21242b; color: #e5e9f0;
+    background: #111b2b; color: #dbeafe;
     border: 1px solid #333844; border-radius: 8px;
-    padding: 7px 11px; min-height: 20px; selection-background-color: #5e81ac;
+    padding: 7px 11px; min-height: 20px; selection-background-color: #60a5fa;
 }
-QLineEdit:focus, QComboBox:focus { border: 1px solid #5e81ac; }
+QLineEdit:focus, QComboBox:focus { border: 1px solid #60a5fa; }
 QComboBox::drop-down { border: none; width: 22px; }
 QComboBox QAbstractItemView {
-    background: #21242b; color: #e5e9f0; border: 1px solid #333844;
-    selection-background-color: #5e81ac; outline: none;
+    background: #111b2b; color: #dbeafe; border: 1px solid #333844;
+    selection-background-color: #60a5fa; outline: none;
 }
 QPushButton {
-    background: #262a32; color: #e5e9f0; border: 1px solid #363b47;
+    background: #262a32; color: #dbeafe; border: 1px solid #363b47;
     border-radius: 8px; padding: 8px 18px; font-weight: 600;
 }
 QPushButton:hover   { background: #2f343d; border-color: #454b59; }
-QPushButton:pressed { background: #21242b; }
+QPushButton:pressed { background: #111b2b; }
 QPushButton:disabled{ color: #5b6270; background: #1c1f25; border-color: #262a32; }
-QPushButton#wizPrimary          { background: #5e81ac; color: #eceff4; border: none; }
+QPushButton#wizPrimary          { background: #60a5fa; color: #dbeafe; border: none; }
 QPushButton#wizPrimary:hover    { background: #6a8fbd; }
 QPushButton#wizPrimary:pressed  { background: #52739b; }
 QPushButton#wizPrimary:disabled { background: #2b323d; color: #6b7280; }
 QProgressBar {
-    background: #21242b; border: 1px solid #333844; border-radius: 7px;
+    background: #111b2b; border: 1px solid #333844; border-radius: 7px;
     height: 12px; text-align: center; color: #cdd6e4; font-size: 11px;
 }
 QProgressBar::chunk {
-    background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #5e81ac, stop:1 #81a1c1);
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #60a5fa, stop:1 #60a5fa);
     border-radius: 6px;
 }
 QTabWidget::pane { border: 1px solid #262a32; border-radius: 12px; background: #191c22; top: -1px; }
 QTabBar::tab { background: transparent; color: #7b8394; padding: 9px 20px;
     margin-right: 4px; border: none; font-weight: 600; }
-QTabBar::tab:selected { color: #eceff4; border-bottom: 2px solid #5e81ac; }
+QTabBar::tab:selected { color: #dbeafe; border-bottom: 2px solid #60a5fa; }
 QTabBar::tab:hover:!selected { color: #aab3c5; }
 QCheckBox { color: #cdd6e4; spacing: 8px; }
 """
@@ -1614,7 +1614,7 @@ class FirstBootWizard(QDialog):
             log.debug("suppressed exception", exc_info=True)
         from eli.gui.branding import APP_NAME as _APP_NAME
         title = QLabel(f"Welcome to {_APP_NAME}")
-        title.setStyleSheet("font-size:18px;font-weight:bold;color:#88c0d0;")
+        title.setStyleSheet("font-size:18px;font-weight:bold;color:#22d3ee;")
         v.addWidget(title)
         body = QLabel(
             "ELI runs entirely on your own machine — no cloud, no accounts.\n\n"
@@ -1630,13 +1630,13 @@ class FirstBootWizard(QDialog):
             "Pick a chat model, confirm hardware, and you're in."
         )
         body.setWordWrap(True)
-        body.setStyleSheet("color:#c8d0e0;line-height:1.5;")
+        body.setStyleSheet("color:#dbeafe;line-height:1.5;")
         v.addWidget(body)
 
         hf_link = QLabel(
             'Download free GGUF models from '
             '<a href="https://huggingface.co/models?library=gguf&sort=downloads" '
-            'style="color:#81a1c1;">HuggingFace (search "gguf")</a>'
+            'style="color:#60a5fa;">HuggingFace (search "gguf")</a>'
         )
         hf_link.setOpenExternalLinks(True)
         v.addWidget(hf_link)
@@ -1649,7 +1649,7 @@ class FirstBootWizard(QDialog):
         v.setContentsMargins(14, 14, 14, 14)
 
         title = QLabel("Find or select a model")
-        title.setStyleSheet("font-size:15px;font-weight:bold;color:#88c0d0;")
+        title.setStyleSheet("font-size:15px;font-weight:bold;color:#22d3ee;")
         v.addWidget(title)
 
         # Provider choice
@@ -1678,12 +1678,12 @@ class FirstBootWizard(QDialog):
         hint = QLabel(
             f"Or place a .gguf file in:  {_MODELS_DIR}  and restart."
         )
-        hint.setStyleSheet("color:#81a1c1;font-size:11px;")
+        hint.setStyleSheet("color:#60a5fa;font-size:11px;")
         gv.addWidget(hint)
 
         # ── Download a model (curated, offline-by-default respected) ──────────
         dl_title = QLabel("— or — download one now:")
-        dl_title.setStyleSheet("color:#88c0d0;font-weight:bold;margin-top:8px;")
+        dl_title.setStyleSheet("color:#22d3ee;font-weight:bold;margin-top:8px;")
         gv.addWidget(dl_title)
 
         dl_row = QHBoxLayout()
@@ -1720,7 +1720,7 @@ class FirstBootWizard(QDialog):
         gv.addWidget(self._dl_progress)
         self._dl_status = QLabel("")
         self._dl_status.setWordWrap(True)
-        self._dl_status.setStyleSheet("color:#a3be8c;font-size:11px;")
+        self._dl_status.setStyleSheet("color:#34f5c5;font-size:11px;")
         gv.addWidget(self._dl_status)
         if not self._dl_catalog:
             self._dl_combo.setEnabled(False)
@@ -1729,15 +1729,15 @@ class FirstBootWizard(QDialog):
         self._dl_thread: Optional[_ModelDownloadThread] = None
 
         sup_title = QLabel("Required support assets (auto):")
-        sup_title.setStyleSheet("color:#88c0d0;font-weight:bold;margin-top:10px;")
+        sup_title.setStyleSheet("color:#22d3ee;font-weight:bold;margin-top:10px;")
         gv.addWidget(sup_title)
         self._embedder_status = QLabel("")
         self._embedder_status.setWordWrap(True)
-        self._embedder_status.setStyleSheet("color:#a3be8c;font-size:11px;")
+        self._embedder_status.setStyleSheet("color:#34f5c5;font-size:11px;")
         gv.addWidget(self._embedder_status)
         self._voice_status = QLabel("")
         self._voice_status.setWordWrap(True)
-        self._voice_status.setStyleSheet("color:#a3be8c;font-size:11px;")
+        self._voice_status.setStyleSheet("color:#34f5c5;font-size:11px;")
         gv.addWidget(self._voice_status)
         fetch_sup = QPushButton("Fetch embedder + voice now")
         fetch_sup.clicked.connect(lambda: self._start_support_assets(force_network=True))
@@ -1792,7 +1792,7 @@ class FirstBootWizard(QDialog):
         v.setContentsMargins(14, 14, 14, 14)
 
         title = QLabel("Hardware configuration")
-        title.setStyleSheet("font-size:15px;font-weight:bold;color:#88c0d0;")
+        title.setStyleSheet("font-size:15px;font-weight:bold;color:#22d3ee;")
         v.addWidget(title)
 
         note = QLabel(
@@ -1802,17 +1802,17 @@ class FirstBootWizard(QDialog):
             "Settings → Hardware."
         )
         note.setWordWrap(True)
-        note.setStyleSheet("color:#c8d0e0;")
+        note.setStyleSheet("color:#dbeafe;")
         v.addWidget(note)
 
         self._hw_result_label = QLabel("")
         self._hw_result_label.setWordWrap(True)
-        self._hw_result_label.setStyleSheet("color:#a3be8c;font-size:12px;")
+        self._hw_result_label.setStyleSheet("color:#34f5c5;font-size:12px;")
         v.addWidget(self._hw_result_label)
 
         self._wiz_gpu_status = QLabel("")
         self._wiz_gpu_status.setWordWrap(True)
-        self._wiz_gpu_status.setStyleSheet("color:#9aa5b5;font-size:11px;")
+        self._wiz_gpu_status.setStyleSheet("color:#8aa4c8;font-size:11px;")
         v.addWidget(self._wiz_gpu_status)
         _wiz_gpu_row = QHBoxLayout()
         self._wiz_gpu_vulkan_btn = QPushButton("Install Vulkan GPU pack")
@@ -2070,7 +2070,7 @@ class FirstBootWizard(QDialog):
                             if _layers == 0 else
                             f"\n⚠ {_layers} of its {_total} layers fit the GPU's free memory; "
                             "the rest run on the processor."))
-                        self._dl_status.setStyleSheet("color:#ebcb8b;font-size:11px;")
+                        self._dl_status.setStyleSheet("color:#ffd166;font-size:11px;")
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
         else:
@@ -2114,7 +2114,7 @@ class FirstBootWizard(QDialog):
                     f"GPU: {_hw.gpu_name}  |  Free VRAM: {_hw.free_vram_mb}MB\n"
                     "⚠ No chat model yet — pick or download one on step 2, then return here."
                 )
-                self._hw_result_label.setStyleSheet("color:#ebcb8b;font-size:12px;")
+                self._hw_result_label.setStyleSheet("color:#ffd166;font-size:12px;")
                 return
             from eli.core.hardware_profile import (
                 effective_use_gpu_layers as _use_gpu,
@@ -2123,7 +2123,7 @@ class FirstBootWizard(QDialog):
             )
             _rec = _hp_recommend(_hw, _mods)
             _hp_apply(_rec)
-            _style = "color:#a3be8c;font-size:12px;"
+            _style = "color:#34f5c5;font-size:12px;"
             _extra = ""
             _layer_disp = _fmt_layers(
                 int(_rec.n_gpu_layers or 0),
@@ -2133,7 +2133,7 @@ class FirstBootWizard(QDialog):
             )
             _cpu_path = not _use_gpu(_hw)
             if _cpu_path:
-                _style = "color:#ebcb8b;font-size:12px;"
+                _style = "color:#ffd166;font-size:12px;"
                 if getattr(_hw, "gpu_integrated", False):
                     from eli.core.hardware_profile import integrated_gpu_label as _igpu_lbl
                     _kind = _igpu_lbl(_hw.gpu_name, getattr(_hw, "gpu_vendor", ""))
@@ -2144,7 +2144,7 @@ class FirstBootWizard(QDialog):
                 else:
                     _extra = "\n⚠ CPU/RAM sizing — no active GPU backend."
             elif _hw.has_gpu and _rec.n_gpu_layers == 0:
-                _style = "color:#ebcb8b;font-size:12px;"
+                _style = "color:#ffd166;font-size:12px;"
                 _extra = (
                     "\n⚠ None of this model's layers fit the GPU's free memory, so it runs on the "
                     "processor. A smaller file (a lower quantisation or fewer parameters) would fit."
@@ -2166,7 +2166,7 @@ class FirstBootWizard(QDialog):
                 f"|  {_ram_line}{_extra}"
             )
         except Exception as exc:
-            self._hw_result_label.setStyleSheet("color:#bf616a;font-size:12px;")
+            self._hw_result_label.setStyleSheet("color:#ff5d73;font-size:12px;")
             self._hw_result_label.setText(f"Detection failed: {exc}")
 
     # ── Public accessors ─────────────────────────────────────────────────────

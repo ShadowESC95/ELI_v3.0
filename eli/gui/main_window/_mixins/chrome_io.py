@@ -198,7 +198,7 @@ class ChromeIoMixin:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
         try:
-            colour = "#ff5252" if checked else "#88c0d0"
+            colour = "#ff5252" if checked else "#22d3ee"
             note = ("🔓 ELI Full Control ENABLED — all safety barriers lifted."
                     if checked else "🔒 ELI Full Control disabled — normal safety restored.")
             self.chat_display.append(
@@ -274,7 +274,7 @@ class ChromeIoMixin:
             note = "auto-selecting reasoning mode from prompt keywords" if checked \
                    else "manual reasoning mode (auto-detect off)"
             self.chat_display.append(
-                f'<span style="color:#88c0d0;font-size:11px;">⚙️ {note}</span><br>'
+                f'<span style="color:#22d3ee;font-size:11px;">⚙️ {note}</span><br>'
             )
         except Exception:
             log.debug("suppressed exception", exc_info=True)
@@ -294,7 +294,7 @@ class ChromeIoMixin:
     def _pick_user_color(self):
         """Open a colour picker so the user can customise their message colour."""
         color = QColorDialog.getColor(
-            QColor(getattr(self, '_user_text_color', '#a3be8c')), self,
+            QColor(getattr(self, '_user_text_color', '#34f5c5')), self,
             "Pick your message colour"
         )
         if color.isValid():
@@ -399,12 +399,6 @@ class ChromeIoMixin:
             else:
                 self._settings_zoom_view.zoom_out()
             return
-        if widget is getattr(self, "image_tab_widget", None):
-            if direction > 0:
-                self._image_zoom_view.zoom_in()
-            else:
-                self._image_zoom_view.zoom_out()
-            return
 
         focus = QApplication.focusWidget()
         if hasattr(focus, "zoomIn") and hasattr(focus, "zoomOut"):
@@ -424,8 +418,6 @@ class ChromeIoMixin:
         if widget is getattr(self, "_settings_root", None):
             self._settings_zoom_view.zoom_reset()
             return
-        if widget is getattr(self, "image_tab_widget", None):
-            self._image_zoom_view.zoom_reset()
 
     def _labs_generate(self, prompt: str) -> str:
         """A Labs tool's own request to the model (File Chat, Sim/IDE, the Test & Review summary).
@@ -540,7 +532,7 @@ class ChromeIoMixin:
         try:
             QApplication.clipboard().setText(cmd)
             self._srv_status.setText("● Firewall command copied — paste into Terminal")
-            self._srv_status.setStyleSheet("font-size:12px;font-weight:700;color:#ebcb8b;")
+            self._srv_status.setStyleSheet("font-size:12px;font-weight:700;color:#ffd166;")
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
@@ -614,7 +606,7 @@ class ChromeIoMixin:
         lay = QVBoxLayout(dlg)
         lay.addWidget(QLabel(body))
         if url:
-            link = QLabel(f'<a href="{url}" style="color:#a3be8c;">{url}</a>')
+            link = QLabel(f'<a href="{url}" style="color:#34f5c5;">{url}</a>')
             link.setOpenExternalLinks(True)
             link.setWordWrap(True)
             lay.addWidget(link)
@@ -1162,13 +1154,13 @@ class ChromeIoMixin:
             )
             try:
                 self._srv_status.setText("● Token rotated — re-open the new link on each phone")
-                self._srv_status.setStyleSheet("font-size:12px;font-weight:700;color:#ebcb8b;")
+                self._srv_status.setStyleSheet("font-size:12px;font-weight:700;color:#ffd166;")
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
         else:
             try:
                 self._srv_status.setText("● Token rotated — applies on next phone/Wi-Fi launch")
-                self._srv_status.setStyleSheet("font-size:12px;font-weight:700;color:#ebcb8b;")
+                self._srv_status.setStyleSheet("font-size:12px;font-weight:700;color:#ffd166;")
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
 
@@ -1243,11 +1235,11 @@ class ChromeIoMixin:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
         text, colour = {
-            "stopped": ("● Stopped", "#bf616a"),
-            "starting": ("● Starting…", "#ebcb8b"),
-            "running": ("● Running — open the address below", "#a3be8c"),
-            "error": (f"● Error: {detail}", "#bf616a"),
-        }.get(state, ("● Stopped", "#bf616a"))
+            "stopped": ("● Stopped", "#ff5d73"),
+            "starting": ("● Starting…", "#ffd166"),
+            "running": ("● Running — open the address below", "#34f5c5"),
+            "error": (f"● Error: {detail}", "#ff5d73"),
+        }.get(state, ("● Stopped", "#ff5d73"))
         try:
             self._srv_status.setText(text)
             self._srv_status.setStyleSheet(f"font-size:12px;font-weight:700;color:{colour};")
@@ -1320,7 +1312,7 @@ class ChromeIoMixin:
         # answered it with "Still loading the model" and dropped it.
         if notify:
             try:
-                _eli_color = getattr(self, '_eli_text_color', '#88c0d0')
+                _eli_color = getattr(self, '_eli_text_color', '#22d3ee')
                 self.chat_display.append(
                     f'\n<b><span style="color:{_eli_color};">ELI:</span></b>'
                     f'<br>No model is loaded yet. Open the <b>Settings</b> tab '
@@ -1421,7 +1413,7 @@ class ChromeIoMixin:
         plain = _re.sub(r'<[^>]+>', '', html)[:300]
 
         entry = (
-            f"<div style='margin:6px 0;padding:8px;border-left:3px solid #88c0d0;'>"
+            f"<div style='margin:6px 0;padding:8px;border-left:3px solid #22d3ee;'>"
             f"<b>Proactive #{event_no} · {stamp}</b><br>{html}</div>"
         )
         self.suggestions_display.append(entry)

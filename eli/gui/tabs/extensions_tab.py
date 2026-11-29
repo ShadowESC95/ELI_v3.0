@@ -56,10 +56,10 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-_OK = "#a3be8c"
-_WARN = "#ebcb8b"
-_BAD = "#bf616a"
-_DIM = "#6c7086"
+_OK = "#34f5c5"
+_WARN = "#ffd166"
+_BAD = "#ff5d73"
+_DIM = "#8aa4c8"
 # Short forms for the table; the full meaning (eli.plugins.integrity.TRUST_LABELS)
 # is the tooltip and heads the detail pane, so a badge never claims more than it says.
 _TRUST_SHORT = {
@@ -78,7 +78,7 @@ _KIND_LABELS = {"plugin": "plugin", "mcp": "MCP", "bundle": "bundle",
 _MODEL_LABELS = {"perpetual": "one-time purchase", "subscription": "subscription",
                  "trial": "trial", "external": "free client for a paid service",
                  "paid": "paid"}
-_RISK = {"low": _OK, "medium": _WARN, "high": "#d08770", "critical": _BAD}
+_RISK = {"low": _OK, "medium": _WARN, "high": "#fb923c", "critical": _BAD}
 
 # Documentation that ships with ELI. Local files, opened in whatever the OS uses for
 # them — an offline install must not be told to go and read a website.
@@ -237,18 +237,18 @@ class ExtensionsTab(QWidget):
         hdr = QLabel("🔌  Extensions — plugins, MCP servers & marketplace")
         hdr.setStyleSheet(
             "font-size:13px;font-weight:bold;padding:4px 8px;"
-            "background:#1a1f2e;color:#e0e6f0;")
+            "background:#0a1019;color:#e0e6f0;")
         v.addWidget(hdr)
 
         banner = QLabel(
             "<b>Everything here is code somebody else wrote.</b> "
-            "<span style='color:#6c7086'>Nobody vets it — not ELI's author, not a store "
+            "<span style='color:#8aa4c8'>Nobody vets it — not ELI's author, not a store "
             "review team. ELI checks what it can (the file matches the listing, who signed "
             "it, a malware scan, and for an MCP server a real handshake), shows you the "
             "result, and lets you decide. Nothing installs itself and nothing arrives "
             "switched on.</span>")
         banner.setWordWrap(True)
-        banner.setStyleSheet("padding:6px;background:#2e3440;border-radius:4px;")
+        banner.setStyleSheet("padding:6px;background:#111b2b;border-radius:4px;")
         v.addWidget(banner)
 
         self._tabs = QTabWidget()

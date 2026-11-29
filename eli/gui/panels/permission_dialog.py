@@ -37,10 +37,10 @@ from eli.gui.panels._qt import (
 from eli.plugins.permissions import ALLOW_ALWAYS, ALLOW_ONCE, DENY_ONCE, DENY_ALWAYS
 
 _RISK_COLOUR = {
-    "low": "#a3be8c",
-    "medium": "#ebcb8b",
-    "high": "#d08770",
-    "critical": "#bf616a",
+    "low": "#34f5c5",
+    "medium": "#ffd166",
+    "high": "#fb923c",
+    "critical": "#ff5d73",
 }
 
 
@@ -58,14 +58,14 @@ class PermissionDialog(QDialog):
     def _build(self) -> None:
         r = self._request
         risk = str(r.get("risk", "high"))
-        colour = _RISK_COLOUR.get(risk, "#bf616a")
+        colour = _RISK_COLOUR.get(risk, "#ff5d73")
 
         v = QVBoxLayout(self)
         v.setContentsMargins(18, 16, 18, 14)
         v.setSpacing(10)
 
         plugin = str(r.get("plugin_id", "A plugin"))
-        head = QLabel(f"<div style='font-size:15px'><b>Allow <span style='color:#88c0d0'>"
+        head = QLabel(f"<div style='font-size:15px'><b>Allow <span style='color:#22d3ee'>"
                       f"{plugin}</span> to:</b></div>")
         head.setWordWrap(True)
         v.addWidget(head)
@@ -77,12 +77,12 @@ class PermissionDialog(QDialog):
 
         detail = QLabel(str(r.get("detail", "")))
         detail.setWordWrap(True)
-        detail.setStyleSheet("color:#d8dee9;")
+        detail.setStyleSheet("color:#dbeafe;")
         v.addWidget(detail)
 
         line = QFrame()
         line.setFrameShape(QFrame.Shape.HLine)
-        line.setStyleSheet("color:#3b4252;")
+        line.setStyleSheet("color:#173444;")
         v.addWidget(line)
 
         why = QLabel(f"<span style='color:{colour}'><b>{risk.upper()} RISK</b></span> — "
@@ -91,7 +91,7 @@ class PermissionDialog(QDialog):
         v.addWidget(why)
 
         caution = QLabel(
-            "<span style='color:#6c7086'>This plugin was not written or checked by ELI. "
+            "<span style='color:#8aa4c8'>This plugin was not written or checked by ELI. "
             "Community plugins run on your computer with the access you grant here.</span>")
         caution.setWordWrap(True)
         v.addWidget(caution)

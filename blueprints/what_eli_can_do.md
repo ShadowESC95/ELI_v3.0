@@ -250,13 +250,16 @@ than dumping a report or guessing.
 
 ---
 
-## The workspace — your 13 main tabs
+## The workspace — your 12 main tabs
+
+The pages are down the left, in a rail with each page's icon and colour (Ctrl+B narrows it to the
+icons). Pictures have their own application, **ELI Creation Station**; a picture asked for in the
+chat is still made here.
 
 | Tab | What it's for |
 |---|---|
 | 💬 **Chat** | The main conversation + voice, with reasoning-mode and Net toggles. |
 | 🎯 **Proactive** | 6 sub-tabs: Suggestions, Summaries, Insights, Habits, Self-Improve, Memory. |
-| 🖼️ **Images** | Generate images (procedural or diffusion). |
 | ⚡ **Quick Actions** | A drag-and-drop board of one-click actions. |
 | 🖥️ **Screen** | Screen control, capture, and analysis. |
 | 📂 **Files** | Browse, act on, and **convert** files (any format). |

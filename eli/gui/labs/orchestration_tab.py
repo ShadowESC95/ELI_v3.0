@@ -15,7 +15,7 @@ class _OrchestrationTab(QWidget):
     current; 'Refresh' re-reads immediately. This is an explainability view — it shows
     WHICH agents ran and how the last answer was grounded, not just static wiring."""
 
-    _OK = "#a3be8c"; _FAIL = "#bf616a"; _SKIP = "#5c6370"; _IDLE = "#4c566a"
+    _OK = "#34f5c5"; _FAIL = "#ff5d73"; _SKIP = "#5c6370"; _IDLE = "#5b6b86"
     _STATUS = {"ok": _OK, "success": _OK, "done": _OK, "completed": _OK, "passed": _OK,
                "failed": _FAIL, "error": _FAIL, "errored": _FAIL,
                "skipped": _SKIP, "skip": _SKIP}
@@ -28,7 +28,7 @@ class _OrchestrationTab(QWidget):
         lay.addWidget(hdr)
         self._summary = QLabel("(no dispatch recorded yet — talk to ELI first)")
         self._summary.setWordWrap(True)
-        self._summary.setStyleSheet("padding:4px 2px;color:#d8dee9;")
+        self._summary.setStyleSheet("padding:4px 2px;color:#dbeafe;")
         lay.addWidget(self._summary)
         self._view = QTextEdit()
         self._view.setReadOnly(True)
@@ -47,7 +47,7 @@ class _OrchestrationTab(QWidget):
         self.refresh()
 
     def _chip(self, label, color):
-        return (f'<span style="background:{color};color:#1a1f2e;padding:2px 9px;'
+        return (f'<span style="background:{color};color:#0a1019;padding:2px 9px;'
                 f'border-radius:9px;font-weight:bold;">{label}</span>&nbsp;')
 
     def refresh(self):
@@ -55,7 +55,7 @@ class _OrchestrationTab(QWidget):
             from eli.cognition.agent_bus import orchestration_snapshot
             snap = orchestration_snapshot()
         except Exception as e:
-            self._view.setHtml(f"<p style='color:#bf616a'>orchestration unavailable: {e}</p>")
+            self._view.setHtml(f"<p style='color:#ff5d73'>orchestration unavailable: {e}</p>")
             return
         last = snap.get("last_run") or {}
         nodes = last.get("nodes") or {}
@@ -75,7 +75,7 @@ class _OrchestrationTab(QWidget):
              f"<b>Critical path:</b> {snap.get('critical_path')} layer(s)<br><br>",
              "<b>Execution layers</b> (agents in a layer run in parallel; colour = last run):<br>"]
         for i, layer in enumerate(snap.get("execution_layers") or []):
-            h.append(f"<div style='margin:5px 0;'><span style='color:#81a1c1;'>layer {i} →</span>&nbsp; ")
+            h.append(f"<div style='margin:5px 0;'><span style='color:#60a5fa;'>layer {i} →</span>&nbsp; ")
             for agent in layer:
                 st = str((nodes.get(agent) or {}).get("status", "")).lower()
                 h.append(self._chip(agent, self._STATUS.get(st, self._IDLE)))
@@ -93,12 +93,12 @@ class _OrchestrationTab(QWidget):
         if nodes:
             h.append("<br><b>Last dispatch — per agent:</b>"
                      "<table cellspacing='0' cellpadding='3' style='font-size:11px;'>"
-                     "<tr style='color:#81a1c1;'><td>agent</td><td>status</td>"
+                     "<tr style='color:#60a5fa;'><td>agent</td><td>status</td>"
                      "<td>time</td><td>attempts</td></tr>")
             for nid in sorted(nodes):
                 nd = nodes[nid]; st = str(nd.get("status", "")).lower()
                 h.append(f"<tr><td>{nid}</td>"
-                         f"<td style='color:{self._STATUS.get(st, '#d8dee9')};'>{nd.get('status')}</td>"
+                         f"<td style='color:{self._STATUS.get(st, '#dbeafe')};'>{nd.get('status')}</td>"
                          f"<td>{nd.get('seconds')}s</td><td>{nd.get('attempts')}</td></tr>")
             h.append("</table>")
         h.append("</div>")

@@ -24,9 +24,9 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 _STATUS_COLOR = {
-    "scheduled": "#88c0d0", "running": "#ebcb8b", "done": "#a3be8c",
-    "failed": "#bf616a", "cancelled": "#6c7086", "queued": "#b48ead",
-    "interrupted": "#d08770",
+    "scheduled": "#22d3ee", "running": "#ffd166", "done": "#34f5c5",
+    "failed": "#ff5d73", "cancelled": "#8aa4c8", "queued": "#c4a5ff",
+    "interrupted": "#fb923c",
 }
 
 
