@@ -22,7 +22,10 @@ off by the user can be recorded as what the user heard. While audio plays the sp
 
 A stream is one reply in ELI's one voice (tts_router.OneVoice): its turn is taken when its first text
 comes, and nothing of it plays (and no output is opened) until the replies given before it have been
-heard; it renders its first piece meanwhile. stop() gives its turn up, heard or waiting.
+heard; it renders its first piece meanwhile. stop() gives its turn up, heard or waiting. A stream
+whose writer has gone (the thread that fed it ended without finish(): a turn that raised mid-reply)
+is finished by itself: what was written is heard, and the voice goes on to the next reply instead of
+waiting for text that will never come.
 """
 from __future__ import annotations
 
@@ -372,6 +375,7 @@ class SpeechStream:
         self._opened = False
         self._hold = False                 # paused by the user, before or after the output opened
         self._turn = None                  # its place in ELI's one voice (tts_router.OneVoice)
+        self._writer: Optional[threading.Thread] = None   # the thread that feeds it
         self.started = False
 
     def _voice_now(self) -> str:
@@ -390,6 +394,7 @@ class SpeechStream:
         with self._cv:
             if self._fed_at is None:
                 self._fed_at = self._clock()
+                self._writer = threading.current_thread()
             self._clauses.feed(text)
             self._cv.notify_all()
         self._ensure_started()
@@ -445,6 +450,11 @@ class SpeechStream:
     def stopped(self) -> bool:
         q = self._q()
         return bool(q is not None and q.stopped)
+
+    @property
+    def closed(self) -> bool:
+        """No more text will be taken: finished, or stopped."""
+        return bool(self._clauses._done or self.stopped or (self._turn is not None and self._turn.cut.is_set()))
 
     def wait(self, timeout: Optional[float] = None) -> bool:
         """Until everything fed has been heard (or it was stopped); True when it was. False while it
@@ -592,6 +602,12 @@ class SpeechStream:
                 if got is None:
                     if self._clauses.finished:
                         return
+                    writer = self._writer
+                    if writer is not None and not writer.is_alive() and not self._clauses._done:
+                        log.warning("[SPEECH] the reply's writer ended without finishing it: what was "
+                                    "written is heard and the voice goes on")
+                        self._clauses.finish()
+                        continue
                     self._cv.wait(timeout=0.05)
                     continue
             piece, ends_sentence = got

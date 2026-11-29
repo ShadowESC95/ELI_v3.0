@@ -1143,11 +1143,11 @@ class ConversationMixin:
                     input_channel_var.set("typed")
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
+            _speech = None
             try:
                 max_tokens  = self.max_tokens_input.value()
                 temperature = self.temperature_input.value()
                 reasoning_mode = getattr(self, '_reasoning_mode', 'quick')
-                _speech = None
                 if _conversing:
                     # a conversation's turn takes the fast mode, whatever the picker says
                     from eli.cognition.reasoning_modes import canonical_mode as _cm
@@ -1367,6 +1367,10 @@ class ConversationMixin:
                 self.chat_response_signal.emit(f"❌ Error: {str(e)}")
                 self._log_turn_failure(e)
             finally:
+                # a turn that raised mid-reply left its voice unfinished, holding ELI's one voice: what
+                # was written of it is heard, and the next reply after it
+                if _speech is not None and not _speech.closed:
+                    self._finish_speech(_speech)
                 self.is_generating = False
                 self._cancel_stream_requested = False
                 try:

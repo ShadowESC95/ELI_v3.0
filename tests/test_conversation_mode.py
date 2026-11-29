@@ -194,6 +194,31 @@ def test_a_reply_begun_while_another_is_spoken_waits_for_it_and_opens_nothing_me
     assert first.heard() == speech_stream.speakable(LONG).strip() and second.heard() == SHORT
 
 
+def test_a_reply_whose_writer_fell_over_mid_stream_is_heard_as_written_and_the_next_after_it():
+    """A turn that raised mid-reply left its stream unfinished, holding ELI's one voice: every later
+    reply waited for text that would never come."""
+    first_out, second_out = FakeOutput(), FakeOutput()
+    first = SpeechStream(render=fake_render, output=first_out, hold_lock=False)
+
+    def _turn():
+        try:
+            first.feed("Right, the first part is here. And then")
+            raise RuntimeError("the engine fell over mid-reply")
+        except RuntimeError:
+            pass                                  # the turn ends; nobody finishes its stream
+    writer = threading.Thread(target=_turn)
+    writer.start()
+    writer.join()
+    second = SpeechStream(render=fake_render, output=second_out, hold_lock=False)
+    second.feed(SHORT)
+    second.finish()
+    assert second.wait(timeout=30), "the next reply was never heard"
+    first_out.close(), second_out.close()
+    assert second.heard() == SHORT and first.heard() == "Right, the first part is here. And then"
+    from eli.perception import tts_router
+    assert tts_router.one_voice().pending() == 0
+
+
 def test_stopping_a_reply_drops_the_one_waiting_behind_it():
     first_out, second_out = FakeOutput(), FakeOutput()
     first = SpeechStream(render=fake_render, output=first_out, hold_lock=False)
