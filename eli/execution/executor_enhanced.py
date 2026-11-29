@@ -1692,6 +1692,12 @@ def _format_cognition_runtime(report: Dict[str, Any], args: Optional[Dict[str, A
                     question=str(_args.get("question") or ""),
                 )
             )
+            # asked how long it took ("why is the model so slow?"): the last turns' timing, from the record
+            try:
+                from eli.cognition.self_claims import speed_record
+                parts.append(speed_record(str(_args.get("question") or "")))
+            except Exception:
+                log.debug("[EXECUTOR] speed record unavailable", exc_info=True)
             return "\n\n".join(p for p in parts if p)
         except Exception:
             log.debug("[EXECUTOR] inference footprint report unavailable", exc_info=True)

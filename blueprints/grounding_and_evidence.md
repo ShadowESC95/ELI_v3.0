@@ -213,7 +213,9 @@ exist, and said "the audit trail is now active" for logging that was always on.
   tensor table), where the layers went on each card and how much each card had free when the plan was
   made, the experts kept in RAM by layer and size, the context and batch with what was asked, and every
   note the load plan made (a context past the trained length, nothing fitting the memory free). GPU_STATUS
-  gives the same lines (`system_intel.gpu_use_facts`). Live, without them, ELI said "20 billion active
+  (`system_intel.gpu_use_facts`) and the inference runtime report (`deterministic_grounding_gate._inference_runtime_lines`)
+  give the same lines, and asked how long ELI took they also give the last turns' timing from the record
+  (`self_claims.speed_record`). Live, without them, ELI said "20 billion active
   parameters" of a model with 3.45 billion per token, "41/48 layers" of 40 and the output head, "the 2
   minutes is your retrieval time" of a 248 ms retrieval, and that its cards "do not support more than one
   layer per GPU".

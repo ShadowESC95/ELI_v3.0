@@ -107,6 +107,11 @@ def _h_gpu_status(a, args):
         text = (text + "\n\nGPU use:\n" + "\n".join(use["lines"])).strip()
     question = str((args or {}).get("question") or (args or {}).get("query") or "") if isinstance(args, dict) else ""
     explain = bool(question) and _asks_about_the_reading(question, rep.get('content') or '')
+    # "2 minutes for a response with 41 layers on gpu?": how long the last turns took and where, from the record
+    from eli.cognition.self_claims import speed_record
+    timed = speed_record(question) if question else ""
+    if timed:
+        text = f"{text}\n\n{timed}"
     out = {'ok': bool(rep.get('ok', False)), 'action': a, 'report': rep, 'gpu_use': use,
            'content': text, 'response': text}
     if explain:

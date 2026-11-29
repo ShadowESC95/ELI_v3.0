@@ -337,6 +337,7 @@ def _inference_runtime_lines() -> str:
             lines.append(f"  (requested {req.get('n_ctx')})")
     lines.append(f"- GPU layers offloaded: {pick('n_gpu_layers')}")
     _moe = bool(snap.get("moe_expert_offload"))
+    _kept = snap.get("moe_experts_in_ram_layers")
     if _moe:
         # Under expert offload, effective n_gpu_layers is deliberately HIGHER than requested
         # (llama.cpp's "put everything on the GPU" convention) — attention/shared weights for
@@ -349,7 +350,7 @@ def _inference_runtime_lines() -> str:
         lines.append(
             "  (mixture-of-experts: every layer's attention/shared weights are on the GPU"
             + (f" (~{_resident_gb}GB VRAM)" if _resident_gb is not None else "")
-            + "; the expert weights"
+            + (f"; the expert weights of the first {_kept} layers" if _kept else "; the expert weights")
             + (f" (~{_experts_gb}GB)" if _experts_gb is not None else "")
             + " stay in system RAM and are processed by the CPU during generation — "
               "that is the dominant cost of a slower reply, not a layer count)"
@@ -359,6 +360,13 @@ def _inference_runtime_lines() -> str:
                      f"dominant cost of a slow reply)")
     lines.append(f"- batch: {pick('n_batch')}   threads: {pick('n_threads')}")
     lines.append(f"- load mode: {snap.get('load_mode', 'unknown')}")
+    # the model file's own counts, where each part went and the load plan's notes: why the load is what it
+    # is ("asked ctx=43000 is past the 4096 tokens the model was trained on"), said by truth_report
+    try:
+        from eli.runtime.truth_report import load_record_lines
+        lines += [f"- {x}" for x in load_record_lines(snap) if snap]
+    except Exception:
+        log.debug("load facts unavailable for the runtime lines", exc_info=True)
     return "\n".join(lines)
 
 

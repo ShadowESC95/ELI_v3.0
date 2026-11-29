@@ -270,6 +270,23 @@ def turn_record_lines(mem: Any, *, user_id: str = "", limit: int = 8, now: Optio
     return format_turn_rows(recent_turn_rows(mem, user_id=user_id, limit=limit), now=now)
 
 
+def speed_record(question: Any, mem: Any = None) -> str:
+    """For a question about how long ELI took ("2 minutes for a response?"), the last turns as the pipeline
+    recorded them, each with where its time went (describe_turn), for a report that answers it (GPU_STATUS,
+    the inference runtime report). "" for any other question, or with no record."""
+    if not _ABOUT_ITS_SPEED.search(without_address(question)):
+        return ""
+    if mem is None:
+        try:
+            from eli.memory.memory import get_memory
+            mem = get_memory()
+        except Exception:
+            log.debug("speed record: memory unavailable", exc_info=True)
+    rows = turn_record_lines(mem)
+    return ("The last turns, as the pipeline recorded them (where each one's time went):\n" + "\n".join(rows)
+            if rows else "")
+
+
 def format_turn_rows(rows: List[Dict[str, Any]], *, now: Optional[float] = None) -> List[str]:
     """recent_turn_rows as the lines the model and the claim check read."""
     from eli.cognition.evidence_format import turn_stamp
