@@ -1,6 +1,6 @@
 """What a weak model wrote is shown only when it is a reply (eli/cognition/reply_check.py).
 
-ELI v3 3.0.178, run with a 2-bit file of a model with one billion active parameters, answered
+ELI v3 3.0.179, run with a 2-bit file of a model with one billion active parameters, answered
 "hey pal, what's up" with its reasoning about its own instructions ("Okay, let's break down what
 the user is asking for..."), "what?" with a lone "-" (shown as an empty reply) and "hello??" with
 "Hello,", and kept "</thought>\\n</dusc\\n</deduction>..." as the session's summary."""
