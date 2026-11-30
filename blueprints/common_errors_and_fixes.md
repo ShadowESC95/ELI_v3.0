@@ -1113,3 +1113,17 @@ the modules that still fix a store path at import, and fails on a new one.
 index, test drafts, personal-memory report and the window's folders are looked up when used,
 and `tests/test_core_paths.py` fails if a module fixes one again.
 
+
+---
+
+## The packaged app embeds and answers far slower than the processor allows (its engine ran SSE2 code)
+
+**Cause:** every release job sets `SOURCE_DATE_EPOCH`, which turns llama.cpp's tuning for the build
+machine off, and nothing else named a target. The Linux and Windows apps' engine ran SSE2 code
+only, with no AVX, AVX2 or FMA: an embedding took about 15 times as long as with AVX2. The Mac
+app's had no dot-product instructions.
+
+**Fix (v3.0.181):** the Linux and Windows apps carry one CPU backend for each level of x86
+instructions and ggml loads the best the processor runs; the Mac app is built for Apple M1
+(`docs/RELEASE_PIPELINE.md`, "The engine's CPU code"). ELI's own calls into ggml reach the libraries
+llama.cpp uses, never a copy opened by name.

@@ -71,12 +71,12 @@ class Device:
 
 
 _libs_lock = threading.Lock()
-_libs: Dict[str, Tuple[Any, Any]] = {}
+_libs: Dict[str, Any] = {}
 
 
-# The libggml functions the device list calls, as ggml-backend.h declares them: name -> (library,
-# return type, argument types). llama-cpp-python binds none of them; tests/test_llama_runtime_pin.py
-# holds these to the installed headers.
+# The libggml functions the device list calls, and the CPU buffer type eli/core/moe_offload.py hands
+# llama.cpp, as ggml-backend.h declares them: name -> (library, return type, argument types).
+# llama-cpp-python binds none of them; tests/test_llama_runtime_pin.py holds these to the installed headers.
 GGML_FUNCTIONS = {
     "ggml_backend_dev_count": ("ggml", ctypes.c_size_t, []),
     "ggml_backend_dev_get": ("ggml", ctypes.c_void_p, [ctypes.c_size_t]),
@@ -85,23 +85,41 @@ GGML_FUNCTIONS = {
     "ggml_backend_dev_type": ("ggml-base", ctypes.c_int, [ctypes.c_void_p]),
     "ggml_backend_dev_memory": ("ggml-base", None, [ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
                                                     ctypes.POINTER(ctypes.c_size_t)]),
+    "ggml_backend_cpu_buffer_type": ("ggml-base", ctypes.c_void_p, []),
 }
 
 
 def _ggml():
-    """libggml (the device registry) and libggml-base (device queries) of the llama.cpp in use."""
-    import llama_cpp
+    """GGML_FUNCTIONS, from the libggml and libggml-base llama.cpp itself uses (attributes by name).
+
+    A packaged app and a wheel hold copies of each library under several file names (libggml.so,
+    .so.1, .so.1.1.1), and libggml-base.so opened by name is another copy than the .so.1 libllama is
+    linked with, with a device registry of its own. With its backends linked in that copy registered
+    the same devices; with backends that are libraries of their own (the packaged apps for Linux and
+    Windows) only libllama's registry has them loaded, and the copy saw no device at all. So the
+    functions are taken through libllama, whose own dependencies dlsym searches; on Windows, where a
+    DLL exports only its own functions, from ggml.dll and ggml-base.dll, which Windows loads once each
+    by name."""
+    import types
+    from llama_cpp import llama_cpp as lc
     from llama_cpp import _ctypes_extensions as ext
-    libdir = Path(llama_cpp.__file__).resolve().parent / "lib"
+    libdir = Path(lc.__file__).resolve().parent / "lib"
     key = str(libdir)
     with _libs_lock:
         if key in _libs:
             return _libs[key]
-        libs = {name: ext.load_shared_library(name, libdir) for name in ("ggml", "ggml-base")}
+        by_name: Dict[str, Any] = {}
+        found = {}
         for fn, (lib, restype, argtypes) in GGML_FUNCTIONS.items():
-            getattr(libs[lib], fn).restype = restype
-            getattr(libs[lib], fn).argtypes = argtypes
-        _libs[key] = (libs["ggml"], libs["ggml-base"])
+            try:
+                func = lc._lib[fn]
+            except AttributeError:
+                if lib not in by_name:
+                    by_name[lib] = ext.load_shared_library(lib, libdir)
+                func = by_name[lib][fn]
+            func.restype, func.argtypes = restype, argtypes
+            found[fn] = func
+        _libs[key] = types.SimpleNamespace(**found)
         return _libs[key]
 
 
@@ -131,17 +149,17 @@ def devices() -> List[Device]:
     if not _runtime_ready():
         return []
     try:
-        reg, base = _ggml()
+        ggml = _ggml()
         found: List[Tuple[int, str, str, int, int]] = []
-        for i in range(int(reg.ggml_backend_dev_count())):
-            dev = reg.ggml_backend_dev_get(i)
-            kind = int(base.ggml_backend_dev_type(dev))
+        for i in range(int(ggml.ggml_backend_dev_count())):
+            dev = ggml.ggml_backend_dev_get(i)
+            kind = int(ggml.ggml_backend_dev_type(dev))
             if kind not in (_TYPE_GPU, _TYPE_IGPU):
                 continue
             free, total = ctypes.c_size_t(0), ctypes.c_size_t(0)
-            base.ggml_backend_dev_memory(dev, ctypes.byref(free), ctypes.byref(total))
-            found.append((kind, (base.ggml_backend_dev_name(dev) or b"").decode("utf-8", "replace"),
-                          (base.ggml_backend_dev_description(dev) or b"").decode("utf-8", "replace"),
+            ggml.ggml_backend_dev_memory(dev, ctypes.byref(free), ctypes.byref(total))
+            found.append((kind, (ggml.ggml_backend_dev_name(dev) or b"").decode("utf-8", "replace"),
+                          (ggml.ggml_backend_dev_description(dev) or b"").decode("utf-8", "replace"),
                           int(free.value // MIB), int(total.value // MIB)))
     except Exception:
         log.debug("load_plan: llama.cpp device list unavailable", exc_info=True)

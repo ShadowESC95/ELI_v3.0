@@ -1649,6 +1649,11 @@ def preload_native_libs(pack_dir: str | Path) -> None:
     # well produced "double free or corruption (!prev)" at interpreter exit --
     # offload reported True and then the process died on the way out. Only the
     # ggml libraries, which nothing else loads by absolute path, belong here.
+    #
+    # Never a CPU backend of one instruction set (libggml-cpu-haswell.so, ...: a build whose backends are
+    # libraries of their own, as the packaged apps' runtime is). Each exports the same names, and one
+    # loaded here would serve every other's calls: its instructions run on a processor that lacks them.
+    # "libggml-cpu.so*" names the one CPU backend a pack is linked with, and none of those.
     if sys.platform != "win32":
         for pat in ("libggml-base.so*", "libggml-cpu.so*",
                     "libggml-vulkan.so*", "libggml-cuda.so*",

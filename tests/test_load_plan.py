@@ -512,3 +512,50 @@ def test_a_trained_context_nobody_could_read_leaves_the_ask_alone(machine, monke
     import eli.core.startup_hardware_optimizer as sho
     monkeypatch.setattr(sho, "trained_ctx", lambda path: 0)
     assert load_plan.plan(_req(n_ctx=8192)).n_ctx == 8192
+
+
+# ── the libggml llama.cpp itself uses ────────────────────────────────────────
+
+def test_on_windows_each_ggml_library_is_opened_once_by_name(monkeypatch, tmp_path):
+    """A DLL exports only its own functions, so libllama's handle has none of ggml's there: they come
+    from ggml.dll and ggml-base.dll, each opened once (Windows keeps one of each, by name). Where
+    libllama's handle has them (Linux, macOS), nothing is opened by name: a copy opened so has a
+    registry of its own (tests/test_llama_runtime_pin.py runs the real one)."""
+    import sys
+    import types
+
+    class Handle:
+        def __init__(self, name, has):
+            self.name, self.has = name, has
+
+        def __getitem__(self, fn):
+            if fn not in self.has:
+                raise AttributeError(fn)
+            return types.SimpleNamespace(lib=self.name, fn=fn)
+
+    by_lib: dict = {}
+    for fn, (lib, _r, _a) in load_plan.GGML_FUNCTIONS.items():
+        by_lib.setdefault(lib, set()).add(fn)
+    opened = []
+
+    def load_shared_library(name, path):
+        opened.append(name)
+        return Handle(name, by_lib[name])
+
+    for libllama_has, expected in ((set(), sorted(by_lib)), (set(load_plan.GGML_FUNCTIONS), [])):
+        lc = types.ModuleType("llama_cpp.llama_cpp")
+        lc.__file__ = str(tmp_path / "llama_cpp" / "llama_cpp.py")
+        lc._lib = Handle("llama", libllama_has)
+        pkg = types.ModuleType("llama_cpp")
+        pkg.llama_cpp = lc
+        pkg._ctypes_extensions = types.SimpleNamespace(load_shared_library=load_shared_library)
+        monkeypatch.setitem(sys.modules, "llama_cpp", pkg)
+        monkeypatch.setitem(sys.modules, "llama_cpp.llama_cpp", lc)
+        monkeypatch.setitem(sys.modules, "llama_cpp._ctypes_extensions", pkg._ctypes_extensions)
+        monkeypatch.setattr(load_plan, "_libs", {})
+        opened.clear()
+        ggml = load_plan._ggml()
+        assert sorted(opened) == expected
+        for fn, (lib, restype, argtypes) in load_plan.GGML_FUNCTIONS.items():
+            func = getattr(ggml, fn)
+            assert func.lib == (lib if expected else "llama") and (func.restype, func.argtypes) == (restype, argtypes)

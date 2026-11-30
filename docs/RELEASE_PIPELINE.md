@@ -53,6 +53,24 @@ new version must be published before the release: run `gh workflow run gpu-packs
 packs (`cuda-`/`vulkan-`, `linux_x86_64`/`win_amd64`) are not published; a manual dry run only
 warns. The Linux job bundles that version's Linux packs in the portable package.
 
+## The engine's CPU code
+
+The release sets `SOURCE_DATE_EPOCH`, which turns llama.cpp's tuning for the build machine off. With no
+other target named, the bundled engine ran SSE2 code only on Linux and Windows (an embedding about 15
+times slower than with AVX2) and plain ARMv8.0 on a Mac. Each build's `pip install "$llama_src"` now
+names one:
+
+- **Linux and Windows**: `-DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF`, one CPU
+  backend for each level of x86 instructions (`libggml-cpu-x64` ... `-sapphirerapids`; MSVC builds
+  fewer), each a library of its own in `llama_cpp/lib`; ggml loads the best this processor runs.
+  `packaging/llama_source.py` installs them there and has the bindings load them as they are
+  imported (llama.cpp looks only beside the program and in the current folder).
+- **macOS**: `-mcpu=apple-m1`, which every arm64 Mac runs; Metal and Accelerate are built in as before.
+
+`BUILD_OPTIONS` in `llama_source.py` holds every llama.cpp option ELI passes (`-DGGML_...`), so a
+llama.cpp that drops one stops the build. The GPU packs (`gpu-packs.yml`, AVX2) and the installers (built on the user's machine)
+are not built so.
+
 ## The Linux build image decides who can run the download
 
 Every Linux job in `release.yml` runs on **`ubuntu-24.04`**, by name. A Linux program only starts
@@ -103,7 +121,7 @@ system.
 ```
 python3.12 -m venv .venv-build && source .venv-build/bin/activate   # the release builds on 3.12 (release.yml PYTHON_VERSION)
 pip install -r requirements-build.txt
-pip install ".[llm]"      # ELI's dependencies and the engine (install packaging/llama_source.py's build first); + optional extras you want bundled
+pip install ".[llm]"      # ELI's dependencies and the engine (install packaging/llama_source.py's build first, with release.yml's CMAKE_ARGS for the release's CPU code); + optional extras you want bundled
 pyinstaller --noconfirm --clean ELI.spec
 
 # then, per platform:

@@ -153,8 +153,13 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip wheel
           pip install -r requirements-build.txt
+          # One CPU backend per level of x86 instructions, each a library of its own; the bindings load them
+          # and ggml takes the best this processor runs (packaging/llama_source.py). SOURCE_DATE_EPOCH turns
+          # llama.cpp's own tuning for the build machine off, and nothing else named a target: the bundled
+          # engine ran SSE2 code only, an embedding about 15 times slower than with AVX2. The GPU packs
+          # (gpu-packs.yml) and the installers, which build on the machine they run on, are not built so.
           llama_src="$(python packaging/llama_source.py)"
-          pip install "$llama_src"
+          CMAKE_ARGS="-DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF" pip install "$llama_src"
           pip install ".[$(echo $REQUIRED_EXTRAS | tr ' ' ',')]"
           for extra in $OPTIONAL_EXTRAS; do
             pip install ".[$extra]" \
@@ -321,8 +326,11 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip wheel
           pip install -r requirements-build.txt
+          # Every arm64 Mac runs Apple M1's instructions. With no target named (SOURCE_DATE_EPOCH turns
+          # llama.cpp's own tuning off) ggml's CPU code was plain ARMv8.0, without the dot-product
+          # instructions its quantised kernels use. Metal and Accelerate stay built in, as upstream sets them.
           llama_src="$(python packaging/llama_source.py)"
-          pip install "$llama_src"
+          CMAKE_ARGS="-DGGML_NATIVE=OFF -DCMAKE_C_FLAGS=-mcpu=apple-m1 -DCMAKE_CXX_FLAGS=-mcpu=apple-m1" pip install "$llama_src"
           pip install ".[$(echo $REQUIRED_EXTRAS | tr ' ' ',')]"
           for extra in $OPTIONAL_EXTRAS; do
             pip install ".[$extra]" \
@@ -491,8 +499,13 @@ jobs:
           pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
           # an extra that pins its own torch gets the CPU build of it too
           export PIP_EXTRA_INDEX_URL=https://download.pytorch.org/whl/cpu
+          # One CPU backend per level of x86 instructions, each a library of its own; the bindings load them
+          # and ggml takes the best this processor runs (packaging/llama_source.py). SOURCE_DATE_EPOCH turns
+          # llama.cpp's own tuning for the build machine off, and nothing else named a target: the bundled
+          # engine ran SSE2 code only, an embedding about 15 times slower than with AVX2. The GPU packs
+          # (gpu-packs.yml) and the installers, which build on the machine they run on, are not built so.
           llama_src="$(python packaging/llama_source.py)"
-          pip install "$llama_src"
+          CMAKE_ARGS="-DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF" pip install "$llama_src"
           pip install ".[$(echo $REQUIRED_EXTRAS | tr ' ' ',')]"
           for extra in $OPTIONAL_EXTRAS; do
             pip install ".[$extra]" \

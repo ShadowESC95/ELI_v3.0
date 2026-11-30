@@ -2,9 +2,11 @@
 
 Upstream's releases carry a llama.cpp from days or weeks before they are published, and a model
 family newer than that fails with "unknown model architecture". So this takes upstream's release,
-swaps in a newer llama.cpp and updates the bindings for what changed in its C headers. A wrong field
-offset here is a crash, so a change that no longer applies stops the build, and so does any
-structure, function or constant the bindings still disagree with the headers on (check_bindings).
+swaps in a newer llama.cpp and updates the bindings for what changed in its C headers, and has a build
+whose backends are libraries of their own (the packaged apps' one CPU backend per processor level)
+install and load them beside libllama. A wrong field offset here is a crash, so a change that no
+longer applies stops the build, and so does any structure, function or constant the bindings still
+disagree with the headers on (check_bindings).
 
 The version comes from llama_cpp_constraints.txt and has to differ from upstream's. A pack and the
 bundled runtime share native library names and two builds in one process crash, and that check goes
@@ -44,8 +46,59 @@ BINDINGS = ("https://github.com/abetlen/llama-cpp-python/archive/12b4de4141a7419
 LLAMA_CPP = ("https://github.com/ggml-org/llama.cpp/archive/171527522610996f5f0acf12334e185156ca8f44.tar.gz",
              "00fe7d900aac2906edb7fee0a11c7255709f72c022ac1ba54a58984562eaf60c")
 
-# (file, text upstream has, text llama.cpp v1.1.0 needs): where 0.3.38's llama_cpp.py disagrees with
-# v1.1.0's include/llama.h and ggml/include/ggml.h (check_bindings lists them). Its mtmd_cpp.py agrees.
+# What the bindings do first, once libllama is open: load the backends of a build that keeps them in
+# libraries of their own (GGML_BACKEND_DL). The packaged apps for Linux and Windows are such a build,
+# with one CPU backend for each level of x86 instructions (GGML_CPU_ALL_VARIANTS), and ggml loads the one
+# this processor runs best. llama.cpp looks for them only beside the program and in the current folder,
+# never in llama_cpp/lib, so the bindings load them from there. A packaged app holds copies of libggml
+# under several file names, and each copy has a registry of backends of its own: libllama's is reached
+# through libllama itself (dlsym searches the libraries it was linked with) or, on Windows, where a DLL
+# exports only its own functions, through ggml.dll, which Windows loads once by name. A build with its
+# backends linked in has them registered already, and nothing more is loaded.
+_LOAD_BACKENDS = '''
+
+# ELI (packaging/llama_source.py): a build whose backends are libraries of their own (GGML_BACKEND_DL)
+# keeps them here, where llama.cpp does not look; they are loaded into the registry libllama uses.
+try:
+    _ggml = _lib
+    _ggml["ggml_backend_reg_count"]
+except AttributeError:  # Windows: a DLL exports only its own functions
+    _ggml = load_shared_library("ggml", _base_path)
+
+ggml_function = ctypes_function_for_shared_library(_ggml)
+
+
+# GGML_API size_t ggml_backend_reg_count(void);
+@ggml_function("ggml_backend_reg_count", [], ctypes.c_size_t)
+def ggml_backend_reg_count() -> int:
+    ...
+
+
+# GGML_API void ggml_backend_load_all_from_path(const char * dir_path);
+@ggml_function("ggml_backend_load_all_from_path", [ctypes.c_char_p], None)
+def ggml_backend_load_all_from_path(dir_path: bytes, /):
+    ...
+
+
+if ggml_backend_reg_count() == 0:
+    ggml_backend_load_all_from_path(os.fsencode(_base_path))
+'''
+
+# Every backend library a GGML_BACKEND_DL build makes (one per CPU variant) goes beside libllama, where
+# the bindings load them from: llama.cpp installs them in bin/ under the install root, which for a wheel
+# is site-packages itself, and upstream's CMakeLists installs only the backends it names.
+_INSTALL_BACKENDS = '''
+    # ELI (packaging/llama_source.py): the backends of a GGML_BACKEND_DL build, beside libllama
+    if (GGML_BACKEND_DL)
+        foreach(backend IN LISTS GGML_AVAILABLE_BACKENDS)
+            llama_cpp_python_install_target(${backend})
+        endforeach()
+    endif()
+'''
+
+# (file, text upstream has, text ELI's build needs), each found exactly once or the build stops: where
+# 0.3.38's llama_cpp.py disagrees with v1.1.0's include/llama.h and ggml/include/ggml.h (check_bindings
+# lists them; its mtmd_cpp.py agrees), and the loading of backends kept in libraries of their own.
 BINDING_CHANGES = (
     ("llama_cpp/llama_cpp.py", "LLAMA_SESSION_VERSION = 10\n", "LLAMA_SESSION_VERSION = 11\n"),
     ("llama_cpp/llama_cpp.py", "LLAMA_STATE_SEQ_VERSION = 3\n", "LLAMA_STATE_SEQ_VERSION = 4\n"),
@@ -66,6 +119,10 @@ BINDING_CHANGES = (
     ("llama_cpp/llama_cpp.py",
      '        ("get_opt_pars_ud", ctypes.c_void_p),\n    ]\n',
      '        ("get_opt_pars_ud", ctypes.c_void_p),\n        ("optimizer_type", ctypes.c_int),\n    ]\n'),
+    ("llama_cpp/llama_cpp.py", "ctypes_function = ctypes_function_for_shared_library(_lib)\n",
+     "ctypes_function = ctypes_function_for_shared_library(_lib)\n" + _LOAD_BACKENDS),
+    ("CMakeLists.txt", "    llama_cpp_python_install_target(ggml-vulkan)\n",
+     "    llama_cpp_python_install_target(ggml-vulkan)\n" + _INSTALL_BACKENDS),
 )
 
 
@@ -96,7 +153,8 @@ LOG_FORMATS = (
 # llama.cpp renamed GGML_HIPBLAS to GGML_HIP, and install.sh's ROCm build went on succeeding as a
 # processor-only build, so its Vulkan fallback never ran. A llama.cpp that does not define one of these
 # stops the build here, and tests/test_llama_runtime_pin.py holds every such flag ELI passes to this list.
-BUILD_OPTIONS = ("GGML_CUDA", "GGML_HIP", "GGML_METAL", "GGML_NATIVE", "GGML_VULKAN")
+BUILD_OPTIONS = ("GGML_BACKEND_DL", "GGML_CPU_ALL_VARIANTS", "GGML_CUDA", "GGML_HIP", "GGML_METAL", "GGML_NATIVE",
+                 "GGML_VULKAN")
 
 
 def missing_build_options(llama_cpp_root: Path) -> list[str]:
@@ -182,6 +240,8 @@ def apply_binding_changes(root: Path) -> None:
 # (0.3.38's say LLAMA_STATE_SEQ_VERSION 3 where its llama.h says 4), so every build checks them, and the
 # test suite checks an installed llama-cpp-python against the headers it carries (site-packages/include).
 BOUND_MODULES = ("llama_cpp/llama_cpp.py", "llama_cpp/mtmd_cpp.py")
+# the decorators a bound function is declared with: upstream's for libllama, ELI's for libggml (_LOAD_BACKENDS)
+BINDING_DECORATORS = ("ctypes_function", "ggml_function")
 # where the headers are in the source tree (an installed llama-cpp-python has them all in one folder)
 SOURCE_HEADER_DIRS = ("vendor/llama.cpp/include", "vendor/llama.cpp/ggml/include", "vendor/llama.cpp/tools/mtmd")
 
@@ -405,7 +465,7 @@ def binding_declarations(path: Path, aliases: dict | None = None) -> dict:
                     fields(node.name, item.value)
         elif isinstance(node, ast.FunctionDef):
             for dec in node.decorator_list:
-                if (isinstance(dec, ast.Call) and getattr(dec.func, "id", "") == "ctypes_function"
+                if (isinstance(dec, ast.Call) and getattr(dec.func, "id", "") in BINDING_DECORATORS
                         and len(dec.args) >= 3 and isinstance(dec.args[0], ast.Constant)):
                     argtypes = dec.args[1]
                     functions[dec.args[0].value] = (

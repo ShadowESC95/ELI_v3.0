@@ -78,3 +78,33 @@ def test_llama_and_mtmd_are_not_preloaded(tmp_path, monkeypatch):
             f"{n} must not be preloaded: llama_cpp loads it by absolute path "
             f"and the duplicate RTLD_GLOBAL load double-frees at exit. "
             f"Loaded: {names!r}")
+
+
+# A runtime whose backends are libraries of their own carries one CPU backend per instruction set.
+_CPU_VARIANTS = ("libggml-cpu-x64.so", "libggml-cpu-haswell.so", "libggml-cpu-alderlake.so", "libggml-cpu-icelake.so")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX SONAME semantics")
+def test_no_cpu_backend_of_one_instruction_set_is_loaded_into_the_global_scope(tmp_path, monkeypatch):
+    """Each CPU variant exports the same names: one loaded RTLD_GLOBAL would serve every other's calls,
+    and its instructions would run on a processor without them (an illegal instruction)."""
+    pack = _fake_pack(tmp_path)
+    for name in _CPU_VARIANTS:
+        (pack / "llama_cpp" / "lib" / name).write_bytes(b"\x7fELF")
+    loaded = []
+    monkeypatch.setattr(ctypes, "CDLL", lambda p, *a, **k: (loaded.append(Path(p).name), types.SimpleNamespace())[1])
+    eli_gpu_pack.preload_native_libs(pack)
+    assert "libggml-cpu.so" in loaded
+    assert not set(loaded) & set(_CPU_VARIANTS), loaded
+
+
+def test_the_install_check_never_loads_a_cpu_backend_of_one_instruction_set():
+    """The pack's install check preloads in a process of its own, by the same patterns."""
+    import fnmatch
+    import inspect
+    import re
+    probe = inspect.getsource(eli_gpu_pack._verify)
+    block = probe[probe.index("'libggml-base.so*'"):]
+    patterns = re.findall(r"'(libggml[^']*)'", block[:block.index("):")])
+    assert "libggml-cpu.so*" in patterns
+    assert not [(v, p) for v in _CPU_VARIANTS for p in patterns if fnmatch.fnmatch(v, p)]

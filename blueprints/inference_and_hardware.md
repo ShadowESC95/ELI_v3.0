@@ -65,6 +65,9 @@ is hardware-adaptive. Files in `eli/cognition/` and `eli/core/`.
   smoke test (once per llama.cpp build and CPU) checks the runtime starts on this CPU. Prebuilt
   wheels assume AVX-VNNI and SIGILL on older chips; the loader now reports that plainly instead of
   crashing. Only a definitive illegal-instruction blocks a load. `ELI_CPU_PREFLIGHT=0` disables it.
+  The test covers the import too: ELI's build of the bindings registers the backends as it is
+  imported. The packaged apps' own runtime picks CPU code this processor runs (below); a GPU pack's
+  CPU code is built for AVX2.
 
 ## Hardware profiling (`core/hardware_profile.py`, 3,431 LOC)
 
@@ -172,7 +175,10 @@ what was asked that fits the memory free now. Two things are kept across runs, b
 
 Portable/AppImage builds download a CUDA or Vulkan build of `llama-cpp-python`
 per machine (the bundled runtime is CPU-only, safe everywhere) and shadow the
-bundled copy via `sys.path`.
+bundled copy via `sys.path`. The pack's preload (`preload_native_libs`, and the
+install check's probe) loads its ggml libraries into the global scope by name, and
+never a CPU backend of one instruction set (`libggml-cpu-haswell.so`, ...): each
+exports the same names, and one loaded so would serve every other's calls.
 
 - **`gpu_pack_looks_installed()`** is the trust-first check every normal boot
   uses: marker file + backend metadata + native libs present on disk, no
@@ -205,7 +211,23 @@ bundled copy via `sys.path`.
   version in `packaging/llama_cpp_constraints.txt` (`0.3.38.1`, a label of its own, so installed
   packs are replaced when it moves). The build stops when the bindings disagree with the headers
   (`check_bindings`: structure fields, function arguments, structures passed by value, constants)
-  or when llama.cpp no longer writes a log line `load_plan.parse_footprint` reads (`LOG_FORMATS`).
+  or when llama.cpp no longer writes a log line `load_plan.parse_footprint` reads (`LOG_FORMATS`),
+  or no longer defines a build option ELI passes (`BUILD_OPTIONS`).
+- **The packaged apps' CPU code**: the release sets `SOURCE_DATE_EPOCH`, which turns llama.cpp's
+  tuning for the build machine off, and nothing else named a target, so the bundled engine ran SSE2
+  code only: an embedding took about 15 times as long as with AVX2. The Linux and Windows apps are
+  now built with their backends in libraries of their own, one CPU backend for each level of x86
+  instructions (`GGML_BACKEND_DL`, `GGML_CPU_ALL_VARIANTS`), and ggml loads the best this processor
+  runs. llama.cpp looks for them only beside the program and in the current folder, so the bindings
+  (`BINDING_CHANGES`) load them from `llama_cpp/lib` as they are imported, into the registry libllama
+  itself uses: a wheel and a packaged app hold each ggml library under several file names, and a copy
+  opened by name has a registry of its own. ELI's own ggml calls (`load_plan.GGML_FUNCTIONS`: the
+  planner's device list, the CPU buffer type of the MoE table) are taken through libllama for the same
+  reason (on Windows, where a DLL exports only its own functions, from `ggml.dll` and
+  `ggml-base.dll`, one of each). The Mac app is built for Apple M1 (`-mcpu=apple-m1`, which every
+  arm64 Mac runs), so its CPU code has the dot-product instructions; Metal and Accelerate are built
+  in as before. The GPU packs are built for AVX2 (x86-64-v3); source installs for the machine
+  they are installed on.
   `tests/test_llama_runtime_pin.py` holds an installed runtime to the headers it carries, ELI's own
   declarations (`moe_offload.BufferOverride`, `load_plan.GGML_FUNCTIONS`) with it, and plans, loads
   and saves and restores a state of a tiny model it makes, on the processor. A pack of a different
