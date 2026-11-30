@@ -177,7 +177,7 @@ flowchart TD
 4. Confirm plan (unless `--yes` or non-TTY); optional model menu.
 5. Create or rebuild `.venv` if broken/copied from another machine.
 6. Upgrade pip; install PyTorch: the newest CUDA/ROCm/XPU build for this Python and driver (`eli_env.py torch-index`), checked on the GPU, else the oldest on offer, else CPU. Metal on macOS.
-7. Install **llama-cpp-python** ≥0.3.30 with GPU-appropriate `CMAKE_ARGS`; CPU-safe rebuild on SIGILL; smoke-test `llama_backend_init()`.
+7. Install **llama-cpp-python**: ELI's own build from `packaging/llama_source.py` (pinned, checked by SHA-256), compiled with GPU-appropriate `CMAKE_ARGS` by `scripts/eli_env.py llama`, never PyPI's release; offline it says why and what to run. CPU-safe rebuild on SIGILL; smoke-test `llama_backend_init()`.
 8. Verify GPU offload when not CPU-only.
 9. `pip install -e ".[full]"` (editable) or bundled wheel fallback.
 10. Install from `requirements.lock.txt` (or macOS/Android variants); fallback to ranges on pin failure.
@@ -189,7 +189,7 @@ flowchart TD
 16. Optional model download (`eli.core.model_download`); required embedder (`--aux`); voice assets (`eli.runtime.voice_assets`).
 17. On Linux: run `scripts/install_desktop_apps.sh`.
 
-**Environment variables:** See §9 (`ELI_PROJECT_ROOT`, `ELI_DATA_DIR`, `ELI_CONFIG_DIR`, `ELI_MODELS_DIR`, `ELI_CACHE_DIR`, `PYTHON`, `CUDACXX`, `CMAKE_ARGS`, `LLAMA_MIN`).
+**Environment variables:** See §9 (`ELI_PROJECT_ROOT`, `ELI_DATA_DIR`, `ELI_CONFIG_DIR`, `ELI_MODELS_DIR`, `ELI_CACHE_DIR`, `PYTHON`, `CUDACXX`, `CMAKE_ARGS`).
 
 **Exit codes:** `0` success (may include warnings); `1` missing Python; `0` user abort at confirm prompt.
 
@@ -207,7 +207,7 @@ flowchart TD
 | **When to use** | Windows installer; invoked by `install.bat` and GUI fallback. |
 | **Requires** | Python 3.10+, PowerShell. |
 
-**Step-by-step:** Mirrors `install.sh` for Windows: Python pick, system report (including non-NVIDIA GPU detection), venv creation, PyTorch (newest CUDA build for this Python and driver unless `-CudaVersion` is given, checked on the GPU, else CPU), llama-cpp-python, editable ELI install, requirements lock, config seed, init_data, model/voice fetch, progress markers.
+**Step-by-step:** Mirrors `install.sh` for Windows: Python pick, system report (including non-NVIDIA GPU detection), venv creation, PyTorch (newest CUDA build for this Python and driver unless `-CudaVersion` is given, checked on the GPU, else CPU), llama-cpp-python (ELI's own build from `packaging/llama_source.py`, compiled with Visual Studio's C++ tools: CUDA where the toolkit is, else CPU), editable ELI install, requirements lock, config seed, init_data, model/voice fetch, progress markers.
 
 **Parameters:** `-CpuOnly`, `-Gpu`, `-Latest`, `-InstallCuda`, `-Yes`, `-AutoModel`, `-NoModel`, `-Model`, `-CudaVersion`.
 
@@ -1233,13 +1233,13 @@ Symptoms gathered from installer logic, startup repair paths, and field reports.
 
 ### `llama-cpp-python` missing or SIGILL / Illegal instruction
 
-**Cause:** No ready-made llama-cpp-python new enough exists for any Python, so it is built here and needs a toolchain; or a prebuilt wheel uses AVX-VNNI instructions your CPU lacks.  
-**Fix:** Install the build toolchain (`base-devel`, `cmake`, `git`) for source build. Startup auto-repair: `eli_startup.sh` re-runs `install.sh` on probe failure (exit 132 if still broken).
+**Cause:** ELI's own llama-cpp-python is published nowhere ready-made, so it is built here from `packaging/llama_source.py` and needs a toolchain and, once, a connection to github.com (offline the installer says so and installs no other version); or the build was tuned to an instruction set your CPU lacks.  
+**Fix:** Install the build toolchain (`base-devel`, `cmake`, `git`) and run `python scripts/eli_env.py llama .` (or the installer) again. Startup auto-repair: `eli_startup.sh` re-runs `install.sh` on probe failure (exit 132 if still broken).
 
 ### GPU detected but ELI runs CPU-only / slow
 
-**Cause:** CPU-only llama-cpp wheel installed; missing CUDA toolkit (nvcc) or ROCm/Vulkan dev libs.  
-**Fix:** Re-run `bash install.sh --install-cuda` (NVIDIA); or manual `CMAKE_ARGS="-DGGML_CUDA=on" pip install --force-reinstall llama-cpp-python`. AMD: try HIPBLAS or Vulkan flags printed in install warnings. **Frozen builds:** run `ELI --install-gpu-pack`.
+**Cause:** CPU-only llama-cpp build installed; missing CUDA toolkit (nvcc) or ROCm/Vulkan dev libs.  
+**Fix:** Re-run `bash install.sh --install-cuda` (NVIDIA); or manual `CMAKE_ARGS="-DGGML_CUDA=on" python scripts/eli_env.py llama . --force-reinstall`. AMD: try HIPBLAS or Vulkan flags printed in install warnings. **Frozen builds:** run `ELI --install-gpu-pack`.
 
 ### PyTorch CUDA download failed
 

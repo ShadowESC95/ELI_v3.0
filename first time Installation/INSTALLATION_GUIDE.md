@@ -34,7 +34,7 @@ Legacy names (`INSTALL_ELI.sh`, `install_eli.sh`, `eli_one_click_setup.sh`) only
 
 | Stage | What you get |
 |-------|----------------|
-| Core env | `.venv`, PySide6 (GUI), torch, **llama-cpp** matched to hardware, Python deps |
+| Core env | `.venv`, PySide6 (GUI), torch, **llama-cpp** matched to hardware (ELI's own build, compiled from `packaging/llama_source.py`), Python deps |
 | Databases | Blank local SQLite stores |
 | Memory | **nomic** embedder (`model_download --aux`) |
 | Voice | **Kokoro** TTS files (pinned, checksum-checked) + **Whisper** STT cache |

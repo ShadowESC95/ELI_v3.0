@@ -73,5 +73,7 @@ a difference stops the build. The GPU packs are built from the same source at th
 architecture no llama.cpp release has (`maxwell-moe`, still an open pull request) is refused with
 the plain explanation below. A model newer than the runtime is refused before anything
 is let go of, with an explanation from `explain_load_failure` that names the architecture and this
-ELI's llama.cpp version and says a newer ELI may run it (no pip advice: the runtime is part of ELI). Installs from source take upstream's
-release from PyPI, so they load fewer of the newest architectures until upstream catches up.
+ELI's llama.cpp version and says a newer ELI may run it (no pip advice: the runtime is part of ELI). Installs from source build the
+same pinned source (`install.sh`, `install.ps1` and the Android installer, through `scripts/eli_env.py llama`), and
+`pyproject.toml`'s `llm` extra asks for exactly that version, so pip never takes upstream's release in its place; offline the
+step says why and what to run, and installs nothing.

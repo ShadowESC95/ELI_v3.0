@@ -145,10 +145,10 @@ if (-not $HasNvidia) {
             Write-Host "            Snapdragon unified memory - layer fit uses shared RAM budget." -ForegroundColor DarkGray
             Write-Host "            Vulkan offload is experimental on Adreno; keep batch_size <= 32." -ForegroundColor DarkGray
         }
-        Write-Host "[WARN] GPU       $vendor GPU found, but no prebuilt GPU-accelerated" -ForegroundColor Yellow
-        Write-Host "                 llama-cpp-python wheel is published for it on Windows." -ForegroundColor Yellow
-        Write-Host "                 ELI will use the CPU build (it still runs, just slower)." -ForegroundColor Yellow
-        Write-Host "                 A Vulkan build can be compiled manually - see docs." -ForegroundColor Yellow
+        Write-Host "[WARN] GPU       $vendor GPU found; this installer builds llama-cpp-python for" -ForegroundColor Yellow
+        Write-Host "                 NVIDIA (CUDA) or the CPU, so ELI will use the CPU build (slower)." -ForegroundColor Yellow
+        Write-Host "                 A Vulkan build, after install: `$env:CMAKE_ARGS = '-DGGML_VULKAN=on'" -ForegroundColor Yellow
+        Write-Host "                 then scripts\eli_env.py llama <this folder> --force-reinstall" -ForegroundColor Yellow
     } else {
         Write-Host "[WARN] GPU       none detected - ELI will run on CPU (slower)" -ForegroundColor Yellow
     }
@@ -156,11 +156,11 @@ if (-not $HasNvidia) {
 
 # Default the build to the hardware unless forced.
 if ((-not $CpuOnly) -and (-not $Gpu) -and (-not $HasNvidia)) { $CpuOnly = $true }
-$BuildLabel = if ($CpuOnly) { "CPU-only" } else { "GPU (CUDA $CudaVersion)" }
+$BuildLabel = if ($CpuOnly) { "CPU-only" } else { "GPU (CUDA)" }
 
 # Low-RAM advisory. install.sh forces CPU here because a Vulkan SOURCE build OOMs
-# on <=8 GB laptops; Windows takes prebuilt wheels so the build itself is safe, but
-# the machine still cannot hold a large model plus a CUDA context. Say so up front.
+# on <=8 GB laptops; Windows builds no Vulkan engine, but the machine still cannot
+# hold a large model plus a CUDA context. Say so up front.
 if (($ramGb -is [int]) -and ($ramGb -le 8)) {
     Write-Host "[WARN] RAM         $ramGb GB - choose a small model (3B-class or Q4) and keep" -ForegroundColor Yellow
     Write-Host "                   the context modest; ELI sizes itself to fit but headroom is tight." -ForegroundColor Yellow
@@ -268,13 +268,15 @@ if ($CpuOnly) {
     }
 }
 
-# llama-cpp-python
+# llama-cpp-python: ELI's own build, the one packaging\llama_source.py prepares (the pinned, checked
+# source the packaged apps and GPU packs are built from), compiled here for this machine. PyPI's
+# release is not it, nor is upstream's prebuilt wheel index: the pin corrects their bindings, and GPU
+# packs exist only at the pin's version. scripts\eli_env.py llama does the work, with CMAKE_ARGS from
+# the environment, and says why when it cannot. A source that could not be fetched or did not check
+# out (exit 9) is not asked for again, and nothing is installed in its place.
 Eli-Progress -Phase llama -Pct 35 -Msg "Installing inference engine"
-# The oldest release that reads current GGUF architectures: below it a hybrid attention+SSM model
-# (qwen35, nemotron-h) fails on a missing ssm_conv1d tensor. install.sh's LLAMA_MIN.
-$LlamaMin = "0.3.30"
 
-# Visual Studio's C++ tools, which a source build of llama-cpp-python needs on Windows.
+# Visual Studio's C++ tools, which a build of llama-cpp-python needs on Windows.
 function Test-MsvcPresent {
     try {
         if (-not ${env:ProgramFiles(x86)}) { return $false }
@@ -287,27 +289,42 @@ function Test-MsvcPresent {
     }
 }
 
-# PyPI publishes llama-cpp-python as source only, so on a PC with no C++ compiler a plain
-# "pip install" cannot succeed, and its failure used to end the installer. The CPU build comes
-# from prebuilt wheels (the bundled wheelhouse, the project's CPU wheel index); it is built from
-# source only where Visual Studio's C++ tools are present. $true when it is installed (pip's own
-# output goes to the screen, not into the answer).
-function Install-LlamaCpu {
+# -DGGML_NATIVE=OFF + an explicit /arch: baseline, not cmake's native-detect default -- the same
+# reasoning install.sh's _llama_safe_cpu_cmake_flags uses even for a local build: native detection
+# can pick up an instruction set (e.g. on a hybrid P-core/E-core CPU) that is not present on every
+# core, which SIGILLs the moment a thread lands on a core that lacks it. AVX2 is the safe floor, and
+# the one the GPU packs are built at.
+$LlamaCpuSafeArgs = "-DGGML_NATIVE=OFF -DCMAKE_C_FLAGS=/arch:AVX2 -DCMAKE_CXX_FLAGS=/arch:AVX2"
+$LlamaCudaArgs = "-DGGML_CUDA=on $LlamaCpuSafeArgs"
+$LlamaAgain = "& `"$Python`" `"$EnvHelper`" llama `"$ScriptDir`" --force-reinstall"
+
+# The one way the engine is installed or rebuilt here. $true when ELI's own build is installed (pip's
+# output goes to the screen, not into the answer); never ends the installer.
+$LlamaUnprepared = $false
+function Install-LlamaPin {
+    param([string]$CmakeArgs = "", [string[]]$PipOptions = @("--quiet"))
+    if ($script:LlamaUnprepared) { return $false }
+    $before = $env:CMAKE_ARGS
+    if ($CmakeArgs) { $env:CMAKE_ARGS = $CmakeArgs }
     try {
-        Invoke-Pip (@("install") + $PipFindLinksArgs + @("llama-cpp-python>=$LlamaMin", "--only-binary=:all:", "--extra-index-url", "https://abetlen.github.io/llama-cpp-python/whl/cpu", "--quiet")) | Out-Host
-        return $true
+        & $Python $EnvHelper llama $ScriptDir @PipOptions | Out-Host
+        $code = $LASTEXITCODE
     } catch {
-        Write-Host "[..] No prebuilt CPU wheel of llama-cpp-python >=$LlamaMin for Python $pyVer." -ForegroundColor Yellow
+        Write-Host "[WARN] $($_.Exception.Message)" -ForegroundColor Yellow
+        $code = 10
+    } finally {
+        $env:CMAKE_ARGS = $before
     }
+    if ($code -eq 9) { $script:LlamaUnprepared = $true }
+    return ($code -eq 0)
+}
+
+# The CPU build. It is compiled here, so only where Visual Studio's C++ tools are; without them
+# nothing is installed and the summary says so. $true when it is installed.
+function Install-LlamaCpu {
     if (-not (Test-MsvcPresent)) { return $false }
     Write-Host "[..] Building llama-cpp-python from source with Visual Studio's C++ tools (several minutes)..."
-    try {
-        Invoke-Pip @("install", "llama-cpp-python>=$LlamaMin", "--no-cache-dir", "--quiet") | Out-Host
-        return $true
-    } catch {
-        Write-Host "[WARN] The source build failed: $($_.Exception.Message)" -ForegroundColor Yellow
-        return $false
-    }
+    return (Install-LlamaPin)
 }
 
 $LlamaInstalled = $true
@@ -315,98 +332,88 @@ if ($CpuOnly) {
     Write-Host "[..] Installing llama-cpp-python (CPU)..."
     $LlamaInstalled = Install-LlamaCpu
 } else {
-    Write-Host "[..] Installing llama-cpp-python (CUDA $CudaVersion)..."
-    # --only-binary=:all: is the important part. With --prefer-binary, pip
-    # falls back to building from source when the CUDA index has no wheel for
-    # this Python version; that needs the MSVC toolchain, and its failure
-    # aborted the whole installer at the last step, right after "GPU
-    # accelerator". Forbid the source build, then fall back to the CPU wheel
-    # so the install always completes with a working ELI.
+    Write-Host "[..] Installing llama-cpp-python (CUDA)..."
+    # A CUDA build needs the CUDA toolkit (nvcc) beside Visual Studio's C++ tools. Where either is
+    # missing, or the build fails, the CPU build is installed so the install always completes with
+    # a working ELI.
     $llamaCudaOk = $false
-    try {
-        # The CUDA wheel index is stale: it stops at 0.3.19 for cp312, and
-        # anything below 0.3.30 cannot read hybrid attention+SSM GGUFs
-        # (qwen35, nemotron-h) - they fail on a missing ssm_conv1d tensor.
-        # Require a version that can, rather than silently taking an old wheel.
-        Invoke-Pip @("install", "llama-cpp-python>=$LlamaMin", "--only-binary=:all:", "--extra-index-url", "https://abetlen.github.io/llama-cpp-python/whl/$CudaVersion", "--quiet")
-        $llamaCudaOk = $true
-    } catch {
-        Write-Host "[WARN] No prebuilt CUDA $CudaVersion wheel for llama-cpp-python on Python $pyVer." -ForegroundColor Yellow
-        Write-Host "       Installing the CPU build instead so the install completes." -ForegroundColor Yellow
-        Write-Host "       (The CUDA wheel index tops out at 0.3.19 for some Python versions;" -ForegroundColor Yellow
-        Write-Host "        ELI needs >=$LlamaMin to read current GGUF architectures.)" -ForegroundColor Yellow
-        Write-Host "       ELI will run without GPU offload. Options:" -ForegroundColor Yellow
-        Write-Host "         - re-run with -CudaVersion cu124 (or another published version)" -ForegroundColor Yellow
-        Write-Host "         - re-run with -InstallCuda to build with CUDA locally" -ForegroundColor Yellow
+    $Nvcc = Get-Command nvcc -ErrorAction SilentlyContinue
+    if ((-not $Nvcc) -and $env:CUDA_PATH -and (Test-Path (Join-Path $env:CUDA_PATH "bin\nvcc.exe"))) {
+        $env:PATH = "$(Join-Path $env:CUDA_PATH 'bin');$env:PATH"
+        $Nvcc = Get-Command nvcc -ErrorAction SilentlyContinue
+    }
+    if ($Nvcc -and (Test-MsvcPresent)) {
+        Write-Host "[..] Building llama-cpp-python with CUDA (several minutes)..."
+        $llamaCudaOk = Install-LlamaPin -CmakeArgs $LlamaCudaArgs
     }
     if (-not $llamaCudaOk) {
+        Write-Host "[WARN] No CUDA build of llama-cpp-python was made here: it needs the CUDA toolkit" -ForegroundColor Yellow
+        Write-Host "       (nvcc) and Visual Studio's C++ tools, or the build failed (said above)." -ForegroundColor Yellow
+        Write-Host "       Installing the CPU build instead so the install completes." -ForegroundColor Yellow
+        Write-Host "       ELI will run without GPU offload. Options:" -ForegroundColor Yellow
+        Write-Host "         - re-run with -InstallCuda to install the CUDA toolkit and build with CUDA" -ForegroundColor Yellow
+        Write-Host "         - after installing the toolkit: `$env:CMAKE_ARGS = '$LlamaCudaArgs'; $LlamaAgain" -ForegroundColor Yellow
         $LlamaInstalled = Install-LlamaCpu
         # Keep the rest of the run honest: the offload verify below and the
         # summary must not claim a GPU build that was not installed.
         $CpuOnly = $true
-        $BuildLabel = "CPU-only (CUDA wheel unavailable)"
+        $BuildLabel = "CPU-only (no CUDA build)"
     }
 }
 if (-not $LlamaInstalled) {
     # As install.sh does: the rest of ELI is installed, and what is missing is said plainly.
     $BuildLabel = "NOT installed - no local model until it is"
     Write-Host "[WARN] llama-cpp-python is NOT installed - ELI cannot run a local model yet." -ForegroundColor Yellow
-    Write-Host "       Cause: no prebuilt wheel of it for Python $pyVer, and no C++ compiler here to build one." -ForegroundColor Yellow
-    Write-Host "       Fix: install Visual Studio Build Tools ('Desktop development with C++'), then run install.bat again." -ForegroundColor Yellow
+    if ($LlamaUnprepared) {
+        Write-Host "       Cause: its pinned source (packaging\llama_source.py) could not be downloaded or did not check out (said above)." -ForegroundColor Yellow
+        Write-Host "       Fix: with a connection, run install.bat again, or: $LlamaAgain" -ForegroundColor Yellow
+    } else {
+        Write-Host "       Cause: it is compiled here, and this PC has no C++ compiler or the build failed (said above)." -ForegroundColor Yellow
+        Write-Host "       Fix: install Visual Studio Build Tools ('Desktop development with C++'), then run install.bat again." -ForegroundColor Yellow
+    }
 }
 
 # Verify the installed runtime actually STARTS on this CPU.
 #
-# Parity with install.sh's "measure init, not import" policy. Prebuilt wheels ship a
-# libggml-cpu tuned for newer chips (AVX-VNNI and friends): `import llama_cpp`
-# succeeds and llama_backend_init() then dies with STATUS_ILLEGAL_INSTRUCTION
-# (0xC000001D) on an older Intel part. Catch it here, while a fallback is still cheap.
+# Parity with install.sh's "measure init, not import" policy. A build tuned to an instruction set
+# not on every core (or a hybrid CPU misread at build time) imports, and llama_backend_init() then
+# dies with STATUS_ILLEGAL_INSTRUCTION (0xC000001D). Catch it here, while a rebuild is still cheap.
 if ($LlamaInstalled) { & $PythonVenv -c "from llama_cpp import llama_cpp as _lc; _lc.llama_backend_init(); print('ok')" *> $null }
 if (-not $LlamaInstalled) {
     # nothing to start: said above
 } elseif ($LASTEXITCODE -ne 0) {
     Write-Host "[WARN] llama-cpp failed to initialise on this CPU (exit $LASTEXITCODE)." -ForegroundColor Yellow
-    Write-Host "       This CPU predates the instruction set the prebuilt wheel was built for." -ForegroundColor Yellow
-    Write-Host "[..] Reinstalling the generic PyPI CPU wheel, which targets a lower baseline..."
-    try {
-        Invoke-Pip (@("install", "--force-reinstall", "--no-cache-dir") + $PipFindLinksArgs + @("llama-cpp-python>=$LlamaMin", "--only-binary=:all:", "--quiet"))
-    } catch {
-        Write-Host "[WARN] $($_.Exception.Message)" -ForegroundColor Yellow
-    }
+    Write-Host "       It was built for an instruction set this CPU does not run on every core." -ForegroundColor Yellow
+    Write-Host "[..] Rebuilding it for the portable CPU baseline the GPU packs are built at..."
+    $rebuildArgs = if ($CpuOnly) { $LlamaCpuSafeArgs } else { $LlamaCudaArgs }
+    $null = Install-LlamaPin -CmakeArgs $rebuildArgs -PipOptions @("--force-reinstall", "--no-cache-dir", "--quiet")
     & $PythonVenv -c "from llama_cpp import llama_cpp as _lc; _lc.llama_backend_init(); print('ok')" *> $null
     if ($LASTEXITCODE -eq 0) {
-        Write-Host "[OK] llama-cpp runtime starts on this CPU (CPU build)." -ForegroundColor Green
-        $CpuOnly = $true
-        $BuildLabel = "CPU-only (older CPU baseline)"
+        Write-Host "[OK] llama-cpp runtime starts on this CPU (portable CPU baseline)." -ForegroundColor Green
+        $BuildLabel = "$BuildLabel, portable CPU baseline"
     } else {
         Write-Host "[WARN] llama-cpp still will not start on this CPU." -ForegroundColor Yellow
         Write-Host "       ELI is installed, but inference cannot run until a compatible build exists." -ForegroundColor Yellow
-        Write-Host "       Options: install Visual Studio Build Tools and rebuild from source, or" -ForegroundColor Yellow
+        Write-Host "       Options: rebuild for a lower baseline ($LlamaAgain with `$env:CMAKE_ARGS set), or" -ForegroundColor Yellow
         Write-Host "       run ELI in server mode against another machine on your network." -ForegroundColor Yellow
     }
 } else {
     Write-Host "[OK] llama-cpp runtime starts on this CPU." -ForegroundColor Green
 }
 
-# Verify llama-cpp GPU offload actually compiled in (catch a silent CPU-only wheel).
+# Verify llama-cpp GPU offload actually compiled in (catch a silent CPU-only build).
 if ($LlamaInstalled -and (-not $CpuOnly)) {
     & $PythonVenv -c "import llama_cpp,sys; sys.exit(0 if llama_cpp.llama_supports_gpu_offload() else 1)" 2>$null
     if ($LASTEXITCODE -eq 0) {
         Write-Host "[OK] llama-cpp-python has CUDA GPU offload." -ForegroundColor Green
     } elseif ($InstallCuda) {
-        Write-Host "[WARN] prebuilt llama-cpp is CPU-only -- installing CUDA toolkit (winget) + rebuilding..." -ForegroundColor Yellow
+        Write-Host "[WARN] llama-cpp is CPU-only -- installing CUDA toolkit (winget) + rebuilding..." -ForegroundColor Yellow
         if (Get-Command winget -ErrorAction SilentlyContinue) {
             winget install --id Nvidia.CUDA --silent --accept-package-agreements --accept-source-agreements 2>$null
         } else {
             Write-Host "        winget not found -- install the CUDA Toolkit from https://developer.nvidia.com/cuda-downloads" -ForegroundColor Yellow
         }
-        # -DGGML_NATIVE=OFF + an explicit /arch: baseline, not cmake's native-detect
-        # default -- same reasoning install.sh's _llama_safe_cpu_cmake_flags uses even
-        # for a local build: native detection can pick up an instruction set (e.g. on a
-        # hybrid P-core/E-core CPU) that is not present on every core, which SIGILLs the
-        # moment a thread lands on a core that lacks it. AVX2 is the safe floor.
-        $env:CMAKE_ARGS = "-DGGML_CUDA=on -DGGML_NATIVE=OFF -DCMAKE_C_FLAGS=/arch:AVX2 -DCMAKE_CXX_FLAGS=/arch:AVX2"
-        & $PythonVenv -m pip install --force-reinstall --no-cache-dir llama-cpp-python --quiet
+        $null = Install-LlamaPin -CmakeArgs $LlamaCudaArgs -PipOptions @("--force-reinstall", "--no-cache-dir", "--quiet")
         & $PythonVenv -c "import llama_cpp,sys; sys.exit(0 if llama_cpp.llama_supports_gpu_offload() else 1)" 2>$null
         if ($LASTEXITCODE -eq 0) { Write-Host "[OK] llama-cpp-python rebuilt with CUDA." -ForegroundColor Green }
         else { Write-Host "[WARN] still CPU-only -- ELI will run on CPU." -ForegroundColor Yellow }
@@ -419,12 +426,12 @@ if ($LlamaInstalled -and (-not $CpuOnly)) {
 Eli-Progress -Phase eli -Pct 55 -Msg "Installing ELI core"
 Write-Host "[..] Installing ELI v3..."
 $Wheel = Get-ChildItem (Join-Path $ScriptDir "dist") -Filter "eli_v3-*.whl" -ErrorAction SilentlyContinue | Select-Object -First 1
-# [full] includes the llm extra, which is llama-cpp-python: with no inference engine installed above
-# pip would try to build it from source here and end the installer. Then the rest of [full] is
-# installed, read from pyproject.toml.
+# [full] includes the llm extra, which asks for exactly ELI's llama-cpp-python: with that build not
+# installed above, pip would look for it on PyPI, find no such version and install nothing of the
+# set. Then the rest of [full] is installed (eli_env.py extras, as install.sh does).
 $EliExtras = "full"
 if (-not $LlamaInstalled) {
-    $Rest = & $PythonVenv -c "import sys; t=open(sys.argv[1],encoding='utf-8').read(); s=t.split('\nfull = [',1)[1]; inner=s[s.index('[')+1:s.index(']')]; print(','.join(x.strip() for x in inner.split(',') if x.strip()!='llm'))" (Join-Path $ScriptDir "pyproject.toml")
+    $Rest = & $Python $EnvHelper extras $ScriptDir --without llm
     if ($LASTEXITCODE -eq 0 -and $Rest) { $EliExtras = "$Rest".Trim() }
 }
 $EliTarget = if ($Wheel) { @("$($Wheel.FullName)[$EliExtras]") } else { @("-e", ".[$EliExtras]") }

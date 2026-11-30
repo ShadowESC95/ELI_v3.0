@@ -18,6 +18,7 @@ import io
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -542,6 +543,139 @@ def test_the_version_in_the_environment_is_read_by_package_name(install):
     assert eli_env._installed_version(python, "never-installed>=1") is None
 
 
+# ── the inference engine: ELI's own build, from the pinned source, or nothing ────────────────
+# The source installers installed "llama-cpp-python>=0.3.30" from PyPI: upstream's newest release,
+# whose bindings the pin corrects and for whose version no GPU pack exists.
+
+PIN = re.findall(r"^llama-cpp-python==(\S+)\s*$",
+                 (ROOT / "packaging" / "llama_cpp_constraints.txt").read_text(encoding="utf-8"), re.M)[0]
+
+
+@pytest.fixture()
+def engine_root(install):
+    """An ELI folder holding the real packaging/llama_source.py and its pin."""
+    (install / "packaging").mkdir()
+    for name in ("llama_source.py", "llama_cpp_constraints.txt"):
+        (install / "packaging" / name).write_bytes((ROOT / "packaging" / name).read_bytes())
+    return install
+
+
+def _engine_runs(monkeypatch, tmp_path, *, built=0, have=None, after=None):
+    """subprocess.run as the helper sees it: llama_source.py really runs for --pin; the prepare step
+    makes the folder it would print; pip only answers `built`. Returns the commands, and the work
+    folder the helper was given."""
+    real = subprocess.run
+    calls, work = [], tmp_path / "work"
+    monkeypatch.setattr(eli_env.tempfile, "mkdtemp", lambda prefix="": (work.mkdir(), str(work))[1])
+    state = {"have": have}
+
+    def run(command, **kwargs):
+        calls.append((list(command), kwargs))
+        if command[1:3] == ["-m", "pip"]:
+            state["have"] = PIN if built == 0 else state["have"]
+            return subprocess.CompletedProcess(command, built)
+        if len(command) == 3 and command[1].endswith("llama_source.py") and command[2] != "--pin":
+            prepared = Path(command[2]) / "llama-cpp-python"
+            prepared.mkdir()
+            return subprocess.CompletedProcess(command, 0, stdout=str(prepared) + "\n", stderr="")
+        return real(command, **kwargs)
+
+    monkeypatch.setattr(eli_env.subprocess, "run", run)
+    monkeypatch.setattr(eli_env, "_installed_version", lambda python, requirement: state["have"])
+    return calls, work
+
+
+def test_the_engine_is_the_pinned_source_built_with_the_callers_settings(engine_root, tmp_path, monkeypatch):
+    monkeypatch.setenv("CMAKE_ARGS", "-DGGML_VULKAN=on")
+    calls, work = _engine_runs(monkeypatch, tmp_path)
+    got = eli_env.install_llama(str(engine_root), ["--no-cache-dir", "--quiet"])
+    assert got["ok"] and got["pin"] == PIN, got
+    pip = [c for c, _ in calls if c[1:3] == ["-m", "pip"]]
+    assert pip == [[eli_env.venv_python(str(engine_root)), "-m", "pip", "install", "--disable-pip-version-check",
+                    "--no-cache-dir", "--quiet", str(work / "llama-cpp-python")]]
+    assert not any("llama-cpp-python" in part and part != str(work / "llama-cpp-python") for part in pip[0]), \
+        "a requirement by name lets pip take PyPI's release"
+    assert all("env" not in kw for _, kw in calls), "CMAKE_ARGS reaches the build from the environment"
+    assert "-DGGML_VULKAN=on" in got["say"]
+    assert not work.exists(), "the prepared source is removed once it is built"
+
+
+def test_the_engine_at_the_pin_is_not_built_again_unless_asked(engine_root, tmp_path, monkeypatch):
+    calls, _work = _engine_runs(monkeypatch, tmp_path, have=PIN)
+    assert eli_env.install_llama(str(engine_root))["ok"]
+    assert not [c for c, _ in calls if c[1:3] == ["-m", "pip"]]
+    (tmp_path / "again").mkdir()
+    calls, _work = _engine_runs(monkeypatch, tmp_path / "again", have=PIN)
+    assert eli_env.install_llama(str(engine_root), ["--force-reinstall"])["ok"]
+    assert [c for c, _ in calls if c[1:3] == ["-m", "pip"]], "a rebuild asked for is a rebuild"
+    # another version left in the environment is replaced, not taken as the engine
+    (tmp_path / "older").mkdir()
+    calls, _work = _engine_runs(monkeypatch, tmp_path / "older", have="0.3.38")
+    assert eli_env.install_llama(str(engine_root))["ok"]
+    assert [c for c, _ in calls if c[1:3] == ["-m", "pip"]]
+
+
+def test_without_a_connection_nothing_is_installed_and_the_answer_says_what_to_run(engine_root, tmp_path, monkeypatch):
+    """The real packaging/llama_source.py, with github.com out of reach (a proxy on a closed port)."""
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        closed = "http://127.0.0.1:%d" % s.getsockname()[1]
+    for name in ("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"):
+        monkeypatch.setenv(name, closed)
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.setenv(name, "")
+    real, ran = subprocess.run, []
+    monkeypatch.setattr(eli_env.subprocess, "run", lambda command, **kw: (ran.append(list(command)), real(command, **kw))[1])
+    work = tmp_path / "work"
+    monkeypatch.setattr(eli_env.tempfile, "mkdtemp", lambda prefix="": (work.mkdir(), str(work))[1])
+    got = eli_env.install_llama(str(engine_root))
+    assert not got["ok"] and got["code"] == eli_env.LLAMA_UNPREPARED == 9
+    assert "could not be prepared" in got["say"] and "URLError" in got["say"], got["say"]
+    assert "no other llama-cpp-python is installed" in got["fix"] and 'eli_env.py" llama "' in got["fix"]
+    assert not [c for c in ran if c[1:3] == ["-m", "pip"]], "pip was never asked for anything"
+    assert not work.exists()
+
+
+def test_a_source_that_does_not_check_out_installs_nothing(install, tmp_path, monkeypatch):
+    (install / "packaging").mkdir()
+    (install / "packaging" / "llama_source.py").write_text(
+        "import sys\n"
+        "if sys.argv[1:] == ['--pin']:\n    print('%s')\n"
+        "else:\n    raise SystemExit('https://example.invalid/a.tar.gz: sha256 is 00, expected ff')\n" % PIN,
+        encoding="utf-8")
+    real, ran = subprocess.run, []
+    monkeypatch.setattr(eli_env.subprocess, "run", lambda command, **kw: (ran.append(list(command)), real(command, **kw))[1])
+    got = eli_env.install_llama(str(install))
+    assert got["code"] == 9 and "sha256 is 00, expected ff" in got["say"]
+    assert not [c for c in ran if c[1:3] == ["-m", "pip"]]
+
+
+def test_an_engine_that_does_not_build_is_said_with_its_own_exit_status(engine_root, tmp_path, monkeypatch, capsys):
+    _engine_runs(monkeypatch, tmp_path, built=1, have="0.3.36.1")
+    assert eli_env.main(["eli_env.py", "llama", str(engine_root), "--quiet"]) == eli_env.LLAMA_NOT_BUILT == 10
+    said = capsys.readouterr().out
+    assert "did not build here" in said and "0.3.36.1 is still installed" in said and "C++ compiler" in said
+
+
+def test_a_folder_without_the_source_or_an_environment_installs_nothing(install, tmp_path):
+    got = eli_env.install_llama(str(install))
+    assert got["code"] == 9 and "llama_source.py is missing" in got["say"]
+    bare = tmp_path / "bare"
+    (bare / "packaging").mkdir(parents=True)
+    (bare / "packaging" / "llama_source.py").write_text("raise SystemExit('never run')\n", encoding="utf-8")
+    got = eli_env.install_llama(str(bare))
+    assert got["code"] == 10 and "has no Python" in got["say"] and " create " in got["fix"]
+
+
+def test_the_extras_of_full_are_read_from_pyproject():
+    import tomllib
+    full = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]["full"]
+    extras = full[0].split("[", 1)[1].rstrip("]").split(",")
+    assert "llm" in extras and eli_env.full_extras(str(ROOT)) == extras
+    assert eli_env.full_extras(str(ROOT), ["llm"]) == [e for e in extras if e != "llm"]
+
+
 @pytest.mark.parametrize("name", ["requirements-full.txt", "requirements-macos.txt", "requirements-windows.txt"])
 def test_the_ranged_requirements_name_no_python_older_than_eli_runs_on(name):
     """onnxruntime>=1.25 and networkx>=3.6 had no Python 3.10 build, so each had a second line for
@@ -649,15 +783,16 @@ def test_the_installer_installs_what_it_builds_with_first_and_ends_on_what_it_fo
     text = (ROOT / "install.sh").read_text(encoding="utf-8")
     body = text[text.index("\nattempt_build_prereqs\n"):]                  # from the call on
     assert body.index("attempt_build_prereqs") < body.index('eli_env.py" create ')
-    assert body.index('eli_env.py" create ') < body.index('install -e ".[full]"')
+    assert body.index('eli_env.py" create ') < body.index('_ELI_TARGET=".[full]"') < body.index('install -e "$_ELI_TARGET"')
     assert 'install -e . --no-deps' in body                               # ELI itself, whatever else fails
     assert 'eli_env.py" install-each "$SCRIPT_DIR" "$RANGES"' in body      # then one at a time, by range
     assert 'eli_env.py" verify "$SCRIPT_DIR"' in body
     assert '"$PYTHON_VENV" -c "import eli"' not in text                    # the check the folder could satisfy
     assert text.rstrip().endswith('[ "$VERIFY_OK" -eq 1 ] || exit 1')
-    # the summary does not report an inference engine that failed to build
+    # the summary does not report an inference engine that failed to build, or one that is not the pin
     summary = text[text.index('section "Summary"'):]
-    assert summary.index('import llama_cpp') < summary.index('ok "Build ') < summary.index('llama-cpp NOT installed')
+    assert summary.index('_llama_installed_version') < summary.index('= "$_LLAMA_PIN" ]') < summary.index('ok "Build ') \
+        < summary.index("not ELI's own build") < summary.index('llama-cpp NOT installed')
 
 
 @pytest.mark.skipif(not POSIX or not __import__("shutil").which("bash"), reason="runs the installer's own shell function")

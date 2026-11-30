@@ -196,8 +196,9 @@ def preflight_runtime() -> Optional[str]:
         message = (
             "This CPU is missing an instruction the bundled llama.cpp runtime needs "
             "(it crashed with 'illegal instruction'), so a model cannot be loaded with "
-            "this build. Install a llama-cpp-python build compiled for this CPU "
-            "(flags: python -m eli.core.llama_cpu_compat cmake-flags)."
+            "this build. From source, rebuild ELI's own llama-cpp-python for this CPU: "
+            "CMAKE_ARGS=\"$(python -m eli.core.llama_cpu_compat cmake-flags)\" "
+            "python scripts/eli_env.py llama <ELI folder> --force-reinstall."
         )
     else:
         log.debug("llama runtime smoke test inconclusive (%s); not blocking", detail)

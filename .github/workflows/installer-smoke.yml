@@ -22,6 +22,8 @@ on:
       - 'install.ps1'
       - 'install.bat'
       - 'scripts/eli_env.py'
+      - 'packaging/llama_source.py'
+      - 'packaging/llama_cpp_constraints.txt'
       - 'requirements*.txt'
       - 'pyproject.toml'
       - '.github/workflows/installer-smoke.yml'
@@ -32,6 +34,8 @@ on:
       - 'install.ps1'
       - 'install.bat'
       - 'scripts/eli_env.py'
+      - 'packaging/llama_source.py'
+      - 'packaging/llama_cpp_constraints.txt'
       - 'requirements*.txt'
       - 'pyproject.toml'
       - '.github/workflows/installer-smoke.yml'
@@ -71,9 +75,11 @@ jobs:
           echo "PY=$PY" >> "$GITHUB_ENV"
           # --strict: also no package left behind that was built for another version of one installed
           "$PY" scripts/eli_env.py verify "$PWD" --strict
+          # The engine is ELI's own build at the pin (packaging/llama_source.py), never PyPI's release.
+          PIN="$("$PY" packaging/llama_source.py --pin)"
           # From outside the source folder: in it, `import eli` works with nothing installed.
           cd "$RUNNER_TEMP"
-          "$PY" -c "import sys, eli, llama_cpp; print('python', sys.version.split()[0], '| llama-cpp-python', llama_cpp.__version__)"
+          "$PY" -c "import sys, eli, llama_cpp; print('python', sys.version.split()[0], '| llama-cpp-python', llama_cpp.__version__); sys.exit(0 if llama_cpp.__version__ == sys.argv[1] else 'the installer installed llama-cpp-python ' + llama_cpp.__version__ + ', not the pin ' + sys.argv[1])" "$PIN"
           "$PY" -c "from eli.execution.executor_enhanced import open_browser; import eli.perception.os_controller; print('executor and os controller load')"
 
       - name: The window toolkit starts

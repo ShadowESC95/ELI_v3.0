@@ -31,7 +31,10 @@ shiboken6==6.11.0
 # and the IDE upgrades to QScintilla automatically.
 
 # ── LLM inference ─────────────────────────────────────────────────────────────
-llama_cpp_python==0.3.20
+# llama-cpp-python is not listed here: ELI runs its own build of it, compiled from the pinned, checked
+# source packaging/llama_source.py prepares, which the installers install before this file by
+#   python scripts/eli_env.py llama <ELI folder>     (CMAKE_ARGS="-DGGML_CUDA=on" etc. for a GPU)
+# PyPI's release is not it, and a GPU pack exists only at the pin's version.
 
 # ── Vector store / embeddings ─────────────────────────────────────────────────
 faiss-cpu==1.13.2

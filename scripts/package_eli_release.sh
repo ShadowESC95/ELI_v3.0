@@ -21,5 +21,7 @@ echo "[package] Build artifacts:"
 ls -lh "$ROOT/dist" | sed -n '1,80p'
 
 echo ""
-echo "Install from wheel:"
+echo "Install from wheel: ELI's own llama-cpp-python first, as its [full] asks for exactly that build:"
+echo "  llama_src=\"\$(python packaging/llama_source.py)\""
+echo "  python -m pip install \"\$llama_src\""
 echo "  python -m pip install dist/eli_v3-*.whl[full]"

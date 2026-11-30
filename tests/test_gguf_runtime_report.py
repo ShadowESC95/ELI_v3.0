@@ -74,6 +74,10 @@ def test_gguf_diagnostics_report_includes_runtime_version(monkeypatch):
     txt = grr.format_gguf_diagnostics_report(question="nemotron")
     assert "llama-cpp-python: 0.3.16" in txt
     assert "unknown model architecture" in txt.lower() or "Common GGUF" in txt
+    # The remedy is ELI's own build, never PyPI's: "pip install -U 'llama-cpp-python>=0.3.30'" took
+    # upstream's newest release, whose bindings the pin corrects and for which no GPU pack exists.
+    assert "pip install" not in txt and "llama-cpp-python>=" not in txt
+    assert "scripts/eli_env.py llama" in txt
 
 
 def test_a_window_rounded_up_is_not_called_reduced(monkeypatch):
