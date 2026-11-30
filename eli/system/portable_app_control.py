@@ -37,14 +37,17 @@ def _system() -> str:
     return "linux"
 
 
-def _run(args: list[str], timeout: float = 8.0) -> subprocess.CompletedProcess:
+def _run(args: list[str], timeout: float = 8.0, *, encoding: Optional[str] = None) -> subprocess.CompletedProcess:
     """Run a tool, waiting `timeout` seconds at most. One still running then (a cold PowerShell on a
     slow machine) is ended and taken as failed, in the log, so what asked goes on to its fallback:
-    the TimeoutExpired went up through open, close and focus and ended them."""
+    the TimeoutExpired went up through open, close and focus and ended them. `encoding`: what the
+    tool writes, when it is not this system's own (a PowerShell made to write UTF-8)."""
     try:
         return subprocess.run(
             args,
             text=True,
+            encoding=encoding,
+            errors="replace" if encoding else None,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=timeout,
@@ -205,8 +208,10 @@ def _iter_windows_apps() -> Iterable[AppCandidate]:
     if not powershell:
         return
     start = _time.monotonic()
-    cp = _run([powershell, "-NoProfile", "-Command", "Get-StartApps | ForEach-Object { $_.Name + '||' + $_.AppID }"],
-              timeout=wait_bound("list", _START_MENU))
+    from eli.utils.platform_compat import POWERSHELL_UTF8
+    cp = _run([powershell, "-NoProfile", "-Command",
+               POWERSHELL_UTF8 + "Get-StartApps | ForEach-Object { $_.Name + '||' + $_.AppID }"],
+              timeout=wait_bound("list", _START_MENU), encoding="utf-8")
     if cp.returncode != 0:
         log.debug("The Start menu's apps were not listed: %s", (cp.stderr or "").strip()[:200])
         return

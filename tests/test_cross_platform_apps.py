@@ -14,6 +14,8 @@ assumed one distro and one OS release:
 lock is: each role resolves to something actually installed on the host.
 """
 
+import sys
+
 import pytest
 
 from eli.utils import platform_compat as pc
@@ -171,3 +173,39 @@ def test_known_aliases_still_resolve():
 def test_first_available_returns_none_when_nothing_exists(monkeypatch):
     monkeypatch.setattr(pc.shutil, "which", lambda n: None)
     assert pc.first_available("nope-a", "nope-b", platform_name="linux") is None
+
+
+# --------------------------------------------------------------------------
+# Windows: text other than ASCII through the clipboard and PowerShell
+# --------------------------------------------------------------------------
+
+_SAID = "Café déjà vu ☕"
+
+
+def _windows_pipe(argv, kwargs, text=_SAID):
+    """What Python reads from a PowerShell `argv`: the text itself when the command makes PowerShell
+    write UTF-8 and the caller decodes UTF-8; otherwise changed, as the two code pages change it."""
+    both = str(argv[-1]).startswith(pc.POWERSHELL_UTF8) and kwargs.get("encoding") == "utf-8"
+    return text if both else text.encode("utf-8").decode("cp1252", errors="replace")
+
+
+def test_windows_clipboard_keeps_accents_and_emoji(as_host, monkeypatch):
+    """clip.exe was sent cp1252 (accents changed, an emoji raised and nothing was copied), and
+    Get-Clipboard's output was read in a code page it was not written in."""
+    import codecs
+    as_host("windows")
+    monkeypatch.setattr(pc.shutil, "which", lambda name: "clip.exe" if name in ("clip", "clip.exe") else None)
+    sent = []
+    monkeypatch.setattr(pc.subprocess, "run", lambda argv, **k: sent.append(k["input"]))
+    monkeypatch.setattr(pc.subprocess, "check_output", lambda argv, **k: _windows_pipe(argv, k))
+    assert pc.copy_to_clipboard(_SAID) is True
+    assert sent == [codecs.BOM_UTF16_LE + _SAID.encode("utf-16-le")]
+    assert pc.get_clipboard() == _SAID
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only: its PowerShell and code pages")
+def test_powershell_made_to_write_utf8_is_read_back_whole():
+    import subprocess
+    cp = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", pc.POWERSHELL_UTF8 + f"'{_SAID}'"],
+                        capture_output=True, encoding="utf-8", timeout=120)
+    assert cp.returncode == 0 and cp.stdout.strip() == _SAID, (cp.stdout, cp.stderr)

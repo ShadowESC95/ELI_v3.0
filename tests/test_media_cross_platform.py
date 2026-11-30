@@ -276,6 +276,22 @@ def test_windows_spotify_playback_is_confirmed_from_the_media_session(monkeypatc
     assert cp.spotify_live_meta() == ("▶ Playing", "Veridian", "Silver Lanterns")
 
 
+def test_windows_track_titles_keep_their_accents(monkeypatch):
+    """The session's JSON came back through two different code pages: a title with an accent was
+    another word, and one in another script was question marks."""
+    import subprocess
+    from eli.integrations.media import system_session
+    from tests.test_cross_platform_apps import _windows_pipe
+    monkeypatch.setattr(system_session.pc, "WINDOWS", True)
+    monkeypatch.setattr(system_session.pc, "MACOS", False)
+    monkeypatch.setattr(system_session.shutil, "which", lambda name: "powershell.exe")
+    said = '{"player":"Spotify.exe","status":"Playing","artist":"Zoë Ångström","title":"Café ☕"}'
+    monkeypatch.setattr(system_session.subprocess, "run", lambda argv, **k: subprocess.CompletedProcess(
+        argv, 0, stdout=_windows_pipe(argv, k, said), stderr=""))
+    now = system_session.info()
+    assert now["title"] == "Café ☕" and now["artist"] == "Zoë Ångström"
+
+
 def test_windows_another_apps_session_is_not_spotify(monkeypatch):
     from eli.integrations.media import system_session
     _windows(monkeypatch)

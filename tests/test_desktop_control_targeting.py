@@ -517,7 +517,7 @@ def test_the_start_menu_listing_is_given_twice_its_slowest_time_here(monkeypatch
     monkeypatch.setattr(pac, "_system", lambda: "windows")
     monkeypatch.setattr(pac.shutil, "which", lambda c, *a, **k: "powershell.exe" if c == "powershell" else None)
     limits = []
-    monkeypatch.setattr(pac, "_run", lambda args, timeout=8.0: limits.append(timeout) or subprocess.CompletedProcess(
+    monkeypatch.setattr(pac, "_run", lambda args, timeout=8.0, **k: limits.append(timeout) or subprocess.CompletedProcess(
         args, 0, stdout="Notes||App.Notes\n", stderr=""))
     clock = iter([0.0, 12.0, 100.0, 101.0])
     monkeypatch.setattr("time.monotonic", lambda: next(clock))
@@ -579,3 +579,17 @@ def test_windows_with_no_window_to_ask_needs_force_and_says_so(windows_notes, mo
     monkeypatch.setattr(pac, "_app_running", lambda needles, loose=True: True)
     r = pac.close_app("notes")
     assert r["ok"] is False and r["needs_force"]
+
+
+def test_windows_start_menu_names_keep_their_accents(monkeypatch, tmp_path):
+    import subprocess
+    import types
+    from tests.test_cross_platform_apps import _windows_pipe
+    monkeypatch.setattr(pac, "_timings_file", lambda: tmp_path / "app_timings.json")
+    monkeypatch.setattr(pac, "_system", lambda: "windows")
+    monkeypatch.setattr(pac.shutil, "which", lambda c, *a, **k: "powershell.exe" if c == "powershell" else None)
+    monkeypatch.setattr(pac, "subprocess", types.SimpleNamespace(
+        run=lambda argv, **k: subprocess.CompletedProcess(
+            argv, 0, stdout=_windows_pipe(argv, k, "Lecteur de médias||Media.Player\nNotes ☕||App.Notes\n"), stderr=""),
+        PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired, CompletedProcess=subprocess.CompletedProcess))
+    assert [a.name for a in pac.iter_installed_apps()] == ["Lecteur de médias", "Notes ☕"]
