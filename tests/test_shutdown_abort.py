@@ -176,3 +176,45 @@ def test_the_close_is_prompt_on_a_slow_model(monkeypatch, tmp_path):
     assert len(model.calls) == before and model.calls[0]["stopped"], "the decode was stopped, nothing new began"
     assert not decoding.is_alive() and not waiting.is_alive()
     assert [p["session_id"] for p in pe.pending_session_summaries()] == ["s-close"]
+
+
+def test_planning_stops_at_the_next_simulation_once_shutdown_is_signalled(monkeypatch):
+    """Closed while the planner simulated Inkling 2 Mini, ELI went on simulating, a second or more each,
+    with its window gone: the search now stops at the next simulation."""
+    import pytest
+    from eli.core import load_plan
+    gi.clear_shutdown()
+    try:
+        gi.signal_shutdown()
+        with pytest.raises(load_plan.PlanningStopped):
+            load_plan._stop_if_shutting_down()
+    finally:
+        gi.clear_shutdown()
+    load_plan._stop_if_shutting_down()          # not shutting down: no stop
+
+
+def test_a_stop_signal_ends_eli_after_its_shutdown():
+    """SIGTERM ran ELI's shutdown and then left the process running: the handler passed the signal on
+    only to a Python handler, and SIGTERM's default is not one. It now ends the process, as the default
+    does, once the shutdown has run."""
+    import signal
+    import subprocess
+    import sys
+    import textwrap
+    if not hasattr(signal, "SIGKILL"):
+        import pytest
+        pytest.skip("POSIX signals")
+    child = textwrap.dedent("""
+        import os, signal, sys, time
+        from eli.kernel.engine import install_shutdown_signals
+        class Engine:
+            def shutdown(self):
+                sys.stdout.write("shutdown ran\\n"); sys.stdout.flush()
+        install_shutdown_signals(Engine())
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(30)
+        sys.stdout.write("still running\\n")
+    """)
+    out = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True, timeout=60)
+    assert "shutdown ran" in out.stdout and "still running" not in out.stdout
+    assert out.returncode == -signal.SIGTERM

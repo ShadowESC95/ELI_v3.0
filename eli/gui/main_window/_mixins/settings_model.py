@@ -3,6 +3,16 @@ from __future__ import annotations
 from eli.gui.main_window._common import *  # noqa: F401,F403
 
 
+
+def _eli_shutting_down() -> bool:
+    """ELI was closed while this ran (gguf_inference.signal_shutdown, from the window's close)."""
+    try:
+        from eli.cognition.gguf_inference import is_shutting_down
+        return bool(is_shutting_down())
+    except Exception:
+        log.debug("shutdown state unreadable", exc_info=True)
+        return False
+
 class SettingsModelMixin:
     def change_reasoning_mode(self, label: str = 'quick'):
         self._reasoning_mode = self._REASONING_MODE_LABELS.get(label, "quick")
@@ -2520,6 +2530,8 @@ class SettingsModelMixin:
 
             if selected_path:
                 tune_result = self._apply_hardware_recommendation_for_model(selected_path)
+                if not bool(tune_result.get("ok")) and _eli_shutting_down():
+                    return False                 # closed while tuning: nothing to warn about
                 if not bool(tune_result.get("ok")):
                     try:
                         QMessageBox.warning(
@@ -2547,6 +2559,8 @@ class SettingsModelMixin:
             selected_path = self.resolve_selected_model_path()
             if selected_path:
                 tune_result = self._apply_hardware_recommendation_for_model(selected_path)
+                if _eli_shutting_down():
+                    return                       # closed while tuning: no load to start
                 if not bool(tune_result.get("ok")):
                     self.status_signal.emit("🔴 Hardware tuning failed; model load cancelled")
                     return
