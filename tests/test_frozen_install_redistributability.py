@@ -220,3 +220,48 @@ def test_the_mac_app_leaves_out_yaras_own_openssl():
     darwin = spec.split('if sys.platform == "darwin":\n    # yara-python', 1)
     assert len(darwin) == 2 and 'excludes.append("yara")' in darwin[1].split("\n\n", 1)[0]
     assert spec.index('excludes.append("yara")') < spec.index("a = Analysis("), "added after the list is used"
+
+
+# ---- the macOS app's Info.plist ------------------------------------------------------------------
+
+def _mac_plist():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "macos_info_plist", ROOT / "packaging" / "pyinstaller" / "macos_info_plist.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_mac_app_gives_a_reason_for_every_protected_resource_its_code_reaches(tmp_path):
+    """The app's Info.plist had no NSBluetoothAlwaysUsageDescription, and macOS ends a bundled app that
+    starts CoreBluetooth without one: the first Bluetooth scan (Bleak) killed ELI. Every resource the
+    shipped code reaches needs its reason, and the build stops on one without."""
+    plist = _mac_plist()
+    reached = plist.reached(ROOT)
+    assert any("bleak" in where for where in reached["NSBluetoothAlwaysUsageDescription"])
+    assert plist.missing_usage_keys(ROOT) == {}
+    assert plist.unneeded_usage_keys(ROOT) == [], "the app asks for what its code never reaches"
+    built = plist.info_plist("ELI", "1.2.3")
+    assert all(built.get(key) for key in reached)
+    spec = (ROOT / "ELI.spec").read_text(encoding="utf-8")
+    for package in plist.SHIPPED_CODE:
+        assert f'collect_submodules("{package}")' in spec, "the check reads code the app does not ship"
+    assert "info_plist=macos_info_plist.info_plist(APP_NAME, APP_VERSION)" in spec
+    assert "macos_info_plist.missing_usage_keys(ROOT)" in spec
+
+    # a new use without its reason is found, with where it is
+    shipped = tmp_path / "eli"
+    shipped.mkdir()
+    (shipped / "places.py").write_text("def where():\n    import CoreLocation\n", encoding="utf-8")
+    assert plist.missing_usage_keys(tmp_path, ("eli",)) == {
+        "NSLocationUsageDescription": ["eli/places.py:2 imports CoreLocation"],
+        "NSLocationWhenInUseUsageDescription": ["eli/places.py:2 imports CoreLocation"]}
+
+
+def test_the_mac_app_shows_the_products_own_name():
+    """Finder and the Dock showed the v3 app as "ELI v2.0": the name was typed into the plist."""
+    from eli.gui.branding import APP_NAME
+    built = _mac_plist().info_plist("ELI", "1.2.3")
+    assert built["CFBundleDisplayName"] == APP_NAME
+    assert built["CFBundleName"] == "ELI" and built["CFBundleShortVersionString"] == "1.2.3"

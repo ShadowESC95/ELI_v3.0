@@ -190,6 +190,7 @@ jobs:
           tests/test_open_url_linux.py
           tests/test_volume_linux.py
           tests/test_console_log.py
+          tests/test_time_and_daemon_self_report.py
 
       - name: Claims structural smoke (manifest ↔ executor)
         run: >

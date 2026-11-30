@@ -430,6 +430,21 @@ def test_on_pulseaudio_alone_echo_cancellation_is_not_done_and_says_why(monkeypa
     assert audio_stt.ensure_echo_cancel() is False
 
 
+def test_on_windows_and_macos_no_echo_canceller_is_claimed(monkeypatch, tmp_path):
+    """The status said echo cancellation on Windows and macOS was "the system's own", while nothing
+    turned any on: ELI reads the microphone through PortAudio, which asks for neither system's voice
+    processing. It says none runs, and the setting is not offered there."""
+    from eli.utils import platform_compat
+    started, ran = _aec_world(monkeypatch, tmp_path, "pipewire")
+    monkeypatch.setattr(platform_compat, "LINUX", False)
+    monkeypatch.setitem(audio_stt._AEC, "reason", "")
+    state = audio_stt.echo_cancel_state()
+    assert state["possible"] is False and state["active"] is False and "none runs" in state["reason"]
+    assert audio_stt.ensure_echo_cancel() is False and started == [] and ran == []
+    state = audio_stt.echo_cancel_state()
+    assert "system's own" not in state["reason"] and "not taken out" in state["reason"]
+
+
 # ── the wake word learnt from the owner's use ─────────────────────────────────
 def _learning_listener(monkeypatch, tmp_path, said, **kw):
     from eli.perception import wakeword as ww

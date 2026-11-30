@@ -430,10 +430,21 @@ def _unload_echo_cancel() -> None:
         log.debug("[AUDIO_AEC] echo cancellation stopped")
 
 
+# Where ELI runs no echo canceller. Windows and macOS cancel echo only for a program that opens the
+# microphone through their own voice processing (Windows' communications streams, macOS's
+# voice-processing audio unit); ELI reads it through PortAudio, which asks for neither. The status said
+# the cancellation there was "the system's own" while none ran.
+_NO_CANCELLER_HERE = "none runs on Windows or macOS: ELI's voice and music are not taken out of what the microphone hears"
+
+
 def echo_cancel_state() -> dict:
-    """{active, reason} for the settings page and the diagnostics."""
+    """{active, possible, reason} for the settings page and the diagnostics: `possible` is whether ELI
+    can run a canceller on this system at all (Linux, PipeWire's)."""
+    from eli.utils import platform_compat as _pc
     proc = _AEC["proc"]
-    return {"active": bool(proc is not None and proc.poll() is None), "reason": _AEC["reason"]}
+    possible = bool(_pc.LINUX)
+    return {"active": bool(proc is not None and proc.poll() is None), "possible": possible,
+            "reason": _AEC["reason"] or ("" if possible else _NO_CANCELLER_HERE)}
 
 
 def ensure_echo_cancel() -> bool:
@@ -449,8 +460,11 @@ def ensure_echo_cancel() -> bool:
 
     On with Settings ▸ Audio (stt_echo_cancel) or ELI_STT_ECHO_CANCEL=1. True when it runs."""
     from eli.utils import platform_compat as _pc
-    if not _pc.LINUX or not _echo_cancel_wanted():
-        _AEC["reason"] = "" if _pc.LINUX else "echo cancellation here is the system's own (Windows, macOS)"
+    if not _pc.LINUX:
+        _AEC["reason"] = _NO_CANCELLER_HERE
+        return False
+    if not _echo_cancel_wanted():
+        _AEC["reason"] = ""
         return False
     if _AEC["proc"] is not None and _AEC["proc"].poll() is None:
         return True

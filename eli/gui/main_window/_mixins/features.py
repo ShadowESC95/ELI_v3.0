@@ -766,11 +766,21 @@ class FeaturesMixin:
         if label is None:
             return
         daemon = getattr(self, "_proactive_daemon", None)
-        # daemon being set means it was started; running flag lags by one thread tick
-        if daemon is not None:
+        # What the daemon is doing, not whether it was ever started: "stop proactive mode" pauses it,
+        # and the label said "active" while it did nothing.
+        try:
+            from eli.planning.proactive_daemon import is_running as _pd_live
+            live = _pd_live()
+        except Exception:
+            log.debug("[GUI] the proactive daemon's state is unavailable", exc_info=True)
+            live = {"running": daemon is not None, "paused": False}
+        if live.get("running"):
             count = getattr(self, "_proactive_event_count", 0)
             label.setText(f"  🟢 Proactive: active  |  events: {count}  ")
             label.setToolTip("ELI proactive daemon is running. See 🎯 Proactive tab.")
+        elif live.get("paused"):
+            label.setText("  ⏸ Proactive: paused  ")
+            label.setToolTip("Proactive mode was stopped; \"start proactive mode\" resumes it.")
         else:
             label.setText("  🔴 Proactive: off  ")
             label.setToolTip("Proactive daemon is not running.")

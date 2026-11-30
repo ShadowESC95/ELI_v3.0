@@ -547,6 +547,25 @@ def test_a_folder_set_outside_the_install_is_kept_unless_it_is_another_elis(tmp_
     assert "ELI_ARTIFACTS_DIR" not in os.environ
 
 
+def test_a_sandbox_in_a_folder_that_holds_another_eli_is_kept(tmp_path, monkeypatch):
+    """Everything under a folder holding an ELI install was taken for that install's. A run whose temp
+    folder sat inside one (a developer's TMPDIR in an ELI checkout) lost its ELI_CONFIG_DIR at the first
+    settings read, and starting the engine wrote the owner id into this checkout's config/user_id. Only
+    the other install itself and the folders it keeps its state in are its own."""
+    import os
+    from eli.core import runtime_settings as rs
+    other = tmp_path / "other_eli"
+    (other / "eli" / "cognition").mkdir(parents=True)
+    (other / "eli" / "gui").mkdir()
+    sandbox = other / "tmp" / "run-1" / "config"
+    monkeypatch.setenv("ELI_CONFIG_DIR", str(sandbox))
+    monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(other / "artifacts" / "db"))
+    monkeypatch.setenv("ELI_PROJECT_ROOT", str(other))
+    rs._eli_runtime_clear_stale_env_paths()
+    assert os.environ.get("ELI_CONFIG_DIR") == str(sandbox)
+    assert "ELI_ARTIFACTS_DIR" not in os.environ and "ELI_PROJECT_ROOT" not in os.environ
+
+
 def test_every_reader_of_the_settings_reads_the_file_in_force(monkeypatch, tmp_path):
     """Seven readers built the settings path themselves (the checkout's config/settings.json, or the
     config folder's) instead of asking for the settings file in force (ELI_SETTINGS_FILE first): pointed

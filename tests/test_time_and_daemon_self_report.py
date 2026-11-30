@@ -127,5 +127,146 @@ def test_frontier_status_prefers_the_in_process_answer(monkeypatch):
     assert proactive["pid"] == 0, "in-process daemons have no pid, and that is fine"
 
 
+# "Start proactive mode" started `python -m eli.proactive.proactive_daemon`, a module that does not exist,
+# and kept the dead child's PID; "stop proactive mode" then signalled that PID, which on Windows ends
+# whatever program has been given the number since.
+
+class _Worker:
+    """A stand-in daemon: its loop runs until it is stopped, and pauses as the real one does."""
+
+    def __init__(self):
+        import threading
+        self.running, self.paused, self._end = False, False, threading.Event()
+
+    def run(self):
+        self.running = True
+        self._end.wait(30)
+
+    def pause(self):
+        self.paused = True
+
+    def resume(self):
+        self.paused = False
+
+
+def _own_daemon(monkeypatch):
+    import eli.planning.proactive_daemon as pd
+    worker = _Worker()
+    monkeypatch.setattr(pd, "_daemon", worker, raising=False)
+    monkeypatch.setattr(pd, "_daemon_thread", None, raising=False)
+    monkeypatch.setattr(pd, "_daemon_started", False, raising=False)
+    return pd, worker
+
+
+def _pid_record(pid: int):
+    from eli.core.paths import proactive_dir
+    record = proactive_dir() / "daemon.pid"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(str(pid), encoding="utf-8")
+    return record
+
+
+def _child(*argv: str):
+    import subprocess
+    import sys
+    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", *argv])
+
+
+def test_start_and_stop_run_the_daemon_in_elis_own_process(monkeypatch):
+    import subprocess
+    from eli.execution.effectors import self_maintenance as sm
+    pd, worker = _own_daemon(monkeypatch)
+    started = []
+    real_popen = subprocess.Popen
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: started.append(a) or real_popen(*a, **k))
+    try:
+        out = sm.proactive_start()
+        assert started == [], f"a separate process was started: {started}"
+        assert out["ok"] and out["running"] and pd.is_running()["running"]
+        assert sm.proactive_status()["running"] is True
+        stopped = sm.proactive_stop()
+        assert stopped["ok"] and stopped["running"] is False and worker.paused
+        assert "PAUSED" in sm.proactive_status()["content"]
+        assert sm.proactive_start()["running"] is True and not worker.paused, "a stopped daemon did not start again"
+    finally:
+        worker._end.set()
+
+
+def test_the_status_bar_says_what_the_daemon_is_doing(monkeypatch):
+    """The window's label said "active" whenever a daemon had been started, a stopped one too."""
+    import pytest
+    pytest.importorskip("PySide6")
+    from eli.gui.main_window._mixins.features import FeaturesMixin
+    from eli.execution.effectors import self_maintenance as sm
+    pd, worker = _own_daemon(monkeypatch)
+
+    class _Label:
+        text = ""
+
+        def setText(self, text):
+            self.text = text
+
+        def setToolTip(self, _tip):
+            pass
+
+    window = type("W", (), {"_proactive_status_label": _Label(), "_proactive_daemon": worker,
+                            "_proactive_event_count": 0})()
+    try:
+        sm.proactive_start()
+        FeaturesMixin._update_proactive_status_label(window)
+        assert "active" in window._proactive_status_label.text
+        sm.proactive_stop()
+        FeaturesMixin._update_proactive_status_label(window)
+        assert "paused" in window._proactive_status_label.text
+    finally:
+        worker._end.set()
+
+
+def test_a_daemon_whose_thread_ended_is_started_again(monkeypatch):
+    """start_daemon ran once per process: the window's restart after a crash returned the dead daemon."""
+    pd, worker = _own_daemon(monkeypatch)
+    pd.start_daemon()
+    worker._end.set()
+    pd._daemon_thread.join(5)
+    assert not pd.is_running()["running"]
+    worker._end.clear()
+    try:
+        pd.start_daemon()
+        assert pd.is_running()["running"] and pd._daemon_thread.is_alive()
+    finally:
+        worker._end.set()
+
+
+def test_stop_never_ends_a_program_that_is_not_elis_daemon(monkeypatch):
+    from eli.execution.effectors import self_maintenance as sm
+    _own_daemon(monkeypatch)
+    other = _child()
+    record = _pid_record(other.pid)
+    try:
+        assert sm.proactive_status()["running"] is False, "another program's PID read as the daemon"
+        sm.proactive_stop()
+        assert other.poll() is None, "stop proactive mode ended another program"
+        assert not record.exists()
+    finally:
+        other.kill()
+        other.wait(5)
+        record.unlink(missing_ok=True)
+
+
+def test_stop_ends_a_recorded_process_that_is_still_elis_daemon(monkeypatch):
+    from eli.execution.effectors import self_maintenance as sm
+    _own_daemon(monkeypatch)
+    daemon = _child("eli.planning.proactive_daemon")
+    record = _pid_record(daemon.pid)
+    try:
+        assert sm.proactive_status()["running"] is True
+        sm.proactive_stop()
+        assert daemon.wait(10) is not None and not record.exists()
+    finally:
+        if daemon.poll() is None:
+            daemon.kill()
+        record.unlink(missing_ok=True)
+
+
 # ── the probe budget ──────────────────────────────────────────────────────────
 

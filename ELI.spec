@@ -110,6 +110,19 @@ for req in (ENTRY, RTHOOK):
         _fail(f"required build file missing: {req}")
 
 
+# macOS refuses a protected resource (and ends the app at a Bluetooth scan) when Info.plist gives no reason
+# for it: the build stops, before anything is collected, when the code reaches one that
+# packaging/pyinstaller/macos_info_plist.py does not describe.
+import macos_info_plist  # noqa: E402 — packaging/pyinstaller is on sys.path (above)
+
+if sys.platform == "darwin":
+    _undescribed = macos_info_plist.missing_usage_keys(ROOT)
+    if _undescribed:
+        _fail("the code reaches resources macOS protects with no reason in the app's Info.plist "
+              "(packaging/pyinstaller/macos_info_plist.py USAGE): "
+              + "; ".join(f"{key} ({where[0]})" for key, where in sorted(_undescribed.items())))
+
+
 # ── Data files — git index is the redistribution manifest ───────────────────
 def _tracked(prefix: str) -> list[Path]:
     try:
@@ -519,17 +532,5 @@ if sys.platform == "darwin":
         icon=str(ICON_PNG),  # PyInstaller converts to .icns via Pillow
         bundle_identifier="com.shadowesc95.eli",
         version=APP_VERSION,
-        info_plist={
-            "CFBundleName": "ELI",
-            "CFBundleDisplayName": "ELI v2.0",
-            "CFBundleShortVersionString": APP_VERSION,
-            "NSHighResolutionCapable": True,
-            "LSMinimumSystemVersion": "12.0",
-            "NSMicrophoneUsageDescription":
-                "ELI uses the microphone for voice conversations and wake-word listening.",
-            "NSCameraUsageDescription":
-                "ELI uses the camera only when you enable vision features.",
-            "NSAppleEventsUsageDescription":
-                "ELI automates apps you ask it to control.",
-        },
+        info_plist=macos_info_plist.info_plist(APP_NAME, APP_VERSION),
     )

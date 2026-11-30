@@ -191,3 +191,30 @@ def test_captures_from_an_earlier_run_are_removed(desktop):
     os.utime(old, (osc._STARTED - 60, osc._STARTED - 60))
     osc._prune_own_captures()
     assert not old.exists() and new.exists()
+
+
+def test_a_mac_capture_without_screen_recording_says_what_to_do(desktop, monkeypatch):
+    """macOS without screen recording allowed gives a picture of the desktop without its windows. The
+    reason went into a "note" nobody showed: the screen's analysis described the desktop picture as the
+    screen, and the Screen tab showed it as a good capture. A capture ELI takes to read the screen now
+    fails with the reason; one the user asked for is kept and the reply says why and what to do."""
+    monkeypatch.setattr(osc, "MACOS", True)
+    monkeypatch.setattr(osc, "LINUX", False)
+    monkeypatch.setattr(osc, "_macos_screen_recording_allowed", lambda: False)
+
+    def screencapture(path):
+        def run(limit):
+            _png(Path(path))
+            return osc._outcome("screencapture", "ok", 0.1)
+        return [("screencapture", None, run)]
+
+    monkeypatch.setattr(osc, "_capture_ways", lambda path, _area: screencapture(path))
+    read = osc.take_screenshot("full", keep=False)
+    assert read["ok"] is False and "Screen Recording" in read["error"]
+    assert not list(desktop.screens.glob("*.png")), "the windowless picture was left behind"
+    from eli.execution.effectors.screen import _capture_failure
+    assert "System Settings" in _capture_failure(read)[0]
+
+    asked = osc.take_screenshot("full", keep=True)
+    assert asked["ok"] is True and Path(asked["path"]).is_file()
+    assert "Screen Recording" in asked["response"]

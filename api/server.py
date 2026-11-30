@@ -1133,7 +1133,8 @@ _WEB_UI = """<!doctype html>
         }
         // Behavioural firewall detection: has any LAN device actually reached us yet?
         const fw=d.firewall||{}, cmds=(fw.commands||[]);
-        const cmdHtml=cmds.map(c=>'<div class="connecturl" style="margin:6px 0"><code>'+esc(c)+'</code></div>').join('');
+        const cmdHtml=cmds.map(c=>'<div class="connecturl" style="margin:6px 0"><code>'+esc(c)+'</code></div>').join('')+
+          (fw.note?'<div class="rnote" style="margin-top:6px">'+esc(fw.note)+'</div>':'');
         if(!d.lan_clients_seen){
           h+='<div class="jhead">Phone can&#39;t connect?</div>'+
             '<div class="syscard"><div class="row" style="gap:8px"><span class="ld warn" style="width:9px;height:9px;border-radius:50%;background:#e0a72e;box-shadow:0 0 8px #e0a72e"></span><b>No device has reached the server yet.</b></div>'+
@@ -5053,14 +5054,20 @@ def _lan_subnet() -> str:
 def _firewall_hint() -> dict:
     """OS-aware command to open the LAN port through the local firewall, + a best-effort
     read of whether it's likely the blocker. Detection is behavioural (see _LAN_SEEN);
-    this supplies the exact fix for the detected OS/firewall tool."""
+    this supplies the exact fix for the detected OS/firewall tool, and names the program that
+    listens (server_util.server_programs): macOS's firewall allows programs, not ports, and on
+    Windows a program refused at the system's first question stays blocked whatever port is opened."""
     import platform
+    import shlex
     import shutil
+    from eli.runtime.server_util import effective_api_port, server_programs
     osname = platform.system().lower()
-    port = os.environ.get("ELI_API_PORT", "8081")
+    port = str(effective_api_port())
     hport = os.environ.get("ELI_API_HTTPS_PORT")
     subnet = _lan_subnet()
-    cmds, tool = [], ""
+    programs = server_programs()
+    executables = [p for p in programs if not p.endswith(".app")]
+    cmds, tool, note = [], "", ""
     if osname == "linux":
         if shutil.which("ufw"):
             tool = "ufw"
@@ -5074,6 +5081,7 @@ def _firewall_hint() -> dict:
         else:
             tool = "iptables"
             cmds = [f"sudo iptables -I INPUT -p tcp -s {subnet} --dport {port} -j ACCEPT"]
+        note = f"ELI's server is {' or '.join(programs)}, on port {port}."
     elif osname == "windows":
         tool = "Windows Firewall"
         cmds = [f'netsh advfirewall firewall add rule name="ELI" dir=in '
@@ -5083,11 +5091,17 @@ def _firewall_hint() -> dict:
                 f'netsh advfirewall firewall add rule name="ELI HTTPS" dir=in '
                 f'action=allow protocol=TCP localport={hport}'
             )
+        note = (f"ELI's server is {' or '.join(programs)}. If Windows asked whether it may use the network "
+                "and it was refused, allow it in Windows Security > Firewall & network protection > "
+                "Allow an app through firewall: a refused program stays blocked whatever port is opened.")
     elif osname == "darwin":
         tool = "macOS firewall"
-        cmds = ["System Settings → Network → Firewall → allow incoming connections for "
-                "python3 (or turn the firewall off while testing)."]
-    return {"os": osname, "tool": tool, "commands": cmds, "subnet": subnet}
+        fw = "/usr/libexec/ApplicationFirewall/socketfilterfw"
+        cmds = [f"sudo {fw} --add {shlex.quote(p)} && sudo {fw} --unblockapp {shlex.quote(p)}"
+                for p in executables]
+        note = (f"macOS's firewall allows programs, not ports: allow {programs[0]} in System Settings > "
+                "Network > Firewall > Options, or run the command for it.")
+    return {"os": osname, "tool": tool, "commands": cmds, "subnet": subnet, "programs": programs, "note": note}
 
 
 def _connect_url() -> dict:
@@ -5692,6 +5706,8 @@ def main():
                       f"blocking it — allow the port:", flush=True)
                 for _c in _fw["commands"]:
                     print(f"      {_c}", flush=True)
+            if _fw.get("note"):
+                print(f"  {_fw['note']}", flush=True)
         except Exception:
             pass
         print(_bar, flush=True)

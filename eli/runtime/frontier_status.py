@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import importlib.util
-import os
 import sqlite3
 import time
 from pathlib import Path
@@ -113,41 +112,19 @@ def _awareness_status() -> Dict[str, Any]:
 
 
 def _proactive_status() -> Dict[str, Any]:
-    artifacts = _artifacts_dir()
-    pro_dir = artifacts / "proactive"
-    pid_file = pro_dir / "daemon.pid"
-    pid = 0
-    running = False
-    if pid_file.exists():
-        try:
-            pid = int(pid_file.read_text(encoding="utf-8").strip() or 0)
-        except Exception:
-            pid = 0
+    pro_dir = _artifacts_dir() / "proactive"
     # In-process first. The GUI runs the daemon as a thread in its own process, so there's no pid
     # file; checking only the file said "not running" for the normal desktop case, contradicting the
-    # startup log and the daemon's own output.
-    mode = "pid_file"
+    # startup log and the daemon's own output. A recorded PID counts only while it is still ELI's
+    # daemon: a live PID was taken as the daemon's, whatever program the number had gone to.
+    running, mode, pid, pid_file = False, "pid_file", 0, str(pro_dir / "daemon.pid")
     try:
-        from eli.planning.proactive_daemon import is_running as _in_process
-        live = _in_process()
-        if live.get("mode") == "in_process":
-            running = bool(live.get("running"))
-            mode = "in_process"
+        from eli.planning.proactive_daemon import daemon_status
+        live = daemon_status()
+        running, mode = bool(live.get("running")), str(live.get("detected_via") or mode)
+        pid, pid_file = int(live.get("pid") or 0), str(live.get("pid_file") or pid_file)
     except Exception:
-        log.debug("in-process daemon check unavailable", exc_info=True)
-
-    if not running and pid > 0:
-        try:
-            import psutil as _psutil
-            running = _psutil.pid_exists(int(pid))
-        except Exception:
-            # signal-0 probe is POSIX-only; on Windows os.kill would TerminateProcess.
-            if os.name != "nt":
-                try:
-                    os.kill(pid, 0)
-                    running = True
-                except Exception:
-                    running = False
+        log.debug("the proactive daemon's state is unavailable", exc_info=True)
 
     summary: Dict[str, Any] = {}
     try:

@@ -137,21 +137,24 @@ def _bundle_version(root: Optional[Path] = None) -> str:
 
 
 def _eli_run_path() -> Path:
+    """Where the runner is (_write_eli_run makes its folder when it writes it)."""
     if sys.platform == "win32":
         return stable_user_root() / "eli-run.cmd"
-    bindir = Path.home() / ".local" / "bin"
-    bindir.mkdir(parents=True, exist_ok=True)
-    return bindir / f"{_desktop_stem()}-run"
+    return Path.home() / ".local" / "bin" / f"{_desktop_stem()}-run"
 
 
 def _linux_guard_script() -> str:
-    share = _share_dirname()
+    """The runner for Linux and macOS. It reads the install pointer where write_install_root writes it
+    (install_root_pointer_path, the one definition): it had the Linux folder typed in, so on macOS, where
+    the pointer is under ~/Library/Application Support, every shortcut said ELI was not installed."""
+    import shlex
+    marker = shlex.quote(str(install_root_pointer_path()))
     return f'''#!/usr/bin/env bash
 # ELI launcher (redistribution-safe). Desktop entries must call:
 #   {_desktop_stem()}-run <gui|serve|setup|uninstall>
 # Legacy (stale icons): <script> <install_root> <action> — still accepted.
 set -euo pipefail
-MARKER="${{XDG_DATA_HOME:-$HOME/.local/share}}/{share}/runtime/install_root"
+MARKER={marker}
 _err(){{
   command -v zenity >/dev/null 2>&1 && zenity --error --title="ELI" --width=420 --text="$1" 2>/dev/null \\
     || {{ command -v notify-send >/dev/null 2>&1 && notify-send "ELI" "$1" 2>/dev/null; }} \\
@@ -205,11 +208,12 @@ def _write_eli_run() -> Path:
     dest = _eli_run_path()
     dest.parent.mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32":
-        share = _share_dirname()
+        # the pointer's path from its one definition; a literal % is doubled for cmd
+        marker = str(install_root_pointer_path()).replace("%", "%%")
         body = (
             "@echo off\r\n"
             "setlocal\r\n"
-            f'set "MARKER=%LOCALAPPDATA%\\{share}\\runtime\\install_root"\r\n'
+            f'set "MARKER={marker}"\r\n'
             "set \"A=%~1\"\r\n"
             "if \"%A%\"==\"\" (\r\n"
             "  echo ELI launcher: missing action & exit /b 2\r\n"
@@ -705,12 +709,90 @@ def install_desktop_launchers(
     return []
 
 
+def _runner_can_launch(root: Optional[Path]) -> bool:
+    """Whether the runner (_write_eli_run) finds what it starts ELI with in `root`: eli.bat or
+    scripts/eli_launch.ps1 on Windows, scripts/eli_launch.sh elsewhere. A packaged app has neither."""
+    if root is None or not root.is_dir():
+        return False
+    if sys.platform == "win32":
+        return (root / "eli.bat").is_file() or (root / "scripts" / "eli_launch.ps1").is_file()
+    return (root / "scripts" / "eli_launch.sh").is_file()
+
+
+def _lnk_target(path: Path) -> str:
+    """Where a Windows shortcut leads ("" when it cannot be read): pywin32 when installed, else
+    PowerShell, as the shortcuts are written."""
+    try:
+        try:
+            import win32com.client  # type: ignore
+        except ImportError:
+            import subprocess
+            done = subprocess.run(
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                 f'(New-Object -ComObject WScript.Shell).CreateShortcut("{path}").TargetPath'],
+                capture_output=True, text=True, check=False)
+            return (done.stdout or "").strip()
+        return str(win32com.client.Dispatch("WScript.Shell").CreateShortcut(str(path)).TargetPath or "")
+    except Exception:
+        log.debug("a shortcut's target could not be read: %s", path, exc_info=True)
+        return ""
+
+
+def remove_broken_shortcuts() -> list[Path]:
+    """Remove this product's own shortcuts (and the runner they start) when the runner cannot start
+    ELI: the install it points at is gone or has no launch script. Earlier packaged apps wrote them at
+    every start, pointing at a runner that needs a source tree's scripts, which no packaged app has.
+    A shortcut is this product's when it starts this product's runner; its name decides nothing."""
+    runner = _eli_run_path() if sys.platform in ("win32", "darwin") else None
+    if runner is None or _runner_can_launch(read_install_root()):
+        return []
+    labels = list(_shortcut_labels(("gui", "serve", "setup", "uninstall")).values()) + list(_LEGACY_LABELS.values())
+    removed: list[Path] = []
+    if sys.platform == "darwin":
+        for label in labels:
+            path = Path.home() / "Applications" / f"{label}.command"
+            try:
+                if path.is_file() and f'"{runner}"' in path.read_text(encoding="utf-8", errors="replace"):
+                    path.unlink()
+                    removed.append(path)
+            except OSError:
+                log.debug("a shortcut could not be checked or removed: %s", path, exc_info=True)
+    else:
+        programs = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+        for label in labels:
+            path = programs / f"{label}.lnk"
+            target = _lnk_target(path) if path.is_file() else ""
+            if target and Path(target) == Path(runner):
+                try:
+                    path.unlink()
+                    removed.append(path)
+                except OSError:
+                    log.debug("a shortcut could not be removed: %s", path, exc_info=True)
+    if removed and runner.is_file():
+        try:
+            runner.unlink()
+            removed.append(runner)
+        except OSError:
+            log.debug("the runner could not be removed: %s", runner, exc_info=True)
+    return removed
+
+
 def ensure_desktop_launchers(root: Optional[Path | str] = None) -> bool:
-    """Best-effort refresh at GUI / Setup start. No-op for AppImage (owns integrate)."""
+    """Best-effort refresh at GUI / Setup start. No-op for AppImage (owns integrate).
+
+    A packaged app writes none: its installer or bundle provides its launchers (the Windows
+    installer's Start Menu entries, the macOS .app, the AppImage's own integration), and the ones
+    written here start a source tree's scripts, which no packaged app has. Packaged Windows and macOS
+    wrote them at every start; the ones they left behind are removed when they cannot start ELI."""
     if os.environ.get("APPIMAGE") or os.environ.get("ELI_SKIP_DESKTOP_REFRESH") == "1":
         return False
-    if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
-        # Frozen AppImage / pyinstaller Linux uses eli_entry._integrate
+    if getattr(sys, "frozen", False):
+        if not sys.platform.startswith("linux"):    # Linux: eli_entry._integrate cleans its own up
+            try:
+                for path in remove_broken_shortcuts():
+                    log.info("removed a shortcut an earlier version left that could not start ELI: %s", path)
+            except Exception:
+                log.debug("old shortcuts could not be checked", exc_info=True)
         return False
     try:
         # Always kill GNOME-dead Path= stubs first (even if root discovery fails).

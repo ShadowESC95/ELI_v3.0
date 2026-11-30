@@ -284,3 +284,128 @@ def test_an_installed_v3_names_its_folder_and_launchers_for_v3(tmp_path, monkeyp
     assert not has_desktop_launcher()                        # another version's entry is not v3's
     (apps / "eli-v3.desktop").write_text("[Desktop Entry]\nName=ELI v3.0\n", encoding="utf-8")
     assert has_desktop_launcher()
+
+
+def _fake_os(monkeypatch, platform: str, *, frozen: bool) -> None:
+    monkeypatch.setattr(dl, "sys", type("S", (), {"platform": platform, "frozen": frozen})())
+
+
+def test_the_mac_runner_reads_the_install_pointer_where_it_is_written(tmp_path, monkeypatch):
+    """The runner read the pointer from ~/.local/share/ELI_v3, typed in, and it is written under
+    ~/Library/Application Support/ELI_v3 on macOS: every macOS shortcut said ELI was not installed.
+    The runner is run here as macOS runs it (bash, no XDG_DATA_HOME)."""
+    import os
+    import shutil
+    import subprocess
+    import pytest
+    if not shutil.which("bash"):
+        pytest.skip("the runner is a bash script")
+    home = tmp_path / "home"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.setattr(dl, "product_line", lambda: "v3")
+    _fake_os(monkeypatch, "darwin", frozen=False)
+    root = tmp_path / "ELI_v3-src"
+    (root / "eli").mkdir(parents=True)
+    (root / "scripts").mkdir()
+    launched = tmp_path / "launched"
+    (root / "scripts" / "eli_launch.sh").write_text(f'#!/bin/bash\necho "$1" > "{launched}"\n', encoding="utf-8")
+    dl.install_desktop_launchers(root)
+    pointer = dl.install_root_pointer_path()
+    assert pointer == (home / "Library" / "Application Support" / "ELI_v3" / "runtime" / "install_root").resolve()
+    assert pointer.read_text(encoding="utf-8").strip() == str(root.resolve())
+    runner = home / ".local" / "bin" / "eli-v3-run"
+    env = {k: v for k, v in os.environ.items() if k != "XDG_DATA_HOME"}
+    env["HOME"] = str(home)
+    done = subprocess.run(["bash", str(runner), "gui"], env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert launched.read_text(encoding="utf-8").strip() == "gui"
+
+
+def test_the_windows_runner_reads_the_install_pointer_where_it_is_written(tmp_path, monkeypatch):
+    monkeypatch.setattr(dl, "product_line", lambda: "v3")
+    _fake_os(monkeypatch, "win32", frozen=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    body = dl._write_eli_run().read_text(encoding="utf-8")
+    assert f'set "MARKER={dl.install_root_pointer_path()}"' in body
+
+
+def test_a_packaged_mac_app_writes_no_launchers_and_removes_its_old_broken_ones(tmp_path, monkeypatch):
+    """The packaged app wrote ~/Applications/*.command at every start, each starting a runner that
+    needs a source tree's scripts, which the app does not have. It writes none now, and removes the
+    ones it left (its own: they start its runner), never another product's."""
+    home = tmp_path / "home"
+    apps = home / "Applications"
+    apps.mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.setenv("XDG_DATA_HOME", str(home / ".local" / "share"))
+    monkeypatch.delenv("XDG_DESKTOP_DIR", raising=False)
+    monkeypatch.delenv("APPIMAGE", raising=False)
+    monkeypatch.delenv("ELI_SKIP_DESKTOP_REFRESH", raising=False)
+    monkeypatch.setattr(dl, "product_line", lambda: "v3")
+    _fake_os(monkeypatch, "darwin", frozen=True)
+    runner = dl._eli_run_path()
+    runner.parent.mkdir(parents=True)
+    runner.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+    seeded = tmp_path / "ELI_v3"                          # what a packaged app runs from: no scripts/
+    (seeded / "eli").mkdir(parents=True)
+    dl.write_install_root(seeded)
+    own = apps / "ELI v3.0.command"
+    own.write_text(f'#!/bin/bash\nexec "{runner}" gui\n', encoding="utf-8")
+    others = f'#!/bin/bash\nexec "{home}/.local/bin/eli-v2-run" setup\n'
+    (apps / "ELI Setup.command").write_text(others, encoding="utf-8")
+
+    assert dl.ensure_desktop_launchers() is False
+    assert not own.exists() and not runner.exists()
+    assert (apps / "ELI Setup.command").read_text(encoding="utf-8") == others
+    assert sorted(p.name for p in apps.iterdir()) == ["ELI Setup.command"], "the packaged app wrote launchers"
+
+
+def test_a_packaged_windows_app_writes_no_start_menu_entries_and_removes_its_old_broken_ones(tmp_path, monkeypatch):
+    local, roaming = tmp_path / "Local", tmp_path / "Roaming"
+    programs = roaming / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+    programs.mkdir(parents=True)
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    monkeypatch.setenv("APPDATA", str(roaming))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    monkeypatch.delenv("APPIMAGE", raising=False)
+    monkeypatch.delenv("ELI_SKIP_DESKTOP_REFRESH", raising=False)
+    monkeypatch.setattr(dl, "product_line", lambda: "v3")
+    _fake_os(monkeypatch, "win32", frozen=True)
+    # a shortcut here is a file naming its target: reading a real .lnk needs Windows
+    monkeypatch.setattr(dl, "_lnk_target", lambda path: Path(path).read_text(encoding="utf-8"))
+    runner = dl._eli_run_path()
+    runner.parent.mkdir(parents=True)
+    runner.write_text("@echo off\r\n", encoding="utf-8")
+    dl.write_install_root(local / "ELI_v3")                # the packaged app's own folder: no eli.bat
+    (programs / "ELI v3.0.lnk").write_text(str(runner), encoding="utf-8")
+    (programs / "Uninstall ELI v3.0.lnk").write_text(str(runner), encoding="utf-8")
+    (programs / "ELI Setup.lnk").write_text(str(local / "ELI_v2" / "eli-run.cmd"), encoding="utf-8")
+    installer_group = programs / "ELI v3.0"                # the installer's own entries
+    installer_group.mkdir()
+    (installer_group / "ELI v3.0.lnk").write_text(r"C:\Program Files\ELI\ELI.exe", encoding="utf-8")
+
+    assert dl.ensure_desktop_launchers() is False
+    assert sorted(p.name for p in programs.iterdir()) == ["ELI Setup.lnk", "ELI v3.0"]
+    assert (installer_group / "ELI v3.0.lnk").is_file() and not runner.exists()
+
+
+def test_working_shortcuts_are_left_alone(tmp_path, monkeypatch):
+    """A runner whose install still has its scripts (a source install beside the packaged app) works:
+    its shortcuts stay."""
+    home = tmp_path / "home"
+    (home / "Applications").mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.setattr(dl, "product_line", lambda: "v3")
+    _fake_os(monkeypatch, "darwin", frozen=True)
+    source = tmp_path / "ELI_v3-src"
+    (source / "scripts").mkdir(parents=True)
+    (source / "scripts" / "eli_launch.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    dl.write_install_root(source)
+    runner = dl._eli_run_path()
+    runner.parent.mkdir(parents=True)
+    runner.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+    own = home / "Applications" / "ELI v3.0.command"
+    own.write_text(f'#!/bin/bash\nexec "{runner}" gui\n', encoding="utf-8")
+    assert dl.remove_broken_shortcuts() == []
+    assert own.is_file() and runner.is_file()
