@@ -158,7 +158,11 @@ A large, feature-dense STT module:
   (`models/wakeword` holds no head) the transcript alone lowers it, after Whisper has read the
   capture. Whether media is playing where the mic hears it (bare media commands need the wake word
   then, lyrics are not learnt as the owner's voice) is read from the sink's monitor, every
-  application's sound, where it is read; elsewhere from the desktop's media players (`playerctl`). On
+  application's sound, where it is read; on Windows and macOS from the system's media session
+  (`system_session.info`), read on a thread of its own while ELI listens so the listener never waits
+  for it (an ask takes about 2 µs), the reads spaced by the live wake check's half second or by ten
+  times a read's own time when that is longer; elsewhere from the desktop's media players
+  (`playerctl`). On
   synthetic fixtures (rap-like vocals over drums and chords through a speaker and a reverberant
   room, the mic's clock 80 ppm off) it found 50 / 67 / 83 of 100 utterances at 9 / 6 / 3 dB below
   the music, where a rise in loudness found none, with 2 false onsets in 4 minutes of music and
