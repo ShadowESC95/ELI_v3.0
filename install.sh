@@ -597,16 +597,31 @@ if [ "$SKIP_TORCH" -eq 0 ]; then
     fi
 fi
 
-# With no ready-made llama-cpp-python for this Python (PyPI has none for any), pip builds it from
-# source, which needs cmake and a C++ toolchain. A bare Arch/Fedora has neither, and the failure
-# took the whole installer down with it. Detect it and provide the tools.
-_llama_wheel_available() {
-    _pip install --only-binary=:all: --dry-run llama-cpp-python >/dev/null 2>&1
+# The inference engine, every time it is installed or rebuilt: exactly the llama-cpp-python
+# packaging/llama_source.py prepares (the pinned, checked source the packaged apps and GPU packs are
+# built from), compiled here by pip with the CMAKE_ARGS of the call. PyPI's release is not it: the pin
+# corrects its bindings, and GPU packs exist only at the pin's version. scripts/eli_env.py llama does
+# the work and says why when it cannot; a source that could not be fetched or did not check out (exit
+# 9) is not asked for again by the next backend's attempt, and nothing is installed in its place.
+_LLAMA_UNPREPARED=0
+_LLAMA_AGAIN="\"$PYTHON\" \"$SCRIPT_DIR/scripts/eli_env.py\" llama \"$SCRIPT_DIR\""
+_install_llama_pin() {
+    [ "$_LLAMA_UNPREPARED" -eq 0 ] || return 9
+    local _rc=0
+    "$PYTHON" "$SCRIPT_DIR/scripts/eli_env.py" llama "$SCRIPT_DIR" "$@" || _rc=$?
+    [ "$_rc" -ne 9 ] || _LLAMA_UNPREPARED=1
+    return "$_rc"
+}
+_LLAMA_PIN="$("$PYTHON" "$SCRIPT_DIR/packaging/llama_source.py" --pin 2>/dev/null || true)"
+# From outside this folder, as the summary checks it.
+_llama_installed_version() {
+    ( cd / && "$PYTHON_VENV" -c 'import llama_cpp; print(llama_cpp.__version__)' ) 2>/dev/null || true
 }
 
-# Prebuilt CUDA wheels ship a libggml-cpu.so tuned for newer CPUs (AVX-VNNI and
-# friends). Importing llama_cpp succeeds, but llama_backend_init() SIGILLs on
-# older chips (e.g. Intel 8th-gen). Measure init, not import — same policy as GPU.
+# A build with no CMAKE_ARGS is tuned to this machine's CPU. On a CPU without AVX-VNNI the CPU-only
+# build takes the portable baseline instead (_llama_safe_cpu_cmake_flags), as it did when such CPUs
+# were kept off the prebuilt wheels tuned for VNNI, whose llama_backend_init() SIGILLed on them
+# (e.g. Intel 8th-gen). Measure init, not import — same policy as GPU.
 _cpu_trusts_prebuilt_llama_wheel() {
     local _m
     _m="$(uname -m 2>/dev/null || echo unknown)"
@@ -618,7 +633,7 @@ _cpu_trusts_prebuilt_llama_wheel() {
         grep -qE '(^|[[:space:]])(avx_vnni|avx512vnni|avx512_vnni)([[:space:]]|$)' /proc/cpuinfo
         return $?
     fi
-    # Unknown CPU feature set — allow wheel attempt; smoke test is the backstop.
+    # Unknown CPU feature set — a build tuned to it; the smoke test is the backstop.
     return 0
 }
 
@@ -679,7 +694,6 @@ _llama_safe_cpu_cmake_flags() {
 }
 
 _llama_rebuild_for_this_cpu() {
-    local _min="${LLAMA_MIN:-0.3.30}"
     warn "llama-cpp runtime failed on this CPU (Illegal instruction in ggml_cpu_init)."
     warn "Rebuilding llama-cpp-python from source with CPU-safe flags…"
     ensure_build_toolchain
@@ -687,20 +701,20 @@ _llama_rebuild_for_this_cpu() {
     _safe="$(_llama_safe_cpu_cmake_flags)"
     if [ "$OS" = "Darwin" ]; then
         CMAKE_ARGS="-DLLAMA_METAL=on $_safe" \
-            _pip install --force-reinstall --no-cache-dir "llama-cpp-python>=$_min" --quiet || return 1
+            _install_llama_pin --force-reinstall --no-cache-dir --quiet || return 1
     elif [ "$CPU_ONLY" -eq 1 ]; then
         CMAKE_ARGS="$_safe" \
-            _pip install --force-reinstall --no-cache-dir "llama-cpp-python>=$_min" --quiet || return 1
+            _install_llama_pin --force-reinstall --no-cache-dir --quiet || return 1
     elif [ "$HAS_AMD" -eq 1 ]; then
         if CMAKE_ARGS="-DGGML_HIPBLAS=on $_safe" \
-            _pip install --force-reinstall --no-cache-dir "llama-cpp-python>=$_min" --quiet 2>/dev/null; then
+            _install_llama_pin --force-reinstall --no-cache-dir --quiet 2>/dev/null; then
             :
         elif CMAKE_ARGS="-DGGML_VULKAN=on $_safe" \
-            _pip install --force-reinstall --no-cache-dir "llama-cpp-python>=$_min" --quiet 2>/dev/null; then
+            _install_llama_pin --force-reinstall --no-cache-dir --quiet 2>/dev/null; then
             :
         else
             CMAKE_ARGS="$_safe" \
-                _pip install --force-reinstall --no-cache-dir "llama-cpp-python>=$_min" --quiet || return 1
+                _install_llama_pin --force-reinstall --no-cache-dir --quiet || return 1
         fi
     else
         local _NVCC _ARCHS
@@ -724,10 +738,10 @@ _llama_rebuild_for_this_cpu() {
             # GPU pack uses instead of trusting "native" here.
             [ -z "$_ARCHS" ] && _ARCHS="61;75;86;89"
             CMAKE_ARGS="-DGGML_CUDA=on -DCMAKE_CUDA_ARCHITECTURES=$_ARCHS $_safe" \
-                _pip install --force-reinstall --no-cache-dir "llama-cpp-python>=$_min" --quiet || return 1
+                _install_llama_pin --force-reinstall --no-cache-dir --quiet || return 1
         else
             CMAKE_ARGS="$_safe" \
-                _pip install --force-reinstall --no-cache-dir "llama-cpp-python>=$_min" --quiet || return 1
+                _install_llama_pin --force-reinstall --no-cache-dir --quiet || return 1
         fi
     fi
     _llama_runtime_smoke
@@ -761,37 +775,35 @@ ensure_build_toolchain() {
     fi
 }
 
-# Install llama-cpp-python
+# Install llama-cpp-python: ELI's own build (_install_llama_pin), compiled here for the GPU found.
 eli_progress llama 30 "Building inference engine (llama-cpp-python)"
-echo "[..] Installing llama-cpp-python..."
-if ! _llama_wheel_available; then
-    warn "No prebuilt llama-cpp-python wheel for $("$PYTHON_VENV" -V 2>&1) on PyPI — it may be built here, which takes several minutes."
-    ensure_build_toolchain
-fi
+echo "[..] Installing llama-cpp-python $_LLAMA_PIN, ELI's own build, from packaging/llama_source.py..."
+# It is compiled here, which needs cmake and a C++ toolchain. A bare Arch/Fedora has neither, and the
+# failure took the whole installer down with it. Provide the tools first.
+ensure_build_toolchain
 if [ "$OS" = "Darwin" ]; then
     echo "     (with Metal GPU acceleration)"
-    CMAKE_ARGS="-DLLAMA_METAL=on" _pip install llama-cpp-python --prefer-binary --quiet || true
+    CMAKE_ARGS="-DLLAMA_METAL=on" _install_llama_pin --quiet || true
 elif [ "$CPU_ONLY" -eq 1 ]; then
     if _cpu_trusts_prebuilt_llama_wheel; then
-        _pip install llama-cpp-python --prefer-binary --quiet || true
+        _install_llama_pin --quiet || true
     else
-        warn "CPU lacks AVX-VNNI — skipping prebuilt llama-cpp wheel (SIGILL risk); building from source."
-        ensure_build_toolchain
+        warn "CPU lacks AVX-VNNI — building with the portable CPU baseline (SIGILL risk otherwise)."
         CMAKE_ARGS="$(_llama_safe_cpu_cmake_flags)" \
-            _pip install "llama-cpp-python>=0.3.30" --no-cache-dir --quiet || true
+            _install_llama_pin --no-cache-dir --quiet || true
     fi
 elif [ "$HAS_AMD" -eq 1 ]; then
     echo "     (AMD — ROCm/hipBLAS, then Vulkan, then CPU)"
-    if CMAKE_ARGS="-DGGML_HIPBLAS=on" _pip install llama-cpp-python --no-cache-dir --quiet 2>/dev/null; then
+    if CMAKE_ARGS="-DGGML_HIPBLAS=on" _install_llama_pin --no-cache-dir --quiet 2>/dev/null; then
         :
-    elif CMAKE_ARGS="-DGGML_VULKAN=on" _pip install llama-cpp-python --no-cache-dir --quiet 2>/dev/null; then
+    elif CMAKE_ARGS="-DGGML_VULKAN=on" _install_llama_pin --no-cache-dir --quiet 2>/dev/null; then
         echo "[OK] llama-cpp built with Vulkan (AMD GPU via Mesa/Vulkan)."
     else
         echo "[WARN] AMD GPU builds failed (ROCm toolkit or Vulkan dev libs missing)."
         echo "       Installing CPU build. For AMDGPU later:"
-        echo "         ROCm:  CMAKE_ARGS=\"-DGGML_HIPBLAS=on\" \"$PYTHON_VENV\" -m pip install --force-reinstall --no-cache-dir llama-cpp-python"
-        echo "         Vulkan: CMAKE_ARGS=\"-DGGML_VULKAN=on\" \"$PYTHON_VENV\" -m pip install --force-reinstall --no-cache-dir llama-cpp-python"
-        _pip install llama-cpp-python --prefer-binary --quiet
+        echo "         ROCm:  CMAKE_ARGS=\"-DGGML_HIPBLAS=on\" $_LLAMA_AGAIN --force-reinstall"
+        echo "         Vulkan: CMAKE_ARGS=\"-DGGML_VULKAN=on\" $_LLAMA_AGAIN --force-reinstall"
+        _install_llama_pin --quiet || true
     fi
 elif [ "$HAS_INTEL_ARC" -eq 1 ] || [ "$HAS_INTEL_IGPU" -eq 1 ]; then
     if [ "$HAS_INTEL_ARC" -eq 1 ]; then
@@ -799,7 +811,7 @@ elif [ "$HAS_INTEL_ARC" -eq 1 ] || [ "$HAS_INTEL_IGPU" -eq 1 ]; then
     else
         echo "     (Intel iGPU — Vulkan offload, then CPU)"
     fi
-    if CMAKE_ARGS="-DGGML_VULKAN=on" _pip install llama-cpp-python --no-cache-dir --quiet 2>/dev/null; then
+    if CMAKE_ARGS="-DGGML_VULKAN=on" _install_llama_pin --no-cache-dir --quiet 2>/dev/null; then
         if [ "$HAS_INTEL_ARC" -eq 1 ]; then
             echo "[OK] llama-cpp built with Vulkan (Intel Arc via Mesa/Vulkan)."
         else
@@ -809,109 +821,98 @@ elif [ "$HAS_INTEL_ARC" -eq 1 ] || [ "$HAS_INTEL_IGPU" -eq 1 ]; then
     else
         echo "[WARN] Intel Vulkan build failed (install libvulkan-dev / mesa-vulkan-drivers)."
         echo "       Installing CPU build — reliable fallback."
-        echo "         Retry: CMAKE_ARGS=\"-DGGML_VULKAN=on\" \"$PYTHON_VENV\" -m pip install --force-reinstall --no-cache-dir llama-cpp-python"
-        if ! _pip install llama-cpp-python --prefer-binary --quiet; then
-            warn "CPU wheel unavailable — building llama-cpp from source (several minutes)…"
-            ensure_build_toolchain
+        echo "         Retry: CMAKE_ARGS=\"-DGGML_VULKAN=on\" $_LLAMA_AGAIN --force-reinstall"
+        if ! _install_llama_pin --quiet; then
+            warn "CPU build failed — building again with the portable CPU baseline (several minutes)…"
             CMAKE_ARGS="$(_llama_safe_cpu_cmake_flags)" \
-                _pip install "llama-cpp-python>=0.3.30" --no-cache-dir --quiet || true
+                _install_llama_pin --no-cache-dir --quiet || true
         fi
     fi
 elif [ "$HAS_QUALCOMM_IGPU" -eq 1 ]; then
     echo "     (Qualcomm Adreno — Vulkan offload, then CPU)"
-    if CMAKE_ARGS="-DGGML_VULKAN=on" _pip install llama-cpp-python --no-cache-dir --quiet 2>/dev/null; then
+    if CMAKE_ARGS="-DGGML_VULKAN=on" _install_llama_pin --no-cache-dir --quiet 2>/dev/null; then
         echo "[OK] llama-cpp built with Vulkan (Qualcomm Adreno / Snapdragon unified memory)."
         echo "       Tip: keep batch_size ≤ 32 on Adreno — higher values can crash the Vulkan driver."
     else
         echo "[WARN] Adreno Vulkan build failed (install libvulkan-dev and Adreno ICD drivers)."
         echo "       Installing CPU build — reliable fallback on Snapdragon laptops."
-        echo "         Retry: CMAKE_ARGS=\"-DGGML_VULKAN=on\" \"$PYTHON_VENV\" -m pip install --force-reinstall --no-cache-dir llama-cpp-python"
-        _pip install llama-cpp-python --prefer-binary --quiet
+        echo "         Retry: CMAKE_ARGS=\"-DGGML_VULKAN=on\" $_LLAMA_AGAIN --force-reinstall"
+        _install_llama_pin --quiet || true
     fi
 else
-    # NVIDIA. The prebuilt CUDA wheel index is fast but STALE: it stops at
-    # 0.3.19 for cp312, and anything below 0.3.30 cannot read hybrid
-    # attention+SSM GGUFs (qwen35, nemotron-h) -- they fail with a missing
-    # ssm_conv1d tensor that surfaces as a spurious "sampler" error. Taking the
-    # wheel unconditionally is what left NVIDIA users on a runtime too old for
-    # modern models, so: take a wheel only if it is new enough, else build with
-    # CUDA from source.
+    # NVIDIA: a CUDA build of the pin, for the GPUs present, on the portable CPU baseline. The
+    # prebuilt CUDA wheel index used to come first; it carries upstream's releases, never the pin.
     echo "     (NVIDIA — CUDA)"
-    LLAMA_MIN="0.3.30"
-    _LLAMA_WHEEL_OK=0
-    if _cpu_trusts_prebuilt_llama_wheel; then
-        if _pip install "llama-cpp-python>=$LLAMA_MIN" --only-binary=:all: \
-                --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu121 --quiet 2>/dev/null; then
-            echo "[OK] llama-cpp-python CUDA wheel installed."
-            _LLAMA_WHEEL_OK=1
+    warn "Building llama-cpp-python with CUDA + CPU-safe flags for this machine (several minutes)."
+    # Locate nvcc: the CUDA toolkit is frequently installed but not on PATH.
+    _NVCC="$(command -v nvcc || true)"
+    if [ -z "$_NVCC" ]; then
+        for _c in /usr/local/cuda/bin/nvcc /usr/local/cuda-*/bin/nvcc; do
+            [ -x "$_c" ] && { _NVCC="$_c"; break; }
+        done
+    fi
+    _safe="$(_llama_safe_cpu_cmake_flags)"
+    if [ -n "$_NVCC" ]; then
+        export PATH="$(dirname "$_NVCC"):$PATH"
+        export CUDACXX="$_NVCC"
+        # Build only for the GPUs actually present; "all" multiplies build time.
+        _ARCHS="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null \
+                  | tr -d '.' | sort -u | paste -sd';' -)"
+        # "native" asks nvcc to probe the GPU itself at build time -- which
+        # depends on the SAME driver stack nvidia-smi just failed to talk
+        # to, so it is not a safe fallback when the query above came back
+        # empty because the driver is broken (confirmed in the field: this
+        # is exactly how a slow, doomed from-source build failure started).
+        # Fall back to the same known-good architecture list the CI-built
+        # GPU pack uses instead of trusting "native" here.
+        [ -z "$_ARCHS" ] && _ARCHS="61;75;86;89"
+        if CMAKE_ARGS="-DGGML_CUDA=on -DCMAKE_CUDA_ARCHITECTURES=$_ARCHS $_safe" \
+                _install_llama_pin --no-cache-dir --quiet; then
+            echo "[OK] llama-cpp-python built with CUDA (arch $_ARCHS)."
+        else
+            warn "CUDA source build failed — installing CPU-safe source build so ELI still runs."
+            CMAKE_ARGS="$_safe" \
+                _install_llama_pin --no-cache-dir --quiet || true
         fi
     else
-        warn "CPU lacks AVX-VNNI — skipping prebuilt CUDA llama-cpp wheel (libggml-cpu SIGILL risk)."
-    fi
-    if [ "$_LLAMA_WHEEL_OK" -eq 0 ]; then
-        warn "Building llama-cpp-python from source with CUDA + CPU-safe flags for this machine."
-        warn "This takes several minutes but yields a runtime that can read current GGUFs."
-        ensure_build_toolchain
-        # Locate nvcc: the CUDA toolkit is frequently installed but not on PATH.
-        _NVCC="$(command -v nvcc || true)"
-        if [ -z "$_NVCC" ]; then
-            for _c in /usr/local/cuda/bin/nvcc /usr/local/cuda-*/bin/nvcc; do
-                [ -x "$_c" ] && { _NVCC="$_c"; break; }
-            done
-        fi
-        _safe="$(_llama_safe_cpu_cmake_flags)"
-        if [ -n "$_NVCC" ]; then
-            export PATH="$(dirname "$_NVCC"):$PATH"
-            export CUDACXX="$_NVCC"
-            # Build only for the GPUs actually present; "all" multiplies build time.
-            _ARCHS="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null \
-                      | tr -d '.' | sort -u | paste -sd';' -)"
-            # "native" asks nvcc to probe the GPU itself at build time -- which
-            # depends on the SAME driver stack nvidia-smi just failed to talk
-            # to, so it is not a safe fallback when the query above came back
-            # empty because the driver is broken (confirmed in the field: this
-            # is exactly how a slow, doomed from-source build failure started).
-            # Fall back to the same known-good architecture list the CI-built
-            # GPU pack uses instead of trusting "native" here.
-            [ -z "$_ARCHS" ] && _ARCHS="61;75;86;89"
-            if CMAKE_ARGS="-DGGML_CUDA=on -DCMAKE_CUDA_ARCHITECTURES=$_ARCHS $_safe" \
-                    _pip install "llama-cpp-python>=$LLAMA_MIN" --no-cache-dir --quiet; then
-                echo "[OK] llama-cpp-python built with CUDA (arch $_ARCHS)."
-            else
-                warn "CUDA source build failed — installing CPU-safe source build so ELI still runs."
-                CMAKE_ARGS="$_safe" \
-                    _pip install "llama-cpp-python>=$LLAMA_MIN" --no-cache-dir --quiet || true
-            fi
-        else
-            warn "CUDA toolkit (nvcc) not found — installing CPU-safe source build."
-            warn "  Install the CUDA toolkit and re-run to get GPU acceleration."
-            CMAKE_ARGS="$_safe" \
-                _pip install "llama-cpp-python>=$LLAMA_MIN" --no-cache-dir --quiet || true
-        fi
+        warn "CUDA toolkit (nvcc) not found — installing CPU-safe source build."
+        warn "  Install the CUDA toolkit and re-run to get GPU acceleration."
+        CMAKE_ARGS="$_safe" \
+            _install_llama_pin --no-cache-dir --quiet || true
     fi
 fi
 
 # llama-cpp IS the inference engine — without it ELI has no local model at all, so
-# say precisely what went wrong instead of dying on a raw pip traceback.
-if ! "$PYTHON_VENV" -c "import llama_cpp" 2>/dev/null; then
-    warn "llama-cpp-python is NOT installed — ELI cannot run a local model yet."
-    if ! _llama_wheel_available; then
-        warn "Cause: no prebuilt wheel for $("$PYTHON_VENV" -V 2>&1), and the source build failed."
+# say precisely what went wrong instead of dying on a raw pip traceback. Only the pin counts: an
+# engine of another version left in .venv from before is named, not taken as ready.
+_LLAMA_HAVE="$(_llama_installed_version)"
+VERIFY_LLAMA=0
+if [ -z "$_LLAMA_HAVE" ] || [ "$_LLAMA_HAVE" != "$_LLAMA_PIN" ]; then
+    if [ -z "$_LLAMA_HAVE" ]; then
+        warn "llama-cpp-python is NOT installed — ELI cannot run a local model yet."
+    else
+        warn "llama-cpp-python $_LLAMA_HAVE is installed, not ELI's own build $_LLAMA_PIN: ELI's GPU"
+        warn "packs and load planner are made for that build, so install it before loading a model."
+    fi
+    if [ "$_LLAMA_UNPREPARED" -eq 1 ]; then
+        warn "Cause: its pinned source (packaging/llama_source.py) could not be downloaded or did not check out (said above)."
+        warn "Fix: with a connection, run: $_LLAMA_AGAIN"
+    else
+        warn "Cause: it is compiled here, and the build failed (pip's output above says why)."
         warn "Fix (build here): install a toolchain, then re-run —"
         if command -v pacman &>/dev/null; then warn "    sudo pacman -S --needed base-devel cmake git"
         elif command -v dnf &>/dev/null; then warn "    sudo dnf install -y gcc-c++ make cmake git"
         elif command -v zypper &>/dev/null; then warn "    sudo zypper install gcc-c++ make cmake git"
+        elif [ "$OS" = "Darwin" ]; then warn "    xcode-select --install"
         else warn "    sudo apt-get install -y build-essential cmake git"; fi
-    else
-        warn "A wheel exists for this python — re-run: \"$PYTHON_VENV\" -m pip install llama-cpp-python"
+        warn "    $_LLAMA_AGAIN"
     fi
-    VERIFY_LLAMA=0
 else
-    ok "llama-cpp-python ready ($("$PYTHON_VENV" -c 'import llama_cpp;print(llama_cpp.__version__)' 2>/dev/null))."
+    ok "llama-cpp-python ready ($_LLAMA_HAVE, ELI's own build)."
     VERIFY_LLAMA=1
     if ! _llama_runtime_smoke; then
         if _llama_rebuild_for_this_cpu; then
-            ok "llama-cpp-python rebuilt for this CPU ($("$PYTHON_VENV" -c 'import llama_cpp;print(llama_cpp.__version__)' 2>/dev/null))."
+            ok "llama-cpp-python rebuilt for this CPU ($(_llama_installed_version))."
         else
             warn "llama-cpp-python imports but crashes at runtime — ELI cannot load models."
             warn "Install a C++ toolchain and re-run install.sh, or run: bash install.sh"
@@ -929,13 +930,13 @@ if [ "$CPU_ONLY" -eq 0 ] && [ "$OS" != "Darwin" ]; then
     elif [ "$HAS_AMD" -eq 1 ]; then
         echo "[WARN] llama-cpp is CPU-only — ROCm/Vulkan GPU builds did not compile."
         echo "       ELI runs on CPU for now. For AMD GPU offload:"
-        echo "         ROCm:  CMAKE_ARGS=\"-DGGML_HIPBLAS=on\" \"$PYTHON_VENV\" -m pip install --force-reinstall --no-cache-dir llama-cpp-python"
-        echo "         Vulkan: CMAKE_ARGS=\"-DGGML_VULKAN=on\" \"$PYTHON_VENV\" -m pip install --force-reinstall --no-cache-dir llama-cpp-python"
+        echo "         ROCm:  CMAKE_ARGS=\"-DGGML_HIPBLAS=on\" $_LLAMA_AGAIN --force-reinstall"
+        echo "         Vulkan: CMAKE_ARGS=\"-DGGML_VULKAN=on\" $_LLAMA_AGAIN --force-reinstall"
     elif [ "$INSTALL_CUDA" -eq 1 ]; then
-        echo "[WARN] prebuilt llama-cpp is CPU-only — installing CUDA toolkit and rebuilding from source..."
+        echo "[WARN] llama-cpp is CPU-only — installing CUDA toolkit and rebuilding it with CUDA..."
         attempt_cuda_toolkit || true
         CUDACXX="${CUDACXX:-$(command -v nvcc || echo /usr/local/cuda/bin/nvcc)}" \
-            CMAKE_ARGS="-DGGML_CUDA=on" _pip install --force-reinstall --no-cache-dir llama-cpp-python --quiet || \
+            CMAKE_ARGS="-DGGML_CUDA=on" _install_llama_pin --force-reinstall --no-cache-dir --quiet || \
             echo "[WARN] CUDA source build failed — staying on CPU build."
         if "$PYTHON_VENV" -c "import llama_cpp,sys; sys.exit(0 if llama_cpp.llama_supports_gpu_offload() else 1)" 2>/dev/null; then
             echo "[OK] llama-cpp-python rebuilt with CUDA GPU offload."
@@ -946,7 +947,7 @@ if [ "$CPU_ONLY" -eq 0 ] && [ "$OS" != "Darwin" ]; then
         echo "[WARN] llama-cpp-python installed as CPU-ONLY (no CUDA offload) — ELI will be slow."
         echo "       Re-run with --install-cuda to auto-install the CUDA toolkit + rebuild, or manually:"
         echo "         CUDACXX=\"\$(command -v nvcc || echo /usr/local/cuda/bin/nvcc)\" \\"
-        echo "         CMAKE_ARGS=\"-DGGML_CUDA=on\" \"$PYTHON_VENV\" -m pip install --force-reinstall --no-cache-dir llama-cpp-python"
+        echo "         CMAKE_ARGS=\"-DGGML_CUDA=on\" $_LLAMA_AGAIN --force-reinstall"
     fi
 fi
 
@@ -983,8 +984,16 @@ fi
 # longer installed. Where the lock cannot be met on this Python, as before.
 _LOCKED=()
 [ "$REQ" = "$SCRIPT_DIR/requirements.lock.txt" ] && _LOCKED=(-c "$REQ")
-if ! ( cd "$SCRIPT_DIR" && _pip install -e ".[full]" ${_LOCKED[@]+${_LOCKED[@]+"${_LOCKED[@]}"}} ) \
-   && ! ( cd "$SCRIPT_DIR" && _pip install -e ".[full]" ); then
+# [full] includes the llm extra, which asks for exactly ELI's llama-cpp-python: with that build not
+# installed above, pip looks for it on PyPI, finds no such version and installs nothing of the set.
+# Then the rest of [full] is installed (eli_env.py extras), as install.ps1 does.
+_ELI_TARGET=".[full]"
+if [ "$(_llama_installed_version)" != "$_LLAMA_PIN" ]; then
+    _rest="$("$PYTHON" "$SCRIPT_DIR/scripts/eli_env.py" extras "$SCRIPT_DIR" --without llm 2>/dev/null || true)"
+    _ELI_TARGET=".${_rest:+[$_rest]}"
+fi
+if ! ( cd "$SCRIPT_DIR" && _pip install -e "$_ELI_TARGET" ${_LOCKED[@]+${_LOCKED[@]+"${_LOCKED[@]}"}} ) \
+   && ! ( cd "$SCRIPT_DIR" && _pip install -e "$_ELI_TARGET" ); then
     # pip installs a set all or nothing. Install ELI itself; its dependencies follow below.
     echo "[!] ELI and its full dependency set did not install together; installing ELI itself, then the dependencies."
     ( cd "$SCRIPT_DIR" && _pip install -e . --no-deps ) \
@@ -1206,8 +1215,11 @@ fi
 
 eli_progress finish 100 "Installation complete"
 section "Summary"
-if ( cd / && "$PYTHON_VENV" -c "import llama_cpp" ) 2>/dev/null; then
-    ok "Build       ${B}llama-cpp ${BUILD_LABEL}${R}"
+_LLAMA_HAVE="$(_llama_installed_version)"
+if [ -n "$_LLAMA_HAVE" ] && [ "$_LLAMA_HAVE" = "$_LLAMA_PIN" ]; then
+    ok "Build       ${B}llama-cpp ${BUILD_LABEL}${R}   ${D}(llama-cpp-python ${_LLAMA_HAVE})${R}"
+elif [ -n "$_LLAMA_HAVE" ]; then
+    warn "Build       ${B}llama-cpp-python ${_LLAMA_HAVE}${R}, not ELI's own build ${_LLAMA_PIN} (see above)"
 else
     warn "Build       ${B}llama-cpp NOT installed${R} — no local model until it is (see above)"
 fi

@@ -80,6 +80,16 @@ def test_the_runtime_goes_in_before_the_extra_that_asks_for_it(path):
     assert len(source) == len(extras) and all(0 < e - s <= 2 for s, e in zip(source, extras))
 
 
+def test_the_project_asks_for_the_pin_itself_and_nothing_else_of_llama_cpp_python():
+    """The llm extra took "llama-cpp-python>=0.2": every pip route that had not installed ELI's own
+    build first (an editable install's [full], the release wheel's [full]) took PyPI's newest."""
+    import tomllib
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    asked = [r for reqs in [project["dependencies"], *project["optional-dependencies"].values()] for r in reqs
+             if re.match(r"llama[-_]cpp[-_]python\b", r, re.I)]
+    assert asked == [f"llama-cpp-python=={_pinned()}"] == project["optional-dependencies"]["llm"]
+
+
 def _source_module():
     import importlib.util
     spec = importlib.util.spec_from_file_location("llama_source", ROOT / "packaging" / "llama_source.py")

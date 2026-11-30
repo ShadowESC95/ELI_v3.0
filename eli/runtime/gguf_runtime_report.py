@@ -165,9 +165,10 @@ def format_gguf_diagnostics_report(
     min_ver = ".".join(map(str, MIN_MODERN_ARCH_VERSION))
     if ver_t and ver_t < MIN_MODERN_ARCH_VERSION:
         lines.append(
-            f"- runtime note: installed {ver} is below {min_ver}. "
-            "Hybrid attention+SSM and Nemotron architectures require an upgrade: "
-            "pip install -U 'llama-cpp-python>={min_ver}'"
+            f"- runtime note: installed {ver} is below {min_ver}, and is not ELI's own build, which "
+            "hybrid attention+SSM and Nemotron architectures need. From source it is installed with "
+            "`python scripts/eli_env.py llama <ELI folder>` (built from packaging/llama_source.py; "
+            "PyPI's llama-cpp-python is not it)."
         )
 
     # Loaded / configured model
@@ -236,7 +237,8 @@ def format_gguf_diagnostics_report(
     lines.extend([
         "",
         "Common GGUF inference failures (console, not in failures table):",
-        "  • 'unknown model architecture' — upgrade llama-cpp-python (>={})".format(min_ver),
+        "  • 'unknown model architecture' — the file is newer than this ELI's llama.cpp; a newer ELI "
+        "may run it (ELI's llama.cpp is its own build, not PyPI's)",
         "  • 'missing tensor … ssm_conv1d' — hybrid SSM model on old runtime or stale GPU pack",
         "  • 'Empty after cleaning' / 'empty response after retry' — thinking model burned "
         "the token budget inside a reasoning block, or generation was aborted during shutdown",

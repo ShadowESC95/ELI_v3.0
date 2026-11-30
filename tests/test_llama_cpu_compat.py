@@ -50,14 +50,16 @@ def test_safe_cmake_flags_use_avx2_baseline(monkeypatch):
     assert "GGML_NATIVE=OFF" in out
 
 
-def test_linux_installer_probes_cpu_before_cuda_wheel():
+def test_linux_installer_builds_cuda_on_the_cpu_safe_baseline():
+    """The prebuilt CUDA wheel tuned for AVX-VNNI is no longer taken (it was never ELI's build): the
+    CUDA build of the pin is made here, on the CPU-safe baseline, on every CPU."""
     from pathlib import Path
 
     text = (Path(__file__).resolve().parents[1] / "install.sh").read_text(encoding="utf-8")
     assert "_cpu_trusts_prebuilt_llama_wheel" in text
-    nvidia = text[text.index("# NVIDIA."):]
-    assert "skipping prebuilt CUDA llama-cpp wheel" in nvidia
-    assert "CPU-safe source build" in nvidia or "CPU-safe flags" in nvidia
+    nvidia = text[text.index("# NVIDIA: a CUDA build of the pin"):]
+    assert "CPU-safe source build" in nvidia and "CPU-safe flags" in nvidia
+    assert '-DGGML_CUDA=on -DCMAKE_CUDA_ARCHITECTURES=$_ARCHS $_safe' in nvidia
 
 
 def test_startup_probes_llama_before_launch():
@@ -87,6 +89,8 @@ def test_illegal_instruction_blocks_with_a_plain_message(_preflight_env, monkeyp
     monkeypatch.setattr(lcc, "runtime_smoke_test", lambda **k: (False, "illegal instruction (x)"))
     msg = lcc.preflight_runtime()
     assert msg and "missing an instruction" in msg
+    # the rebuild it names is of ELI's own build, with this CPU's flags
+    assert "eli_env.py llama" in msg and "--force-reinstall" in msg and "cmake-flags" in msg
 
 
 def test_a_healthy_runtime_passes(_preflight_env, monkeypatch):

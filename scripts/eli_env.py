@@ -18,6 +18,13 @@ installer can find.
     eli_env.py create [ROOT]        make ROOT/.venv on the Python running this, or say what is missing
     eli_env.py install-each ROOT FILE [pip options]
                                     install FILE's requirements one at a time; name the ones that fail
+    eli_env.py llama ROOT [pip options]
+                                    install ELI's own llama-cpp-python into ROOT/.venv: the pinned,
+                                    checked source packaging/llama_source.py prepares, built with
+                                    $CMAKE_ARGS; exit 9 when that source cannot be prepared (nothing
+                                    else is installed), 10 when it does not build
+    eli_env.py extras ROOT [--without NAME ...]
+                                    print the extras of ELI's [full], comma-separated, less NAME
     eli_env.py verify [ROOT] [--strict]
                                     exit 0 when ELI and everything it cannot run without are installed;
                                     with --strict, exit 8 when packages there were built for one another
@@ -865,6 +872,108 @@ def install_each(root: str, path: str, options: Iterable[str] = ()) -> Dict[str,
     return {"installed": installed, "failed": failed, "older": older}
 
 
+def full_extras(root: str, without: Iterable[str] = ()) -> List[str]:
+    """The extras pyproject.toml's `full` brings (`full = ["<name>[llm,image]"]`), less `without`."""
+    found = re.search(r'^full\s*=\s*\[[^\]]*?\[([^\]]*)\]', _pyproject(root), re.M)
+    leave = set(without)
+    return [e.strip() for e in (found.group(1).split(",") if found else []) if e.strip() and e.strip() not in leave]
+
+
+# ── the inference engine ─────────────────────────────────────────────────────
+# ELI runs one llama-cpp-python: the one packaging/llama_source.py prepares from pinned
+# llama-cpp-python and llama.cpp archives checked by their SHA-256, with the binding changes and
+# checks the packaged apps and GPU packs are built with. Upstream's release on PyPI is not it: the pin
+# corrects its bindings, the load planner reads the pinned llama.cpp's log lines, and a GPU pack is
+# only made at the pin's version. Every installer step that installs or rebuilds the engine comes
+# here, with its own build settings (CUDA, ROCm, Vulkan, Metal, a CPU baseline) in CMAKE_ARGS.
+
+LLAMA_SOURCE = os.path.join("packaging", "llama_source.py")
+LLAMA_UNPREPARED = 9      # the pinned source could not be fetched or did not check out: nothing installed
+LLAMA_NOT_BUILT = 10      # it was prepared, and did not build or install here
+
+
+def _last_line(text: Optional[str]) -> str:
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    return lines[-1] if lines else ""
+
+
+def llama_command(root: str) -> str:
+    """The command that installs the engine again, as it is typed on this system."""
+    cmake = os.environ.get("CMAKE_ARGS", "").strip()
+    command = '"%s" "%s" llama "%s"' % (sys.executable, os.path.join(root, "scripts", "eli_env.py"), root)
+    if WINDOWS:
+        return ("$env:CMAKE_ARGS = '%s'; " % cmake if cmake else "") + "& " + command
+    return ("CMAKE_ARGS='%s' " % cmake if cmake else "") + command
+
+
+def llama_pin(root: str, python: Optional[str] = None) -> Optional[str]:
+    """The llama-cpp-python version ROOT's packaging/llama_source.py builds."""
+    try:
+        got = subprocess.run([python or sys.executable, os.path.join(root, LLAMA_SOURCE), "--pin"],
+                             capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return got.stdout.strip() if got.returncode == 0 and got.stdout.strip() else None
+
+
+def install_llama(root: str, options: Iterable[str] = ()) -> Dict[str, object]:
+    """Install the engine into ROOT/.venv: packaging/llama_source.py's pinned, checked source, built by
+    pip with this process's CMAKE_ARGS. When the source cannot be fetched or does not check out,
+    nothing is installed in its place: the answer says why and what to run."""
+    root = os.path.abspath(root)
+    python = venv_python(root)
+    options = list(options)
+    again = llama_command(root)
+    source = os.path.join(root, LLAMA_SOURCE)
+    if not os.path.isfile(source):
+        return {"ok": False, "code": LLAMA_UNPREPARED,
+                "say": "%s is missing, and ELI's llama-cpp-python is made from it." % source,
+                "fix": "Install from a complete copy of ELI (a git checkout or a release package)."}
+    if not os.path.isfile(python):
+        return {"ok": False, "code": LLAMA_NOT_BUILT,
+                "say": "%s has no Python to build llama-cpp-python for." % venv_dir(root),
+                "fix": "Make it first: \"%s\" \"%s\" create \"%s\"" % (sys.executable, os.path.abspath(__file__), root)}
+    pin = llama_pin(root, python)
+    if not pin:
+        return {"ok": False, "code": LLAMA_UNPREPARED,
+                "say": "%s did not name the llama-cpp-python it builds (packaging/llama_cpp_constraints.txt)." % source}
+    if "--force-reinstall" not in options and _installed_version(python, "llama-cpp-python") == pin:
+        return {"ok": True, "pin": pin, "say": "llama-cpp-python %s, ELI's own build, is already installed." % pin}
+    work = tempfile.mkdtemp(prefix="eli-llama-source-")
+    try:
+        try:
+            made = subprocess.run([python, source, work], capture_output=True, text=True)
+            prepared = _last_line(made.stdout) if made.returncode == 0 else ""
+            why = _last_line(made.stderr) or "it ended with exit status %d" % made.returncode
+        except (OSError, subprocess.SubprocessError) as exc:
+            prepared, why = "", str(exc)
+        if not prepared or not os.path.isdir(prepared):
+            return {"ok": False, "code": LLAMA_UNPREPARED, "pin": pin,
+                    "say": "The source of llama-cpp-python %s could not be prepared: %s" % (pin, why),
+                    "fix": ("It is downloaded from github.com and checked by its SHA-256 (%s); no other "
+                            "llama-cpp-python is installed in its place. With a connection, run: %s"
+                            % (LLAMA_SOURCE, again))}
+        cmake = os.environ.get("CMAKE_ARGS", "").strip()
+        built_with = " with CMAKE_ARGS=%s" % cmake if cmake else ""
+        print("[ELI] Building llama-cpp-python %s from %s%s; this takes several minutes." % (pin, LLAMA_SOURCE, built_with),
+              flush=True)
+        try:
+            built = subprocess.run([python, "-m", "pip", "install", "--disable-pip-version-check", *options,
+                                    prepared]).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            built = False
+        have = _installed_version(python, "llama-cpp-python")
+        if not built or have != pin:
+            return {"ok": False, "code": LLAMA_NOT_BUILT, "pin": pin,
+                    "say": "llama-cpp-python %s did not build here%s (pip's output above says why)%s." % (
+                        pin, built_with, "; %s is still installed" % have if have else ""),
+                    "fix": "It is compiled here, which takes CMake and a C++ compiler%s. Then run: %s" % (
+                        " and what CMAKE_ARGS builds for" if cmake else "", again)}
+        return {"ok": True, "pin": pin, "say": "llama-cpp-python %s installed, built from %s%s." % (pin, LLAMA_SOURCE, built_with)}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 # Run by the environment's Python from outside the checkout, where `import eli` cannot
 # succeed off the source tree.
 _WHAT_IS_INSTALLED = r"""
@@ -1035,6 +1144,16 @@ def main(argv: List[str]) -> int:
             print("[ELI] Not installed: %s" % ", ".join(done["failed"]))             # type: ignore[arg-type]
             print("[ELI] What uses them is unavailable until they are; the lines above say why each failed.")
         return 0 if not done["failed"] else 6
+    if command == "llama":
+        got = install_llama(root, argv[3:] if named else argv[2:])
+        print("[ELI] %s" % got["say"])
+        if got.get("fix"):
+            print("[ELI] %s" % got["fix"])
+        return 0 if got["ok"] else int(got["code"])                       # type: ignore[call-overload]
+    if command == "extras":
+        leave = [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == "--without"]
+        print(",".join(full_extras(root, leave)))
+        return 0
     if command == "verify":
         got = verify(root)
         print(got["say"])

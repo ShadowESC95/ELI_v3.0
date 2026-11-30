@@ -151,10 +151,14 @@ dependencies = [
 [project.optional-dependencies]
 # Only what cannot be installed the same way on every machine: each is built for, or chosen by, the
 # machine's GPU, and the installers fetch it by a step of their own.
-# The inference engine. PyPI has no ready-made build: the installers build it for the GPU they find
-# (CUDA, Metal, ROCm, Vulkan or CPU), at the version packaging/llama_cpp_constraints.txt holds.
+# The inference engine: exactly ELI's own build, compiled from the pinned, checked source
+# packaging/llama_source.py prepares (scripts/eli_env.py llama), at the version
+# packaging/llama_cpp_constraints.txt holds. That version is published nowhere, so pip installs this
+# extra only beside that build and never takes PyPI's release in its place. The installers build it
+# for the GPU they find (CUDA, Metal, ROCm, Vulkan or CPU); tests/test_llama_runtime_pin.py holds the
+# two versions equal.
 llm = [
-    "llama-cpp-python>=0.2",
+    "llama-cpp-python==0.3.38.1",
 ]
 # Image generation. accelerate needs PyTorch, which the installers take from the index for this GPU.
 image = [
