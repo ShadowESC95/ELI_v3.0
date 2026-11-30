@@ -752,3 +752,80 @@ def test_what_is_said_while_the_loop_is_not_reading_is_kept(monkeypatch):
     assert after >= flushed_at - 1, "audio from before the flush was read"
     mic.close()
     assert produced[-1] == "closed"
+
+
+# ── Windows and macOS: what plays is the OS's own media session, read off the listening path ──
+@pytest.fixture
+def os_session(monkeypatch):
+    """A Windows or macOS host whose media session answers through `answer` once `release` is set;
+    no output tap, and playerctl must not be asked."""
+    import threading
+    from eli.integrations.media import system_session
+    from eli.utils import platform_compat as pc
+    answer = {"status": "playing", "player": "a player", "artist": "", "title": "a song"}
+    release, entered = threading.Event(), threading.Event()
+    reads = []
+
+    def info():
+        reads.append(1)
+        entered.set()
+        release.wait(30)
+        return dict(answer) if answer.get("status") else None
+
+    def host(name):
+        for flag in ("LINUX", "MACOS", "WINDOWS", "ANDROID"):
+            monkeypatch.setattr(pc, flag, flag == name)
+
+    monkeypatch.setattr(system_session, "info", info)
+    monkeypatch.setattr(audio_stt, "_ACTIVE_STT", None)
+    monkeypatch.setattr(audio_stt, "_OS_MEDIA", audio_stt._OsMediaSession())
+    monkeypatch.setattr(audio_stt, "subprocess", types.SimpleNamespace(
+        run=lambda *a, **k: pytest.fail("playerctl was asked on Windows/macOS"), PIPE=-1, DEVNULL=-3))
+    yield types.SimpleNamespace(host=host, answer=answer, release=release, entered=entered, reads=reads)
+    release.set()
+
+
+@pytest.mark.parametrize("host", ["WINDOWS", "MACOS"])
+def test_media_playing_is_the_os_sessions_and_the_listener_never_waits_for_it(os_session, host):
+    """Only Linux's output tap or playerctl told ELI that media played: on Windows and macOS a bare
+    command in a song's lyrics went through without the wake word, wake samples were learnt over the
+    music, the bleed filter never ran and conversation mode never lowered the media. The session is
+    read by a program that can take seconds, so the listener takes the last answer at once."""
+    os_session.host(host)
+    assert audio_stt._eli_media_probably_audible() is False      # nothing read yet, and not waited for
+    reader = audio_stt._OS_MEDIA._reader
+    assert os_session.entered.wait(30) and reader.is_alive() and os_session.reads == [1]
+    assert audio_stt._eli_media_probably_audible() is False      # one read at a time
+    os_session.release.set()
+    reader.join(30)
+    assert audio_stt._eli_media_probably_audible() is True
+    assert audio_stt.VoiceGate().classify("pause")[0] == "ignore_unarmed"
+    assert os_session.reads == [1], "read again before its interval"
+    os_session.answer["status"] = "paused"
+    audio_stt._OS_MEDIA._due = 0.0                                # its interval has gone by
+    assert audio_stt._eli_media_probably_audible() is True       # the last answer, while the next is read
+    audio_stt._OS_MEDIA._reader.join(30)
+    assert audio_stt._eli_media_probably_audible() is False
+    assert audio_stt.VoiceGate().classify("pause")[0] == "dispatch"
+
+
+def test_while_eli_listens_the_session_is_read_again_one_listener_interval_apart(os_session, monkeypatch):
+    """The reads are spaced by the live wake check's interval, or by ten times a read's own time when
+    that is longer (_SESSION_READ_SHARE): never back to back, never more often than they are asked."""
+    from eli.perception import wakeword as ww
+    os_session.host("WINDOWS")
+    os_session.release.set()
+    listening = {"on": True}
+    slept = []
+    monkeypatch.setattr(audio_stt, "_require_running_stt", lambda: object() if listening["on"] else None)
+    clock = iter([0.0, 0.0, 0.0, 10.0, 12.0, 12.0])  # an instant read, then one that took 2 s; then stopped
+
+    def sleep(seconds):
+        slept.append(seconds)
+        listening["on"] = len(slept) < 2
+
+    monkeypatch.setattr(audio_stt.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(audio_stt.time, "sleep", sleep)
+    audio_stt._OS_MEDIA._keep_reading()
+    assert slept == [ww.LIVE_STEP_N / ww.SR, 2.0 / audio_stt._SESSION_READ_SHARE - 2.0]
+    assert len(os_session.reads) == 2, "a read was made after ELI stopped listening"

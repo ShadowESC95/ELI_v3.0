@@ -18,6 +18,7 @@ import re
 import sys
 import shutil
 import subprocess
+import threading
 import logging
 from pathlib import Path
 
@@ -537,6 +538,32 @@ def _xdg_user_dir(key: str) -> str:
     return ""
 
 
+# Windows' known folders (KNOWNFOLDERID) for the user folders: where Windows has them, which is not
+# %USERPROFILE%\Desktop once OneDrive backs the folder up or the user has moved it.
+_WINDOWS_FOLDER_IDS = {
+    "desktop": "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}",
+    "documents": "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}",
+    "downloads": "{374DE290-123F-4565-9164-39C4925E467B}",
+    "music": "{4BD8D571-6D19-48D3-BE97-422220080E43}",
+    "pictures": "{33E28130-4E1E-4676-835A-98395C3BC3BB}",
+    "videos": "{18989B1D-99B5-455B-841C-AB7C74E4DDFC}",
+}
+
+
+def _windows_user_dir(name: str) -> str:
+    """The folder Windows has on record for `name` (SHGetKnownFolderPath, through the lookup the
+    licensing SDK already has), or "" off Windows, or when Windows has none."""
+    if not WINDOWS or name not in _WINDOWS_FOLDER_IDS:
+        return ""
+    try:
+        from eli.licensing._sdk.machine import _windows_known_folder
+    except ImportError:
+        log.warning("Windows' known-folder lookup could not be loaded", exc_info=True)
+        return ""
+    found = _windows_known_folder(_WINDOWS_FOLDER_IDS[name])
+    return str(found) if found else ""
+
+
 def user_dirs() -> dict:
     """Map of well-known folder name -> absolute path for THIS machine."""
     home = Path.home()
@@ -545,7 +572,7 @@ def user_dirs() -> dict:
         if name == "home":
             continue
         xdg = _xdg_user_dir(_XDG_KEYS[name])
-        out[name] = xdg or str(home / name.capitalize())
+        out[name] = xdg or _windows_user_dir(name) or str(home / name.capitalize())
     return out
 
 
@@ -980,6 +1007,13 @@ def notify(title: str, message: str) -> bool:
         return False
 
 
+# PowerShell writes to a pipe in the console's code page (437, 850...), and Python reads a child's
+# output in the ANSI code page (1252...): neither holds most of Unicode, and they differ, so accents
+# came back changed. A command that starts with this writes UTF-8, which its caller then decodes as
+# UTF-8 (encoding="utf-8"), command by command.
+POWERSHELL_UTF8 = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); "
+
+
 def copy_to_clipboard(text: str) -> bool:
     """Copy text to system clipboard."""
     from eli.plugins.sandbox import enforce
@@ -1017,8 +1051,11 @@ def copy_to_clipboard(text: str) -> bool:
             clip = shutil.which("clip") or shutil.which("clip.exe")
             if not clip:
                 return False
+            # clip.exe reads UTF-16 when the input starts with its byte-order mark; anything else in
+            # the ANSI code page, where accents changed and an emoji could not be sent at all
+            import codecs
             subprocess.run(
-                [clip], input=text, text=True, check=True, capture_output=True
+                [clip], input=codecs.BOM_UTF16_LE + str(text).encode("utf-16-le"), check=True, capture_output=True
             )
             return True
         return False
@@ -1058,8 +1095,8 @@ def get_clipboard() -> str:
             return subprocess.check_output(["pbpaste"], text=True).strip()
         elif WINDOWS:
             return subprocess.check_output(
-                ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
-                text=True
+                ["powershell", "-NoProfile", "-Command", POWERSHELL_UTF8 + "Get-Clipboard -Raw"],
+                encoding="utf-8", errors="replace"
             ).strip()
     except Exception as e:
         log.warning(f"Clipboard read failed: {e}")
@@ -1257,7 +1294,7 @@ def adjust_volume(delta: int) -> bool:
             current = get_volume()
             if current is not None:
                 return set_volume(current + delta)
-            # no audio API (pycaw missing): the keyboard's volume keys, 2% a press
+            # Windows' audio API not reached (volume_problem says why): the keyboard's volume keys, 2% a press
             key = VK["volume_up"] if delta > 0 else VK["volume_down"]
             return windows_press_keys(key, times=max(1, abs(int(delta)) // 2))
     except Exception as e:
@@ -1265,20 +1302,93 @@ def adjust_volume(delta: int) -> bool:
     return False
 
 
+# Why Windows' volume could not be reached the last time ELI tried ("" since it could), and whether a
+# package is missing: a volume reply says this rather than "install pycaw" to someone who has it.
+_WINDOWS_AUDIO_PROBLEM = {"reason": "", "missing": False}
+_COM_THREADS = threading.local()
+
+
+def _windows_audio_failed(reason: str, *, missing: bool = False) -> None:
+    _WINDOWS_AUDIO_PROBLEM.update(reason=reason, missing=missing)
+    log.debug("Windows volume: %s", reason)
+
+
+def volume_problem() -> dict:
+    """{"reason", "install"}: why the system volume could not be reached, as last found ("" when it
+    could), and the command that installs what is missing (None when nothing is). Windows only."""
+    if not WINDOWS:
+        return {"reason": "", "install": None}
+    missing = bool(_WINDOWS_AUDIO_PROBLEM["missing"])
+    return {"reason": str(_WINDOWS_AUDIO_PROBLEM["reason"]),
+            "install": "pip install pycaw comtypes" if missing else None}
+
+
+def _windows_com_ready() -> None:
+    """COM, started once on the calling thread. comtypes starts it on the thread that imports it
+    only, and the wake-word listener lowers the output from a thread of its own."""
+    if getattr(_COM_THREADS, "ready", False):
+        return
+    import comtypes
+    try:
+        comtypes.CoInitialize()
+    except OSError:
+        # RPC_E_CHANGED_MODE: this thread is in COM's multithreaded apartment already, which serves as well
+        log.debug("COM was started on this thread in the other mode", exc_info=True)
+    _COM_THREADS.ready = True
+
+
 def _windows_volume_interface():
-    """Return a pycaw speaker endpoint volume object when pycaw is installed."""
+    """Windows' default output device's IAudioEndpointVolume through pycaw, or None with the reason
+    kept for volume_problem(). pycaw's GetSpeakers() hands back an AudioDevice, whose EndpointVolume
+    is the interface (the pinned release); older releases handed back the IMMDevice to activate."""
     if not WINDOWS:
         return None
     try:
-        from ctypes import POINTER, cast
-        from comtypes import CLSCTX_ALL
         from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
-
-        devices = AudioUtilities.GetSpeakers()
-        interface = devices.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
-        return cast(interface, POINTER(IAudioEndpointVolume))
+    except ImportError as e:
+        _windows_audio_failed(f"the Windows audio packages pycaw and comtypes are not installed ({e})",
+                              missing=True)
+        return None
+    try:
+        _windows_com_ready()
+        speakers = AudioUtilities.GetSpeakers()
+        if speakers is None:
+            _windows_audio_failed("Windows reports no default output device")
+            return None
+        if isinstance(getattr(type(speakers), "EndpointVolume", None), property):
+            volume = speakers.EndpointVolume
+        else:
+            from comtypes import CLSCTX_ALL
+            volume = speakers.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None).QueryInterface(
+                IAudioEndpointVolume)
     except Exception as e:
-        log.debug(f"Windows volume backend unavailable: {e}")
+        _windows_audio_failed(f"Windows' default output device could not be opened ({type(e).__name__}: {e})")
+        return None
+    _WINDOWS_AUDIO_PROBLEM.update(reason="", missing=False)
+    return volume
+
+
+def windows_output_devices() -> list[dict] | None:
+    """Windows' active sound outputs (render endpoints, never a microphone), each {"endpoint" (the id
+    Windows knows it by), "name" (what Settings shows), "is_default"}, the default being Windows'
+    default render endpoint; None when pycaw cannot list them, with the reason for volume_problem()."""
+    if not WINDOWS:
+        return None
+    try:
+        from pycaw.pycaw import DEVICE_STATE, AudioUtilities, EDataFlow
+    except ImportError as e:
+        _windows_audio_failed(f"the Windows audio packages pycaw and comtypes are not installed ({e})",
+                              missing=True)
+        return None
+    try:
+        _windows_com_ready()
+        speakers = AudioUtilities.GetSpeakers()
+        default = (getattr(speakers, "id", None) or speakers.GetId()) if speakers is not None else ""
+        devices = AudioUtilities.GetAllDevices(EDataFlow.eRender.value, DEVICE_STATE.ACTIVE.value)
+        return [{"endpoint": d.id, "name": str(d.FriendlyName or d.id), "is_default": d.id == default}
+                for d in devices if d is not None]
+    except Exception as e:
+        _windows_audio_failed(f"Windows' sound outputs could not be listed ({type(e).__name__}: {e})")
         return None
 
 
@@ -1289,14 +1399,15 @@ def _windows_get_volume() -> int | None:
     try:
         return int(round(float(volume.GetMasterVolumeLevelScalar()) * 100))
     except Exception as e:
-        log.debug(f"Windows volume read failed: {e}")
+        _windows_audio_failed(f"Windows' output device did not give its level ({type(e).__name__}: {e})")
         return None
 
 
 def _windows_set_volume(level: int) -> bool:
     volume = _windows_volume_interface()
     if volume is None:
-        # no audio API (pycaw missing): all the way down with the volume keys, then up to the level
+        # Windows' audio API not reached (volume_problem says why): all the way down with the volume keys,
+        # then up to the level
         lvl = max(0, min(100, int(level)))
         return windows_press_keys(VK["volume_down"], times=50) and (
             lvl < 2 or windows_press_keys(VK["volume_up"], times=lvl // 2))
@@ -1304,7 +1415,7 @@ def _windows_set_volume(level: int) -> bool:
         volume.SetMasterVolumeLevelScalar(max(0, min(100, int(level))) / 100.0, None)
         return True
     except Exception as e:
-        log.debug(f"Windows volume set failed: {e}")
+        _windows_audio_failed(f"Windows' output device refused the level ({type(e).__name__}: {e})")
         return False
 
 
@@ -1324,7 +1435,11 @@ def set_muted(muted: bool) -> bool:
         elif WINDOWS:
             volume = _windows_volume_interface()
             if volume is not None:
-                volume.SetMute(1 if muted else 0, None)
+                try:
+                    volume.SetMute(1 if muted else 0, None)
+                except Exception as e:
+                    _windows_audio_failed(f"Windows' output device refused the mute ({type(e).__name__}: {e})")
+                    return False
                 return True
     except Exception as e:
         log.warning(f"Mute control failed: {e}")
@@ -1605,7 +1720,7 @@ def user_pictures_dir() -> Path:
         sdcard = Path("/sdcard/Pictures")
         return sdcard if sdcard.exists() else Path.home() / "Pictures"
     if WINDOWS:
-        return Path(os.environ.get("USERPROFILE", Path.home())) / "Pictures"
+        return Path(_windows_user_dir("pictures") or Path(os.environ.get("USERPROFILE", Path.home())) / "Pictures")
     elif MACOS:
         return Path.home() / "Pictures"
     else:
@@ -1623,12 +1738,48 @@ _XKEY_MAP = {
     "ctrl": "ctrl", "control": "ctrl", "alt": "alt", "shift": "shift",
     "super": "super", "win": "super", "cmd": "super", "command": "super",
     "capslock": "Caps_Lock", "printscreen": "Print", "menu": "Menu",
+    "cmdorctrl": "ctrl",
 }
+
+# The modifier an app's own shortcuts use: Command on macOS, Ctrl on Windows and Linux. A caller
+# that means "the shortcut key" names it so ("cmdorctrl+l", Electron's word for it) and key_press
+# presses the platform's own: a shortcut sent as "ctrl+l" did nothing in a Mac app.
+PRIMARY_MODIFIER = "cmdorctrl"
+
+# pyautogui's names (pyautogui.KEY_NAMES) for words it does not take as they are: the X keysyms
+# callers also send, and the menu key. The modifiers, which differ by OS, are in _pyautogui_key.
+_PYAUTOGUI_ALIASES = {"control": "ctrl", "page_up": "pageup", "page_down": "pagedown",
+                      "caps_lock": "capslock", "menu": "apps"}
 
 
 def _xkey(key: str) -> str:
     k = str(key or "").strip()
     return _XKEY_MAP.get(k.lower(), k)
+
+
+def _pyautogui_key(key: str, *, in_combo: bool = False) -> str:
+    """pyautogui's name for one key on this OS. In a combination a letter is the key, not the
+    capital it types (shift is named when it is meant)."""
+    k = str(key or "").strip()
+    low = k.lower()
+    if low == PRIMARY_MODIFIER:
+        return "command" if MACOS else "ctrl"
+    if low in ("super", "win", "windows", "cmd", "command", "meta"):
+        return "command" if MACOS else "win"
+    if low == "option":
+        return "option" if MACOS else "alt"
+    return _PYAUTOGUI_ALIASES.get(low, low if (len(k) > 1 or in_combo) else k)
+
+
+def _combo_parts(key: str) -> list[str]:
+    """The keys of "ctrl+shift+tab" (or of one key, "Return"); "+" itself is a key ("ctrl++")."""
+    return [p.strip() for p in re.split(r"(?<=[^+])\+", str(key or "").strip())]
+
+
+def key_combo(key: str) -> list[str]:
+    """The keys of `key` as this OS names them ("cmdorctrl+w" is ["command", "w"] on macOS)."""
+    parts = _combo_parts(key)
+    return [_pyautogui_key(p, in_combo=len(parts) > 1) for p in parts]
 
 
 def _native_input_tool() -> "tuple[str, str] | None":
@@ -1699,7 +1850,10 @@ def windows_press_keys(*vks: int, times: int = 1) -> bool:
 
 
 def key_press(key: str) -> bool:
-    """Press one key. Native tools first on Linux, pyautogui elsewhere.
+    """Press one key, or a combination ("ctrl+l", "cmdorctrl+w": PRIMARY_MODIFIER). Native tools
+    first on Linux, pyautogui elsewhere; False when this OS has no key by a name given (pyautogui
+    presses nothing for a name it does not know and raises nothing, and "ctrl+l" sent to its
+    press() was such a name).
 
     pyautogui used to be tried FIRST on every platform with no native
     fallback in this function at all, which meant two things on Linux: every
@@ -1710,20 +1864,33 @@ def key_press(key: str) -> bool:
     desktop input no longer disagree about which backend to prefer.
     """
     k = str(key or "").strip()
-    if not k:
+    parts = _combo_parts(k)
+    if not k or not all(parts):
         return False
 
     native = _native_input_tool()
     if native:
         tool, _proto = native
-        if _run_native([tool, "key", _xkey(k)] if tool == "ydotool"
-                       else [tool, "key", "--clearmodifiers", _xkey(k)]):
+        keys = "+".join(_xkey(p) for p in parts)
+        if _run_native([tool, "key", keys] if tool == "ydotool"
+                       else [tool, "key", "--clearmodifiers", keys]):
             return True
 
     try:
         import pyautogui  # type: ignore
-
-        pyautogui.press(k)
+    except Exception as e:
+        log.debug(f"pyautogui unavailable for a key press: {e}")
+        return False
+    names = key_combo(k)
+    unknown = [n for n in names if not pyautogui.isValidKey(n)]
+    if unknown:
+        log.warning("No key named %s on this system: %r not pressed", ", ".join(map(repr, unknown)), k)
+        return False
+    try:
+        if len(names) == 1:
+            pyautogui.press(names[0])
+        else:
+            pyautogui.hotkey(*names)
         return True
     except Exception as e:
         log.debug(f"pyautogui key press failed: {e}")

@@ -8,9 +8,12 @@ from __future__ import annotations
 import re
 import shutil
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from eli.runtime.bt_platform import _sh  # the one run-a-tool helper of the device modules
+from eli.utils.log import get_logger
+
+log = get_logger(__name__)
 
 
 _A2DP_PROFILES = ("a2dp-sink", "a2dp")
@@ -339,16 +342,64 @@ def _wifi_connect_linux(ssid: str, password: str) -> Dict[str, Any]:
     return {"ok": ok, "ssid": ssid, "output": out.strip()[:400], "platform": "linux"}
 
 
+def _wlan_profile_xml(ssid: str, password: str) -> str:
+    """Windows' profile (the WLAN_profile schema) for a WPA2-Personal network with AES: the password
+    as a passphrase, or as the key itself when it is 64 hex digits. The SSID is also given as its
+    UTF-8 bytes in hex, which Windows reads before the name, so any name joins the network it names."""
+    from xml.sax.saxutils import escape
+    key_type = "networkKey" if re.fullmatch(r"[0-9A-Fa-f]{64}", password) else "passPhrase"
+    name = escape(ssid)
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">\n'
+        f"  <name>{name}</name>\n"
+        f"  <SSIDConfig><SSID><hex>{ssid.encode('utf-8').hex().upper()}</hex><name>{name}</name></SSID></SSIDConfig>\n"
+        "  <connectionType>ESS</connectionType>\n"
+        "  <connectionMode>auto</connectionMode>\n"
+        "  <MSM><security>\n"
+        "    <authEncryption><authentication>WPA2PSK</authentication><encryption>AES</encryption>"
+        "<useOneX>false</useOneX></authEncryption>\n"
+        f"    <sharedKey><keyType>{key_type}</keyType><protected>false</protected>"
+        f"<keyMaterial>{escape(password)}</keyMaterial></sharedKey>\n"
+        "  </security></MSM>\n"
+        "</WLANProfile>\n"
+    )
+
+
+def _add_wlan_profile(ssid: str, password: str) -> Tuple[bool, str]:
+    """Add (or replace) this user's profile for the network. netsh takes a profile only from a file
+    (`filename=`): it is written to a temporary file only this user can open (mkstemp) and removed
+    once netsh has read it. (True when netsh took it, what netsh said)."""
+    import os
+    import tempfile
+    fd, path = tempfile.mkstemp(prefix="eli-wlan-", suffix=".xml")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(_wlan_profile_xml(ssid, password))
+        rc, out = _sh(["netsh", "wlan", "add", "profile", f"filename={path}", "user=current"], timeout=15)
+        return rc == 0, out
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            log.warning("[WIFI] the network's profile file was not removed: %s", path, exc_info=True)
+
+
 def _wifi_connect_win(ssid: str, password: str) -> Dict[str, Any]:
     if not shutil.which("netsh"):
         return {"ok": False, "error": "netsh unavailable"}
-    # Profile may already exist from a prior join.
+    # Without a password the profile may already exist from a prior join.
     if password:
-        _sh(["netsh", "wlan", "add", "profile", f"name={ssid}", f"ssid={ssid}",
-             "key=clear", f"keyMaterial={password}"], timeout=15)
+        added, said = _add_wlan_profile(ssid, password)
+        if not added:
+            return {"ok": False, "ssid": ssid, "output": said.strip()[:400], "platform": "windows",
+                    "error": f"Windows did not take the profile for {ssid}: {said.strip()[:200] or 'netsh failed'}"}
     rc, out = _sh(["netsh", "wlan", "connect", f"name={ssid}", f"ssid={ssid}"], timeout=25)
     ok = rc == 0 or "completed successfully" in out.lower()
-    return {"ok": ok, "ssid": ssid, "output": out.strip()[:400], "platform": "windows"}
+    res = {"ok": ok, "ssid": ssid, "output": out.strip()[:400], "platform": "windows"}
+    if not ok:
+        res["error"] = f"Windows did not connect to {ssid}: {out.strip()[:200] or f'netsh exited {rc}'}"
+    return res
 
 
 def _wifi_connect_mac(ssid: str, password: str) -> Dict[str, Any]:
@@ -639,7 +690,22 @@ def _list_sinks_mac() -> Dict[str, Any]:
     return {"ok": bool(sinks), "sinks": sinks, "default": current, "backend": "switchaudio-osx"}
 
 
+def _windows_kind(name: str) -> str:
+    return "bluetooth" if re.search(r"bluetooth|headphone|headset", name, re.I) else "local"
+
+
 def _list_sinks_windows() -> Dict[str, Any]:
+    """Windows' sound outputs from its audio API (platform_compat.windows_output_devices), the default
+    one marked; a sink's id is its name, as ELI keeps names for it under that. Without the audio API,
+    Plug and Play's audio endpoints, which hold the microphones too and say nothing of which is the
+    default, so none is marked (the first was, and it could be a microphone)."""
+    from eli.utils import platform_compat as pc
+    outputs = pc.windows_output_devices()
+    if outputs is not None:
+        sinks = [{"id": o["name"], "name": o["name"], "endpoint": o["endpoint"], "is_default": o["is_default"],
+                  "kind": _windows_kind(o["name"])} for o in outputs]
+        default = next((s["id"] for s in sinks if s["is_default"]), "")
+        return {"ok": bool(sinks), "sinks": sinks, "default": default, "backend": "windows-mmdevice"}
     from eli.runtime import bt_platform as bp
     rc, out = bp.powershell(
         "Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue |"
@@ -648,16 +714,9 @@ def _list_sinks_windows() -> Dict[str, Any]:
     )
     if rc != 0:
         return {"ok": False, "error": (out or "audio enumeration failed")[:200], "sinks": []}
-    sinks = []
-    for i, name in enumerate([ln.strip() for ln in (out or "").splitlines() if ln.strip()]):
-        sinks.append({
-            "id": name,
-            "name": name,
-            "is_default": i == 0,
-            "kind": "bluetooth" if re.search(r"bluetooth|headphone|headset", name, re.I) else "local",
-        })
-    default = sinks[0]["id"] if sinks else ""
-    return {"ok": bool(sinks), "sinks": sinks, "default": default, "backend": "windows-pnp"}
+    sinks = [{"id": name, "name": name, "is_default": False, "kind": _windows_kind(name)}
+             for name in [ln.strip() for ln in (out or "").splitlines() if ln.strip()]]
+    return {"ok": bool(sinks), "sinks": sinks, "default": "", "backend": "windows-pnp"}
 
 
 def set_default_audio(sink: str) -> Dict[str, Any]:
@@ -667,6 +726,7 @@ def set_default_audio(sink: str) -> Dict[str, Any]:
     resolved = resolve_audio_sink(sink)
     if resolved:
         sink = str(resolved.get("id") or sink)
+    label = str((resolved or {}).get("name") or sink)
     if shutil.which("pactl"):
         rc, out = _sh(["pactl", "set-default-sink", sink], timeout=10)
         moved = 0
@@ -711,11 +771,17 @@ def set_default_audio(sink: str) -> Dict[str, Any]:
     if sys.platform == "darwin" and shutil.which("SwitchAudioSource"):
         rc, out = _sh(["SwitchAudioSource", "-s", sink, "-t", "output"], timeout=10)
         return {"ok": rc == 0, "sink": sink, "output": out.strip()[:200], "backend": "switchaudio-osx"}
+    # Windows offers no documented way for an app to change the default output (only Settings does),
+    # and macOS none without SwitchAudioSource: an output that is already the default is said so,
+    # any other is not claimed switched ("cannot_switch": what to do is in the error).
+    if resolved and resolved.get("is_default"):
+        return {"ok": True, "sink": sink, "default_now": sink, "already_default": True, "streams_moved": 0}
     if sys.platform.startswith("win"):
-        return {
-            "ok": True,
-            "sink": sink,
-            "note": "On Windows, set the default output in Settings → System → Sound",
-            "backend": "windows-manual",
-        }
+        return {"ok": False, "sink": sink, "cannot_switch": True, "backend": "windows",
+                "error": f"ELI can't switch Windows' default sound output: choose {label} under Output "
+                         f"in Settings › System › Sound."}
+    if sys.platform == "darwin":
+        return {"ok": False, "sink": sink, "cannot_switch": True, "backend": "macos",
+                "error": f"ELI can't switch the Mac's sound output without SwitchAudioSource (brew install "
+                         f"switchaudio-osx): choose {label} under Output in System Settings › Sound."}
     return {"ok": False, "error": "no audio routing tool available"}

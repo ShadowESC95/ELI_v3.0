@@ -922,19 +922,82 @@ def _word_count(text: str) -> int:
     return len(_cleanup(text).split())
 
 
+# ── what the OS says is playing (Windows, macOS) ─────────────────────────────────────────
+# Those systems have no output tap here and no playerctl: the OS's own media session says what plays
+# (integrations.media.system_session.info), read by a program each time (PowerShell's WinRT bridge on
+# Windows, osascript on macOS) that takes far longer than the listening path may wait. So it is read
+# on a thread of its own while ELI listens, and the listening path takes the answer last read. Reads
+# start one listener interval apart (the live wake check's, the most often anything asks: every
+# wakeword.LIVE_STEP_N samples), or, when longer, the time the last read took over _SESSION_READ_SHARE,
+# so reading never takes more than that share of the time.
+_SESSION_READ_SHARE = 0.1           # at most a tenth of the time spent reading the media session
+
+
+class _OsMediaSession:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._playing = False
+        self._due = 0.0                     # time.monotonic() from which the next read may start
+        self._reader: Optional[threading.Thread] = None
+
+    def playing(self) -> bool:
+        """The answer last read. A read is started when none is running and the last is due again."""
+        with self._lock:
+            idle = self._reader is None or not self._reader.is_alive()
+            if idle and time.monotonic() >= self._due:
+                self._reader = threading.Thread(target=self._keep_reading, name="eli-media-session",
+                                                 daemon=True)
+                self._reader.start()
+            return self._playing
+
+    def _read(self) -> None:
+        from eli.integrations.media import system_session
+        from eli.perception import wakeword as _ww
+        start = time.monotonic()
+        try:
+            now = system_session.info() or {}
+        except Exception:
+            log.warning("[AUDIO] the media session could not be read", exc_info=True)
+            now = {}
+        took = time.monotonic() - start
+        playing = str(now.get("status") or "").lower() == "playing"
+        with self._lock:
+            changed, self._playing = playing != self._playing, playing
+            self._due = start + max(_ww.LIVE_STEP_N / _ww.SR, took / _SESSION_READ_SHARE)
+        if changed:
+            log.debug("[AUDIO] the OS media session: %s (read in %.2fs)",
+                      "playing" if playing else "nothing playing", took)
+
+    def _keep_reading(self) -> None:
+        while True:
+            self._read()
+            if _require_running_stt() is None:
+                return                      # nobody listens: the next ask, once due, reads again
+            time.sleep(max(0.0, self._due - time.monotonic()))
+            if _require_running_stt() is None:
+                return
+
+
+_OS_MEDIA = _OsMediaSession()
+
+
 # Safe-direct media wake-word guard
 def _eli_media_probably_audible() -> bool:
     """Whether sound is playing where the microphone hears it, so lyrics or a television's dialogue
     may be taken for the owner (bare media controls then need the wake word). Read from the default
     sink's monitor where the listener reads it (near_speech: every application's sound, whether or
-    not it is a media player the desktop knows of, and only when the mic hears it); elsewhere from
-    the desktop's media players (playerctl), which knew only the players that report themselves."""
+    not it is a media player the desktop knows of, and only when the mic hears it); on Windows and
+    macOS from the OS's media session (_OsMediaSession); elsewhere from the desktop's media players
+    (playerctl), which knew only the players that report themselves."""
     if os.environ.get("ELI_STT_REQUIRE_WAKE_FOR_BARE_MEDIA", "1").lower() in {"0", "false", "no", "off"}:
         return False
     stt = _ACTIVE_STT
     near = getattr(stt, "_near", None)
     if near is not None and getattr(stt, "_tap", None) is not None:
         return bool(near.audible())
+    from eli.utils import platform_compat as _pc
+    if _pc.WINDOWS or _pc.MACOS:
+        return _OS_MEDIA.playing()
     try:
         cp = subprocess.run(
             ["playerctl", "-a", "status"],
@@ -2116,7 +2179,7 @@ class ELIAudioSTT:
         ring = x if ring is None else np.concatenate([ring, x])
         self._wake_ring = ring[-_ww.CLIP_N:]
         self._wake_fresh = getattr(self, "_wake_fresh", 0) + len(x)
-        if self._wake_fresh < _ww.SR // 2 or len(self._wake_ring) < _ww.CLIP_N:
+        if self._wake_fresh < _ww.LIVE_STEP_N or len(self._wake_ring) < _ww.CLIP_N:
             return
         worker = getattr(self, "_wake_worker", None)
         if worker is not None and worker.is_alive():
@@ -2314,6 +2377,9 @@ class ELIAudioSTT:
             self._stop_event.clear()
             self._thread = threading.Thread(target=self._listen_loop, daemon=True, name="ELI-STT")
             self._thread.start()
+        from eli.utils import platform_compat as _pc
+        if _pc.WINDOWS or _pc.MACOS:
+            _OS_MEDIA.playing()     # the media session is read from now on: the first thing heard has its answer
         log.debug("[AUDIO] Started listening for voice commands")
 
     def stop_listening(self):

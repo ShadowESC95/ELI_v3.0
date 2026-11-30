@@ -33,6 +33,10 @@ def _h_smart_home(a, args):
                     else:
                         _say = f"{_label} is set as the output — audio will play through it."
                     return {"ok": True, "action": a, "content": _say, "response": _say}
+                if _ar.get("cannot_switch"):
+                    # the output is there and this OS lets no app make it the default: said, with where to
+                    _e = str(_ar["error"])
+                    return {"ok": False, "action": a, "error": _e, "content": _e, "response": _e}
             from eli.runtime.device_server import bluetooth_control_by_name
             _r = bluetooth_control_by_name(device, _btc or "connect")
             _nm = _r.get("device_name") or device or "the device"

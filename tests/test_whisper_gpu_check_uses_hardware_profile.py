@@ -150,6 +150,32 @@ def test_the_hints_are_the_apps_the_person_has_named(monkeypatch):
     assert stt._HINTS == ["computer", "Spotify"], "only an app named whole, not a word of it or inside a word"
 
 
+def test_the_hints_are_gathered_when_the_start_menu_cannot_be_listed_in_time(monkeypatch, tmp_path):
+    """A cold PowerShell past its limit raised TimeoutExpired, which the hints thread did not catch:
+    it died, and the wake words were never offered either."""
+    import subprocess
+    import types
+    import eli.memory.memory as memory
+    import eli.perception.audio_stt as audio_stt
+    import eli.system.portable_app_control as apps
+
+    def run(args, timeout=None, **kwargs):
+        raise subprocess.TimeoutExpired(args, timeout)
+
+    monkeypatch.setattr(audio_stt, "WAKE_WORDS", ["computer"])
+    monkeypatch.setattr(apps, "_timings_file", lambda: tmp_path / "app_timings.json")
+    monkeypatch.setattr(apps, "_system", lambda: "windows")
+    monkeypatch.setattr(apps.shutil, "which", lambda c, *a, **k: "powershell.exe" if c == "powershell" else None)
+    monkeypatch.setattr(apps, "subprocess", types.SimpleNamespace(
+        run=run, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired,
+        CompletedProcess=subprocess.CompletedProcess))
+    monkeypatch.setattr(memory, "get_memory", lambda *a, **k: types.SimpleNamespace(
+        search_conversations=lambda name, limit=10, match_all=False: []))
+    monkeypatch.setattr(stt, "_HINTS", [])
+    stt._gather_hints()
+    assert stt._HINTS == ["computer"]
+
+
 # ── a load that cannot happen is reported, not left "loading" ────────────────
 
 def _reset_model_state(monkeypatch):

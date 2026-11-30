@@ -176,7 +176,8 @@ def volume_fallback(direction: str, delta: int = 10, level: int | None = None) -
             if vol is not None:
                 msg = f"Volume is {int(vol)}%"
                 return {"ok": True, "action": "VOLUME", "level": int(vol), "content": msg, "response": msg}
-            msg = "I couldn't read the volume: no audio tool on this system answered."
+            from eli.utils.platform_compat import volume_problem
+            msg = f"I couldn't read the volume: {volume_problem()['reason'] or 'no audio tool on this system answered'}."
             return {"ok": False, "action": "VOLUME", "error": "volume_unreadable", "content": msg, "response": msg}
     except Exception as e:
         return {"ok": False, "action": "VOLUME", "error": str(e),

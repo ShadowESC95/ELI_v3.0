@@ -33,6 +33,7 @@ log = get_logger(__name__)
 SR = 16000
 CLIP_S = 1.5
 CLIP_N = int(SR * CLIP_S)            # 24000 samples
+LIVE_STEP_N = SR // 2                # the live wake check (audio_stt) scores a window every half second
 _DEFAULT_PHRASES = ["computer", "hey computer", "eli", "hey eli"]
 
 

@@ -37,15 +37,26 @@ def _system() -> str:
     return "linux"
 
 
-def _run(args: list[str], timeout: float = 8.0) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        args,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        timeout=timeout,
-        check=False,
-    )
+def _run(args: list[str], timeout: float = 8.0, *, encoding: Optional[str] = None) -> subprocess.CompletedProcess:
+    """Run a tool, waiting `timeout` seconds at most. One still running then (a cold PowerShell on a
+    slow machine) is ended and taken as failed, in the log, so what asked goes on to its fallback:
+    the TimeoutExpired went up through open, close and focus and ended them. `encoding`: what the
+    tool writes, when it is not this system's own (a PowerShell made to write UTF-8)."""
+    try:
+        return subprocess.run(
+            args,
+            text=True,
+            encoding=encoding,
+            errors="replace" if encoding else None,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        log.warning("%s did not finish within %g s and was ended", Path(str(args[0])).name, timeout)
+        # 1: the generic failure status, as bt_platform._sh gives for a tool that could not be run
+        return subprocess.CompletedProcess(args, 1, stdout="", stderr=f"did not finish within {timeout:g} s")
 
 
 # Launched children we deliberately don't wait for. Dropping the Popen object while its child
@@ -186,11 +197,25 @@ def _iter_macos_apps() -> Iterable[AppCandidate]:
             yield AppCandidate(name=path.stem, command=["open", "-a", path.stem], source="macos-app")
 
 
+_START_MENU = "windows start menu"     # its listing's key in the measured times (wait_bound)
+
+
 def _iter_windows_apps() -> Iterable[AppCandidate]:
+    """The Start menu's apps. Listing them starts a PowerShell, which on a slow machine can take longer
+    than the other tools' limit: it is given what wait_bound allows from its own times here."""
+    import time as _time
     powershell = shutil.which("powershell") or shutil.which("pwsh")
     if not powershell:
         return
-    cp = _run([powershell, "-NoProfile", "-Command", "Get-StartApps | ForEach-Object { $_.Name + '||' + $_.AppID }"])
+    start = _time.monotonic()
+    from eli.utils.platform_compat import POWERSHELL_UTF8
+    cp = _run([powershell, "-NoProfile", "-Command",
+               POWERSHELL_UTF8 + "Get-StartApps | ForEach-Object { $_.Name + '||' + $_.AppID }"],
+              timeout=wait_bound("list", _START_MENU), encoding="utf-8")
+    if cp.returncode != 0:
+        log.debug("The Start menu's apps were not listed: %s", (cp.stderr or "").strip()[:200])
+        return
+    _record_timing("list", _START_MENU, _time.monotonic() - start)
     for line in cp.stdout.splitlines():
         if "||" not in line:
             continue
@@ -571,22 +596,62 @@ def _ask_linux_app_to_close(target: AppCandidate, needles: list[str]) -> str:
     return ""
 
 
-def _closed_once_gone(target: AppCandidate, needles: list[str], how: str) -> dict:
+def _still_running(procs: list) -> list:
+    """The processes of `procs` (psutil.Process) still running: the same process, not a new one that
+    was given its id since (is_running compares the start time too)."""
+    out = []
+    for p in procs:
+        try:
+            if p.is_running():
+                out.append(p)
+        except Exception:
+            log.debug("process %s not checked", getattr(p, "pid", "?"), exc_info=True)
+    return out
+
+
+def _closed_once_gone(target: AppCandidate, needles: list[str], how: str, *, pids: Optional[list] = None) -> dict:
     """After the app was asked to close: Closed once its processes are gone, within wait_bound for
-    it; otherwise said as it is. It may be asking whether to save, so nothing else may end it then."""
+    it; otherwise said as it is. It may be asking whether to save, so nothing else may end it then.
+    `pids`: the processes that were asked (Windows), followed by id rather than found by name."""
     import time as _time
+    procs = None
+    if pids is not None:
+        import psutil
+        procs = []
+        for pid in pids:
+            try:
+                procs.append(psutil.Process(pid))
+            except psutil.NoSuchProcess:
+                continue                    # gone already
+    open_now = ((lambda: _app_running(needles, loose=False)) if procs is None
+                else (lambda: bool(_still_running(procs))))
     key = _timing_key(target)
     start = _time.monotonic()
     deadline = start + wait_bound("close", key)
-    while _app_running(needles, loose=False):
+    while open_now():
         if _time.monotonic() >= deadline:
+            left = len(_still_running(procs)) if procs is not None else None
+            part = (f" {len(pids) - left} of its {len(pids)} windows closed, and" if left is not None
+                    and left < len(pids) else "")
             return _result(False, "CLOSE_APP",
-                           f"Asked {target.name} to close ({how}); it is still open, and may be asking whether "
-                           f"to save. Say 'force close {target.name}' to end it anyway.",
-                           resolved=target.__dict__, asked_to_close=True, handled=True)
+                           f"Asked {target.name} to close ({how});{part} it is still open, and may be asking "
+                           f"whether to save. Say 'force close {target.name}' to end it anyway.",
+                           resolved=target.__dict__, asked_to_close=True, handled=True,
+                           **({"still_open": left} if left is not None else {}))
         _time.sleep(_POLL_S)
     _record_timing("close", key, _time.monotonic() - start)
-    return _result(True, "CLOSE_APP", f"Closed {target.name}.", resolved=target.__dict__)
+    return _result(True, "CLOSE_APP", f"Closed {target.name}.", resolved=target.__dict__,
+                   **({"closed": len(pids)} if pids is not None else {}))
+
+
+def windows_close_script(name: str) -> str:
+    """PowerShell that asks each window whose title or program names `name` to close, as its close
+    button would (CloseMainWindow: the app may ask "save your changes?"), and writes the process ids
+    of those that took the message; exit 2 when none did. Public for the CI parse check."""
+    safe = str(name).replace("'", "''")
+    return ("$q='" + safe + "'; $asked = Get-Process | Where-Object { $_.MainWindowTitle -like \"*$q*\" "
+            "-or $_.ProcessName -like \"*$q*\" } | Where-Object { $_.CloseMainWindow() } | "
+            "ForEach-Object { $_.Id }; if ($asked) { $asked } else { exit 2 }")
 
 
 def close_app(name: str, force: bool = False) -> dict:
@@ -636,11 +701,10 @@ def close_app(name: str, force: bool = False) -> dict:
     if sysname == "windows":
         powershell = shutil.which("powershell") or shutil.which("pwsh")
         if powershell:
-            safe = target.name.replace("'", "''")
-            cmd = "$q='" + safe + "'; $p=Get-Process | Where-Object { $_.MainWindowTitle -like \"*$q*\" -or $_.ProcessName -like \"*$q*\" }; if($p){ $p | ForEach-Object { $_.CloseMainWindow() | Out-Null }; exit 0 } else { exit 2 }"
-            cp = _run([powershell, "-NoProfile", "-Command", cmd])
-            if cp.returncode == 0:
-                return _result(True, "CLOSE_APP", f"Closed app/window: {target.name}", resolved=target.__dict__)
+            cp = _run([powershell, "-NoProfile", "-Command", windows_close_script(target.name)])
+            pids = [int(x) for x in cp.stdout.split() if x.isdigit()]
+            if cp.returncode == 0 and pids:
+                return _closed_once_gone(target, [], "its window", pids=pids)
 
     if sysname == "android":
         am = shutil.which("am")
@@ -653,8 +717,8 @@ def close_app(name: str, force: bool = False) -> dict:
         by_program = _close_by_program(target)
         if by_program is not None:
             return by_program
-    elif sysname in ("linux", "darwin") and (_app_running(_process_needles(target), loose=False)
-                                              or _program_running(target)):
+    elif sysname in ("linux", "darwin", "windows") and (_app_running(_process_needles(target), loose=False)
+                                                         or _program_running(target)):
         return needs_force(target.name, resolved=target.__dict__)
     return _result(False, "CLOSE_APP", f"Could not close app/window: {name}", resolved=target.__dict__)
 

@@ -1,4 +1,6 @@
 """Cross-platform media backend tests (mocked OS primitives)."""
+import pytest
+
 from eli.integrations.media import cross_platform as cp
 
 
@@ -85,12 +87,40 @@ def test_spotify_search_type_and_play_drives_real_search_box(monkeypatch):
     monkeypatch.setattr(platc, "type_text", lambda text: calls.append(("type", text)) or True)
 
     assert cp.spotify_search_type_and_play("silver lanterns by veridian") is True
-    assert ("key", "ctrl+l") in calls
+    assert ("key", "cmdorctrl+l") in calls
     assert ("type", "silver lanterns by veridian") in calls
-    assert calls.index(("key", "ctrl+l")) < calls.index(("type", "silver lanterns by veridian"))
+    assert calls.index(("key", "cmdorctrl+l")) < calls.index(("type", "silver lanterns by veridian"))
     assert ("key", "Down") in calls
     assert ("key", "Return") in calls
     assert calls.index(("key", "Return")) > calls.index(("key", "Down"))
+
+
+@pytest.mark.parametrize("host,keys", [("MACOS", ("command", "l")), ("WINDOWS", ("ctrl", "l"))])
+def test_spotify_search_presses_the_search_shortcut_of_the_os(monkeypatch, host, keys):
+    """Spotify's search box is Cmd+L on macOS. ELI sent "ctrl+l" to pyautogui's press(), which knows
+    no key by that name, pressed nothing, and said it had: on Windows too the query was typed with
+    no search box open."""
+    import sys
+    import types
+    import eli.system.portable_app_control as pac
+    for flag in ("LINUX", "MACOS", "WINDOWS", "ANDROID"):
+        monkeypatch.setattr(cp.pc, flag, flag == host)
+    pressed = []
+    own = {"MACOS": {"command", "option", "ctrl", "shift"}, "WINDOWS": {"win", "ctrl", "alt", "shift"}}[host]
+    monkeypatch.setitem(sys.modules, "pyautogui", types.SimpleNamespace(
+        isValidKey=lambda k: k in own | {"l", "down", "return"},
+        press=lambda k: pressed.append((k,)), hotkey=lambda *k: pressed.append(k),
+        write=lambda text: pressed.append(("typed", text))))
+    monkeypatch.setattr(cp, "spotify_launch_if_needed", lambda: True)
+    monkeypatch.setattr(cp, "spotify_wait_running", lambda timeout=8.0: True)
+    monkeypatch.setattr(cp, "spotify_play", lambda: True)
+    monkeypatch.setattr(cp, "track_query_matches_now_playing", lambda query, player="spotify": True)
+    monkeypatch.setattr(cp.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(pac, "focus_app", lambda name: {"ok": True})
+    monkeypatch.setattr(pac, "active_window_matches", lambda name: True)
+    monkeypatch.setattr(pac, "window_exists", lambda name: True)
+    assert cp.spotify_search_type_and_play("a quiet harbour song") is True
+    assert pressed[:2] == [keys, ("typed", "a quiet harbour song")]
 
 
 def test_spotify_search_type_and_play_false_when_search_shortcut_unavailable(monkeypatch):
@@ -244,6 +274,22 @@ def test_windows_spotify_playback_is_confirmed_from_the_media_session(monkeypatc
                                                          "artist": "Veridian", "title": "Silver Lanterns"})
     assert cp.spotify_is_playing() is True
     assert cp.spotify_live_meta() == ("▶ Playing", "Veridian", "Silver Lanterns")
+
+
+def test_windows_track_titles_keep_their_accents(monkeypatch):
+    """The session's JSON came back through two different code pages: a title with an accent was
+    another word, and one in another script was question marks."""
+    import subprocess
+    from eli.integrations.media import system_session
+    from tests.test_cross_platform_apps import _windows_pipe
+    monkeypatch.setattr(system_session.pc, "WINDOWS", True)
+    monkeypatch.setattr(system_session.pc, "MACOS", False)
+    monkeypatch.setattr(system_session.shutil, "which", lambda name: "powershell.exe")
+    said = '{"player":"Spotify.exe","status":"Playing","artist":"Zoë Ångström","title":"Café ☕"}'
+    monkeypatch.setattr(system_session.subprocess, "run", lambda argv, **k: subprocess.CompletedProcess(
+        argv, 0, stdout=_windows_pipe(argv, k, said), stderr=""))
+    now = system_session.info()
+    assert now["title"] == "Café ☕" and now["artist"] == "Zoë Ångström"
 
 
 def test_windows_another_apps_session_is_not_spotify(monkeypatch):
