@@ -114,10 +114,13 @@ def unneeded_usage_keys(root: Path, packages: Iterable[str] = SHIPPED_CODE) -> L
 
 
 def info_plist(bundle_name: str, version: str) -> dict:
-    """The Info.plist entries ELI.spec gives the app bundle."""
+    """The Info.plist entries ELI.spec gives the app bundle. The name Finder and the Dock show is the
+    product's own (eli.gui.branding.APP_NAME, the window's title too): it was typed here as "ELI v2.0"."""
+    from eli.gui.branding import APP_NAME as shown_name
+
     return {
         "CFBundleName": bundle_name,
-        "CFBundleDisplayName": "ELI v2.0",
+        "CFBundleDisplayName": shown_name,
         "CFBundleShortVersionString": version,
         "NSHighResolutionCapable": True,
         "LSMinimumSystemVersion": "12.0",

@@ -257,3 +257,11 @@ def test_the_mac_app_gives_a_reason_for_every_protected_resource_its_code_reache
     assert plist.missing_usage_keys(tmp_path, ("eli",)) == {
         "NSLocationUsageDescription": ["eli/places.py:2 imports CoreLocation"],
         "NSLocationWhenInUseUsageDescription": ["eli/places.py:2 imports CoreLocation"]}
+
+
+def test_the_mac_app_shows_the_products_own_name():
+    """Finder and the Dock showed the v3 app as "ELI v2.0": the name was typed into the plist."""
+    from eli.gui.branding import APP_NAME
+    built = _mac_plist().info_plist("ELI", "1.2.3")
+    assert built["CFBundleDisplayName"] == APP_NAME
+    assert built["CFBundleName"] == "ELI" and built["CFBundleShortVersionString"] == "1.2.3"
