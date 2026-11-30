@@ -99,7 +99,7 @@ class _PlanPreviewThread(QThread):
             plan = None if why else load_plan.plan(load_request(self._model_path, **self._overrides))
             if why or plan is None:
                 text = why or "The model file's tensor table could not be read; it loads with the settings as given."
-            elif plan.cannot_open:
+            elif plan.cannot_open or getattr(plan, "cannot_fit", False):
                 text = "\n".join(plan.notes)
             else:
                 text = plan.describe() + "".join(f"\n{note}" for note in plan.notes)
