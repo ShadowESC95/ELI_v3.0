@@ -206,6 +206,34 @@ def test_a_release_is_stopped_without_the_packs_of_its_pin_and_the_appimage_carr
     assert fetched == []
 
 
+def test_every_llama_cpp_build_option_eli_passes_is_one_the_pin_is_checked_to_define():
+    """llama.cpp renamed GGML_HIPBLAS to GGML_HIP and CMake took the old name without a word, so
+    install.sh's ROCm build went on succeeding as a processor-only one. Every -DGGML_/-DLLAMA_ flag in
+    the installers, workflows, scripts and ELI's own advice is one BUILD_OPTIONS names, which the build
+    of the pinned source checks llama.cpp still defines."""
+    import subprocess
+    src = _source_module()
+    listed = subprocess.run(["git", "ls-files", "install.sh", "install.ps1", ".github/workflows", "scripts",
+                             "packaging", "eli", "requirements*.txt"], cwd=ROOT, capture_output=True, text=True)
+    files = [ROOT / f for f in listed.stdout.split() if f.endswith((".sh", ".ps1", ".yml", ".py", ".txt"))]
+    assert files and (ROOT / "install.sh") in files
+    passed = {m for f in files if f.is_file()
+              for m in re.findall(r"-D((?:GGML|LLAMA)_[A-Z0-9_]+)=", f.read_text(encoding="utf-8", errors="replace"))}
+    assert passed and passed <= set(src.BUILD_OPTIONS), sorted(passed - set(src.BUILD_OPTIONS))
+
+
+def test_a_llama_cpp_that_no_longer_defines_a_build_option_eli_passes_stops_the_build(tmp_path):
+    src = _source_module()
+    (tmp_path / "ggml").mkdir()
+    (tmp_path / "ggml" / "CMakeLists.txt").write_text(
+        "".join(f'option({n} "example" OFF)\n' for n in src.BUILD_OPTIONS if n != "GGML_HIP"))
+    (tmp_path / "CMakeLists.txt").write_text("llama_option_depr(WARNING LLAMA_HIP GGML_HIP)\n")
+    assert src.missing_build_options(tmp_path) == ["GGML_HIP"]      # an alias that only maps does not count
+    (tmp_path / "ggml" / "CMakeLists.txt").write_text(
+        "".join(f'option({n} "example" OFF)\n' for n in src.BUILD_OPTIONS))
+    assert src.missing_build_options(tmp_path) == []
+
+
 # ── the bindings against the headers of the llama.cpp they are built with ──────
 
 def _installed_runtime():

@@ -378,9 +378,9 @@ def _install_sh_calls():
 def test_every_linux_and_macos_backend_builds_the_pin_with_its_own_settings():
     calls = _install_sh_calls()
     settings = {c for c, _ in calls}
-    for wanted in ("-DLLAMA_METAL=on", "-DGGML_HIPBLAS=on", "-DGGML_VULKAN=on", "-DGGML_CUDA=on",
+    for wanted in ("-DGGML_METAL=on", "-DGGML_HIP=on", "-DGGML_VULKAN=on", "-DGGML_CUDA=on",
                    "-DGGML_CUDA=on -DCMAKE_CUDA_ARCHITECTURES=$_ARCHS $_safe", "$_safe",
-                   "$(_llama_safe_cpu_cmake_flags)", "-DLLAMA_METAL=on $_safe", "-DGGML_HIPBLAS=on $_safe",
+                   "$(_llama_safe_cpu_cmake_flags)", "-DGGML_METAL=on $_safe", "-DGGML_HIP=on $_safe",
                    "-DGGML_VULKAN=on $_safe", None):
         assert wanted in settings, f"no build with CMAKE_ARGS={wanted!r}: {sorted(map(str, settings))}"
     text = _sh_text()

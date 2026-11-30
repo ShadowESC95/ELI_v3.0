@@ -91,6 +91,22 @@ LOG_FORMATS = (
 )
 
 
+# The llama.cpp build options ELI's installers and workflows pass (-D<name>=..., CMake's own CMAKE_* aside).
+# CMake takes an option it does not know without a word, so a renamed one builds the wrong engine:
+# llama.cpp renamed GGML_HIPBLAS to GGML_HIP, and install.sh's ROCm build went on succeeding as a
+# processor-only build, so its Vulkan fallback never ran. A llama.cpp that does not define one of these
+# stops the build here, and tests/test_llama_runtime_pin.py holds every such flag ELI passes to this list.
+BUILD_OPTIONS = ("GGML_CUDA", "GGML_HIP", "GGML_METAL", "GGML_NATIVE", "GGML_VULKAN")
+
+
+def missing_build_options(llama_cpp_root: Path) -> list[str]:
+    """The BUILD_OPTIONS no CMakeLists.txt of this llama.cpp source defines with option(); a deprecated
+    name it only maps to a new one does not count."""
+    text = "\n".join(p.read_text(encoding="utf-8", errors="replace")
+                     for p in sorted(Path(llama_cpp_root).rglob("CMakeLists.txt")))
+    return [name for name in BUILD_OPTIONS if not re.search(rf"\boption\s*\(\s*{name}\s", text)]
+
+
 def missing_log_formats(llama_cpp_root: Path) -> list[str]:
     """The LOG_FORMATS this llama.cpp source does not write."""
     found = []
@@ -470,8 +486,11 @@ def prepare(dest: Path) -> Path:
     problems = check_bindings(root, [root / d for d in SOURCE_HEADER_DIRS])
     problems += [f"the load planner reads a log line this llama.cpp does not write: {f}"
                  for f in missing_log_formats(vendor)]
+    problems += [f"ELI's installers pass a build option this llama.cpp does not define: {name}"
+                 for name in missing_build_options(vendor)]
     if problems:
-        raise SystemExit("the bindings or the load planner disagree with this llama.cpp:\n  " + "\n  ".join(problems))
+        raise SystemExit("the bindings, the load planner or the installers disagree with this llama.cpp:\n  "
+                         + "\n  ".join(problems))
     stamp_version(root, pinned_version())
     return root
 

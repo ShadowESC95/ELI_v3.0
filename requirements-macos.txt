@@ -25,7 +25,7 @@ packaging>=26
 PySide6>=6.11,!=6.12.0; python_version < "3.12"
 PySide6>=6.11; python_version >= "3.12"
 
-# LLM — with Apple Metal GPU acceleration (CMAKE_ARGS="-DLLAMA_METAL=on")
+# LLM — with Apple Metal GPU acceleration (CMAKE_ARGS="-DGGML_METAL=on")
 # llama-cpp-python is not listed here: ELI runs its own build of it, compiled from the pinned, checked
 # source packaging/llama_source.py prepares, which the installers install before this file by
 #   python scripts/eli_env.py llama <ELI folder>     (CMAKE_ARGS="-DGGML_CUDA=on" etc. for a GPU)
