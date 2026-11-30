@@ -530,6 +530,37 @@ def test_reading_settings_never_saved_writes_no_file_and_an_unreadable_one_is_ke
     assert json.loads(saved.read_text(encoding="utf-8"))["settings_revision"] == len(rs._REVISIONS)
 
 
+def test_a_read_never_puts_the_file_it_read_back_over_a_newer_one(tmp_path, monkeypatch):
+    """A read brings an older settings file up to date and writes it back. Read on one thread while another
+    saved a voice, it wrote the file it had read over the saved one, and the voice was gone: a test that saved
+    a voice twice failed one full run in many, when a scheduler loop an earlier test had left running read the
+    settings between its writes. The reader is held here between its read and its write while the save runs."""
+    import json
+    import threading
+    from eli.core import runtime_settings as rs
+    saved = tmp_path / "settings.json"
+    saved.write_text(json.dumps({"tts_voice": "en_US-amy-medium"}), encoding="utf-8")   # older: no revision
+    monkeypatch.setenv("ELI_SETTINGS_FILE", str(saved))
+    has_read, has_saved = threading.Event(), threading.Event()
+    bring_up_to_date = rs._bring_up_to_date
+
+    def held(data):
+        if threading.current_thread().name == "settings-reader":
+            has_read.set()
+            has_saved.wait(10)
+        return bring_up_to_date(data)
+
+    monkeypatch.setattr(rs, "_bring_up_to_date", held)
+    reader = threading.Thread(target=rs.load_settings, name="settings-reader", daemon=True)
+    reader.start()
+    assert has_read.wait(10)
+    rs.save_settings({"tts_voice": "en_GB-alan-medium"})
+    has_saved.set()
+    reader.join(10)
+    assert json.loads(saved.read_text(encoding="utf-8"))["tts_voice"] == "en_GB-alan-medium"
+    assert rs.load_settings()["tts_voice"] == "en_GB-alan-medium"
+
+
 def test_a_folder_set_outside_the_install_is_kept_unless_it_is_another_elis(tmp_path, monkeypatch):
     """Every path outside this install was removed at the first settings read, so a process started with
     its stores in a temp folder (the OS simulation, an eval) wrote into the checkout's config instead. A
