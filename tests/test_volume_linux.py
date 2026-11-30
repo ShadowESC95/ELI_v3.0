@@ -127,3 +127,25 @@ def test_a_windows_volume_failure_says_what_failed(monkeypatch):
     _as_windows(monkeypatch, no_device, installed=False)
     res = pb.set_volume(20)
     assert "not installed" in res["error"] and res["install_hint"] == "pip install pycaw comtypes"
+
+
+def test_windows_outputs_are_its_render_endpoints_with_its_default_marked(monkeypatch):
+    """The list of outputs was Plug and Play's audio endpoints with the first marked the default, and
+    that could be a microphone."""
+    import types
+
+    class AudioDevice:
+        def __init__(self, endpoint, name):
+            self.id, self.FriendlyName = endpoint, name
+
+    default = AudioDevice("{0.0.0.00000000}.{b}", "Headphones (Studio)")
+    asked = []
+    pc, pycaw = _as_windows(monkeypatch, lambda: default)
+    pycaw.EDataFlow = types.SimpleNamespace(eRender=types.SimpleNamespace(value=0))
+    pycaw.DEVICE_STATE = types.SimpleNamespace(ACTIVE=types.SimpleNamespace(value=1))
+    pycaw.AudioUtilities.GetAllDevices = lambda flow, state: asked.append((flow, state)) or [
+        AudioDevice("{0.0.0.00000000}.{a}", "Speakers (USB DAC)"), default]
+    assert pc.windows_output_devices() == [
+        {"endpoint": "{0.0.0.00000000}.{a}", "name": "Speakers (USB DAC)", "is_default": False},
+        {"endpoint": "{0.0.0.00000000}.{b}", "name": "Headphones (Studio)", "is_default": True}]
+    assert asked == [(0, 1)], "not the active render endpoints alone"
