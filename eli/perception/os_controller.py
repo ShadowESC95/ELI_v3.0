@@ -513,6 +513,31 @@ def _macos_screen_recording_allowed() -> Optional[bool]:
         return None
 
 
+_SCREEN_RECORDING_REFUSED = ("macOS has not allowed ELI to record the screen, so a capture shows the desktop "
+                             "without its windows: allow ELI in System Settings › Privacy & Security › Screen "
+                             "Recording.")
+
+
+def _without_windows(path: str, way: str, attempts: list, *, keep: bool) -> Dict[str, Any]:
+    """A macOS capture taken while screen recording is refused: the desktop picture without its windows.
+    A screenshot the user asked for is kept and the reply says why the windows are missing, and what to
+    do; one ELI took to read the screen is no reading of it, so it is removed and the capture fails with
+    that reason. It was returned as a good capture with the reason in a "note" nobody showed: the
+    screen's analysis described the desktop picture, and the Screen tab showed it as the screen."""
+    if keep:
+        result = _saved(path)
+        result.update(way=way, attempts=attempts, note=_SCREEN_RECORDING_REFUSED)
+        result["content"] = result["response"] = f"{result['content']}. {_SCREEN_RECORDING_REFUSED}"
+        return result
+    try:
+        os.remove(path)
+    except OSError:
+        log.debug("a capture without windows could not be removed: %s", path, exc_info=True)
+    attempts[-1] = _outcome(way, "refused", float(attempts[-1].get("seconds") or 0.0), _SCREEN_RECORDING_REFUSED)
+    return {"ok": False, "error": _SCREEN_RECORDING_REFUSED, "attempts": attempts,
+            "content": "Screenshot failed", "response": "Screenshot failed"}
+
+
 def _capture_windows_area(path: str, limit: float) -> Dict[str, Any]:
     """Windows: the user picks the area with Windows' own snip overlay (ms-screenclip:), which puts
     the picture on the clipboard; it is saved from there."""
@@ -675,13 +700,11 @@ def take_screenshot(region: str = "full", *, keep: bool = True) -> Dict[str, Any
         _note_outcome(kind, outcome)
         if outcome["status"] == "ok":
             _collect_late_portal_picture(portal_asked_at, path, keep_as=None)
+            if MACOS and _macos_screen_recording_allowed() is False:
+                return _without_windows(path, name, attempts, keep=keep)
             result = _saved(path)
             result["way"] = name
             result["attempts"] = attempts
-            if MACOS and _macos_screen_recording_allowed() is False:
-                result["note"] = ("macOS has not allowed ELI to record the screen, so the picture shows the desktop "
-                                  "without its windows: allow ELI in System Settings › Privacy & Security › Screen "
-                                  "Recording.")
             return result
 
     if _collect_late_portal_picture(portal_asked_at, path, keep_as=path):
