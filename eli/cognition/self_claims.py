@@ -993,6 +993,37 @@ def _promises_work(unit: str) -> bool:
     return detect_action_commitment(unit) is not None
 
 
+# Asking to be waited for: "Please allow me a moment.", "Give me a second.", "One moment, please.", "Hang tight.",
+# "Bear with me while I pull that up." A wait is for work going on: the sentence is the wait, with at most what it
+# is for after it ("Hold on, that's not right" is not one). Live, "Please allow me a moment." was served with
+# nothing running. A wait that names the work ("give me a moment to verify that") is a promise, and
+# runtime.action_commitment's: the follow-through carries it out or says nothing ran for it.
+_A_MOMENT = r"(?:moment|minute|min|second|sec|tick|jiffy|bit|mo)s?"
+_ASKS_TO_WAIT = re.compile(
+    r"^[\s*_>(\"“'-]*(?:(?:ok(?:ay)?|right|sure|alright|so|now|please|just|kindly)[\s,;:.!-]+)*"
+    # a moment asked for, and what for: "allow me a moment to gather my thoughts"
+    r"(?:(?:(?:please\s+)?(?:allow|give|grant|spare|lend)\s+me\s+(?:just\s+)?(?:a|one|another|a\s+few|a\s+couple\s+of|"
+    r"a\s+little)\s+(?:more\s+)?" + _A_MOMENT
+    + r"|(?:just\s+)?(?:one|a|half\s+a|wait\s+a|hold\s+on\s+a|hang\s+on\s+a)\s+" + _A_MOMENT + r")"
+    r"(?:\s+to\s+(?!(?:the|a|an|your|my|his|her|their|our|its|this|that|it|them|me|you)\b)(?P<purpose>[a-z]+)\b[^\n]*)?"
+    # waiting asked for, or work said to be under way
+    r"|(?:please\s+)?(?:hold|hang)\s+(?:on|tight)|bear\s+with\s+me|(?:please\s+)?stand\s+by|please\s+(?:wait|be\s+patient)"
+    r"|(?:i['’]?m\s+|i\s+am\s+)?(?:working\s+on\s+(?:it|that|this)|on\s+it)|i['’]ll\s+be\s+(?:right\s+)?(?:back|with\s+you))"
+    r"(?:[\s,]+(?:please|then|now|for\s+me|for\s+(?:a|one|just\s+a)\s+" + _A_MOMENT + r"))*"
+    # and the work it is for: "while I pull that up", "I'll dig through it"
+    r"(?:[\s,;:—–-]+(?:(?:while|as|until|so|and|then)\s+)?(?:i|i['’]m|i\s+am|i['’]ll|i\s+will|let\s+me)\b[^\n]*)?"
+    r"[\s.!…*_)\"”']*$", re.I)
+
+
+def asks_to_wait(unit: str) -> bool:
+    """Whether a sentence only asks to be waited for (_ASKS_TO_WAIT), naming no work a promise carries out.
+    "Allow me a moment to explain" is not one: the explaining is the reply."""
+    m = _ASKS_TO_WAIT.match(str(unit or "").strip())
+    if not m or (m.group("purpose") or "").lower() in _SAYING:
+        return False
+    return not _promises_work(unit)
+
+
 # Asked for something made up or written out, a weekday in it is not said of today: "It's Saturday
 # morning in the village" in a story.
 _ASKED_TO_WRITE = re.compile(
@@ -1687,10 +1718,11 @@ class _Check:
         self.code_served = False
         self.claimed_acting = False
         self._lead: Optional[str] = None
-        # Where the reply put its answer in output nothing produced (kept_words at that point), and whether
-        # it kept a promise the follow-through carries out (runtime.action_commitment): then the output was
-        # ahead of that work.
+        # Where the reply put its answer in output nothing produced (kept_words at that point), whether it
+        # asked to be waited for with nothing running, and whether it kept a promise the follow-through
+        # carries out (runtime.action_commitment): then the wait and the output were ahead of that work.
         self._presented_at: Optional[int] = None
+        self._waited = False
         self._promised = False
         self._presenting = False       # inside the lines under a label of output nothing produced
         self._newlines = 0             # line breaks at the end of what was fed
@@ -1889,6 +1921,9 @@ class _Check:
         if not ran and _says_it_acted(s):
             self.claimed_acting = True
             return "says it did or is doing something, and nothing was carried out this turn"
+        if not self._writing and not self._promised and not self._anything_ran() and asks_to_wait(s):
+            self._waited = True
+            return "asks to be waited for, and nothing is running or promised this turn"
         if not ran and _STANDING_PROMISE.search(s) and _SAYS_IT_DID.search(s):
             return "says it changed something so that it will not happen again, and nothing was changed"
         if not ran and _STANDING_PROMISE.search(s) and _COMMITS.search(s) and (
@@ -2071,10 +2106,10 @@ class _Check:
         return out
 
     def _claimed_to_act(self) -> bool:
-        """It said it did or is doing something, and nothing was: a claim dropped as such, or output set
-        out with nothing run and no promise kept in the reply for the follow-through to carry out (it runs
-        after the reply, and the output was ahead of it)."""
-        return self.claimed_acting or (self._presented_at is not None and not self._promised)
+        """It said it did or is doing something, and nothing was: a claim dropped as such, or a wait or
+        output set out with nothing run and no promise kept in the reply for the follow-through to carry
+        out (it runs after the reply, and the wait and the output were ahead of it)."""
+        return self.claimed_acting or ((self._waited or self._presented_at is not None) and not self._promised)
 
     def _lost_its_answer(self) -> bool:
         """The reply put its answer in output nothing produced, and too little was kept after it to answer

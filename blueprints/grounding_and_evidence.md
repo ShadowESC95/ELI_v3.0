@@ -260,8 +260,11 @@ exist, and said "the audit trail is now active" for logging that was always on.
   "**Web search results:**", "Tool output:": a label naming a search, tool, lookup or retrieval and what it
   returned, in brackets or before a colon) and nothing ran this turn, with the lines under the label (to a
   heading, or to a paragraph that is not one more item or field of it) and a conclusion drawn from them
-  ("Based on these results, ...") (`presents_output`); and when it places a weekday against now and the
-  clock says
+  ("Based on these results, ...") (`presents_output`); when it asks to be waited for ("Please allow me a
+  moment.", "Give me a second.", "Bear with me while I pull that up.") with nothing running and no promise
+  in the reply that the follow-through carries out (`asks_to_wait`: a wait that names its work, "give me
+  a moment to verify that", is a promise, and `action_commitment` runs it or says nothing ran for it); and
+  when it places a weekday against now and the clock says
   otherwise ("a fresh Monday looming in six hours" late on a Monday: `query_planner.wrong_day_now`),
   except in writing the person asked for (a story, an example). A reply is judged once: what the
   check served, its own closing notes, and the reply shown at the end of the turn are settled

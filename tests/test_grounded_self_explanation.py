@@ -1302,7 +1302,35 @@ def test_a_source_tag_or_a_written_call_the_user_asked_for_is_not_a_tool_call():
         rc.turn_facts_var.reset(token)
 
 
-# ── output that nothing stands behind ──────────────────────────────────────────────────────────
+# ── output and waits that nothing stands behind ──────────────────────────────────────────────────
+
+# Live, word for word (the user's line with its swearing softened): the sentence saying a search was running was
+# dropped, and the wait for it and the results of that search, which never ran, were served. Neither
+# "[SEARCH RESULTS]" nor its "From:" line is anything of ELI's.
+FAKE_SEARCH = ("I apologize for the delay in responding. I am currently running a search to answer your questions. "
+               "Please allow me a moment.\n\n[SEARCH RESULTS]\nFrom: ELI's internal strategy contract & retrieval logs")
+
+
+def test_the_results_of_a_search_that_never_ran_and_the_wait_for_it_are_not_served():
+    facts = {"user_input": "why the heck haven't you answered my questions?!"}
+    token = rc.turn_facts_var.set(facts)
+    try:
+        out = sc.drop_invented_self_claims(FAKE_SEARCH)
+        asked_again = facts.pop("reply_fell_short", None)
+        said_again = []
+        streamed = "".join(sc.gate_stream(
+            (FAKE_SEARCH[i:i + 9] for i in range(0, len(FAKE_SEARCH), 9)),
+            rewrite=lambda dropped, served: said_again.append(dropped) or "Your questions are still open."))
+    finally:
+        rc.turn_facts_var.reset(token)
+    assert out == "I apologize for the delay in responding."
+    for invented in ("running a search", "allow me a moment", "SEARCH RESULTS", "From:", "strategy contract"):
+        assert invented not in streamed
+    # what was kept only led up to the output: the model says it again from what actually happened
+    assert asked_again and "[SEARCH RESULTS]" in asked_again["dropped"]
+    assert said_again and streamed.startswith("I apologize for the delay in responding.")
+    assert streamed.rstrip().endswith("Your questions are still open.")
+
 
 def test_the_results_a_search_did_return_are_served():
     reply = ("Here is what the search found.\n\n[SEARCH RESULTS]\nFrom: harbour-festival.example\n"
@@ -1337,6 +1365,47 @@ def test_output_set_out_as_a_lookups_is_held_to_what_ran_and_ordinary_labels_are
                      "Rain moves in tonight.\n[BBC]", "The tool is handy: it saves a trip to the box office.",
                      "Results: the home side won two to one."):
             assert sc.drop_invented_self_claims(kept) == kept
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
+@pytest.mark.parametrize("wait", ["Please allow me a moment.", "Give me a second.", "One moment, please.",
+                                  "Hang tight.", "Bear with me while I pull that up.", "Working on it!"])
+def test_a_wait_for_work_nothing_is_doing_is_not_served(wait):
+    token = rc.turn_facts_var.set({"user_input": "when is the harbour festival?"})
+    try:
+        out = sc.drop_invented_self_claims(f"The festival runs Friday to Sunday. {wait}")
+        assert out == "The festival runs Friday to Sunday."
+        for kept in ("Hold on, that's not right: the parade is on Saturday.",
+                     "Allow me a moment to explain: the parade moved to Saturday.",
+                     "Hang on to the ticket stub, it gets you into the parade."):
+            assert sc.drop_invented_self_claims(kept) == kept
+    finally:
+        rc.turn_facts_var.reset(token)
+    token = rc.turn_facts_var.set({"user_input": "write a short scene where a shop clerk keeps a customer waiting"})
+    try:
+        scene = f'"{wait}" the clerk said, and went into the back.'
+        assert sc.drop_invented_self_claims(scene) == scene
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
+def test_a_wait_stands_while_what_it_waits_for_runs():
+    reply = "I'll set that reminder. Give me a second."
+    facts = {"user_input": "remind me at five to call the plumber"}
+    token = rc.turn_facts_var.set(facts)
+    try:
+        assert "Give me a second" not in sc.drop_invented_self_claims(reply)
+        facts["executed_actions"] = ["SET_ALARM"]
+        assert sc.drop_invented_self_claims(reply) == reply
+    finally:
+        rc.turn_facts_var.reset(token)
+    # a promise the follow-through carries out (runtime.action_commitment) is what the wait is for
+    token = rc.turn_facts_var.set({"user_input": "what's in the news today?"})
+    try:
+        assert sc.drop_invented_self_claims("Let me check the news for you. One moment.") == (
+            "Let me check the news for you. One moment.")
+        assert "One moment" not in sc.drop_invented_self_claims("Sure, the news. One moment.")
     finally:
         rc.turn_facts_var.reset(token)
 
