@@ -209,3 +209,37 @@ def test_powershell_made_to_write_utf8_is_read_back_whole():
     cp = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", pc.POWERSHELL_UTF8 + f"'{_SAID}'"],
                         capture_output=True, encoding="utf-8", timeout=120)
     assert cp.returncode == 0 and cp.stdout.strip() == _SAID, (cp.stdout, cp.stderr)
+
+
+# --------------------------------------------------------------------------
+# Windows: the user's folders are where Windows has them
+# --------------------------------------------------------------------------
+
+def test_windows_user_folders_are_where_windows_has_them(as_host, monkeypatch):
+    """%USERPROFILE%\\Desktop, \\Documents and \\Pictures were assumed; once OneDrive backs them up,
+    or the user moves them, they are elsewhere, and ELI saved and looked in folders not in use."""
+    from pathlib import Path
+    from eli.licensing._sdk import machine
+    as_host("windows")
+    moved = {"{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}": r"D:\Cloud\Desktop",
+             "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}": r"D:\Cloud\Documents",
+             "{33E28130-4E1E-4676-835A-98395C3BC3BB}": r"D:\Cloud\Pictures"}
+    monkeypatch.setattr(machine, "_windows_known_folder", lambda guid: Path(moved[guid]) if guid in moved else None)
+    dirs = pc.user_dirs()
+    assert (dirs["desktop"], dirs["documents"], dirs["pictures"]) == tuple(str(Path(p)) for p in moved.values())
+    assert dirs["music"] == str(Path.home() / "Music"), "a folder Windows has no record of is the usual one"
+    assert pc.user_pictures_dir() == Path(r"D:\Cloud\Pictures")
+    assert pc.known_user_dir("my documents folder") == str(Path(r"D:\Cloud\Documents"))
+
+
+def test_linux_user_folders_still_come_from_xdg(as_host, monkeypatch):
+    as_host("linux")
+    monkeypatch.setenv("XDG_DESKTOP_DIR", "/srv/someone/Bureau")
+    assert pc.user_dirs()["desktop"] == "/srv/someone/Bureau"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only: its known folders")
+def test_windows_has_its_desktop_on_record():
+    from pathlib import Path
+    found = pc._windows_user_dir("desktop")
+    assert found and Path(found).is_dir(), found
