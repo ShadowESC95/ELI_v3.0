@@ -132,3 +132,34 @@ def test_frozen_entry_proves_the_cpu_before_loading_the_gui():
     assert ".gpu_pack_ok" in body, (
         "the cached verdict is not invalidated when the GPU pack changes"
     )
+
+
+def test_the_frozen_cpu_check_measures_again_when_the_apps_engine_changes(tmp_path):
+    """The verdict was kept until a GPU pack changed: an update that rebuilt the app's own engine under
+    the same llama.cpp version (one CPU backend per processor level, where it had run SSE2 code only)
+    started without being measured. Run as the packaged app runs it, in a process of its own."""
+    import os
+    import subprocess
+    import sys
+    from tests._state_env import state_env
+    bundle = tmp_path / "bundle"
+    (bundle / "llama_cpp" / "lib").mkdir(parents=True)
+    (bundle / "llama_cpp" / "lib" / "libggml-cpu.so").write_bytes(b"x")
+    code = ("import importlib.util, pathlib, sys; sys.frozen = True; sys._MEIPASS = sys.argv[2]\n"
+            "s = importlib.util.spec_from_file_location('eli_entry', sys.argv[1])\n"
+            "m = importlib.util.module_from_spec(s); s.loader.exec_module(m)\n"
+            "import eli.core.llama_cpu_compat as lcc\n"
+            "calls = []\n"
+            "lcc.runtime_smoke_test = lambda **k: calls.append(1) or (True, 'ok')\n"
+            "m._verify_cpu_runtime(); m._verify_cpu_runtime()\n"
+            "(pathlib.Path(sys.argv[2]) / 'llama_cpp' / 'lib' / 'libggml-cpu-x64.so').write_bytes(b'xy')\n"
+            "m._verify_cpu_runtime()\n"
+            "print('measured', len(calls))\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTEST_", "ELI_SKIP_CPU"))}
+    env.update(state_env(tmp_path / "state"), HOME=str(tmp_path / "home"), ELI_PROJECT_ROOT=str(tmp_path / "root"),
+               QT_QPA_PLATFORM="offscreen")
+    out = subprocess.run([sys.executable, "-c", code, str(REPO / "packaging/pyinstaller/eli_entry.py"), str(bundle)],
+                         cwd=str(REPO), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         timeout=300)
+    assert out.returncode == 0, (out.stdout + out.stderr)[-2000:]
+    assert out.stdout.strip().splitlines()[-1] == "measured 2"
