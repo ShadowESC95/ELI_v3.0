@@ -237,6 +237,40 @@ jobs:
             exit 1
           fi
 
+      - name: Fetch the smallest Whisper model for the use check (the app never carries it)
+        shell: bash
+        run: |
+          # Systran/faster-whisper-tiny (MIT), the speech-input model the use check transcribes with
+          for attempt in 1 2 3 4 5; do
+            if python -c "import sys; from huggingface_hub import snapshot_download as get; get('Systran/faster-whisper-tiny', local_dir=sys.argv[1])" "$RUNNER_TEMP/fw-tiny"; then
+              break
+            fi
+            [ "$attempt" -lt 5 ] || { echo "::error::could not fetch Systran/faster-whisper-tiny after 5 attempts"; exit 1; }
+            echo "::warning::Whisper model download attempt $attempt/5 failed — retrying in $((attempt * 5))s"
+            sleep $((attempt * 5))
+          done
+
+      - name: Use check — the built app embeds, speaks, transcribes, reads the wake word, searches and runs PyTorch in one process
+        shell: bash
+        # Measured from source on an i7-8700 with other work running (another voice stood in for Kokoro, whose
+        # model was not on it): 12-21 s in all, each step printed. Even the SSE2-only engine (embeddings 15 times
+        # slower) would take a few minutes: only a hang meets this bound.
+        timeout-minutes: 15
+        env:
+          # a data folder of its own: nothing from this run goes into dist/
+          ELI_PROJECT_ROOT: ${{ runner.temp }}/eli-use-check
+        run: |
+          # The selftest above imports modules; this runs what a session does with the processor, through
+          # ELI's own code: the bundled embedder, the voice, speech input, the wake word's features, the
+          # memory index and PyTorch, mixed in one process. See use_check.py.
+          status=0
+          ./dist/ELI/ELI.exe -I packaging/pyinstaller/use_check.py "$RUNNER_TEMP/fw-tiny" "$RUNNER_TEMP/use-check.txt" || status=$?
+          cat "$RUNNER_TEMP/use-check.txt" 2>/dev/null || echo "(the check wrote no report)"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::the built app failed its use check (exit $status); the report above says how far it got"
+            exit 1
+          fi
+
       - name: Reclaim disk before packaging
         shell: bash
         run: rm -rf build/ELI tts_kokoro
@@ -396,6 +430,38 @@ jobs:
           if ! ./dist/ELI.app/Contents/MacOS/ELI --selftest; then
             echo "::error::frozen app failed its launch selftest:"
             cat eli_selftest_error.log 2>/dev/null || true
+            exit 1
+          fi
+
+      - name: Fetch the smallest Whisper model for the use check (the app never carries it)
+        run: |
+          # Systran/faster-whisper-tiny (MIT), the speech-input model the use check transcribes with
+          for attempt in 1 2 3 4 5; do
+            if python -c "import sys; from huggingface_hub import snapshot_download as get; get('Systran/faster-whisper-tiny', local_dir=sys.argv[1])" "$RUNNER_TEMP/fw-tiny"; then
+              break
+            fi
+            [ "$attempt" -lt 5 ] || { echo "::error::could not fetch Systran/faster-whisper-tiny after 5 attempts"; exit 1; }
+            echo "::warning::Whisper model download attempt $attempt/5 failed — retrying in $((attempt * 5))s"
+            sleep $((attempt * 5))
+          done
+
+      - name: Use check — the built app embeds, speaks, transcribes, reads the wake word, searches and runs PyTorch in one process
+        # Measured from source on an i7-8700 with other work running (another voice stood in for Kokoro, whose
+        # model was not on it): 12-21 s in all, each step printed. Even the SSE2-only engine (embeddings 15 times
+        # slower) would take a few minutes: only a hang meets this bound.
+        timeout-minutes: 15
+        env:
+          # a data folder of its own: nothing from this run goes into dist/
+          ELI_PROJECT_ROOT: ${{ runner.temp }}/eli-use-check
+        run: |
+          # The selftest above imports modules; this runs what a session does with the processor, through
+          # ELI's own code: the bundled embedder, the voice, speech input, the wake word's features, the
+          # memory index and PyTorch, mixed in one process. See use_check.py.
+          status=0
+          ./dist/ELI.app/Contents/MacOS/ELI -I packaging/pyinstaller/use_check.py "$RUNNER_TEMP/fw-tiny" "$RUNNER_TEMP/use-check.txt" || status=$?
+          cat "$RUNNER_TEMP/use-check.txt" 2>/dev/null || echo "(the check wrote no report)"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::the built app failed its use check (exit $status); the report above says how far it got"
             exit 1
           fi
 
@@ -621,6 +687,39 @@ jobs:
           if ! xvfb-run -a env QT_QPA_PLATFORM=xcb ./dist/ELI/ELI --selftest; then
             echo "::error::frozen app failed the xcb (real X) launch selftest — a Qt GUI dependency is missing from the bundle:"
             cat eli_selftest_error.log 2>/dev/null || true
+            exit 1
+          fi
+
+      - name: Fetch the smallest Whisper model for the use check (the app never carries it)
+        run: |
+          # Systran/faster-whisper-tiny (MIT), the speech-input model the use check transcribes with
+          for attempt in 1 2 3 4 5; do
+            if python -c "import sys; from huggingface_hub import snapshot_download as get; get('Systran/faster-whisper-tiny', local_dir=sys.argv[1])" "$RUNNER_TEMP/fw-tiny"; then
+              break
+            fi
+            [ "$attempt" -lt 5 ] || { echo "::error::could not fetch Systran/faster-whisper-tiny after 5 attempts"; exit 1; }
+            echo "::warning::Whisper model download attempt $attempt/5 failed — retrying in $((attempt * 5))s"
+            sleep $((attempt * 5))
+          done
+
+      - name: Use check — the built app embeds, speaks, transcribes, reads the wake word, searches and runs PyTorch in one process
+        # Measured from source on an i7-8700 with other work running (another voice stood in for Kokoro, whose
+        # model was not on it): 12-21 s in all, each step printed. Even the SSE2-only engine (embeddings 15 times
+        # slower) would take a few minutes: only a hang meets this bound.
+        timeout-minutes: 15
+        env:
+          # a data folder of its own: nothing from this run goes into dist/
+          ELI_PROJECT_ROOT: ${{ runner.temp }}/eli-use-check
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          # The selftest above imports modules; this runs what a session does with the processor, through
+          # ELI's own code: the bundled embedder, the voice, speech input, the wake word's features, the
+          # memory index and PyTorch, mixed in one process. See use_check.py.
+          status=0
+          ./dist/ELI/ELI -I packaging/pyinstaller/use_check.py "$RUNNER_TEMP/fw-tiny" "$RUNNER_TEMP/use-check.txt" || status=$?
+          cat "$RUNNER_TEMP/use-check.txt" 2>/dev/null || echo "(the check wrote no report)"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::the built app failed its use check (exit $status); the report above says how far it got"
             exit 1
           fi
 

@@ -1121,9 +1121,13 @@ and `tests/test_core_paths.py` fails if a module fixes one again.
 **Cause:** every release job sets `SOURCE_DATE_EPOCH`, which turns llama.cpp's tuning for the build
 machine off, and nothing else named a target. The Linux and Windows apps' engine ran SSE2 code
 only, with no AVX, AVX2 or FMA: an embedding took about 15 times as long as with AVX2. The Mac
-app's had no dot-product instructions.
+app's had no dot-product instructions. Nothing before a release used the engine: the `--selftest`
+imports modules.
 
 **Fix (v3.0.181):** the Linux and Windows apps carry one CPU backend for each level of x86
 instructions and ggml loads the best the processor runs; the Mac app is built for Apple M1
 (`docs/RELEASE_PIPELINE.md`, "The engine's CPU code"). ELI's own calls into ggml reach the libraries
-llama.cpp uses, never a copy opened by name.
+llama.cpp uses, never a copy opened by name. Each build then runs the built app on
+`packaging/pyinstaller/use_check.py`: the embedder, the voice, speech input, the wake word's
+features, the memory index and PyTorch in one process, and the build fails when llama.cpp's CPU code
+does not use the instructions the runner has.
