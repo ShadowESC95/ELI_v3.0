@@ -1505,6 +1505,14 @@ class SettingsModelMixin:
             "desktop's sound settings is changed. Applies the next time the microphone is turned on.\n"
             "Not available with PulseAudio alone (the status below says why).")
         self.echo_cancel_checkbox.stateChanged.connect(lambda _: self._apply_echo_cancel())
+        try:
+            from eli.perception.audio_stt import echo_cancel_state
+            _aec_here = echo_cancel_state()
+            if not _aec_here.get("possible"):        # Windows, macOS: ELI runs no canceller there
+                self.echo_cancel_checkbox.setEnabled(False)
+                self.echo_cancel_checkbox.setToolTip(f"Echo cancellation: {_aec_here.get('reason')}.")
+        except Exception:
+            log.debug("[AUDIO_AEC] state unavailable", exc_info=True)
         wake_card.addRow(self.echo_cancel_checkbox)
         self._refresh_wake_status()
 

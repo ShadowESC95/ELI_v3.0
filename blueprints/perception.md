@@ -193,6 +193,10 @@ A large, feature-dense STT module:
   PulseAudio's module-echo-cancel into the server: it cancels only what plays into its own sink, and
   nothing does, so it cancelled nothing. On PulseAudio without PipeWire it is not done (moving
   every stream to its sink would change the desktop's routing); `echo_cancel_state()` says why.
+  On Windows and macOS none runs, and the status says so (it called the cancellation there "the
+  system's own" while nothing turned any on): those systems cancel echo only for a program that opens
+  the microphone through their own voice processing, and PortAudio, which ELI reads it through, asks
+  for neither. The setting is not offered there.
   Not run against a live desktop in testing (the machine's sound settings were left alone); the
   tests stand in for `pipewire` and `pactl`.
 - **Voice profile** (`voice_profile.json` in the user's runtime folder; `voice_profile_n` in the

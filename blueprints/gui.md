@@ -152,7 +152,7 @@ voice picker follows a spoken voice change. Offscreen test: `tests/test_conversa
 level against the gate and the room's level. The wake card has the **wake phrase** (applied at once
 and the detector trained on it in the background), the wake detector's status (trained when, clips
 of the owner's wake word kept from use, how many since the last training) and *echo cancellation*
-(PipeWire's, run by ELI for itself; its state or why it is off). All are saved in the settings
+(PipeWire's, run by ELI for itself, so Linux only: on Windows and macOS the option is greyed out and the status says none runs; its state or why it is off). All are saved in the settings
 (`stt_sensitivity_auto`, `stt_energy_threshold`, `stt_echo_cancel`; the phrases in
 `models/wakeword/wake_config.json`).
 
