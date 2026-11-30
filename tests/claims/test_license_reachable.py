@@ -376,7 +376,16 @@ def test_the_release_says_where_the_source_of_each_native_lgpl_library_it_carrie
     hosts = gs.host_libraries([p for p in bundle.rglob("*") if p.is_file()],
                               provided={"examplemod.cpython-312.so"}, run=dpkg)
     assert [(h["name"], h["version"], h["files"]) for h in hosts] == [("glib2.0", "2.80.0-6ubuntu3", ["libglib-2.0.so.0"])]
-    assert hosts[0]["sources"] == ["https://launchpad.net/ubuntu/+source/glib2.0/2.80.0-6ubuntu3"]
+    assert hosts[0]["sources"] == ["https://launchpad.net/ubuntu/+source/glib2.0/2.80.0-6ubuntu3",
+                                   "https://archive.ubuntu.com/ubuntu/pool/main/g/glib2.0/glib2.0_2.80.0-6ubuntu3.dsc",
+                                   "https://archive.ubuntu.com/ubuntu/pool/universe/g/glib2.0/glib2.0_2.80.0-6ubuntu3.dsc"]
+    # a library package's pool folder is "lib" and its next letter, and the epoch is not in the file name
+    assert gs.distro_pool_sources("debian", "libexample7", "1:2.4-1") == [
+        "https://deb.debian.org/debian/pool/main/libe/libexample7/libexample7_2.4-1.dsc"]
+    # Launchpad down (a release stopped on every page answering 502, 503 or timing out): the archive is listed
+    monkeypatch.setattr(gs, "_answers", lambda url: "launchpad.net" not in url and "/pool/main/" in url)
+    down_lines, down_failed = gs.lgpl_listing([], hosts)
+    assert not down_failed and any("archive.ubuntu.com/ubuntu/pool/main/g/glib2.0/" in line for line in down_lines)
 
     monkeypatch.setattr(gs, "first_answering", lambda urls: urls[0] if urls else None)
     lines, failed = gs.lgpl_listing([], list(native.values()) + hosts)
