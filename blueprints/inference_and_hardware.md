@@ -282,7 +282,12 @@ Launchers are v3's too: the AppImage installs `eli-v3.desktop`, `eli-v3-server.d
 `eli-v3-uninstall.desktop`, the `eli-v3` icon and the `~/.local/bin/eli-v3` command; a source
 install uses `eli-v3-run`. Each replaces or removes only v3's own entries. Until 3.0.138 the
 AppImage deleted every `eli*.desktop` menu entry (other ELI products' too), wrote its entries under
-v2's file names and pointed the generic `~/.local/bin/eli` at itself.
+v2's file names and pointed the generic `~/.local/bin/eli` at itself. The packaged Windows and macOS
+apps write no launchers (the installer's Start Menu entries and the `.app` are theirs); they used to
+write Start Menu entries and `~/Applications/*.command` files at every start that needed a source
+tree's scripts, and those, when they cannot start ELI, are removed at start. The `eli-v3-run` runner
+reads the install pointer from the one place it is written (`desktop_launchers.install_root_pointer_path`):
+on macOS it read the Linux folder, and every shortcut said ELI was not installed.
 
 ## STT VRAM awareness
 
