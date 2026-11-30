@@ -110,6 +110,19 @@ for req in (ENTRY, RTHOOK):
         _fail(f"required build file missing: {req}")
 
 
+# macOS refuses a protected resource (and ends the app at a Bluetooth scan) when Info.plist gives no reason
+# for it: the build stops, before anything is collected, when the code reaches one that
+# packaging/pyinstaller/macos_info_plist.py does not describe.
+import macos_info_plist  # noqa: E402 — packaging/pyinstaller is on sys.path (above)
+
+if sys.platform == "darwin":
+    _undescribed = macos_info_plist.missing_usage_keys(ROOT)
+    if _undescribed:
+        _fail("the code reaches resources macOS protects with no reason in the app's Info.plist "
+              "(packaging/pyinstaller/macos_info_plist.py USAGE): "
+              + "; ".join(f"{key} ({where[0]})" for key, where in sorted(_undescribed.items())))
+
+
 # ── Data files — git index is the redistribution manifest ───────────────────
 def _tracked(prefix: str) -> list[Path]:
     try:
@@ -513,15 +526,6 @@ coll = COLLECT(
 )
 
 if sys.platform == "darwin":
-    # macOS refuses a protected resource (and ends the app at a Bluetooth scan) when Info.plist gives no
-    # reason for it: the build stops when the code reaches one that macos_info_plist.USAGE does not describe.
-    import macos_info_plist  # noqa: E402 — packaging/pyinstaller is on sys.path (above)
-
-    _undescribed = macos_info_plist.missing_usage_keys(ROOT)
-    if _undescribed:
-        _fail("the code reaches resources macOS protects with no reason in the app's Info.plist "
-              "(packaging/pyinstaller/macos_info_plist.py USAGE): "
-              + "; ".join(f"{key} ({where[0]})" for key, where in sorted(_undescribed.items())))
     app = BUNDLE(
         coll,
         name=f"{APP_NAME}.app",
