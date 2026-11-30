@@ -183,16 +183,17 @@ def test_v3_builds_its_own_packs_and_takes_them_from_its_own_release():
     assert "packaging/llama_source.py --pin" in runs and "LLAMA_VERSION" in runs
 
 
-def test_a_release_is_stopped_without_the_packs_of_its_pin_and_bundles_only_those():
+def test_a_release_is_stopped_without_the_packs_of_its_pin_and_the_appimage_carries_none():
+    """A pack inside the AppImage took it past GitHub's 2 GiB asset limit: this llama.cpp's Linux CUDA
+    pack is over 1 GiB on its own. The packs stay on the gpu-packs release, and ELI installs the one
+    for the GPU at first launch."""
     wf = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
     guard = "\n".join(str(s.get("run") or "") for s in wf["jobs"]["guard"]["steps"])
     assert "llama_source.py --pin" in guard and "releases/tags/gpu-packs" in guard
     assert "refs/tags/*" in guard and "exit 1" in guard
-    bundle = next(s["run"] for job in wf["jobs"].values() for s in job.get("steps", [])
-                  if "gh release download gpu-packs" in str(s.get("run")))
-    patterns = re.findall(r'--pattern "([^"]+)"', bundle)
-    assert patterns and all("-llama_cpp_python-$v-py3-none-" in p for p in patterns)
-    assert "llama_source.py --pin" in bundle
+    fetched = [s.get("name") for job in wf["jobs"].values() for s in job.get("steps", [])
+               if "gh release download gpu-packs" in str(s.get("run"))]
+    assert fetched == []
 
 
 # ── the bindings against the headers of the llama.cpp they are built with ──────

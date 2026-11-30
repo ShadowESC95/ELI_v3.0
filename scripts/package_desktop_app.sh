@@ -312,9 +312,10 @@ Quick start (easiest):
   # Full beginner guide: first time Installation/INSTALLATION_GUIDE.md
   # picks chat models from full catalog + installs voice/embedder
 
-Why is this tarball larger than the AppImage?
-  This package bundles offline gpu-packs/ (CUDA + Vulkan llama-cpp wheels).
-  The AppImage downloads GPU packs on first launch to stay under GitHub's 2 GiB limit.
+GPU acceleration:
+  INSTALL_ELI.sh builds llama.cpp for your GPU (CUDA, ROCm or Vulkan) while it installs.
+  The AppImage carries no GPU pack (the CUDA one alone is over 1 GiB): it installs the pack
+  for your GPU from the gpu-packs release at first launch.
 
 Classic:
   1. ./INSTALL_ELI.sh    (same as ELI_Setup.sh)

@@ -538,29 +538,10 @@ jobs:
           echo "Kokoro voices fetched: $count"
           [ -f tts_kokoro/model.onnx ] && [ "$count" -ge 1 ] || { echo "::error::the Kokoro model or its voices are missing after the fetch"; exit 1; }
 
-      - name: Bundle GPU acceleration packs (offline-first CUDA/Vulkan)
-        run: |
-          # This build's version only: the release keeps the packs of every version installed apps
-          # still download, and a pack of another version is never used by this build.
-          v=$(python packaging/llama_source.py --pin)
-          mkdir -p gpu-packs
-          _gpu_ok=0
-          for _attempt in 1 2 3 4 5; do
-            if gh release download gpu-packs --repo "$GITHUB_REPOSITORY" --clobber \
-                --pattern "vulkan-llama_cpp_python-$v-py3-none-linux_x86_64.whl" \
-                --pattern "cuda-llama_cpp_python-$v-py3-none-linux_x86_64.whl" \
-                --dir gpu-packs; then
-              _gpu_ok=1
-              break
-            fi
-            echo "::warning::gpu-packs download attempt ${_attempt}/5 failed — retrying"
-            sleep $((_attempt * 5))
-          done
-          if [ "$_gpu_ok" -eq 1 ]; then
-            ls -lh gpu-packs/
-          else
-            echo "::warning::gpu-packs unavailable — AppImage will download GPU pack at first launch"
-          fi
+      # No GPU pack goes inside the AppImage: ELI.spec bundles whatever is in gpu-packs/, and this
+      # llama.cpp's Linux CUDA pack alone is over 1 GiB, which takes the AppImage past GitHub's 2 GiB
+      # per-asset limit (v2 hit 2.26 GiB at 2.4.6). At first launch ELI installs the pack for the
+      # person's GPU from the gpu-packs release, at exactly this build's llama.cpp version.
 
       - name: Bundle text embedder (nomic-embed, required for memory/RAG)
         shell: bash
