@@ -29,6 +29,10 @@ case "$FONTS" in *DejaVuSerif*) FONT_ARGS+=(-V mainfont="DejaVu Serif" -V mainfo
 
 # Composite sources that only exist inside a combined PDF — never build standalone.
 SKIP_STEMS=" what_eli_is what_eli_can_do "
+# ELI's documents hold no TeX: a "$" is a price, a shell variable or a model's answer quoted as given, and
+# pandoc took "$ ... $" and "\frac" in quoted answers for maths and stopped the bakeoff dossier. Images
+# are found beside the documents, wherever this script is run from.
+READ_ARGS=(-f markdown-tex_math_dollars-raw_tex --resource-path="$BP")
 
 title_from_stem() {  # architecture_ascii -> "Architecture Ascii"
   echo "$1" | tr '_-' '  ' | awk '{for(i=1;i<=NF;i++) $i=toupper(substr($i,1,1)) substr($i,2)} 1'
@@ -41,6 +45,7 @@ for md in "$BP"/*.md; do
   [ -f "$BP/$stem.pdf" ] || continue   # only refresh PDFs that already exist (don't invent new ones)
   title="ELI — $(title_from_stem "$stem")"
   pandoc "$md" -o "$BP/$stem.pdf" \
+    "${READ_ARGS[@]}" \
     --pdf-engine=xelatex \
     --lua-filter="$ROOT/scripts/pandoc_pdf_glyphs.lua" \
     ${FONT_ARGS[@]+"${FONT_ARGS[@]}"} \

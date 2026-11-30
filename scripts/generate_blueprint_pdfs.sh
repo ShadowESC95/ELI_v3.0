@@ -39,6 +39,7 @@ pdf() { # pdf <out.pdf> <title> <src.md...>
   local out="$1" title="$2"; shift 2
   for f in "$@"; do [ -f "$f" ] || { echo "missing source: $f" >&2; exit 1; }; done
   pandoc "$@" -o "$out" \
+    -f markdown-tex_math_dollars-raw_tex --resource-path="$BP" \
     --pdf-engine=xelatex \
     ${TITLE_ARGS[@]+"${TITLE_ARGS[@]}"} \
     -V geometry:margin=0.9in -V fontsize=10pt -V documentclass=article \
