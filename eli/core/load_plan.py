@@ -1121,6 +1121,13 @@ def _still_planned(p: Plan) -> bool:
     return all(abs(now[name] - free) <= spare for name, (free, spare) in fit.items())
 
 
+def forget_plans() -> None:
+    """Drop every plan kept for reuse: a load that failed shows its plan did not hold, and the next
+    one is searched again."""
+    with _plans_lock:
+        _plans.clear()
+
+
 def plan(req: Request) -> Optional[Plan]:
     """What to load this request with on this machine now, or None when the model file cannot be read
     (the caller then hands the request to llama.cpp as it is). The start-up window's preview, the

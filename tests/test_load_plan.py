@@ -309,6 +309,12 @@ def test_the_same_request_is_planned_once_while_the_memory_stands(machine, tmp_p
     ran = len(machine["sims"])
     load_plan.plan(_req(model_path=str(model), n_ctx=4096))
     assert len(machine["sims"]) > ran
+    # a load that failed shows its plan did not hold: the next one is searched again
+    load_plan.plan(_req(model_path=str(model), n_ctx=4096))
+    ran = len(machine["sims"])
+    load_plan.forget_plans()
+    load_plan.plan(_req(model_path=str(model), n_ctx=4096))
+    assert len(machine["sims"]) > ran
 
 
 def test_max_gpu_puts_experts_on_the_cards_before_a_context_nobody_typed(machine, monkeypatch):

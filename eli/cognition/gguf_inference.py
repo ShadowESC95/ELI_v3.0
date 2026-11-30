@@ -977,6 +977,7 @@ def _build_with_plan(plan, req, model_path):
             with capture_llama_log() as lines:
                 return _new_llama(plan), lines, plan, req
         except Exception as err:
+            load_plan.forget_plans()         # the plan did not hold: none made before stands for reuse
             if (plan.cache_type_k or plan.cache_type_v) and kv_cache_refused(lines) and not _kv_cache_refused:
                 globals()["_kv_cache_refused"] = True
                 log.warning("[LOAD_PLAN] llama.cpp refused a %s KV cache here (it needs flash attention); "
