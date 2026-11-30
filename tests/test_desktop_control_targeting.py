@@ -524,3 +524,58 @@ def test_the_start_menu_listing_is_given_twice_its_slowest_time_here(monkeypatch
     assert [a.app_id for a in pac.iter_installed_apps()] == ["App.Notes"]
     pac.iter_installed_apps()
     assert limits == [pac._FIRST_WAIT_S, pac._WAIT_FACTOR * 12.0]
+
+
+# ── Windows: "Closed" once the windows asked to close are gone ───────────────────
+@pytest.fixture
+def windows_notes(monkeypatch, tmp_path):
+    """Windows, where PowerShell asked the windows of processes 4100 and 4200 to close; each process
+    runs for as many checks as `lives` gives it."""
+    import subprocess
+    import psutil
+    import time
+    monkeypatch.setattr(pac, "_timings_file", lambda: tmp_path / "app_timings.json")
+    monkeypatch.setattr(pac, "_system", lambda: "windows")
+    monkeypatch.setattr(pac, "resolve_app", lambda q: pac.AppCandidate(name="Notes"))
+    monkeypatch.setattr(pac.shutil, "which", lambda c, *a, **k: "powershell.exe" if c == "powershell" else None)
+    asked = {"stdout": "4100\r\n4200\r\n", "rc": 0}
+    monkeypatch.setattr(pac, "_run", lambda args, timeout=8.0: subprocess.CompletedProcess(
+        args, asked["rc"], stdout=asked["stdout"], stderr=""))
+    lives = {4100: 1, 4200: 2}
+
+    class Process:
+        def __init__(self, pid):
+            self.pid = pid
+
+        def is_running(self):
+            lives[self.pid] -= 1
+            return lives[self.pid] >= 0
+
+    monkeypatch.setattr(psutil, "Process", Process)
+    monkeypatch.setattr(time, "sleep", lambda *_: None)
+    return asked, lives
+
+
+def test_windows_says_closed_once_the_windows_it_asked_are_gone(windows_notes):
+    """Windows called CloseMainWindow on every process the word matched and said "Closed" at once,
+    over a window asking whether to save and over processes that had no window to close."""
+    r = pac.close_app("notes")
+    assert r["ok"] is True and r["content"] == "Closed Notes." and r["closed"] == 2
+
+
+def test_windows_says_a_window_still_open_after_it_was_asked(windows_notes, monkeypatch):
+    asked, lives = windows_notes
+    lives[4200] = 10 ** 6                        # a save prompt is up
+    clock = iter(range(1000))
+    monkeypatch.setattr("time.monotonic", lambda: next(clock))
+    r = pac.close_app("notes")
+    assert r["ok"] is False and r["asked_to_close"] and r["still_open"] == 1
+    assert "1 of its 2 windows closed" in r["content"] and "force close Notes" in r["content"]
+
+
+def test_windows_with_no_window_to_ask_needs_force_and_says_so(windows_notes, monkeypatch):
+    asked, _ = windows_notes
+    asked.update(stdout="", rc=2)
+    monkeypatch.setattr(pac, "_app_running", lambda needles, loose=True: True)
+    r = pac.close_app("notes")
+    assert r["ok"] is False and r["needs_force"]

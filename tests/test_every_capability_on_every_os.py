@@ -233,9 +233,11 @@ def test_every_macos_script_compiles(tmp_path):
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_every_windows_script_parses_and_the_media_session_answers():
     from eli.integrations.media import system_session
+    from eli.system import portable_app_control as pac
     from eli.utils import platform_compat as pc
     scripts = [system_session.windows_script(w) for w in system_session._WIN_BODY]
-    scripts += [pc.WINDOWS_TOAST_SCRIPT, pc.windows_keys_script(0x11, 0x5B, 0x27)]
+    scripts += [pc.WINDOWS_TOAST_SCRIPT, pc.windows_keys_script(0x11, 0x5B, 0x27),
+                pac.windows_close_script("an app's name")]
     for script in scripts:
         check = ("$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseInput($env:ELI_PS, "
                  "[ref]$null, [ref]$e); if ($e) { $e | ForEach-Object { $_.Message }; exit 1 }")
