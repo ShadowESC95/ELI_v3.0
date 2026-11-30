@@ -275,7 +275,26 @@ class Weights:
         return total
 
 
+def layer_slots(meta: Dict[str, Any]) -> List[int]:
+    """llama.cpp's layer slots, each as the weight block it runs: one slot per block, and for a model
+    that runs some blocks more than once (`<arch>.loop.start`, `.end`, `.count`: Inkling 2) a slot for
+    every further pass, after the blocks, as llama.cpp lays them out (layer_phys in its
+    src/models/inkling2-loop.cpp). A repeated pass shares its block's weights and keeps a cache of its
+    own; llama.cpp counts and places the slots, so Inkling 2 Mini's 24 blocks are 48 layers to it."""
+    arch = str(meta.get("general.architecture") or "")
+    blocks = int(meta.get(f"{arch}.block_count") or 0)
+    start = int(meta.get(f"{arch}.loop.start") or 0)
+    end = int(meta.get(f"{arch}.loop.end") or 0)
+    passes = int(meta.get(f"{arch}.loop.count") or 0)
+    slots = list(range(max(0, blocks)))
+    if 0 < start < end <= blocks and passes > 1:
+        slots += [start + i % (end - start) for i in range((passes - 1) * (end - start))]
+    return slots
+
+
 def weights(model_path) -> Optional[Weights]:
+    """The weight bytes of each of llama.cpp's layer slots (layer_slots): a slot that repeats a block
+    holds none of its own."""
     head = _header(model_path)
     if head is None:
         return None
@@ -297,7 +316,10 @@ def weights(model_path) -> Optional[Weights]:
     if "output.weight" not in head.tensors:
         # tied embeddings: llama.cpp gives the output layer its own copy of token_embd
         output += int(head.tensors.get("token_embd.weight") or 0)
-    return Weights(blocks, tuple(block), tuple(experts), output, inputs)
+    slots = layer_slots(head.meta)
+    block += [0] * (len(slots) - blocks)
+    experts += [0] * (len(slots) - blocks)
+    return Weights(len(slots), tuple(block), tuple(experts), output, inputs)
 
 
 # ── what the model is ────────────────────────────────────────────────────────
@@ -396,7 +418,8 @@ def _estimated_kv_elements_per_layer(meta: Dict[str, Any]) -> Optional[list]:
         n_head_kv = n_head_kv[:blocks - shared] + [0] * shared
     if sum(n_head_kv) <= 0 or key_len <= 0:
         return None
-    return [(h * key_len, h * val_len) for h in n_head_kv]
+    per_block = [(h * key_len, h * val_len) for h in n_head_kv]
+    return [per_block[b] for b in layer_slots(meta)]       # a repeated pass caches as its block does
 
 
 def _record_path() -> Path:

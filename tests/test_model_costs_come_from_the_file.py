@@ -220,6 +220,43 @@ def test_expert_offload_keeps_experts_out_of_the_gpu_figure(tmp_path):
     assert w.gpu_bytes(5, experts_in_ram=2) == (4 * 8 + 2 * 200 + 64) * MIB
 
 
+def _looped(tmp_path):
+    """A model that runs blocks 2 and 3 of its 6 three times (Inkling 2's layout, smaller): the keys
+    llama.cpp reads it by, each block with 10 MiB of its own weights and 100 MiB of experts."""
+    tensors = {"token_embd.weight": 64 * MIB, "output.weight": 64 * MIB}
+    for i in range(6):
+        tensors[f"blk.{i}.attn_q.weight"] = 10 * MIB
+        tensors[f"blk.{i}.ffn_up_exps.weight"] = 100 * MIB
+    return _gguf(tmp_path / "looped.gguf", "inkling2_loop",
+                 {"block_count": 6, "embedding_length": 512, "attention.head_count": 4,
+                  "attention.head_count_kv": [2, 2, 2, 2, 1, 1], "attention.key_length": 64,
+                  "attention.value_length": 64, "expert_count": 8,
+                  "loop.start": 2, "loop.end": 4, "loop.count": 3}, tensors)
+
+
+def test_a_model_that_runs_blocks_again_is_placed_by_llama_cpps_layer_slots(tmp_path):
+    """Inkling 2 Mini runs blocks 6-17 of its 24 three times, and llama.cpp gives every pass a layer of
+    its own: 48 layers, the passes after the blocks holding no weights. ELI counted the 24 blocks, so
+    "every layer on the GPUs" put only the weightless passes there, it counted 37 GB of weights in RAM
+    for a 26 GB file, and no placement fit."""
+    path = _looped(tmp_path)
+    head = gguf_sizes._header(path)
+    # llama.cpp's own mapping (layer_phys, src/models/inkling2-loop.cpp): the blocks, then the passes
+    assert gguf_sizes.layer_slots(head.meta) == [0, 1, 2, 3, 4, 5, 2, 3, 2, 3]
+    w = gguf_sizes.weights(path)
+    assert w.blocks == 10
+    assert w.block_bytes == (10 * MIB,) * 6 + (0,) * 4 and w.expert_bytes == (100 * MIB,) * 6 + (0,) * 4
+    assert w.experts_total == 6 * 100 * MIB, "a pass shares its block's weights"
+    # the last 4 layers llama.cpp puts on a card are the passes: no weights go with them
+    assert w.gpu_bytes(4, experts_in_ram=False) == 0
+    assert w.gpu_bytes(11, experts_in_ram=False) == (6 * 110 + 64) * MIB
+    # each pass keeps a cache of its own, the size of its block's
+    per_block = [(h * 64, h * 64) for h in (2, 2, 2, 2, 1, 1)]
+    assert gguf_sizes._estimated_kv_elements_per_layer(head.meta) == per_block + [per_block[b] for b in (2, 3, 2, 3)]
+    # a model without the keys keeps one layer per block
+    assert gguf_sizes.layer_slots(gguf_sizes._header(_dense(tmp_path, blocks=5)).meta) == [0, 1, 2, 3, 4]
+
+
 # ── what the model is, from its tensor table ─────────────────────────────────
 
 def _moe(tmp_path, **meta):
