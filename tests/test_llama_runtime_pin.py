@@ -222,6 +222,28 @@ def test_every_llama_cpp_build_option_eli_passes_is_one_the_pin_is_checked_to_de
     assert passed and passed <= set(src.BUILD_OPTIONS), sorted(passed - set(src.BUILD_OPTIONS))
 
 
+def test_the_packaged_apps_carry_cpu_code_for_the_processor_they_run_on():
+    """Every release job sets SOURCE_DATE_EPOCH, which turns llama.cpp's tuning for the build machine
+    off, and nothing else named a target: the bundled engine ran SSE2 code only on Linux and Windows
+    (an embedding about 15 times slower than with AVX2) and had no dot-product instructions on a Mac.
+    The GPU packs keep their backends linked in: their CPU code is built for AVX2."""
+    wf = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
+
+    def engine_install(job):
+        runs = "\n".join(str(step.get("run") or "") for step in wf["jobs"][job]["steps"])
+        (line,) = [ln for ln in runs.splitlines() if 'pip install "$llama_src"' in ln]
+        return line
+
+    for job in ("build-linux", "build-windows"):
+        line = engine_install(job)
+        assert all(flag in line for flag in ("-DGGML_BACKEND_DL=ON", "-DGGML_CPU_ALL_VARIANTS=ON",
+                                             "-DGGML_NATIVE=OFF")), (job, line)
+    line = engine_install("build-macos")
+    assert "-DCMAKE_C_FLAGS=-mcpu=apple-m1" in line and "-DCMAKE_CXX_FLAGS=-mcpu=apple-m1" in line
+    assert "GGML_BACKEND_DL" not in line and "GGML_METAL" not in line      # Metal and Accelerate as upstream sets them
+    assert "GGML_BACKEND_DL" not in (ROOT / ".github/workflows/gpu-packs.yml").read_text(encoding="utf-8")
+
+
 def test_a_llama_cpp_that_no_longer_defines_a_build_option_eli_passes_stops_the_build(tmp_path):
     src = _source_module()
     (tmp_path / "ggml").mkdir()
@@ -670,3 +692,25 @@ def test_the_runtime_plans_loads_and_keeps_state_through_elis_own_calls(real_run
         llm.eval(llm.tokenize(b" a", add_bos=False))          # decodes on from the restored state
     finally:
         llm.close()
+
+
+def test_elis_own_ggml_calls_reach_the_registry_and_buffer_type_llama_cpp_uses(real_runtime, monkeypatch):
+    """A wheel and a packaged app hold each ggml library under several file names (libggml-base.so,
+    .so.1, .so.1.1.1), and one opened by name is another copy than the one libllama is linked with.
+    The planner's copy of libggml had a registry of its own: with the backends in libraries of their
+    own (the Linux and Windows apps' runtime) it held no device at all, not even the processor. The
+    MoE table's copy of libggml-base had a CPU buffer type at another address, which llama.cpp, which
+    recognises its own by address, did not take for its CPU buffer type."""
+    lc, _model = real_runtime
+    from eli.core import load_plan, moe_offload
+    monkeypatch.setattr(load_plan, "_libs", {})
+    monkeypatch.setattr(moe_offload, "_tables", {})
+    ggml = load_plan._ggml()
+    devices = [ggml.ggml_backend_dev_get(i) for i in range(int(ggml.ggml_backend_dev_count()))]
+    cpu = [d for d in devices if ggml.ggml_backend_dev_name(d) == b"CPU"]
+    assert cpu, [ggml.ggml_backend_dev_name(d) for d in devices]
+    if sys.platform != "win32":           # Windows: one ggml-base.dll, whatever opens it
+        import ctypes
+        dev_buffer_type = lc._lib["ggml_backend_dev_buffer_type"]
+        dev_buffer_type.restype, dev_buffer_type.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
+        assert moe_offload.override_table(1)[0].buft == dev_buffer_type(cpu[0])

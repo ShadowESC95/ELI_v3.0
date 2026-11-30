@@ -23,7 +23,6 @@ import contextlib
 import ctypes
 import os
 import threading
-from pathlib import Path
 from typing import Any, Dict, Iterator, Optional
 
 from eli.utils.log import get_logger
@@ -144,11 +143,10 @@ def override_table(layers: Optional[int] = None):
     with _patch_lock:
         if layers in _tables:
             return _tables[layers]
-        import llama_cpp
-        from llama_cpp import _ctypes_extensions as ext
-        base = ext.load_shared_library("ggml-base", Path(llama_cpp.__file__).resolve().parent / "lib")
-        base.ggml_backend_cpu_buffer_type.restype = ctypes.c_void_p
-        cpu = base.ggml_backend_cpu_buffer_type()
+        # llama.cpp's own CPU buffer type, which it recognises by address: a copy of libggml-base opened
+        # by name has another, and llama.cpp used that one as given instead of choosing among its CPU types
+        from eli.core.load_plan import _ggml
+        cpu = _ggml().ggml_backend_cpu_buffer_type()
         table = (BufferOverride * 2)(BufferOverride(expert_pattern(layers), cpu), BufferOverride(None, None))
         _tables[layers] = table
         return table

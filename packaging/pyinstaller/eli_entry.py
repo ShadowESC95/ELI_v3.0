@@ -817,10 +817,13 @@ def _verify_cpu_runtime() -> None:
 
     Source installs measure ``llama_backend_init()`` and rebuild when a prebuilt
     wheel's CPU backend is too new for the chip (install.sh / install.ps1). Frozen
-    builds had no equivalent: the bundled ``libggml-cpu`` assumes AVX-VNNI-era
-    instructions, ``import llama_cpp`` succeeds, and the process is then killed by
-    SIGILL inside ``ggml_cpu_init()`` — from the user's side, the AppImage or the
-    .exe simply vanishes with no window and no message.
+    builds had no equivalent. Their own runtime carries a CPU backend for each level
+    of x86 instructions (Linux, Windows; the Mac's is built for Apple M1, which every
+    arm64 Mac runs) and ggml loads one this processor runs. A GPU pack carries one,
+    built for AVX2 (x86-64-v3): on a processor without AVX2 the process is killed by
+    SIGILL inside ``ggml_cpu_init()``, which ELI's bindings reach as they are
+    imported (they register the backends) — from the user's side, the AppImage or
+    the .exe simply vanishes with no window and no message.
 
     A frozen app cannot pip-install a replacement, but it has one lever the source
     path does not: an active GPU pack is the usual source of the too-new binary, and
@@ -835,18 +838,27 @@ def _verify_cpu_runtime() -> None:
     if os.environ.get("ELI_SKIP_CPU_RUNTIME_CHECK", "").strip().lower() in ("1", "true", "yes"):
         return
 
+    try:
+        from eli.core.llama_cpu_compat import runtime_identity, runtime_smoke_test
+    except Exception:
+        # The check itself is unavailable; that is no evidence against the CPU.
+        print("[cpu-check] llama_cpu_compat unavailable — skipping runtime probe")
+        return
+
     # The check costs a process spawn plus a backend init, so it is paid ONCE per
-    # runtime rather than on every launch. The marker is invalidated whenever the
-    # GPU pack changes, because swapping the pack swaps the native binary this is
-    # asserting about.
+    # runtime rather than on every launch. The marker holds the identity of the app's
+    # own engine (its native libraries: an update rebuilt them under the same llama.cpp
+    # version) and is invalidated whenever the GPU pack changes, because swapping the
+    # pack swaps the native binary this is asserting about.
     ok_marker = None
+    bundled = runtime_identity(Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "llama_cpp")
     try:
         from eli.core.paths import project_root
         runtime_dir = Path(project_root()) / "runtime"
         ok_marker = runtime_dir / ".cpu_runtime_ok"
         pack_marker = runtime_dir / "gpu" / ".gpu_pack_ok"
         if ok_marker.is_file():
-            fresh = (
+            fresh = ok_marker.read_text(encoding="utf-8").strip() == bundled and (
                 not pack_marker.is_file()
                 or pack_marker.stat().st_mtime <= ok_marker.stat().st_mtime
             )
@@ -855,19 +867,12 @@ def _verify_cpu_runtime() -> None:
     except Exception:
         print("[cpu-check] could not read the cached runtime verdict; re-measuring")
 
-    try:
-        from eli.core.llama_cpu_compat import runtime_smoke_test
-    except Exception:
-        # The check itself is unavailable; that is no evidence against the CPU.
-        print("[cpu-check] llama_cpu_compat unavailable — skipping runtime probe")
-        return
-
     ok, detail = runtime_smoke_test()
     if ok:
         if ok_marker is not None:
             try:
                 ok_marker.parent.mkdir(parents=True, exist_ok=True)
-                ok_marker.write_text("llama_backend_init ok\n", encoding="utf-8")
+                ok_marker.write_text(bundled + "\n", encoding="utf-8")
             except Exception:
                 print("[cpu-check] could not cache the runtime verdict")
         return
@@ -892,8 +897,7 @@ def _verify_cpu_runtime() -> None:
                 _rt.mkdir(parents=True, exist_ok=True)
                 (_rt / ".gpu_choice").write_text(
                     "cpu (GPU pack failed this CPU)\n", encoding="utf-8")
-                (_rt / ".cpu_runtime_ok").write_text(
-                    "bundled runtime ok; GPU pack rejected by this CPU\n", encoding="utf-8")
+                (_rt / ".cpu_runtime_ok").write_text(bundled + "\n", encoding="utf-8")
             except Exception:
                 print("[cpu-check] could not persist the CPU choice for next launch")
             try:

@@ -191,6 +191,10 @@ jobs:
           tests/test_volume_linux.py
           tests/test_console_log.py
           tests/test_time_and_daemon_self_report.py
+          tests/test_llama_runtime_pin.py::test_elis_own_ggml_calls_reach_the_registry_and_buffer_type_llama_cpp_uses
+          tests/test_llama_cpu_compat.py::test_a_rebuilt_engine_is_told_from_the_one_before_without_importing_it
+          tests/test_frozen_install_redistributability.py::test_every_eli_name_the_use_check_calls_is_one_eli_has
+          tests/test_frozen_install_redistributability.py::test_a_failed_use_check_ends_with_a_status_and_a_report_that_says_where
 
       - name: Claims structural smoke (manifest ↔ executor)
         run: >

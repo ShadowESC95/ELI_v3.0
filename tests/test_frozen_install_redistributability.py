@@ -287,3 +287,70 @@ def test_v3_never_calls_itself_eli_v2_in_what_it_shows_or_tells_its_model():
                         and id(node) not in docstrings):
                     named.add(path.relative_to(root).as_posix())
     assert named == {"eli/runtime/desktop_launchers.py"}, named
+
+
+# ── the built app used as a session uses it, before a release ────────────────
+
+USE_CHECK = Path(__file__).resolve().parents[1] / "packaging" / "pyinstaller" / "use_check.py"
+_BUILT_APPS = {"build-windows": "./dist/ELI/ELI.exe", "build-macos": "./dist/ELI.app/Contents/MacOS/ELI",
+               "build-linux": "./dist/ELI/ELI"}
+
+
+def test_every_release_build_runs_the_built_app_through_a_session_of_use():
+    """The release's --selftest imports modules: nothing loaded a model, spoke or listened before a
+    release, and a bundled engine running SSE2 code only, an embedding about 15 times slower than the
+    processor allowed, passed it. After the selftest each build runs the built app itself on
+    use_check.py, with a speech model fetched for it and a bound on its time."""
+    import yaml
+    wf = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github" / "workflows" / "release.yml")
+                        .read_text(encoding="utf-8"))
+    for job, app in _BUILT_APPS.items():
+        steps = wf["jobs"][job]["steps"]
+        runs = [str(step.get("run") or "") for step in steps]
+        selftest = max(i for i, run in enumerate(runs) if f"{app} --selftest" in run)
+        fetch = [i for i, run in enumerate(runs) if "Systran/faster-whisper-tiny" in run]
+        check = [i for i, run in enumerate(runs) if f"{app} -I packaging/pyinstaller/use_check.py" in run]
+        assert fetch and check and selftest < fetch[0] < check[0], job
+        step = steps[check[0]]
+        assert int(step["timeout-minutes"]) > 0, job
+        # its data folder is a temporary one: nothing it writes goes into the app that is packed after it
+        assert step["env"]["ELI_PROJECT_ROOT"].startswith("${{ runner.temp }}"), job
+
+
+def test_every_eli_name_the_use_check_calls_is_one_eli_has():
+    """The check runs ELI's own code, not copies of it, so a function it names that ELI renames would
+    stop a release at its last step: each name it takes from ELI is held to the code here."""
+    import ast
+    import importlib
+    tree = ast.parse(USE_CHECK.read_text(encoding="utf-8"))
+    imported = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "eli":
+            for alias in node.names:
+                module = importlib.import_module(node.module)
+                imported[alias.asname or alias.name] = (getattr(module, alias.name, None)
+                                                        or importlib.import_module(f"{node.module}.{alias.name}"))
+    used = {(node.value.id, node.attr) for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in imported}
+    assert imported and used
+    assert not [f"{name}.{attr}" for name, attr in sorted(used) if not hasattr(imported[name], attr)]
+
+
+def test_a_failed_use_check_ends_with_a_status_and_a_report_that_says_where(tmp_path):
+    """A windowed ELI.exe has no console: what the check did, and the error that stopped it, are in
+    its report, and the process ends with a status other than 0."""
+    import os
+    import subprocess
+    from tests._state_env import state_env
+    repo = Path(__file__).resolve().parents[1]
+    report = tmp_path / "report.txt"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    env.update(state_env(tmp_path / "state"), HOME=str(tmp_path / "home"), PYTHONPATH=str(repo),
+               ELI_PROJECT_ROOT=str(tmp_path / "root"), ELI_MODELS_DIR=str(tmp_path / "root" / "models"),
+               ELI_EMBED_MODEL_PATH=str(tmp_path / "no-embedder.gguf"), CUDA_VISIBLE_DEVICES="")
+    out = subprocess.run([sys.executable, str(USE_CHECK), str(tmp_path / "no-whisper"), str(report)], cwd=str(repo),
+                         env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    assert out.returncode != 0
+    text = report.read_text(encoding="utf-8")
+    assert text.splitlines()[0].startswith(sys.platform) and "the embedder did not load" in text
+    assert "Traceback" in text

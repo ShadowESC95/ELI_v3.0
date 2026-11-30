@@ -153,8 +153,13 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip wheel
           pip install -r requirements-build.txt
+          # One CPU backend per level of x86 instructions, each a library of its own; the bindings load them
+          # and ggml takes the best this processor runs (packaging/llama_source.py). SOURCE_DATE_EPOCH turns
+          # llama.cpp's own tuning for the build machine off, and nothing else named a target: the bundled
+          # engine ran SSE2 code only, an embedding about 15 times slower than with AVX2. The GPU packs
+          # (gpu-packs.yml) and the installers, which build on the machine they run on, are not built so.
           llama_src="$(python packaging/llama_source.py)"
-          pip install "$llama_src"
+          CMAKE_ARGS="-DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF" pip install "$llama_src"
           pip install ".[$(echo $REQUIRED_EXTRAS | tr ' ' ',')]"
           for extra in $OPTIONAL_EXTRAS; do
             pip install ".[$extra]" \
@@ -229,6 +234,40 @@ jobs:
           if ! ./dist/ELI/ELI.exe --selftest; then
             echo "::error::frozen app failed its launch selftest:"
             cat eli_selftest_error.log 2>/dev/null || true
+            exit 1
+          fi
+
+      - name: Fetch the smallest Whisper model for the use check (the app never carries it)
+        shell: bash
+        run: |
+          # Systran/faster-whisper-tiny (MIT) at a fixed revision, the speech-input model the use check transcribes with
+          for attempt in 1 2 3 4 5; do
+            if python -c "import sys; from huggingface_hub import snapshot_download as get; get('Systran/faster-whisper-tiny', revision='d90ca5fe260221311c53c58e660288d3deb8d356', local_dir=sys.argv[1])" "$RUNNER_TEMP/fw-tiny"; then
+              break
+            fi
+            [ "$attempt" -lt 5 ] || { echo "::error::could not fetch Systran/faster-whisper-tiny after 5 attempts"; exit 1; }
+            echo "::warning::Whisper model download attempt $attempt/5 failed — retrying in $((attempt * 5))s"
+            sleep $((attempt * 5))
+          done
+
+      - name: Use check — the built app embeds, speaks, transcribes, reads the wake word, searches and runs PyTorch in one process
+        shell: bash
+        # Measured from source on an i7-8700 with other work running (another voice stood in for Kokoro, whose
+        # model was not on it): 12-21 s in all, each step printed. Even the SSE2-only engine (embeddings 15 times
+        # slower) would take a few minutes: only a hang meets this bound.
+        timeout-minutes: 15
+        env:
+          # a data folder of its own: nothing from this run goes into dist/
+          ELI_PROJECT_ROOT: ${{ runner.temp }}/eli-use-check
+        run: |
+          # The selftest above imports modules; this runs what a session does with the processor, through
+          # ELI's own code: the bundled embedder, the voice, speech input, the wake word's features, the
+          # memory index and PyTorch, mixed in one process. See use_check.py.
+          status=0
+          ./dist/ELI/ELI.exe -I packaging/pyinstaller/use_check.py "$RUNNER_TEMP/fw-tiny" "$RUNNER_TEMP/use-check.txt" || status=$?
+          cat "$RUNNER_TEMP/use-check.txt" 2>/dev/null || echo "(the check wrote no report)"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::the built app failed its use check (exit $status); the report above says how far it got"
             exit 1
           fi
 
@@ -321,8 +360,11 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip wheel
           pip install -r requirements-build.txt
+          # Every arm64 Mac runs Apple M1's instructions. With no target named (SOURCE_DATE_EPOCH turns
+          # llama.cpp's own tuning off) ggml's CPU code was plain ARMv8.0, without the dot-product
+          # instructions its quantised kernels use. Metal and Accelerate stay built in, as upstream sets them.
           llama_src="$(python packaging/llama_source.py)"
-          pip install "$llama_src"
+          CMAKE_ARGS="-DGGML_NATIVE=OFF -DCMAKE_C_FLAGS=-mcpu=apple-m1 -DCMAKE_CXX_FLAGS=-mcpu=apple-m1" pip install "$llama_src"
           pip install ".[$(echo $REQUIRED_EXTRAS | tr ' ' ',')]"
           for extra in $OPTIONAL_EXTRAS; do
             pip install ".[$extra]" \
@@ -388,6 +430,38 @@ jobs:
           if ! ./dist/ELI.app/Contents/MacOS/ELI --selftest; then
             echo "::error::frozen app failed its launch selftest:"
             cat eli_selftest_error.log 2>/dev/null || true
+            exit 1
+          fi
+
+      - name: Fetch the smallest Whisper model for the use check (the app never carries it)
+        run: |
+          # Systran/faster-whisper-tiny (MIT) at a fixed revision, the speech-input model the use check transcribes with
+          for attempt in 1 2 3 4 5; do
+            if python -c "import sys; from huggingface_hub import snapshot_download as get; get('Systran/faster-whisper-tiny', revision='d90ca5fe260221311c53c58e660288d3deb8d356', local_dir=sys.argv[1])" "$RUNNER_TEMP/fw-tiny"; then
+              break
+            fi
+            [ "$attempt" -lt 5 ] || { echo "::error::could not fetch Systran/faster-whisper-tiny after 5 attempts"; exit 1; }
+            echo "::warning::Whisper model download attempt $attempt/5 failed — retrying in $((attempt * 5))s"
+            sleep $((attempt * 5))
+          done
+
+      - name: Use check — the built app embeds, speaks, transcribes, reads the wake word, searches and runs PyTorch in one process
+        # Measured from source on an i7-8700 with other work running (another voice stood in for Kokoro, whose
+        # model was not on it): 12-21 s in all, each step printed. Even the SSE2-only engine (embeddings 15 times
+        # slower) would take a few minutes: only a hang meets this bound.
+        timeout-minutes: 15
+        env:
+          # a data folder of its own: nothing from this run goes into dist/
+          ELI_PROJECT_ROOT: ${{ runner.temp }}/eli-use-check
+        run: |
+          # The selftest above imports modules; this runs what a session does with the processor, through
+          # ELI's own code: the bundled embedder, the voice, speech input, the wake word's features, the
+          # memory index and PyTorch, mixed in one process. See use_check.py.
+          status=0
+          ./dist/ELI.app/Contents/MacOS/ELI -I packaging/pyinstaller/use_check.py "$RUNNER_TEMP/fw-tiny" "$RUNNER_TEMP/use-check.txt" || status=$?
+          cat "$RUNNER_TEMP/use-check.txt" 2>/dev/null || echo "(the check wrote no report)"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::the built app failed its use check (exit $status); the report above says how far it got"
             exit 1
           fi
 
@@ -491,8 +565,13 @@ jobs:
           pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
           # an extra that pins its own torch gets the CPU build of it too
           export PIP_EXTRA_INDEX_URL=https://download.pytorch.org/whl/cpu
+          # One CPU backend per level of x86 instructions, each a library of its own; the bindings load them
+          # and ggml takes the best this processor runs (packaging/llama_source.py). SOURCE_DATE_EPOCH turns
+          # llama.cpp's own tuning for the build machine off, and nothing else named a target: the bundled
+          # engine ran SSE2 code only, an embedding about 15 times slower than with AVX2. The GPU packs
+          # (gpu-packs.yml) and the installers, which build on the machine they run on, are not built so.
           llama_src="$(python packaging/llama_source.py)"
-          pip install "$llama_src"
+          CMAKE_ARGS="-DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF" pip install "$llama_src"
           pip install ".[$(echo $REQUIRED_EXTRAS | tr ' ' ',')]"
           for extra in $OPTIONAL_EXTRAS; do
             pip install ".[$extra]" \
@@ -608,6 +687,39 @@ jobs:
           if ! xvfb-run -a env QT_QPA_PLATFORM=xcb ./dist/ELI/ELI --selftest; then
             echo "::error::frozen app failed the xcb (real X) launch selftest — a Qt GUI dependency is missing from the bundle:"
             cat eli_selftest_error.log 2>/dev/null || true
+            exit 1
+          fi
+
+      - name: Fetch the smallest Whisper model for the use check (the app never carries it)
+        run: |
+          # Systran/faster-whisper-tiny (MIT) at a fixed revision, the speech-input model the use check transcribes with
+          for attempt in 1 2 3 4 5; do
+            if python -c "import sys; from huggingface_hub import snapshot_download as get; get('Systran/faster-whisper-tiny', revision='d90ca5fe260221311c53c58e660288d3deb8d356', local_dir=sys.argv[1])" "$RUNNER_TEMP/fw-tiny"; then
+              break
+            fi
+            [ "$attempt" -lt 5 ] || { echo "::error::could not fetch Systran/faster-whisper-tiny after 5 attempts"; exit 1; }
+            echo "::warning::Whisper model download attempt $attempt/5 failed — retrying in $((attempt * 5))s"
+            sleep $((attempt * 5))
+          done
+
+      - name: Use check — the built app embeds, speaks, transcribes, reads the wake word, searches and runs PyTorch in one process
+        # Measured from source on an i7-8700 with other work running (another voice stood in for Kokoro, whose
+        # model was not on it): 12-21 s in all, each step printed. Even the SSE2-only engine (embeddings 15 times
+        # slower) would take a few minutes: only a hang meets this bound.
+        timeout-minutes: 15
+        env:
+          # a data folder of its own: nothing from this run goes into dist/
+          ELI_PROJECT_ROOT: ${{ runner.temp }}/eli-use-check
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          # The selftest above imports modules; this runs what a session does with the processor, through
+          # ELI's own code: the bundled embedder, the voice, speech input, the wake word's features, the
+          # memory index and PyTorch, mixed in one process. See use_check.py.
+          status=0
+          ./dist/ELI/ELI -I packaging/pyinstaller/use_check.py "$RUNNER_TEMP/fw-tiny" "$RUNNER_TEMP/use-check.txt" || status=$?
+          cat "$RUNNER_TEMP/use-check.txt" 2>/dev/null || echo "(the check wrote no report)"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::the built app failed its use check (exit $status); the report above says how far it got"
             exit 1
           fi
 

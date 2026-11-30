@@ -130,3 +130,24 @@ def test_the_gguf_loader_raises_instead_of_crashing(_preflight_env, monkeypatch,
     with _pytest.raises(ModelLoadError) as ei:
         gi.load_model(force_reload=True)
     assert "missing an instruction" in str(ei.value)
+
+
+def test_a_rebuilt_engine_is_told_from_the_one_before_without_importing_it(_preflight_env, monkeypatch):
+    """The packaged apps' engine was built again for every level of processor under the same version:
+    a verdict keyed by the version alone was kept for a build it never measured. The identity is read
+    from the native libraries, without the import (which starts the engine)."""
+    pkg = _preflight_env / "llama_cpp"
+    (pkg / "lib").mkdir(parents=True)
+    (pkg / "__init__.py").write_text("raise SystemExit('imported')\n", encoding="utf-8")
+    (pkg / "lib" / "libggml-cpu.so").write_bytes(b"x")
+    before = lcc.runtime_identity(pkg)
+    (pkg / "lib" / "libggml-cpu-x64.so").write_bytes(b"xy")
+    assert before and lcc.runtime_identity(pkg) != before
+    assert lcc.runtime_identity(_preflight_env / "nowhere") == ""
+    calls = []
+    monkeypatch.setattr(lcc, "runtime_smoke_test", lambda **k: calls.append(1) or (True, "ok"))
+    for identity in ("one build", "one build", "the same version, built again"):
+        monkeypatch.setattr(lcc, "runtime_identity", lambda *a, **k: identity)
+        monkeypatch.setattr(lcc, "_memo", {})
+        assert lcc.preflight_runtime() is None
+    assert len(calls) == 2

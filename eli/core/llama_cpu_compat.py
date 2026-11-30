@@ -2,7 +2,11 @@
 
 Prebuilt CUDA (and many CPU) wheels ship ``libggml-cpu.so`` compiled for recent
 x86_64 features (notably AVX-VNNI). ``import llama_cpp`` succeeds; the process
-SIGILLs inside ``ggml_cpu_init()`` on older chips (e.g. Intel 8th-gen Core).
+SIGILLs inside ``ggml_cpu_init()`` on older chips (e.g. Intel 8th-gen Core). ELI's
+own build of the bindings registers the backends as it is imported
+(packaging/llama_source.py), so there the import itself reaches it. The packaged
+apps for Linux and Windows carry a CPU backend for each level of x86 instructions
+and ggml loads one the processor runs; a GPU pack carries one, built for AVX2.
 
 ELI must *measure* runtime init — the same way GPU offload is verified — and
 fall back to a source build tuned for the host CPU when a wheel is incompatible.
@@ -117,7 +121,8 @@ def safe_source_cmake_flags() -> str:
 
 
 def runtime_smoke_test(*, timeout_s: float = 30.0) -> Tuple[bool, str]:
-    """Return (ok, detail). Exercises llama_backend_init(), not merely import."""
+    """Return (ok, detail). Exercises the import (where ELI's bindings register the backends, and
+    ggml picks the CPU backend of a build that carries several) and llama_backend_init()."""
     probe = (
         "from llama_cpp import llama_cpp as _lc\n"
         "_lc.llama_backend_init()\n"
@@ -146,13 +151,26 @@ _ILLEGAL_INSTRUCTION = "illegal instruction"
 _memo: dict = {}
 
 
+def runtime_identity(package_dir=None) -> str:
+    """Which llama.cpp build this is (the llama_cpp package at `package_dir`, or the one an import
+    would find), told by its folder and its native libraries' names and sizes, without importing it:
+    the import starts the engine (ELI's bindings register its backends then). Its version alone does
+    not tell, the packaged apps' engine was built again for every level of processor under the same
+    one. '' when there is none."""
+    import importlib.util
+    try:
+        if package_dir is None:
+            package_dir = Path(importlib.util.find_spec("llama_cpp").origin).parent
+        libs = sorted((p.name, p.stat().st_size) for p in (Path(package_dir) / "lib").iterdir() if p.is_file())
+    except Exception:
+        log.debug("llama_cpu_compat: no llama.cpp build to identify", exc_info=True)
+        return ""
+    return f"{Path(package_dir)}|{libs}"
+
+
 def _runtime_key() -> str:
     """Identity of this llama.cpp build on this CPU; a different build or CPU re-tests."""
-    try:
-        import llama_cpp
-        build = f"{getattr(llama_cpp, '__version__', '?')}|{getattr(llama_cpp, '__file__', '')}"
-    except Exception:
-        build = "unimportable"
+    build = runtime_identity() or "unimportable"
     cpu = ",".join(sorted(_linux_cpu_flags())) or platform.processor() or platform.machine()
     return hashlib.sha1(f"{build}|{platform.machine()}|{cpu}".encode()).hexdigest()
 

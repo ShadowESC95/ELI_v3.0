@@ -68,7 +68,9 @@ is in `packaging/llama_cpp_constraints.txt` (`0.3.38.1`, a label upstream never 
 build holds the bindings to the headers of the llama.cpp it builds (every structure's fields, every
 bound function's arguments, every constant; upstream's own bindings are not always right for the
 llama.cpp they ship) and checks that llama.cpp still writes the log lines the load planner reads;
-a difference stops the build. The GPU packs are built from the same source at the same version by
+a difference stops the build. The packaged apps for Linux and Windows carry one CPU backend for each
+level of x86 instructions and ggml loads the best the processor runs; the Mac app's is built for Apple
+M1 (docs/RELEASE_PIPELINE.md, "The engine's CPU code"). The GPU packs are built from the same source at the same version by
 `.github/workflows/gpu-packs.yml` and published to this repository's own `gpu-packs` release. An
 architecture no llama.cpp release has (`maxwell-moe`, still an open pull request) is refused with
 the plain explanation below. A model newer than the runtime is refused before anything
