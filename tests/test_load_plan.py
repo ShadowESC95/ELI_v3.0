@@ -230,6 +230,26 @@ def _moe_on_small_cards(machine, monkeypatch):
     monkeypatch.setattr(load_plan, "_prompt_floor", lambda: 8192)
 
 
+def test_experts_are_only_searched_where_a_layer_holds_them_and_by_halves(machine, monkeypatch):
+    """Inkling 2 Mini's 48 layers are 24 blocks and 24 passes repeating some of them: only the blocks
+    hold experts. The search for the fewest experts in RAM went past them, a simulation each that
+    changed nothing, and walked a layer at a time where the prediction was off: minutes of simulations,
+    with nothing in the log."""
+    from eli.core import gguf_sizes
+    blocks = BLOCKS // 2                      # the first half hold experts, the rest repeat them
+    machine["weights"] = gguf_sizes.Weights(
+        blocks=BLOCKS, block_bytes=tuple([int(BLOCK_MB * MIB)] * blocks + [0] * (BLOCKS - blocks)),
+        expert_bytes=tuple([int(300 * MIB)] * blocks + [0] * (BLOCKS - blocks)),
+        output_bytes=int(OUTPUT_MB * MIB), input_bytes=int(40 * MIB))
+    assert machine["weights"].expert_slots == blocks
+    machine["free"] = [700.0, 700.0]
+    p = load_plan.plan(_req(n_ctx=4096))
+    kept = [s["experts_in_ram"] for s in machine["sims"] if s["experts_in_ram"] is not None]
+    assert kept and max(kept) <= blocks, kept
+    assert len(machine["sims"]) <= 24, len(machine["sims"])
+    assert p is not None
+
+
 def test_max_gpu_puts_experts_on_the_cards_before_a_context_nobody_typed(machine, monkeypatch):
     """At the model's whole trained length a 35B model kept the experts of 33 of 40 layers in RAM.
     Under Max GPU with the context on auto, the context gives way, down to what ELI's prompt needs."""

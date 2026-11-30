@@ -44,6 +44,7 @@ import os
 import re
 import sys
 import threading
+import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -651,6 +652,23 @@ def _unit_weight_mb(weights, unit: int, experts_in_ram: Optional[int]) -> float:
 _simulate_lock = threading.Lock()
 
 
+# How many simulations a search runs between progress lines in the log.
+_SIMS_PER_NOTE = 10
+
+
+class PlanningStopped(Exception):
+    """ELI is shutting down: the plan is given up between simulations."""
+
+
+def _stop_if_shutting_down() -> None:
+    """Each simulation takes a second or more on a large model, and a search can run dozens: closed
+    mid-plan, ELI went on simulating Inkling 2 Mini with its window gone, its process past the close
+    and a stop signal. The search stops at the next simulation once shutdown is signalled."""
+    from eli.cognition.gguf_inference import is_shutting_down
+    if is_shutting_down():
+        raise PlanningStopped("ELI is shutting down")
+
+
 def simulation_supported() -> bool:
     """Whether this llama.cpp can simulate a load (llama_model_params.no_alloc; 0.3.35 has it)."""
     if not _runtime_ready():
@@ -834,6 +852,9 @@ class _Search:
         self.measure = measure
         self.blocks = int(weights.blocks)
         self.units = self.blocks + 1
+        # the layers whose experts can be kept in RAM: past them (a pass repeating a block) there are none,
+        # and keeping "more" changes nothing but costs a simulation each
+        self.expert_blocks = int(getattr(weights, "expert_slots", 0) or 0) or self.blocks
         self.names = [d.name for d in devs]
         chosen = set(_parse_list(req.gpu_devices, int)) if str(req.gpu_devices or "").strip() else None
         self.split_mode = _SPLIT_MODES.get(str(req.split_mode or "layer").strip().lower(), _SPLIT_MODES["layer"])
@@ -847,6 +868,7 @@ class _Search:
         self.ram_mb = float(cpu_ram_budget_mb(float(detect_hardware().available_ram_gb)))
         self.notes: List[str] = []
         self.tried = 0
+        self.started = time.monotonic()
         self.unreadable = ""
         self._costs: Dict[tuple, Optional[_Costs]] = {}
         self._verified: Dict[tuple, Optional[dict]] = {}
@@ -867,7 +889,12 @@ class _Search:
 
     def _sim(self, ctx, batch, layers, counts, kv, experts, flash) -> Footprint:
         from eli.core.gguf_sizes import _GGML_TYPE_ID, effective_cache_type
+        _stop_if_shutting_down()
         self.tried += 1
+        if self.tried % _SIMS_PER_NOTE == 0:
+            # a long search is said as it goes, not only at its end: silent, it read as a hang
+            log.info("[LOAD_PLAN] %d configurations simulated so far (%.0f s)", self.tried,
+                     time.monotonic() - self.started)
         tk, tv = effective_cache_type(kv[0]), effective_cache_type(kv[1] or kv[0])
         return simulate(self.req.model_path, n_ctx=ctx, n_batch=batch, n_gpu_layers=layers,
                         split_mode=self.split_mode, main_gpu=self.main_gpu,
@@ -974,7 +1001,9 @@ class _Search:
         return out
 
     def most_layers(self, ctx, batch, kv, experts, lo, hi) -> Optional[dict]:
-        """The most GPU layers in [lo, hi] that fit: predicted, then confirmed."""
+        """The most GPU layers in [lo, hi] that fit: predicted, then confirmed. A prediction that does not
+        confirm is searched below by halves, a simulation each: walked down a layer at a time, a model whose
+        prediction was far off (Inkling 2 Mini's 49 units) took minutes of simulations with nothing said."""
         costs = self.costs(ctx, batch, kv, experts)
         if costs is None or hi < lo:
             return None
@@ -985,30 +1014,48 @@ class _Search:
                 good, a = mid, mid + 1
             else:
                 b = mid - 1
-        while good is not None and good >= lo:
-            got = self.fits(ctx, batch, good, kv, experts)
-            if got is not None:
-                return got
-            good -= 1
-        return None
+        if good is None:
+            return None
+        got = self.fits(ctx, batch, good, kv, experts)
+        if got is not None:
+            return got
+        best, a, b = None, lo, good - 1          # fewer layers take less on the cards: the most that fit
+        while a <= b:
+            mid = (a + b) // 2
+            fit = self.fits(ctx, batch, mid, kv, experts)
+            if fit is not None:
+                best, a = fit, mid + 1
+            else:
+                b = mid - 1
+        return best
 
     def fewest_experts(self, ctx, batch, kv) -> Optional[dict]:
-        """Every layer on the GPUs with the experts of as few leading layers as possible in RAM."""
-        costs = self.costs(ctx, batch, kv, self.blocks)
+        """Every layer on the GPUs with the experts of as few leading layers as possible in RAM: predicted,
+        then confirmed, and a prediction that does not confirm searched above by halves (more experts in
+        RAM take less on the cards), a simulation each."""
+        most = self.expert_blocks
+        costs = self.costs(ctx, batch, kv, most)
         if costs is None or self.counts_for(costs, ctx, self.units, batch) is None:
             return None
-        lo, hi, good = 1, self.blocks, self.blocks
+        lo, hi, good = 1, most, most
         while lo <= hi:
             mid = (lo + hi) // 2
             if self.counts_for(costs.with_experts(self.weights, mid), ctx, self.units, batch) is not None:
                 good, hi = mid, mid - 1
             else:
                 lo = mid + 1
-        for k in range(good, self.blocks + 1):
-            got = self.fits(ctx, batch, self.units, kv, k)
-            if got is not None:
-                return got
-        return None
+        got = self.fits(ctx, batch, self.units, kv, good)
+        if got is not None:
+            return got
+        best, a, b = None, good + 1, most
+        while a <= b:
+            mid = (a + b) // 2
+            fit = self.fits(ctx, batch, self.units, kv, mid)
+            if fit is not None:
+                best, b = fit, mid - 1
+            else:
+                a = mid + 1
+        return best
 
 
 def plan(req: Request) -> Optional[Plan]:
@@ -1045,7 +1092,7 @@ def plan(req: Request) -> Optional[Plan]:
     ceiling = s.units if asked_layers is None or asked_layers < 0 or asked_layers >= s.blocks else asked_layers
     priority = normalize_fit_priority(req.fit_priority or _priority_setting())
     moe_mode = moe_offload.mode() if weights.experts_total > 0 else "off"
-    experts_all = s.blocks if moe_mode != "off" else None
+    experts_all = s.expert_blocks if moe_mode != "off" else None
     batches = [b for b in (batch, batch // 2, batch // 4) if b >= 64] or [batch]
     kvs = [kv0] + ([("q8_0", "q8_0")] if not kv0[0] else [])   # quantize only when memory limits ctx
     floor = min(ceiling, int(math.ceil(s.units * 0.25)))
@@ -1054,7 +1101,7 @@ def plan(req: Request) -> Optional[Plan]:
         """Every asked-for layer on the GPUs: as asked, else with experts kept in RAM (the fewest the
         memory requires; every layer's only when the user chose "all")."""
         if moe_mode == "all":
-            return s.fits(c, b, ceiling, kv, s.blocks)
+            return s.fits(c, b, ceiling, kv, s.expert_blocks)
         got = s.fits(c, b, ceiling, kv, None)
         if got is None and moe_mode == "auto" and ceiling >= s.units:
             got = s.fewest_experts(c, b, kv)
@@ -1230,6 +1277,7 @@ def _cpu_host_mb(req: Request, weights, kv0, devs, ctx: int, batch: int) -> Opti
     """What a load on the processor alone takes in RAM at this context (weights, cache and buffers),
     simulated by llama.cpp; None when it cannot be simulated."""
     from eli.core.gguf_sizes import _GGML_TYPE_ID, effective_cache_type
+    _stop_if_shutting_down()
     tk, tv = effective_cache_type(kv0[0]), effective_cache_type(kv0[1] or kv0[0])
     fp = simulate(req.model_path, n_ctx=ctx, n_batch=batch, n_gpu_layers=0, split_mode=_SPLIT_MODES["none"],
                   main_gpu=0 if devs else -1, tensor_split=None,

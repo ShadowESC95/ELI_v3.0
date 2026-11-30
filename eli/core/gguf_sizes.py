@@ -256,6 +256,13 @@ class Weights:
         return sum(self.expert_bytes)
 
     @property
+    def expert_slots(self) -> int:
+        """The leading layer slots that hold expert tensors: every block's in a mixture of experts, the
+        blocks' only (not the passes that repeat them) in a model that runs blocks again."""
+        held = [i for i, b in enumerate(self.expert_bytes) if b > 0]
+        return held[-1] + 1 if held else 0
+
+    @property
     def resident_total(self) -> int:
         """Everything but the experts: what expert offload keeps on the GPU at full offload."""
         return sum(self.block_bytes) + self.output_bytes
