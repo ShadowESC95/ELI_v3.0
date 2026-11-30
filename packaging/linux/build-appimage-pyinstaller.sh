@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ELI v2 — package the PyInstaller one-dir bundle into a Linux AppImage.
+# ELI v3 — package the PyInstaller one-dir bundle into a Linux AppImage.
 #
 # This is the frozen-build counterpart of build-appimage.sh (which wraps the
 # source-portable tarball and stays as-is). The AppImage is self-contained:

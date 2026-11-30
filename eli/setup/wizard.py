@@ -23,6 +23,7 @@ from eli.gui.qt_compat import (
     QVBoxLayout,
 )
 
+from eli.gui.branding import APP_NAME
 from eli.setup.status import (
     has_chat_model,
     has_desktop_launcher,
@@ -166,7 +167,7 @@ class GrandparentSetupWizard(QDialog):
         root.setContentsMargins(20, 20, 20, 20)
         root.setSpacing(12)
 
-        title = QLabel("ELI v2.0 — First-time setup")
+        title = QLabel(f"{APP_NAME} — First-time setup")
         title.setObjectName("title")
         root.addWidget(title)
 
@@ -198,7 +199,7 @@ class GrandparentSetupWizard(QDialog):
         btn_row = QHBoxLayout()
         self._run_btn = QPushButton("Run setup")
         self._run_btn.setObjectName("primary")
-        self._launch_btn = QPushButton("Launch ELI v2.0")
+        self._launch_btn = QPushButton(f"Launch {APP_NAME}")
         self._launch_btn.setObjectName("primary")
         self._launch_btn.setEnabled(has_venv() and has_chat_model())
         self._close_btn = QPushButton("Close")

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ELI v2 — package the PyInstaller .app into a drag-to-Applications .dmg.
+# ELI v3 — package the PyInstaller .app into a drag-to-Applications .dmg.
 #
 # Prerequisite: `pyinstaller --noconfirm ELI.spec` (produces dist/ELI.app).
 # Usage:        bash packaging/macos/build-dmg.sh

@@ -265,3 +265,25 @@ def test_the_mac_app_shows_the_products_own_name():
     built = _mac_plist().info_plist("ELI", "1.2.3")
     assert built["CFBundleDisplayName"] == APP_NAME
     assert built["CFBundleName"] == "ELI" and built["CFBundleShortVersionString"] == "1.2.3"
+
+
+def test_v3_never_calls_itself_eli_v2_in_what_it_shows_or_tells_its_model():
+    """v3's own model prompt said it ran "inside the ELI v2.0 project", and its setup wizard said
+    "ELI v2.0 — First-time setup" and "Launch ELI v2.0": the old name was typed in. The one place that
+    may name ELI v2.0 is the launcher code that tells the two products apart."""
+    import ast
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    named = set()
+    for folder in ("eli", "api"):
+        for path in (root / folder).rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                          if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                          and node.body and isinstance(node.body[0], ast.Expr)
+                          and isinstance(getattr(node.body[0], "value", None), ast.Constant)}
+            for node in ast.walk(tree):
+                if (isinstance(node, ast.Constant) and isinstance(node.value, str) and "ELI v2.0" in node.value
+                        and id(node) not in docstrings):
+                    named.add(path.relative_to(root).as_posix())
+    assert named == {"eli/runtime/desktop_launchers.py"}, named

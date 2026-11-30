@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ══════════════════════════════════════════════════════════════════════════════
-#  ELI v2.0 — Test Runner
+#  ELI v3.0 — Test Runner
 #  Usage:
 #    ./run_tests.sh              # full suite
 #    ./run_tests.sh claims       # bootstrap manifest + claims suite
@@ -41,7 +41,7 @@ TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 
 echo ""
 echo "╔══════════════════════════════════════════════════╗"
-echo "║       ELI v2.0 — Test Suite  ($TIMESTAMP)        ║"
+echo "║       ELI v3.0 — Test Suite  ($TIMESTAMP)        ║"
 echo "╚══════════════════════════════════════════════════╝"
 echo ""
 

@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from eli.gui.branding import APP_NAME
 from eli.gui.qt_compat import (
     Qt,
     QTimer,
@@ -181,7 +182,7 @@ class UnifiedInstallWizard(QDialog):
         layout.setContentsMargins(24, 22, 24, 22)
         layout.setSpacing(10)
 
-        title = QLabel("ELI v2.0 — Setup")
+        title = QLabel(f"{APP_NAME} — Setup")
         title.setObjectName("title")
         layout.addWidget(title)
 
@@ -492,7 +493,7 @@ def run_terminal_headless_installer(*, launch_after: bool = False) -> int:
 
     print()
     print("=" * 60)
-    print(f"  ELI v2.0 — {info.label}")
+    print(f"  {APP_NAME} — {info.label}")
     print("=" * 60)
     print(f"  {info.gpu_note}")
     print(f"  Python {ver}")

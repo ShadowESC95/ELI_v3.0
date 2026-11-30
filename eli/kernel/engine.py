@@ -1011,8 +1011,9 @@ def _mw_rs_synthesize(question, mode, evidence) -> dict:
         "constitutional_ai": "Draft, privately critique for accuracy and contract compliance, revise, and output only the final answer.",
     }.get(str(mode), "Use the normal non-Quick synthesis path. Output only the final answer.")
 
+    from eli.gui.branding import APP_NAME   # the product name everywhere it is shown
     system = (
-        "You are ELI, the local assistant inside the ELI v2.0 project. "
+        f"You are ELI, the local assistant inside the {APP_NAME} project. "
         "You are answering from live runtime telemetry evidence. "
         "Do not invent runtime facts. "
         "Do not expose JSON packets, internal report fields, repair reasons, raw candidate metadata, or validation machinery. "

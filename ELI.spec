@@ -1,6 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 """
-ELI v2 — PyInstaller build specification (Windows / macOS / Linux).
+ELI v3 — PyInstaller build specification (Windows / macOS / Linux).
 
 Build:  pyinstaller --noconfirm ELI.spec
 Output: dist/ELI/            (onedir bundle; dist/ELI.app on macOS)

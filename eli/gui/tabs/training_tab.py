@@ -1,4 +1,4 @@
-"""ELI v2.0 — Labs ▸ Training. The GUI half of the LoRA pipeline.
+"""ELI v3.0 — Labs ▸ Training. The GUI half of the LoRA pipeline.
 
 `eli/learning/` has carried a complete trainer for a long time — preflight, safety
 guard, PEFT trainer, eval suite, and the DAG in `lora_pipeline` that chains them.

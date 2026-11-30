@@ -5,7 +5,9 @@ import argparse
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="ELI v2.0 setup wizard and status checks")
+    from eli.gui.branding import APP_NAME
+
+    parser = argparse.ArgumentParser(description=f"{APP_NAME} setup wizard and status checks")
     parser.add_argument("--wizard", action="store_true", help="Open the graphical setup wizard")
     parser.add_argument("--launch", action="store_true", help="Launch ELI after wizard completes")
     parser.add_argument("--status", action="store_true", help="Print setup stage status and exit")
