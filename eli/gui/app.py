@@ -177,6 +177,14 @@ def main():
     except Exception:
         log.debug("suppressed exception", exc_info=True)
     pin_this_install()
+    # A fault in native code ends the window with nothing in the console log and, windowed, nothing on
+    # screen: every thread's stack goes to logs/eli-crash.log as it happens, and the next start says
+    # the last session ended without closing (eli/utils/log.py). First, once the folders are pinned.
+    try:
+        from eli.utils.log import keep_crash_record
+        keep_crash_record()
+    except Exception:
+        log.debug("crash record not kept", exc_info=True)
     # ── Commercial license gate (retail / ELI_REQUIRE_LICENSE builds) ────────
     try:
         from eli.licensing.launch_gate import ensure_license_or_exit
