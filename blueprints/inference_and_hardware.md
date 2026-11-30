@@ -163,6 +163,16 @@ what was asked that fits the memory free now. Two things are kept across runs, b
   each, not a layer at a time. Every 10 simulations the log says how many have run and for how long
   (`[LOAD_PLAN] N configurations simulated so far`), and once ELI is closing the search stops at its
   next simulation (`load_plan.PlanningStopped`).
+- **Op offload only where its copies fit**: with experts in RAM, llama.cpp's op offload keeps room on a
+  card to copy them there for each long prompt (Inkling 2 Mini's first card: 13 GB of compute buffer
+  with every expert in RAM, 0.5 GB without). When nothing fits with it, the search runs again with op
+  offload off (`Plan.op_offload`, passed to the load): the experts' work on a long prompt stays on the
+  processor, where zero-copy already keeps them (`moe_offload.apply_zero_copy`).
+- **One plan per request**: the start-up window's preview, the hardware tuner and the load ask for the
+  same request in turn; a plan stands while free memory on every card has moved by less than the
+  spare room it left there (`load_plan._still_planned`) and is used again rather than simulated
+  again. A preview for choices since changed stops at its next simulation (`load_plan.stop_when`):
+  each change used to start a search while the earlier ones ran on, four or five at once.
 - **What cannot fit is said, not loaded**: when no GPU placement fits and the processor alone would
   need more RAM than is free even at the smallest context ELI's prompt needs, the plan is marked
   `cannot_fit` and the load is refused at once with what it needs (a 26 GB model with 10.9 GB free
