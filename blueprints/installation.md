@@ -127,8 +127,9 @@ For non-technical users with an NVIDIA GPU but no toolkit. Best-effort, never fa
   prints the manual step — then source-rebuilds llama-cpp with `-DGGML_CUDA=on`.
 - **Windows:** `winget install Nvidia.CUDA`, then rebuilds llama-cpp.
 - **macOS/Android:** N/A (Metal / CPU).
-The default install already uses prebuilt CUDA wheels (no toolkit needed); the option
-only matters when those don't match the user's CUDA or a source build is required.
+The engine is always compiled here (ELI's own llama-cpp-python is published nowhere as a ready
+build), so a CUDA build needs the toolkit; without it the CPU build is installed, and the option
+installs the toolkit and builds again with CUDA.
 
 ## What `bash install.sh` does
 1. Picks the Python: of those installed at or above the floor `pyproject.toml` declares, the one
@@ -144,10 +145,16 @@ only matters when those don't match the user's CUDA or a source build is require
    PyTorch's own list, `eli_env.py torch-index`), then checks it runs on the GPU and otherwise
    takes the oldest one on offer, which keeps older cards; CPU when none runs. macOS uses MPS.
    PyTorch's outcome never changes how the inference engine is built.
-3. Installs **llama-cpp-python** with GPU acceleration (CUDA wheel index / Metal /
-   CPU) — then **verifies `llama_supports_gpu_offload()`** and, if it landed CPU-only,
-   prints the exact CUDA-rebuild command (closes the silent-CPU-wheel trap).
-4. Installs the ELI package (`[full]`) + all remaining dependencies from the
+3. Installs **llama-cpp-python**: ELI's own build, the pinned and checked source
+   `packaging/llama_source.py` prepares (the one the packaged apps and GPU packs are built from),
+   compiled here for the GPU found (CUDA / ROCm / Vulkan / Metal / CPU) by
+   `scripts/eli_env.py llama`; never PyPI's release, which the pin corrects and for whose version
+   no GPU pack exists. Offline, or with a source that does not check out, the step says why and
+   what to run and installs nothing in its place; the rest of ELI is installed without the `llm`
+   extra. Then it **verifies `llama_supports_gpu_offload()`** and, if it landed CPU-only, prints
+   the exact CUDA-rebuild command (closes the silent-CPU-build trap).
+4. Installs the ELI package (`[full]`, whose `llm` extra asks for exactly that build) + all
+   remaining dependencies from the
    **frozen `requirements.lock.txt`** (exact known-good versions; reproducible), then takes
    out again the GPL packages PyAutoGUI declares and ELI runs without (MouseInfo, PyMsgBox,
    python3-xlib) and puts back python-xlib's Xlib, which python3-xlib overwrote

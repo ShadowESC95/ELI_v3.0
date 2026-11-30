@@ -367,6 +367,19 @@ when ELI's own environment cannot start.
   on a system (PyAudio without Python's headers) used to leave the environment with none of the
   other hundred, the GUI toolkit among them. `install.sh` falls back to this after the pinned
   set and the ranged set have both failed as a whole.
+- `llama ROOT [pip options]`: installs the inference engine, ELI's own llama-cpp-python, into
+  `.venv`: `packaging/llama_source.py` prepares the pinned llama-cpp-python and llama.cpp archives
+  (checked by SHA-256, with the binding changes and checks the packaged apps and GPU packs are built
+  with) in a temporary folder, and pip builds that folder with the caller's `CMAKE_ARGS` (CUDA, ROCm,
+  Vulkan, Metal or a CPU baseline). Every installer step that installs or rebuilds the engine goes
+  through it (`_install_llama_pin` in `install.sh`, `Install-LlamaPin` in `install.ps1`,
+  `scripts/install_android.sh`). The installers used to install `llama-cpp-python>=0.3.30` from PyPI
+  and upstream's wheel indexes: upstream's newest release, whose bindings the pin corrects and for
+  whose version no GPU pack exists. Already at the pin, nothing is rebuilt unless
+  `--force-reinstall` is passed. When the source cannot be fetched or does not check out (offline,
+  a checksum that differs) it exits 9, says why and what to run, and installs nothing in its place;
+  a build that fails exits 10. The installers then ask no other backend for it and install the rest
+  of ELI without the `llm` extra (`extras ROOT --without llm`), which asks for exactly the pin.
 - `verify`: whether ELI and every package it declares it cannot run without are installed, asked
   of the environment itself from a folder that is not the checkout. `install.sh` used to check
   with `import eli` from inside the source tree, which succeeds whether or not anything was

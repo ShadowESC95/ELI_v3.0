@@ -8,7 +8,7 @@
 
 ## What the wizard installs (core)
 
-Env + llama-cpp (CPU/CUDA/Vulkan/Metal by hardware) + databases + **nomic** + **Kokoro/Whisper** + starter **chat GGUF**. Those stages **hard-fail** until present. Desktop shortcuts where supported. OS extras (mpv, OCR, …) are best-effort.
+Env + llama-cpp (CPU/CUDA/Vulkan/Metal by hardware; on the portable Linux package and a git clone, ELI's own pinned build compiled from `packaging/llama_source.py`, which needs a connection to github.com once) + databases + **nomic** + **Kokoro/Whisper** + starter **chat GGUF**. Those stages **hard-fail** until present. Desktop shortcuts where supported. OS extras (mpv, OCR, …) are best-effort.
 
 ## Pick a package
 
