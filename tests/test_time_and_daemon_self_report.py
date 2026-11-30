@@ -192,6 +192,36 @@ def test_start_and_stop_run_the_daemon_in_elis_own_process(monkeypatch):
         worker._end.set()
 
 
+def test_the_status_bar_says_what_the_daemon_is_doing(monkeypatch):
+    """The window's label said "active" whenever a daemon had been started, a stopped one too."""
+    import pytest
+    pytest.importorskip("PySide6")
+    from eli.gui.main_window._mixins.features import FeaturesMixin
+    from eli.execution.effectors import self_maintenance as sm
+    pd, worker = _own_daemon(monkeypatch)
+
+    class _Label:
+        text = ""
+
+        def setText(self, text):
+            self.text = text
+
+        def setToolTip(self, _tip):
+            pass
+
+    window = type("W", (), {"_proactive_status_label": _Label(), "_proactive_daemon": worker,
+                            "_proactive_event_count": 0})()
+    try:
+        sm.proactive_start()
+        FeaturesMixin._update_proactive_status_label(window)
+        assert "active" in window._proactive_status_label.text
+        sm.proactive_stop()
+        FeaturesMixin._update_proactive_status_label(window)
+        assert "paused" in window._proactive_status_label.text
+    finally:
+        worker._end.set()
+
+
 def test_a_daemon_whose_thread_ended_is_started_again(monkeypatch):
     """start_daemon ran once per process: the window's restart after a crash returned the dead daemon."""
     pd, worker = _own_daemon(monkeypatch)
