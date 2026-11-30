@@ -1,9 +1,10 @@
 # ELI Inference & Hardware Boot
 
 > **Updated for 3.0.180.** GGUF path is canonical (optional Ollama backend still
-> exists as a secondary path). VRAM fit reads `{arch}.block_count` from the GGUF
-> header (model-agnostic) with a size heuristic fallback only when metadata is
-> unreadable. Token budgets scale by reasoning mode via `reasoning_modes.py`.
+> exists as a secondary path). VRAM fit reads llama.cpp's layer slots from the GGUF
+> header (model-agnostic): `{arch}.block_count`, plus a slot for each further pass of a
+> model that runs blocks again (`{arch}.loop.*`, `gguf_sizes.layer_slots`), with a size
+> heuristic fallback only when metadata is unreadable. Token budgets scale by reasoning mode via `reasoning_modes.py`.
 > Ported from v2.4.39–v2.4.45: `get_live_gpu_telemetry()` consolidation (see
 > "Hardware profiling" below), real per-model VRAM lookup instead of a flat
 > guess on live-probe failure, an uncapped unified-memory (Apple Silicon /
@@ -152,6 +153,21 @@ what was asked that fits the memory free now. Two things are kept across runs, b
   GPU with a context nobody typed, experts on the GPUs come before context, down to the context
   ELI's own prompt needs (`startup_hardware_optimizer.prompt_floor_tokens`); a typed context is kept
   and the plan's notes say how many layers' experts it keeps in RAM.
+- **Layers as llama.cpp counts them**: a model that runs some blocks more than once (Inkling 2:
+  blocks 6-17 of 24, three times) has a layer slot per pass, 48 here; the passes after the blocks
+  share their weights and keep a cache of their own (`gguf_sizes.layer_slots`, llama.cpp's
+  `layer_phys`). GPU layers count from the last slot, so the planner places slots, and experts are
+  only kept in RAM for the slots that hold them (`Weights.expert_slots`).
+- **Searched by halves**: the most layers that fit, and the fewest experts in RAM, are predicted, then
+  confirmed by simulation; a prediction that does not confirm is searched by halves, a simulation
+  each, not a layer at a time. Every 10 simulations the log says how many have run and for how long
+  (`[LOAD_PLAN] N configurations simulated so far`), and once ELI is closing the search stops at its
+  next simulation (`load_plan.PlanningStopped`).
+- **What cannot fit is said, not loaded**: when no GPU placement fits and the processor alone would
+  need more RAM than is free even at the smallest context ELI's prompt needs, the plan is marked
+  `cannot_fit` and the load is refused at once with what it needs (a 26 GB model with 10.9 GB free
+  used to be loaded on the processor twice, out of memory each time, seven minutes in all). A load
+  that fails is planned again from the memory free then, never tried again unchanged.
 - **One planner**: the start-up window shows this plan (as the cards will be once the model loaded
   now is closed, `Request.as_if_unloaded`), and only a GPU-layer count the user typed caps it. A
   switch stops every call on the old model, closes it, forgets its saved states and sees its memory
