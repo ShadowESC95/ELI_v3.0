@@ -4193,6 +4193,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             "t0": time.perf_counter(),
             "user_input": user_input,
             "autonomous": _is_autonomous_source(source),
+            # Whether the caller asked for the reply as a stream. Only a streamed reply goes through the
+            # follow-through (_stream_with_followthrough), which carries out a promise in it ("let me check
+            # the news"); a reply returned whole has nothing after it to keep one, and the claim check
+            # holds a wait beside a promise to that (self_claims._Check).
+            "stream": bool(stream),
         }
         if not facts["autonomous"]:
             try:

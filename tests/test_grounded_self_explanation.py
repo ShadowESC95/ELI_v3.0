@@ -1302,6 +1302,157 @@ def test_a_source_tag_or_a_written_call_the_user_asked_for_is_not_a_tool_call():
         rc.turn_facts_var.reset(token)
 
 
+# ── output and waits that nothing stands behind ──────────────────────────────────────────────────
+
+# Live, word for word (the user's line with its swearing softened): the sentence saying a search was running was
+# dropped, and the wait for it and the results of that search, which never ran, were served. Neither
+# "[SEARCH RESULTS]" nor its "From:" line is anything of ELI's.
+FAKE_SEARCH = ("I apologize for the delay in responding. I am currently running a search to answer your questions. "
+               "Please allow me a moment.\n\n[SEARCH RESULTS]\nFrom: ELI's internal strategy contract & retrieval logs")
+
+
+def test_the_results_of_a_search_that_never_ran_and_the_wait_for_it_are_not_served():
+    facts = {"user_input": "why the heck haven't you answered my questions?!"}
+    token = rc.turn_facts_var.set(facts)
+    try:
+        out = sc.drop_invented_self_claims(FAKE_SEARCH)
+        asked_again = facts.pop("reply_fell_short", None)
+        said_again = []
+        streamed = "".join(sc.gate_stream(
+            (FAKE_SEARCH[i:i + 9] for i in range(0, len(FAKE_SEARCH), 9)),
+            rewrite=lambda dropped, served: said_again.append(dropped) or "Your questions are still open."))
+    finally:
+        rc.turn_facts_var.reset(token)
+    assert out == "I apologize for the delay in responding."
+    for invented in ("running a search", "allow me a moment", "SEARCH RESULTS", "From:", "strategy contract"):
+        assert invented not in streamed
+    # what was kept only led up to the output: the model says it again from what actually happened
+    assert asked_again and "[SEARCH RESULTS]" in asked_again["dropped"]
+    assert said_again and streamed.startswith("I apologize for the delay in responding.")
+    assert streamed.rstrip().endswith("Your questions are still open.")
+
+
+def test_the_results_a_search_did_return_are_served():
+    reply = ("Here is what the search found.\n\n[SEARCH RESULTS]\nFrom: harbour-festival.example\n"
+             "- The festival runs Friday to Sunday.\n- The parade is on Saturday at noon.\n\n"
+             "The parade is the one to catch.")
+    facts = {"user_input": "when is the harbour festival this year?"}
+    token = rc.turn_facts_var.set(facts)
+    try:
+        assert sc.drop_invented_self_claims(reply) == "Here is what the search found.\n\nThe parade is the one to catch."
+        facts["executed_actions"] = ["WEB_SEARCH"]
+        assert sc.drop_invented_self_claims(reply) == reply
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
+def test_output_set_out_as_a_lookups_is_held_to_what_ran_and_ordinary_labels_are_not():
+    token = rc.turn_facts_var.set({"user_input": "when is the harbour festival?"})
+    try:
+        for label in ("[SEARCH RESULTS]", "**Web search results:**", "Tool output:", "Here are the search results:"):
+            out = sc.drop_invented_self_claims(f"{label}\n- The festival runs Friday to Sunday.\n- Source: harbour.example")
+            assert out == "Nothing was carried out in this turn.", (label, out)
+        # a conclusion drawn from that output goes with it; the promise to search is the follow-through's
+        out = sc.drop_invented_self_claims("Let me search for that.\n\n[SEARCH RESULTS]\n1. Harbour festival, Friday "
+                                           "to Sunday\n\nBased on these results, it runs Friday to Sunday.")
+        assert out == "Let me search for that."
+        # a code block under the label is that output too; a block the reply presents as its own is served
+        fenced = "Tool output:\n```\nfestival.txt  parade.txt\n```\nThe parade file is the newer one."
+        assert sc.drop_invented_self_claims(fenced) == "The parade file is the newer one."
+        own = "Run this to see them:\n```\nls ~/festival\n```"
+        assert sc.drop_invented_self_claims(own) == own
+        for kept in ("Search results can vary from town to town, so check the festival's own page.",
+                     "Rain moves in tonight.\n[BBC]", "The tool is handy: it saves a trip to the box office.",
+                     "Results: the home side won two to one."):
+            assert sc.drop_invented_self_claims(kept) == kept
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
+@pytest.mark.parametrize("wait", ["Please allow me a moment.", "Give me a second.", "One moment, please.",
+                                  "Hang tight.", "Bear with me while I pull that up.", "Working on it!"])
+def test_a_wait_for_work_nothing_is_doing_is_not_served(wait):
+    token = rc.turn_facts_var.set({"user_input": "when is the harbour festival?"})
+    try:
+        out = sc.drop_invented_self_claims(f"The festival runs Friday to Sunday. {wait}")
+        assert out == "The festival runs Friday to Sunday."
+        for kept in ("Hold on, that's not right: the parade is on Saturday.",
+                     "Allow me a moment to explain: the parade moved to Saturday.",
+                     "Hang on to the ticket stub, it gets you into the parade."):
+            assert sc.drop_invented_self_claims(kept) == kept
+    finally:
+        rc.turn_facts_var.reset(token)
+    token = rc.turn_facts_var.set({"user_input": "write a short scene where a shop clerk keeps a customer waiting"})
+    try:
+        scene = f'"{wait}" the clerk said, and went into the back.'
+        assert sc.drop_invented_self_claims(scene) == scene
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
+def test_a_wait_stands_while_what_it_waits_for_runs():
+    reply = "I'll set that reminder. Give me a second."
+    facts = {"user_input": "remind me at five to call the plumber"}
+    token = rc.turn_facts_var.set(facts)
+    try:
+        assert "Give me a second" not in sc.drop_invented_self_claims(reply)
+        facts["executed_actions"] = ["SET_ALARM"]
+        assert sc.drop_invented_self_claims(reply) == reply
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
+def test_a_promise_backs_a_wait_only_where_the_follow_through_runs():
+    """The follow-through carries a promise out on a streamed reply only (the engine notes `stream` on the
+    turn); in a reply returned whole, a wait beside a promise, or one naming its work, has nothing behind it."""
+    promised = "Let me check the news for you. One moment."
+    verify = "Give me a moment to verify that."
+    for stream in (True, False):
+        token = rc.turn_facts_var.set({"user_input": "what's in the news today?", "stream": stream})
+        try:
+            if stream:
+                assert sc.drop_invented_self_claims(promised) == promised
+                assert sc.drop_invented_self_claims(verify) == verify
+            else:
+                assert sc.drop_invented_self_claims(promised) == "Let me check the news for you."
+                assert verify not in sc.drop_invented_self_claims(verify)
+            assert "One moment" not in sc.drop_invented_self_claims("Sure, the news. One moment.")
+        finally:
+            rc.turn_facts_var.reset(token)
+
+
+def test_a_search_is_what_the_escalation_ran_not_that_it_escalated(monkeypatch):
+    """Offline, ELI's default, the escalation answers from the model's own knowledge and searches nothing,
+    and a turn that escalated counted as one with a search behind it: "... from a live search" was served."""
+    from eli.runtime import grounding_escalation as ge
+    reply = "Here is the actual answer, from a live search:\nA river is a natural stream of water."
+    facts = {"user_input": "what is a river?"}
+    token = rc.turn_facts_var.set(facts)
+    try:
+        monkeypatch.setattr("eli.core.config.network_allowed", lambda *a, **k: False)
+        bus = SimpleNamespace(grounding_confidence=0.30, aggregated_confidence=0.30)
+        assert ge.escalate(SimpleNamespace(session_id="s", user_id="u"), "what is a river?", {"action": "CHAT"}, bus,
+                           reasoning_mode="quick") is None
+        assert "own knowledge" in facts["escalation"] and "escalation_looked_up" not in facts
+        assert "from a live search" not in sc.drop_invented_self_claims(reply)
+    finally:
+        rc.turn_facts_var.reset(token)
+    # a search the escalation made itself stands behind it (the executor is a stand-in here, so the
+    # turn's actions do not hold it: only the escalation's own note does)
+    facts = {"user_input": "who won the 2022 world cup final?"}
+    token = rc.turn_facts_var.set(facts)
+    try:
+        monkeypatch.setattr("eli.core.config.network_allowed", lambda *a, **k: True)
+        monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda action, args=None, *a, **k: {
+            "ok": True, "web_grounded": True, "results": [{"title": "Unrelated", "body": "nothing"}], "content": "x"})
+        bus = SimpleNamespace(grounding_confidence=0.26, aggregated_confidence=0.26)
+        ge.escalate(SimpleNamespace(), "who won the 2022 world cup final?", {"action": "CHAT"}, bus, reasoning_mode="quick")
+        assert facts.get("escalation_looked_up") is True and not facts.get("executed_actions")
+        assert "from a live search" in sc.drop_invented_self_claims(reply)
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
 def test_a_reply_is_judged_once_and_never_its_own_notes(period):
     """Live: the spoken copy of "Playing “Orlo — Ember” on Spotify." was judged again with no turn of its
     own, and "Nothing was carried out in this turn." was read aloud instead; the check's own note
