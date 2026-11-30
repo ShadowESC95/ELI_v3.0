@@ -996,8 +996,9 @@ def _promises_work(unit: str) -> bool:
 # Asking to be waited for: "Please allow me a moment.", "Give me a second.", "One moment, please.", "Hang tight.",
 # "Bear with me while I pull that up." A wait is for work going on: the sentence is the wait, with at most what it
 # is for after it ("Hold on, that's not right" is not one). Live, "Please allow me a moment." was served with
-# nothing running. A wait that names the work ("give me a moment to verify that") is a promise, and
-# runtime.action_commitment's: the follow-through carries it out or says nothing ran for it.
+# nothing running. A wait that names the work ("give me a moment to verify that") is a promise, and on a streamed
+# reply runtime.action_commitment's: the follow-through carries it out or says nothing ran for it. In a reply
+# returned whole nothing follows it through, and it is a wait like any other.
 _A_MOMENT = r"(?:moment|minute|min|second|sec|tick|jiffy|bit|mo)s?"
 _ASKS_TO_WAIT = re.compile(
     r"^[\s*_>(\"“'-]*(?:(?:ok(?:ay)?|right|sure|alright|so|now|please|just|kindly)[\s,;:.!-]+)*"
@@ -1015,13 +1016,14 @@ _ASKS_TO_WAIT = re.compile(
     r"[\s.!…*_)\"”']*$", re.I)
 
 
-def asks_to_wait(unit: str) -> bool:
-    """Whether a sentence only asks to be waited for (_ASKS_TO_WAIT), naming no work a promise carries out.
-    "Allow me a moment to explain" is not one: the explaining is the reply."""
+def asks_to_wait(unit: str, *, followed_through: bool = True) -> bool:
+    """Whether a sentence only asks to be waited for (_ASKS_TO_WAIT), naming no work a promise the
+    follow-through carries out (when it runs: `followed_through`). "Allow me a moment to explain" is not
+    one: the explaining is the reply."""
     m = _ASKS_TO_WAIT.match(str(unit or "").strip())
     if not m or (m.group("purpose") or "").lower() in _SAYING:
         return False
-    return not _promises_work(unit)
+    return not (followed_through and _promises_work(unit))
 
 
 # Asked for something made up or written out, a weekday in it is not said of today: "It's Saturday
@@ -1721,9 +1723,12 @@ class _Check:
         # Where the reply put its answer in output nothing produced (kept_words at that point), whether it
         # asked to be waited for with nothing running, and whether it kept a promise the follow-through
         # carries out (runtime.action_commitment): then the wait and the output were ahead of that work.
+        # The follow-through runs on a streamed reply only (the engine notes `stream` on the turn): in one
+        # returned whole, nothing carries a promise out, and it backs nothing.
         self._presented_at: Optional[int] = None
         self._waited = False
         self._promised = False
+        self._followed_through = bool(facts.get("stream"))
         self._presenting = False       # inside the lines under a label of output nothing produced
         self._newlines = 0             # line breaks at the end of what was fed
         self._new_paragraph = False    # the unit being fed follows a blank line
@@ -1935,7 +1940,8 @@ class _Check:
         if not ran and _says_it_acted(s):
             self.claimed_acting = True
             return "says it did or is doing something, and nothing was carried out this turn"
-        if not self._writing and not self._promised and not self._anything_ran() and asks_to_wait(s):
+        if (not self._writing and not self._promised and not self._anything_ran()
+                and asks_to_wait(s, followed_through=self._followed_through)):
             self._waited = True
             return "asks to be waited for, and nothing is running or promised this turn"
         if not ran and _STANDING_PROMISE.search(s) and _SAYS_IT_DID.search(s):
@@ -2101,7 +2107,7 @@ class _Check:
             return self._dropped(unit)
         self._last_dropped = False
         self.kept_words += len(unit.split())
-        self._promised = self._promised or _promises_work(unit)
+        self._promised = self._promised or (self._followed_through and _promises_work(unit))
         out = [unit] if self._heading is None else [self._heading, unit]
         self._heading = None
         return out

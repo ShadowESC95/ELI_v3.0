@@ -1400,14 +1400,25 @@ def test_a_wait_stands_while_what_it_waits_for_runs():
         assert sc.drop_invented_self_claims(reply) == reply
     finally:
         rc.turn_facts_var.reset(token)
-    # a promise the follow-through carries out (runtime.action_commitment) is what the wait is for
-    token = rc.turn_facts_var.set({"user_input": "what's in the news today?"})
-    try:
-        assert sc.drop_invented_self_claims("Let me check the news for you. One moment.") == (
-            "Let me check the news for you. One moment.")
-        assert "One moment" not in sc.drop_invented_self_claims("Sure, the news. One moment.")
-    finally:
-        rc.turn_facts_var.reset(token)
+
+
+def test_a_promise_backs_a_wait_only_where_the_follow_through_runs():
+    """The follow-through carries a promise out on a streamed reply only (the engine notes `stream` on the
+    turn); in a reply returned whole, a wait beside a promise, or one naming its work, has nothing behind it."""
+    promised = "Let me check the news for you. One moment."
+    verify = "Give me a moment to verify that."
+    for stream in (True, False):
+        token = rc.turn_facts_var.set({"user_input": "what's in the news today?", "stream": stream})
+        try:
+            if stream:
+                assert sc.drop_invented_self_claims(promised) == promised
+                assert sc.drop_invented_self_claims(verify) == verify
+            else:
+                assert sc.drop_invented_self_claims(promised) == "Let me check the news for you."
+                assert verify not in sc.drop_invented_self_claims(verify)
+            assert "One moment" not in sc.drop_invented_self_claims("Sure, the news. One moment.")
+        finally:
+            rc.turn_facts_var.reset(token)
 
 
 def test_a_search_is_what_the_escalation_ran_not_that_it_escalated(monkeypatch):

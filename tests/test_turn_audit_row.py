@@ -119,6 +119,24 @@ def test_the_turns_facts_last_for_the_whole_stream(audit_db):
     assert "routed by fallback.chat" in _rows(audit_db)[0]["outcome"]
 
 
+def test_the_turn_says_whether_its_reply_comes_as_a_stream(audit_db):
+    """Only a streamed reply goes through the follow-through, which carries out a promise in it; a reply
+    returned whole has nothing after it, and the claim check holds a wait beside a promise to that."""
+    from eli.cognition.self_claims import drop_invented_self_claims
+    reply = "Let me check the news for you. One moment."
+    eng = _bare()
+    whole = _run(eng, lambda self, *a, **k: drop_invented_self_claims(reply), "what's in the news?")
+
+    def impl(self, *a, **k):
+        def gen():
+            yield drop_invented_self_claims(reply)
+        return gen()
+
+    streamed = "".join(p for p in _run(eng, impl, "what's in the news?", stream=True) if p != MAIN_REPLY_DONE_SENTINEL)
+    assert whole == "Let me check the news for you."
+    assert streamed == reply
+
+
 def test_an_empty_stream_a_closed_one_and_a_dropped_one(audit_db):
     eng = _bare()
     assert list(_run(eng, _streaming(), "hi", stream=True)) == []

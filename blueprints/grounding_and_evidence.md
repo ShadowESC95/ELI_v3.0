@@ -266,7 +266,9 @@ exist, and said "the audit trail is now active" for logging that was always on.
   ("Based on these results, ...") (`presents_output`); when it asks to be waited for ("Please allow me a
   moment.", "Give me a second.", "Bear with me while I pull that up.") with nothing running and no promise
   in the reply that the follow-through carries out (`asks_to_wait`: a wait that names its work, "give me
-  a moment to verify that", is a promise, and `action_commitment` runs it or says nothing ran for it); and
+  a moment to verify that", is a promise, and `action_commitment` runs it or says nothing ran for it). The
+  follow-through runs on a streamed reply only (the engine notes `stream` on the turn): in a reply returned
+  whole a promise backs no wait, and a wait that names its work goes like any other; and
   when it places a weekday against now and the clock says
   otherwise ("a fresh Monday looming in six hours" late on a Monday: `query_planner.wrong_day_now`),
   except in writing the person asked for (a story, an example). A reply is judged once: what the
