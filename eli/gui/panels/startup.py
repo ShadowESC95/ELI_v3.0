@@ -83,11 +83,13 @@ class _PlanPreviewThread(QThread):
     simulates the load: a second or two)."""
     finished_result = pyqtSignal(int, str)
 
-    def __init__(self, generation: int, model_path: str, overrides: Dict[str, Any], parent=None):
+    def __init__(self, generation: int, model_path: str, overrides: Dict[str, Any], parent=None, *,
+                 superseded=None):
         super().__init__(parent)
         self._generation = generation
         self._model_path = model_path
         self._overrides = dict(overrides)
+        self._superseded = superseded or (lambda: False)   # the window's choices changed since
 
     def run(self):
         try:
@@ -96,7 +98,8 @@ class _PlanPreviewThread(QThread):
             from eli.core import load_plan
             # what this llama.cpp cannot run is said instead of a plan (read without loading weights)
             why = cannot_run(self._model_path)
-            plan = None if why else load_plan.plan(load_request(self._model_path, **self._overrides))
+            with load_plan.stop_when(self._superseded):
+                plan = None if why else load_plan.plan(load_request(self._model_path, **self._overrides))
             if why or plan is None:
                 text = why or "The model file's tensor table could not be read; it loads with the settings as given."
             elif plan.cannot_open or getattr(plan, "cannot_fit", False):
@@ -1269,7 +1272,10 @@ class StartupModelSelectionDialog(QDialog):
         }
         self._plan_generation += 1
         self.plan_preview_label.setText("Working out how the model will load…")
-        _run_worker(_PlanPreviewThread(self._plan_generation, model_path, overrides), self._on_plan_preview)
+        generation = self._plan_generation
+        _run_worker(_PlanPreviewThread(generation, model_path, overrides,
+                                       superseded=lambda: generation != self._plan_generation),
+                    self._on_plan_preview)
 
     def _on_plan_preview(self, generation: int, text: str) -> None:
         if generation == self._plan_generation:     # a newer choice has a newer plan coming

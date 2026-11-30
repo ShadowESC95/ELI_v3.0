@@ -59,21 +59,26 @@ def machine(monkeypatch, tmp_path):
     """Two cards (free MiB settable) and a dense 8-block model; returns a setter for the cards."""
     # "extra": MiB a card takes per unit it holds beyond what the file and the measured costs say
     # (a buffer llama.cpp keeps there that the prediction does not know of)
-    state = {"free": [2000.0, 2000.0], "weights": _weights(), "unreadable": False, "sims": [], "extra": {}}
+    state = {"free": [2000.0, 2000.0], "weights": _weights(), "unreadable": False, "sims": [], "extra": {},
+             "op_offload_copies": False}
 
     def _devices():
         return [Device(i, f"CUDA{i}", f"Card {i}", f, 4096.0, False) for i, f in enumerate(state["free"])]
 
     def _simulate(model_path, *, n_ctx, n_batch, n_gpu_layers, split_mode, main_gpu, tensor_split, type_k, type_v,
-                  flash_attn, experts_in_ram, weights, gpu_names):
+                  flash_attn, experts_in_ram, weights, gpu_names, op_offload=None):
         state["sims"].append(dict(n_ctx=n_ctx, n_batch=n_batch, n_gpu_layers=n_gpu_layers, split=tensor_split,
-                                  experts_in_ram=experts_in_ram))
+                                  experts_in_ram=experts_in_ram, op_offload=op_offload))
         if state["unreadable"]:
             return Footprint(ok=False, error="llama_model_load: error loading model: unknown model architecture",
                              unreadable=True)
         lines = _llama_log(n_ctx=n_ctx, n_batch=n_batch, n_gpu_layers=n_gpu_layers,
                            tensor_split=tensor_split, gpu_names=gpu_names)
         fp = load_plan.parse_footprint(lines, weights, gpu_names, experts_in_ram=experts_in_ram)
+        if state["op_offload_copies"] and op_offload is not False and experts_in_ram and gpu_names:
+            # llama.cpp's op offload keeps room on the first card to copy the experts kept in RAM there
+            kept = sum(weights.expert_bytes[:experts_in_ram]) / MIB
+            fp.per_device[gpu_names[0]] = fp.per_device.get(gpu_names[0], 0.0) + kept
         for name, per_unit in state["extra"].items():
             held = sum(1 for dev in fp.layer_dev.values() if dev == name)
             if held:
@@ -248,6 +253,62 @@ def test_experts_are_only_searched_where_a_layer_holds_them_and_by_halves(machin
     assert kept and max(kept) <= blocks, kept
     assert len(machine["sims"]) <= 24, len(machine["sims"])
     assert p is not None
+
+
+def test_when_copying_the_experts_to_a_card_is_what_does_not_fit_op_offload_goes(machine, monkeypatch):
+    """llama.cpp's op offload keeps room on a card to copy the experts kept in RAM there for each long
+    prompt: Inkling 2 Mini's first card needed 13 GB of compute buffer with every expert in RAM, 0.5 GB
+    without op offload, so no placement fit and the plan fell back to the processor. The plan now
+    searches again without op offload, and the load gets it."""
+    _moe_on_small_cards(machine, monkeypatch)
+    machine["op_offload_copies"] = True
+    p = load_plan.plan(_req(n_ctx=4096))
+    assert p.n_gpu_layers > 0 and p.experts_in_ram, p.describe()
+    assert p.op_offload is False and p.llama_kwargs()["op_offload"] is False
+    assert any("op offload off" in n for n in p.notes)
+    assert any(s["op_offload"] is False for s in machine["sims"])
+    # where the copies fit, llama.cpp's default stays and is not passed at all
+    machine["op_offload_copies"] = False
+    machine["sims"].clear()
+    q = load_plan.plan(_req(n_ctx=4096))
+    assert q.op_offload is None and "op_offload" not in q.llama_kwargs()
+    assert all(s["op_offload"] is None for s in machine["sims"])
+
+
+def test_a_plan_for_choices_since_changed_stops_at_its_next_simulation(machine):
+    """The start-up window plans again 0.6 s after each change of its choices; every earlier plan ran to
+    its end, four or five at once, minutes of simulations no one would see."""
+    with pytest.raises(load_plan.PlanningStopped):
+        with load_plan.stop_when(lambda: True):
+            load_plan.plan(_req())
+    assert load_plan.plan(_req()) is not None, "outside it, planning is as before"
+
+
+def test_the_same_request_is_planned_once_while_the_memory_stands(machine, tmp_path):
+    """The preview, the hardware tuner and the load each planned the same request: three searches,
+    about 40 s each for Inkling 2 Mini. A plan stands while free memory on every card has moved by less
+    than the spare room it left there; less would not fit it and more could fit a larger one."""
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"GGUF")
+    first = load_plan.plan(_req(model_path=str(model)))
+    ran = len(machine["sims"])
+    assert ran and first.n_gpu_layers > 0
+    again = load_plan.plan(_req(model_path=str(model)))
+    assert len(machine["sims"]) == ran, "used again, not simulated again"
+    assert again.describe() == first.describe()
+    # a card that moved by less than the spare room the plan left: still the same plan
+    spare = {name: room for name, (_free, room) in first._fit.items()}
+    machine["free"] = [machine["free"][0] - spare["CUDA0"] / 2, machine["free"][1]]
+    load_plan.plan(_req(model_path=str(model)))
+    assert len(machine["sims"]) == ran
+    # one with less free than the plan uses there: planned again
+    machine["free"] = [first.use_mb[0] / 2, machine["free"][1]]
+    load_plan.plan(_req(model_path=str(model)))
+    assert len(machine["sims"]) > ran
+    # a different request is its own plan
+    ran = len(machine["sims"])
+    load_plan.plan(_req(model_path=str(model), n_ctx=4096))
+    assert len(machine["sims"]) > ran
 
 
 def test_max_gpu_puts_experts_on_the_cards_before_a_context_nobody_typed(machine, monkeypatch):

@@ -38,6 +38,7 @@ estimate.
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import math
 import os
@@ -236,6 +237,7 @@ class Plan:
     asked: Dict[str, int] = field(default_factory=dict)   # what the search started from
     cannot_open: bool = False            # llama.cpp cannot open the file: the first note says why
     cannot_fit: bool = False             # no placement fits the memory free now: the last note says why
+    op_offload: Optional[bool] = None    # llama.cpp's own default when None; False: see plan()
 
     @property
     def layers_on_gpu(self) -> int:
@@ -263,6 +265,8 @@ class Plan:
         kw["main_gpu"] = int(self.main_gpu)
         if self.tensor_split:
             kw["tensor_split"] = [float(x) for x in self.tensor_split]
+        if self.op_offload is not None:
+            kw["op_offload"] = bool(self.op_offload)
         return kw
 
     def describe(self) -> str:
@@ -660,13 +664,33 @@ class PlanningStopped(Exception):
     """ELI is shutting down: the plan is given up between simulations."""
 
 
+_planning = threading.local()
+
+
+@contextlib.contextmanager
+def stop_when(superseded: Callable[[], bool]):
+    """While this thread plans, stop at the next simulation once `superseded()` is true: the start-up
+    window plans again 0.6 s after each change of its choices, and every earlier plan ran to its end,
+    four or five at once on one llama.cpp, minutes of simulations for plans no one would see."""
+    before = getattr(_planning, "superseded", None)
+    _planning.superseded = superseded
+    try:
+        yield
+    finally:
+        _planning.superseded = before
+
+
 def _stop_if_shutting_down() -> None:
     """Each simulation takes a second or more on a large model, and a search can run dozens: closed
     mid-plan, ELI went on simulating Inkling 2 Mini with its window gone, its process past the close
-    and a stop signal. The search stops at the next simulation once shutdown is signalled."""
+    and a stop signal. The search stops at the next simulation once shutdown is signalled, or once the
+    plan it is for is superseded (stop_when)."""
     from eli.cognition.gguf_inference import is_shutting_down
     if is_shutting_down():
         raise PlanningStopped("ELI is shutting down")
+    superseded = getattr(_planning, "superseded", None)
+    if superseded is not None and superseded():
+        raise PlanningStopped("a newer choice is being planned")
 
 
 def simulation_supported() -> bool:
@@ -683,9 +707,10 @@ def simulation_supported() -> bool:
 def simulate(model_path: str, *, n_ctx: int, n_batch: int, n_gpu_layers: int, split_mode: int,
              main_gpu: int, tensor_split: Optional[Sequence[float]], type_k: Optional[int],
              type_v: Optional[int], flash_attn: Optional[bool], experts_in_ram: Optional[int],
-             weights, gpu_names: Sequence[str]) -> Footprint:
+             weights, gpu_names: Sequence[str], op_offload: Optional[bool] = None) -> Footprint:
     """A load of these settings, simulated by llama.cpp: nothing is allocated. flash_attn None lets
-    llama.cpp decide, as a real load asking for it would be told."""
+    llama.cpp decide, as a real load asking for it would be told; op_offload None leaves llama.cpp's
+    own default."""
     from llama_cpp import llama_cpp as lc
     from eli.cognition.model_load_diagnostics import capture_llama_log
     from eli.core import moe_offload
@@ -711,6 +736,8 @@ def simulate(model_path: str, *, n_ctx: int, n_batch: int, n_gpu_layers: int, sp
     cp.n_batch = int(n_batch)
     cp.n_ubatch = int(min(n_batch, cp.n_ubatch))          # llama.cpp's own micro-batch, as at load
     cp.n_seq_max = 1
+    if op_offload is not None and "op_offload" in {f[0] for f in type(cp)._fields_}:
+        cp.op_offload = bool(op_offload)
     cp.flash_attn_type = (lc.LLAMA_FLASH_ATTN_TYPE_AUTO if flash_attn is None
                           else lc.LLAMA_FLASH_ATTN_TYPE_ENABLED if flash_attn
                           else lc.LLAMA_FLASH_ATTN_TYPE_DISABLED)
@@ -850,6 +877,7 @@ class _Search:
         self.devs = devs
         self.weights = weights
         self.measure = measure
+        self.op_offload: Optional[bool] = None   # llama.cpp's default until plan() turns it off
         self.blocks = int(weights.blocks)
         self.units = self.blocks + 1
         # the layers whose experts can be kept in RAM: past them (a pass repeating a block) there are none,
@@ -901,7 +929,8 @@ class _Search:
                         tensor_split=[float(c) for c in counts] if len(self.devs) > 1 else None,
                         type_k=_GGML_TYPE_ID[tk] if tk != "f16" else None,
                         type_v=_GGML_TYPE_ID[tv] if tv != "f16" else None,
-                        flash_attn=flash, experts_in_ram=experts, weights=self.weights, gpu_names=self.names)
+                        flash_attn=flash, experts_in_ram=experts, weights=self.weights, gpu_names=self.names,
+                        op_offload=self.op_offload)
 
     def costs(self, ctx: int, batch: int, kv: Tuple[str, str], experts: Optional[int]) -> Optional[_Costs]:
         """Every unit's cost at this context, batch and cache type. Caches and compute buffers don't
@@ -1058,9 +1087,60 @@ class _Search:
         return best
 
 
+_plans_lock = threading.Lock()
+_plans: Dict[tuple, Plan] = {}
+
+
+def _request_key(req: Request) -> Optional[tuple]:
+    """The request as a key: every choice but as_if_unloaded (the memory is what is checked), the model
+    file as it is on disk, and the expert-offload choice."""
+    from dataclasses import fields
+    from eli.core import moe_offload
+    try:
+        st = os.stat(req.model_path)
+    except OSError:
+        return None
+    choices = tuple((f.name, getattr(req, f.name)) for f in fields(req) if f.name != "as_if_unloaded")
+    return choices, st.st_size, st.st_mtime_ns, moe_offload.mode()
+
+
+def _still_planned(p: Plan) -> bool:
+    """Whether a plan made for the same request stands for the memory free now: on every card free
+    memory has moved by less than the spare room the plan left there. Less would not fit it, and more
+    could fit a larger one, so either way it is planned again."""
+    fit = getattr(p, "_fit", None)
+    if not fit:
+        return False
+    try:
+        now = {d.name: float(d.free_mb) for d in devices()}
+    except Exception:
+        log.debug("[LOAD_PLAN] the cards could not be read to reuse a plan", exc_info=True)
+        return False
+    if set(now) != set(fit):
+        return False
+    return all(abs(now[name] - free) <= spare for name, (free, spare) in fit.items())
+
+
 def plan(req: Request) -> Optional[Plan]:
     """What to load this request with on this machine now, or None when the model file cannot be read
-    (the caller then hands the request to llama.cpp as it is)."""
+    (the caller then hands the request to llama.cpp as it is). The start-up window's preview, the
+    hardware tuner and the load each ask for the same request in turn: a plan made for it that still
+    stands (_still_planned) is used again rather than simulated again, about 40 s for Inkling 2 Mini."""
+    key = _request_key(req)
+    if key is not None:
+        with _plans_lock:
+            made = _plans.get(key)
+        if made is not None and _still_planned(made):
+            log.info("[LOAD_PLAN] the plan made for this request still fits the memory free now: used again")
+            return replace(made, notes=list(made.notes))
+    p = _plan(req)
+    if key is not None and p is not None and getattr(p, "_fit", None):
+        with _plans_lock:
+            _plans[key] = p
+    return p
+
+
+def _plan(req: Request) -> Optional[Plan]:
     from eli.core import gguf_sizes, moe_offload
     from eli.core.gguf_sizes import cache_setting
     from eli.core.hardware_profile import fit_priority as _priority_setting, normalize_fit_priority
@@ -1142,11 +1222,29 @@ def plan(req: Request) -> Optional[Plan]:
         steps += [lambda kv=kv: s.most_layers(ctx, batches[-1], kv, experts_all, 0, ceiling) for kv in kvs]
         steps += [lambda: _largest_ctx(lambda c, kv: s.most_layers(c, batches[-1], kv, experts_all, 0, ceiling),
                                        ctx, kvs)]
-    chosen = None
-    for step in steps:
-        chosen = step()
-        if chosen is not None or s.unreadable:
-            break
+    def search() -> Optional[dict]:
+        for step in steps:
+            found = step()
+            if found is not None or s.unreadable:
+                return found
+        return None
+
+    chosen = search()
+    if chosen is None and not s.unreadable and s.measure and experts_all is not None:
+        # With experts in RAM, llama.cpp's op offload keeps room on a card to copy them there for each
+        # long prompt: Inkling 2 Mini's first card needed 13 GB of compute buffer with every expert in RAM
+        # and 0.5 GB without op offload, so no placement fit. The cost measurement assumes the buffers do
+        # not depend on where the experts are, which holds with op offload off; the search runs again so.
+        # The experts' work on a long prompt then stays on the processor, where they are, as zero-copy
+        # already keeps them (moe_offload.apply_zero_copy).
+        s.op_offload = False
+        s._verified.clear()
+        s._costs.clear()
+        s._extra.clear()
+        chosen = search()
+        if chosen is not None:
+            s.notes.append("op offload off: with experts in RAM, copying them to the cards for each long "
+                           "prompt needed more than the cards have free, so that work stays on the processor")
     if s.unreadable:
         # no setting changes it; why, from a build of the model that reads no weights
         from eli.cognition.model_load_diagnostics import cannot_run
@@ -1166,7 +1264,8 @@ def plan(req: Request) -> Optional[Plan]:
              tensor_split=[float(c) for c in counts] if len(devs) > 1 else None,
              experts_in_ram=chosen["experts"], blocks=s.blocks, devices=devs,
              use_mb={int(k): float(v) for k, v in chosen["use"].items()}, host_mb=float(chosen["host"]),
-             measured=s.measure, use_mmap=req.use_mmap, use_mlock=req.use_mlock, notes=s.notes)
+             measured=s.measure, use_mmap=req.use_mmap, use_mlock=req.use_mlock, notes=s.notes,
+             op_offload=s.op_offload)
     p.asked = {"n_ctx": ctx, "n_gpu_layers": ceiling, "n_batch": batch}
     if s.fixed and p.experts_in_ram:
         # A manual split shares layers, and the experts kept in RAM are the first layers': on two cards at
@@ -1198,6 +1297,13 @@ def plan(req: Request) -> Optional[Plan]:
         p.notes.append(f"asked ctx={ctx} gpu_layers={'all' if ceiling >= s.units else ceiling} "
                        f"batch={batch} KV {kv0[0] or 'f16'}; the most that fits now is shown above")
     p.notes.append(f"{s.tried} configurations {'simulated by llama.cpp' if s.measure else 'estimated from the file'}")
+    if s.measure:
+        # what the plan left spare on each card, for _still_planned: the room the search measured, less use
+        costs = s.costs(p.n_ctx, p.n_batch, chosen["kv"], p.experts_in_ram)
+        if costs is not None:
+            room = s.room(costs, p.n_batch, p.n_ctx, counts)
+            p._fit = {d.name: (float(s.free[i]), max(0.0, float(room[i]) - p.use_mb.get(d.index, 0.0)))
+                      for i, d in enumerate(devs)}
     return p
 
 
