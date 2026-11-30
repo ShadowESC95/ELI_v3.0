@@ -38,14 +38,22 @@ def _system() -> str:
 
 
 def _run(args: list[str], timeout: float = 8.0) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        args,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        timeout=timeout,
-        check=False,
-    )
+    """Run a tool, waiting `timeout` seconds at most. One still running then (a cold PowerShell on a
+    slow machine) is ended and taken as failed, in the log, so what asked goes on to its fallback:
+    the TimeoutExpired went up through open, close and focus and ended them."""
+    try:
+        return subprocess.run(
+            args,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        log.warning("%s did not finish within %g s and was ended", Path(str(args[0])).name, timeout)
+        # 1: the generic failure status, as bt_platform._sh gives for a tool that could not be run
+        return subprocess.CompletedProcess(args, 1, stdout="", stderr=f"did not finish within {timeout:g} s")
 
 
 # Launched children we deliberately don't wait for. Dropping the Popen object while its child
@@ -186,11 +194,23 @@ def _iter_macos_apps() -> Iterable[AppCandidate]:
             yield AppCandidate(name=path.stem, command=["open", "-a", path.stem], source="macos-app")
 
 
+_START_MENU = "windows start menu"     # its listing's key in the measured times (wait_bound)
+
+
 def _iter_windows_apps() -> Iterable[AppCandidate]:
+    """The Start menu's apps. Listing them starts a PowerShell, which on a slow machine can take longer
+    than the other tools' limit: it is given what wait_bound allows from its own times here."""
+    import time as _time
     powershell = shutil.which("powershell") or shutil.which("pwsh")
     if not powershell:
         return
-    cp = _run([powershell, "-NoProfile", "-Command", "Get-StartApps | ForEach-Object { $_.Name + '||' + $_.AppID }"])
+    start = _time.monotonic()
+    cp = _run([powershell, "-NoProfile", "-Command", "Get-StartApps | ForEach-Object { $_.Name + '||' + $_.AppID }"],
+              timeout=wait_bound("list", _START_MENU))
+    if cp.returncode != 0:
+        log.debug("The Start menu's apps were not listed: %s", (cp.stderr or "").strip()[:200])
+        return
+    _record_timing("list", _START_MENU, _time.monotonic() - start)
     for line in cp.stdout.splitlines():
         if "||" not in line:
             continue

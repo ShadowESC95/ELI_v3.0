@@ -479,3 +479,48 @@ def test_an_app_left_open_after_being_asked_is_not_then_signalled_by_the_executo
     r = ex.execute("CLOSE_APP", {"name": "text editor"})
     assert r["ok"] is False and r.get("handled") and "still open" in r["content"], r
     assert signalled == [] and window_closes == []
+
+
+# ── Windows: a PowerShell that does not finish ───────────────────────────────────
+@pytest.fixture
+def slow_powershell(monkeypatch, tmp_path):
+    """Windows, where every PowerShell runs past its limit; the limits it was given are kept."""
+    import subprocess
+    import types
+    monkeypatch.setattr(pac, "_timings_file", lambda: tmp_path / "app_timings.json")
+    monkeypatch.setattr(pac, "_system", lambda: "windows")
+    monkeypatch.setattr(pac.shutil, "which", lambda c, *a, **k: "powershell.exe" if c == "powershell" else None)
+    limits = []
+
+    def run(args, timeout=None, **kwargs):
+        limits.append(timeout)
+        raise subprocess.TimeoutExpired(args, timeout)
+
+    monkeypatch.setattr(pac, "subprocess", types.SimpleNamespace(
+        run=run, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired,
+        CompletedProcess=subprocess.CompletedProcess))
+    return limits
+
+
+def test_a_powershell_past_its_limit_is_a_failure_not_an_exception(slow_powershell):
+    """Get-StartApps ran past _run's 8 s and its TimeoutExpired ended open, close and focus, which
+    never reached their fallbacks."""
+    for act in (pac.open_app, pac.close_app, pac.focus_app):
+        r = act("Notes")
+        assert r["ok"] is False and r["resolved"]["name"] == "Notes"
+    assert slow_powershell[0] == pac.wait_bound("list", pac._START_MENU) == pac._FIRST_WAIT_S
+
+
+def test_the_start_menu_listing_is_given_twice_its_slowest_time_here(monkeypatch, tmp_path):
+    import subprocess
+    monkeypatch.setattr(pac, "_timings_file", lambda: tmp_path / "app_timings.json")
+    monkeypatch.setattr(pac, "_system", lambda: "windows")
+    monkeypatch.setattr(pac.shutil, "which", lambda c, *a, **k: "powershell.exe" if c == "powershell" else None)
+    limits = []
+    monkeypatch.setattr(pac, "_run", lambda args, timeout=8.0: limits.append(timeout) or subprocess.CompletedProcess(
+        args, 0, stdout="Notes||App.Notes\n", stderr=""))
+    clock = iter([0.0, 12.0, 100.0, 101.0])
+    monkeypatch.setattr("time.monotonic", lambda: next(clock))
+    assert [a.app_id for a in pac.iter_installed_apps()] == ["App.Notes"]
+    pac.iter_installed_apps()
+    assert limits == [pac._FIRST_WAIT_S, pac._WAIT_FACTOR * 12.0]
