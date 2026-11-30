@@ -1051,11 +1051,11 @@ def _copyright_text(package: str) -> str:
         return ""
 
 
-# The distribution's own archive, by its pool layout (pool/<component>/<prefix>/<source>/), as a second
-# address: Launchpad's and snapshot.debian.org's pages last, but one slow day of theirs stopped a release
-# (every Launchpad page answered 502, 503 or timed out). The pool holds only the versions the archive
-# still publishes: a build machine's package from before a newer update (krb5 1.20.1-6ubuntu2.10 when
-# the pool had moved on to .12) is on the first address only, so with that down the release still stops.
+# The distribution's own archive, by its pool layout (pool/<component>/<prefix>/<source>/), is asked first:
+# Launchpad's and snapshot.debian.org's pages last, but on a slow day of theirs every page answered 502,
+# 503 or timed out after minutes, and the Linux release stopped twice. The pool holds only the versions
+# the archive still publishes, so a build machine's package from before a newer update (krb5
+# 1.20.1-6ubuntu2.10 when the pool had moved on to .12) is found on those pages instead.
 DISTRO_POOLS = {"ubuntu": ("https://archive.ubuntu.com/ubuntu", ("main", "universe")),
                 "debian": ("https://deb.debian.org/debian", ("main",))}
 
@@ -1105,7 +1105,7 @@ def host_libraries(files: Iterable[Path], provided: Iterable[str], run: Callable
                else f"https://snapshot.debian.org/package/{source}/{version}/")
         entry = out.setdefault(source, {"name": source, "version": version, "licence": ", ".join(licences),
                                         "where": f"the build machine's {package.split(':')[0]}", "files": [],
-                                        "note": "", "sources": [url, *distro_pool_sources(distro, source, version)]})
+                                        "note": "", "sources": [*distro_pool_sources(distro, source, version), url]})
         entry["files"] = sorted(set(entry["files"]) | libs)
     return [out[k] for k in sorted(out)]
 
