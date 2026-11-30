@@ -937,6 +937,11 @@ class SelfImprovementEngine:
                         "tags": ["self_improve", "verified_fix" if verified else "candidate_fix"],
                         "enabled": True,
                         "status": "active",
+                        # what serves it is the owner's yes to the candidate, nothing else (goal_execution
+                        # routes it by this, never by reading its words as a request)
+                        "metadata": ({"route": {"action": "APPROVE_CANDIDATE",
+                                                "args": {"candidate_id": int(pr["candidate_id"])}}}
+                                     if pr.get("candidate_id") else {}),
                     }))
                     made += 1
                 except Exception:
@@ -1973,7 +1978,18 @@ class SelfImprovementEngine:
                 _set_bg(True)
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
+            from eli.cognition.inference_broker import owner_pace, wait_for_background_turn
             while True:
+                try:
+                    self.analyze_and_improve()      # the failure table, read-mostly, no model: at once
+                except Exception as _exc:
+                    log.warning("[SELF_IMPROVEMENT] analyze_and_improve error: %s", _exc)
+                # Proposing fixes is the coding agent's tens of model calls. It ran at launch, before the
+                # owner had chosen a model or said a word; now it waits for a model they loaded and for
+                # them to be away: quiet for longer than any pause of theirs this session (the proactive
+                # daemon's rule for self-repair). Closing ELI ends the wait and the loop.
+                if not wait_for_background_turn(lambda: owner_pace().longest()):
+                    return
                 try:
                     # The one legitimate autonomous repair path: already marked
                     # background (preemptible + token-capped) and now bounded by a

@@ -93,6 +93,38 @@ def last_generation() -> dict:
     return {"seconds": float(_last_foreground_duration), "ended": float(_last_foreground_end)}
 
 
+def measured_seconds_per_token() -> Optional[tuple]:
+    """(seconds to read one prompt token, seconds to write one) for the loaded model, as llama.cpp
+    measured them on its context this session (its performance counters: every prompt token read and
+    every token written since the load); None with no model loaded or before it has done both."""
+    try:
+        from eli.cognition import gguf_inference as gi
+        from llama_cpp import llama_cpp as _lc
+    except ImportError:
+        return None
+    with gi._LLM_CALL_LOCK:            # read while nothing can free the context under it
+        ctx = getattr(getattr(getattr(gi, "_llm", None), "_ctx", None), "ctx", None)
+        if ctx is None:
+            return None
+        try:
+            perf = _lc.llama_perf_context(ctx)
+        except (AttributeError, TypeError, OSError, ValueError):
+            log.debug("[BROKER] the model's performance counters could not be read", exc_info=True)
+            return None
+    if perf.n_p_eval <= 0 or perf.n_eval <= 0:
+        return None
+    return perf.t_p_eval_ms / 1000.0 / perf.n_p_eval, perf.t_eval_ms / 1000.0 / perf.n_eval
+
+
+def predicted_seconds(prompt_tokens: int, budget_tokens: int) -> Optional[float]:
+    """How long the loaded model takes, at its measured speed, to read `prompt_tokens` and write its
+    whole budget of `budget_tokens`; None when its speed has not been measured yet."""
+    rates = measured_seconds_per_token()
+    if rates is None:
+        return None
+    return max(0, int(prompt_tokens)) * rates[0] + max(0, int(budget_tokens)) * rates[1]
+
+
 def foreground_in_progress() -> bool:
     return _fg_inflight > 0
 
@@ -163,9 +195,66 @@ def background_defer_window() -> float:
     return _PACE.usual()
 
 
+def _person_waiting() -> bool:
+    """A person waits for the model: a turn's call, the embedding of their message, or a model switch or
+    load they asked for (native_locks.foreground_waiting)."""
+    try:
+        from eli.runtime.native_locks import FOREGROUND_WAITING
+        return FOREGROUND_WAITING.is_set()
+    except ImportError:
+        return False
+
+
+def _model_load_in_progress() -> bool:
+    """A model is being loaded or switched (gguf_inference holds its load lock, or a reload is under way)."""
+    try:
+        from eli.cognition import gguf_inference as gi
+    except ImportError:
+        return False
+    if (getattr(gi, "_reload_state", None) or {}).get("in_progress"):
+        return True
+    loading = getattr(gi, "_LOADING", None)
+    if loading is None or not loading.acquire(blocking=False):
+        return loading is not None
+    loading.release()
+    return False
+
+
+def _model_loaded_ago() -> Optional[float]:
+    """Seconds since the loaded model finished loading, from the moment its load report records
+    (gguf_inference: _live_runtime_params "ts"); None with no model loaded or no such record."""
+    try:
+        from eli.cognition import gguf_inference as gi
+        if not gi.is_loaded():
+            return None
+        ts = float((getattr(gi, "_live_runtime_params", None) or {}).get("ts") or 0.0)
+    except (ImportError, TypeError, ValueError, AttributeError):
+        return None
+    return max(0.0, _time.time() - ts) if ts > 0 else None
+
+
+def quiet_for() -> float:
+    """How long the owner's side has been quiet, on the activity clock: since their last turn, or since
+    the model they chose finished loading, whichever came later (a very large number before either).
+    A load counts: background work started the moment a model was up, before the owner had typed."""
+    spans = []
+    if _last_foreground_ts:
+        spans.append(_time.monotonic() - _last_foreground_ts)
+    loaded = _model_loaded_ago()
+    if loaded is not None:
+        spans.append(loaded)
+    return min(spans) if spans else 1e9
+
+
+def _effective_window(window: float) -> float:
+    return min(max(float(window), float(_last_foreground_duration)), _MAX_ADAPTIVE_DEFER)
+
+
 def foreground_recently_active(window: Optional[float] = None) -> bool:
     """True if a user-facing inference ran (or was running) recently: within `window` seconds, or by
-    default within the owner's usual pause between turns (OwnerPace).
+    default within the owner's usual pause between turns (OwnerPace). A person waiting for the model
+    (a message, a switch or a load: native_locks.foreground_waiting) and a model being loaded count as
+    running; the model the owner chose finishing its load counts as a turn just ended (quiet_for).
 
     The effective window scales UP with the last foreground turn's DURATION: on a slow /
     CPU-offloaded model where one turn takes minutes, background chores then defer for about
@@ -174,17 +263,72 @@ def foreground_recently_active(window: Optional[float] = None) -> bool:
     duration is tiny, so the base `window` dominates and behaviour is unchanged. False, with no turn
     in progress, on the thread run_idle_work runs the owner's-pause work on: its caller says the
     owner is not waiting."""
-    if _fg_inflight > 0:
+    if _fg_inflight > 0 or _person_waiting():
         return True
     if getattr(_owner_away, "on", False):
         return False
+    if _model_load_in_progress():
+        return True
     if window is None:
         window = _PACE.usual()
     try:
-        eff = min(max(float(window), float(_last_foreground_duration)), _MAX_ADAPTIVE_DEFER)
-        return (_time.monotonic() - _last_foreground_ts) < eff
+        return quiet_for() < _effective_window(window)
     except Exception:
         return False
+
+
+def held_back_for(window: Optional[float] = None) -> tuple:
+    """(why ELI's own model work waits now, the least seconds it waits); ("", 0.0) when it may go.
+    `window` is how long it waits after the owner's last turn or the model's load, by default
+    background_defer_window(); 0 turns the wait off. The words go into the log line of a call held back."""
+    if window is None:
+        window = background_defer_window()
+    if window <= 0 or not foreground_recently_active(window):
+        return "", 0.0
+    if _fg_inflight > 0:
+        return "a turn is using the model", float(window)
+    if _person_waiting():
+        return "a person is waiting for the model", float(window)
+    if _model_load_in_progress():
+        return "a model is being loaded", float(window)
+    quiet, eff = quiet_for(), _effective_window(window)
+    if quiet >= eff:
+        return "the owner is active", float(window)
+    return (f"the owner was active {quiet:.0f} s ago (a turn, or the model they chose finishing its load), "
+            f"and ELI's own work waits {eff:.0f} s after that"), eff - quiet
+
+
+def background_turn(window: Optional[float] = None) -> str:
+    """'' when ELI's own model work may start now; else why not. Besides held_back_for: ELI is not
+    shutting down, and a model is loaded (ELI's own work never loads one; the person chooses it)."""
+    try:
+        from eli.cognition import gguf_inference as gi
+        if gi.is_shutting_down():
+            return "ELI is shutting down"
+        if not gi.is_loaded():
+            return "no model is loaded"
+    except ImportError:
+        return "the model runtime is not available"
+    return held_back_for(window)[0]
+
+
+def wait_for_background_turn(window=None) -> bool:
+    """Wait until ELI's own work may use the model (background_turn), for as long as the activity clock
+    says is left each time (one window when no model is loaded yet). False once ELI is shutting down.
+    `window` is a number or a function giving one, read at every check (the owner's pace moves)."""
+    from eli.cognition import gguf_inference as gi
+    while True:
+        win = window() if callable(window) else window
+        why = background_turn(win)
+        if not why:
+            return True
+        if why == "ELI is shutting down":
+            return False
+        left = held_back_for(win)[1]
+        if not left:            # no model loaded yet, and no clock runs for that: look again a pause later
+            left = float(win) if win else (background_defer_window() or BASE_WINDOW_S)
+        if gi._wait_or_shutdown(left):
+            return False
 
 
 # Work that needs the model but must never hold a turn up (judging what the user's message said of the
@@ -206,6 +350,13 @@ def when_idle(fn) -> None:
     global _idle_jobs
     import contextvars
     from collections import deque
+    try:
+        from eli.cognition.gguf_inference import is_shutting_down
+        if is_shutting_down():
+            log.debug("[BROKER] ELI is shutting down: work for the owner's pause is not queued")
+            return
+    except ImportError:
+        log.debug("model runtime unavailable to the idle queue", exc_info=True)
     with _idle_cv:
         if _idle_jobs is None:
             _idle_jobs = deque()
@@ -273,6 +424,18 @@ def run_idle_work(timeout: Optional[float] = None) -> bool:
                 _idle_cv.wait(left)
 
 
+def discard_idle_work() -> int:
+    """ELI is closing: what waits for the owner's pause is dropped, not run, so no model call starts once
+    shutdown has begun. Returns how many pieces were dropped. (Run at the end, each came back empty
+    anyway once the window's close had stopped the model, 22 of them in one session.)"""
+    with _idle_cv:
+        dropped = len(_idle_jobs or ())
+        if _idle_jobs:
+            _idle_jobs.clear()
+        _idle_cv.notify_all()
+    return dropped
+
+
 def _run_in_background(fn) -> None:
     try:
         from eli.cognition import gguf_inference as gi
@@ -284,6 +447,20 @@ def _run_in_background(fn) -> None:
     finally:
         if gi is not None:
             gi.set_background_inference(False)
+
+
+def _say_held_back(gi, why: str) -> None:
+    try:
+        gi.note_held_back(why)
+    except AttributeError:
+        log.debug("[BROKER] call not answered: %s", why)
+
+
+def _held_back(gi) -> str:
+    try:
+        return str(gi.last_call_held_back() or "")
+    except AttributeError:
+        return ""
 
 
 def get_inference_broker() -> Optional["InferenceBroker"]:
@@ -359,20 +536,29 @@ class InferenceBroker:
         # summary is one, and blocking it meant the hand-off note was always the heuristic fallback.
         try:
             if background and self._gguf.is_shutting_down():
+                _say_held_back(gi, "ELI is shutting down")
                 return ""
         except Exception:
             log.debug("suppressed exception", exc_info=True)
         # A foreground turn is live or just ran: don't let background work take the shared lock and
         # stall the user (prompt evaluation can't be preempted once started). Skip this cycle; the
-        # daemon retries on a later idle tick. Window: ELI_BG_DEFER_WINDOW (0 disables).
-        if background:
-            _win = background_defer_window()
-            if _win > 0 and foreground_recently_active(_win):
+        # daemon retries on a later idle tick. Window: ELI_BG_DEFER_WINDOW (0 disables). A job someone
+        # asked for waits for the pause instead (gguf_inference._background_must_wait).
+        job = False
+        try:
+            job = bool(gi.is_job_inference())
+        except Exception:
+            log.debug("suppressed exception", exc_info=True)
+        if background and not job:
+            _why = held_back_for()[0]
+            if _why:
+                _say_held_back(gi, _why)
                 return ""
         # Background generations are hard-capped so they can't hold the shared model lock for
         # minutes on a slow model, and they carry a cooperative abort (set per-thread below) so a
-        # foreground turn preempts them. Cap is tunable via ELI_BG_MAX_TOKENS (default 256).
-        if background:
+        # foreground turn preempts them. Cap is tunable via ELI_BG_MAX_TOKENS (default 256). A job's
+        # output is what someone asked for (a summary, a report): it keeps its own budget.
+        if background and not job:
             try:
                 import os as _os
                 _cap = int(_os.environ.get("ELI_BG_MAX_TOKENS", "256"))
@@ -398,7 +584,7 @@ class InferenceBroker:
         try:
             with self._lock:
                 response = self._call(prompt, system, max_tokens, temperature, top_p)
-            if (not response or _is_think_only(response)) and retry:
+            if (not response or _is_think_only(response)) and retry and not _held_back(gi):
                 # A reasoning model can spend its whole budget inside <think> and return nothing, or
                 # a think block that never closes. Force it closed on the retry so the budget goes
                 # to the answer. A no-op for non-thinking models.
@@ -422,6 +608,8 @@ class InferenceBroker:
                     _last_foreground_duration = max(0.0, _now - _fg_start)
                 _last_foreground_ts = _now
         if not response:
+            if _held_back(gi):
+                return ""              # not the model's answer, and said so in the log (note_held_back)
             raise RuntimeError("GGUF returned empty response after retry")
         return response
 

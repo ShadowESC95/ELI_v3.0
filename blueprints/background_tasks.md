@@ -47,7 +47,20 @@ runs live in-process Python work (agent runs) for the session.
   queue (`_tell_the_person`). What goes wrong after a job is kept on the job, `meta.after_job_error`.
 - **Model calls from a job.** Daemons get an empty reply while a person is talking
   (`ELI_BG_DEFER_WINDOW`). A job is started by a turn, so that blanked every job: it now waits, and
-  re-runs a call that a turn cut short (`gguf_inference.set_job_inference`).
+  re-runs a call that a turn cut short (`gguf_inference.set_job_inference`). It waits as long as the
+  activity clock says is left of the owner's pause (it polled each second), and closing ELI ends the
+  wait; a scheduled job's waits for the model and for that pause end at a close too.
+- **ELI's own model work** (`inference_broker.background_turn`, `held_back_for`): it starts only with
+  a model the owner loaded, never while a turn runs or a person waits for the model (a message, a
+  model switch or load: `native_locks.foreground_waiting`, counted, so one waiter ending does not clear
+  it for the others), and only once the owner has been quiet for their usual pause since their last
+  turn or since that model finished loading (the load counts on the activity clock). A call held back,
+  or stopped part way by a turn, by the close or by its `time_bound`, comes back empty with one line
+  in the log saying why (`gguf_inference.last_call_held_back`), never a traceback, and its caller's
+  next round tries again; a waiting call that gets the lock just as a turn ends gives it straight back.
+  Goals ELI set itself are routed by their kind (`goal_execution.own_goal_kind`, the `route` written on
+  them), never read by the user-intent resolver; the action-trust quiz runs at the owner's pause and
+  goes on from the question it stopped at.
 
 ### When ELI backgrounds a task (`eli/coding/cost.py`)
 

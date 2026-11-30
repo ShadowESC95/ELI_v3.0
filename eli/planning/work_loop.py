@@ -143,6 +143,8 @@ def _plan_next(goal, work: Dict[str, Any]) -> Dict[str, Any]:
         goal_id = getattr(goal, "goal_id", "")
         title = getattr(goal, "title", "")
         objective = restated_objective
+        tags = list(getattr(goal, "tags", None) or [])          # what kind of goal it is, and
+        metadata = dict(getattr(goal, "metadata", None) or {})  # what serves it (goal_execution.plan_goal)
 
     return plan_goal(_Restated())
 
@@ -169,6 +171,11 @@ def advance_goal(goal, *, dry_run: bool = False) -> Dict[str, Any]:
         return out
 
     plan = _plan_next(goal, work)
+    if plan.get("deferred"):
+        # the model was not asked now (the owner is active, ELI is closing): no step was taken, so none
+        # is counted, and the goal is taken up again on a later round
+        out.update(outcome="deferred", detail=plan.get("reason", ""))
+        return out
     if not plan.get("ok"):
         work["attempts"] += 1
         work["no_progress"] += 1
@@ -188,6 +195,8 @@ def advance_goal(goal, *, dry_run: bool = False) -> Dict[str, Any]:
         goal_id = getattr(goal, "goal_id", "")
         title = getattr(goal, "title", "")
         objective = plan.get("objective") or getattr(goal, "objective", "")
+        tags = list(getattr(goal, "tags", None) or [])
+        metadata = dict(getattr(goal, "metadata", None) or {})
 
     trace = execute_goal(_Step(), dry_run=dry_run)
 
@@ -257,7 +266,7 @@ def work_tick(limit: int = 1, *, now: float | None = None,
         out["items"].append(item)
         if item.get("outcome") == "done" or item.get("status") == "done":
             out["advanced"] += 1
-        elif item.get("outcome") not in ("stopped", "unplannable"):
+        elif item.get("outcome") not in ("stopped", "unplannable", "deferred"):
             out["advanced"] += 1
     return out
 

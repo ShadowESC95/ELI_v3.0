@@ -65,6 +65,9 @@ def _candidates_from_patterns(patterns: Optional[List[Dict[str, Any]]]) -> List[
                 "priority": min(0.95, 0.5 + cnt * 0.03),
                 "cadence_sec": 7200,
                 "tags": [AUTO_TAG, "self_repair"],
+                # what serves it: the coding agent's proposals for the failures that name a place in
+                # ELI's code (goal_execution.plan_goal never reads this goal's words for an action)
+                "route": {"action": "SELF_IMPROVE", "args": {"mode": "propose"}},
             })
         elif ptype == "frequent_behavior":
             # A high-frequency behaviour the user repeats but that never became a time-scheduled
@@ -230,7 +233,8 @@ def propose_goals_from_signals(
                 "tags": c["tags"],
                 "enabled": True,
                 "status": "active",
-                "metadata": {"signal_seen_at": __import__("time").time()},
+                "metadata": {"signal_seen_at": __import__("time").time(),
+                             **({"route": c["route"]} if c.get("route") else {})},
             })
             upsert_goal(spec)
             existing_ids.add(gid)

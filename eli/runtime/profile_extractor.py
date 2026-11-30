@@ -1657,6 +1657,54 @@ def _sync_summary_to_memory_store(headline: str, source: str) -> None:
         log.debug("profile_extractor: memory sync for session summary failed", exc_info=True)
 
 
+SUMMARY_BUDGET_TOKENS = 420
+"""How many tokens the model may write for one hand-off note: five short sections of one to four
+bullets each."""
+
+_SUMMARY_SYSTEM = (
+    "You are writing a concise hand-off note about a FINISHED conversation "
+    "between the user and ELI, for ELI to read at the start of the next "
+    "session. Be concrete and factual. Do NOT invent anything that is not "
+    "in the transcript. No preamble, no sign-off."
+)
+
+
+def _summary_prompt(transcript: str) -> str:
+    return (
+        "Summarise this conversation for continuity. Use exactly these "
+        "sections; omit a section if it is empty. Keep each to 1-4 short "
+        "bullets:\n"
+        "SUMMARY: 2-3 sentences on what happened and what matters next. Something ELI said "
+        "about the user is not a fact unless the user said it too.\n"
+        "DECISIONS: concrete decisions that were made.\n"
+        "OPEN THREADS: unfinished work or agreed next steps.\n"
+        "USER PREFERENCES: how the user wants things done.\n"
+        "CURRENT WORK: what the user is working on in their own life or projects. "
+        "Troubleshooting or criticising ELI is not their work; write 'none' for it.\n"
+        "USER FACTS: durable facts about the USER that would still be true "
+        "next month — who they are, what they work on, what they care about. "
+        "One per line, in your own words, drawn ONLY from what the USER said "
+        "about themselves. Omit anything about ELI, this software, or this "
+        "session's mechanics. If the user stated nothing durable, write "
+        "'none'.\n\n"
+        f"TRANSCRIPT:\n{transcript}"
+    )
+
+
+def _usable_summary(out: str) -> str:
+    """The note, or "" for degenerate output: a lone '-', whitespace, no letters, or no section of the
+    ones asked for. A weak model's "</thought>\\n</dusc\\n</deduction>..." has letters, and was kept
+    as the session's summary for ELI to read the next time."""
+    out = (out or "").strip()
+    words = re.sub(r"</?[A-Za-z_][\w-]*\s*/?>", " ", out)
+    if len(out) < 20 or len(re.findall(r"[A-Za-z]", words)) < 20:
+        return ""
+    if not re.search(r"(?im)^\W*(?:SUMMARY|DECISIONS|OPEN THREADS|USER PREFERENCES|CURRENT WORK|"
+                     r"USER FACTS)\s*:", out):
+        return ""
+    return out
+
+
 def _llm_summarise_session(
     transcript: str,
     broker: Any = None,
@@ -1682,53 +1730,165 @@ def _llm_summarise_session(
             broker = get_inference_broker()
         if broker is None or not broker.gguf_ready:
             return ""
-        system = (
-            "You are writing a concise hand-off note about a FINISHED conversation "
-            "between the user and ELI, for ELI to read at the start of the next "
-            "session. Be concrete and factual. Do NOT invent anything that is not "
-            "in the transcript. No preamble, no sign-off."
-        )
-        prompt = (
-            "Summarise this conversation for continuity. Use exactly these "
-            "sections; omit a section if it is empty. Keep each to 1-4 short "
-            "bullets:\n"
-            "SUMMARY: 2-3 sentences on what happened and what matters next. Something ELI said "
-            "about the user is not a fact unless the user said it too.\n"
-            "DECISIONS: concrete decisions that were made.\n"
-            "OPEN THREADS: unfinished work or agreed next steps.\n"
-            "USER PREFERENCES: how the user wants things done.\n"
-            "CURRENT WORK: what the user is working on in their own life or projects. "
-            "Troubleshooting or criticising ELI is not their work; write 'none' for it.\n"
-            "USER FACTS: durable facts about the USER that would still be true "
-            "next month — who they are, what they work on, what they care about. "
-            "One per line, in your own words, drawn ONLY from what the USER said "
-            "about themselves. Omit anything about ELI, this software, or this "
-            "session's mechanics. If the user stated nothing durable, write "
-            "'none'.\n\n"
-            f"TRANSCRIPT:\n{transcript}"
-        )
         # Shutdown may already be signalled — this deliberate call is exempt.
         import eli.cognition.gguf_inference as _gi_allow
         with _gi_allow.allow_one_call_during_shutdown():
             out = (broker.infer(
-                prompt,
-                system=system,
-                max_tokens=420,
+                _summary_prompt(transcript),
+                system=_SUMMARY_SYSTEM,
+                max_tokens=SUMMARY_BUDGET_TOKENS,
                 temperature=0.3,
                 background=background,
             ) or "").strip()
-        # Reject degenerate output: a lone '-', whitespace, no letters, or no section of the ones
-        # asked for. A weak model's "</thought>\n</dusc\n</deduction>..." has letters, and was kept
-        # as the session's summary for ELI to read the next time.
-        words = re.sub(r"</?[A-Za-z_][\w-]*\s*/?>", " ", out)
-        if len(out) < 20 or len(re.findall(r"[A-Za-z]", words)) < 20:
-            return ""
-        if not re.search(r"(?im)^\W*(?:SUMMARY|DECISIONS|OPEN THREADS|USER PREFERENCES|CURRENT WORK|"
-                         r"USER FACTS)\s*:", out):
-            return ""
-        return out
+        return _usable_summary(out)
     except Exception:
         return ""
+
+
+def _summarise_at_close(transcript: str) -> tuple:
+    """The hand-off note at shutdown, or why it waits for a later moment: (note, why_not, model_key).
+
+    The close waits for it only as long as this model's measured speed says it takes to read the
+    note's prompt and write its whole budget (inference_broker.predicted_seconds), and only when that
+    is within the owner's usual pause between turns (inference_broker.OwnerPace: the quiet ELI's own
+    work is given), and it is stopped at that time. Otherwise it is written later from the stored
+    turns (write_pending_session_summaries): on a slow load it held the close for 145 s, and on a
+    model whose window cannot hold the prompt and the budget (a 1024-token one) the prompt is cut and
+    what comes back is no note. `model_key` names a model that answered with no note, so the same one
+    is not asked again."""
+    if not transcript.strip():
+        return "", "", ""
+    try:
+        import eli.cognition.gguf_inference as gi
+        from eli.cognition import inference_broker as ib
+    except ImportError as exc:
+        return "", f"the model runtime is not available ({exc})", ""
+    llm = getattr(gi, "_llm", None)
+    if llm is None:
+        return "", "no model was loaded", ""
+    if ib._model_load_in_progress():
+        return "", "a model was being loaded", ""     # a load cannot be stopped: the close does not wait on it
+    too_small = _window_problem(transcript)
+    if too_small:
+        return "", too_small, ""
+    prompt = _summary_prompt(transcript)
+    full = gi._format_prompt(_SUMMARY_SYSTEM, prompt)
+    bound = ib.predicted_seconds(gi._estimate_prompt_tokens(llm, full), SUMMARY_BUDGET_TOKENS)
+    if bound is None:
+        return "", "this model's speed has not been measured this session", ""
+    pause = ib.owner_pace().usual()
+    if bound > pause:
+        return "", (f"at this model's measured speed the note takes up to {bound:.0f} s, longer than the "
+                    f"owner's usual pause ({pause:.0f} s)"), ""
+    broker = ib.get_inference_broker()
+    if broker is None or not broker.gguf_ready:
+        return "", "the model is not ready", ""
+    try:
+        with gi.allow_one_call_during_shutdown(), gi.time_bound(bound):
+            out = (broker.infer(prompt, system=_SUMMARY_SYSTEM, max_tokens=SUMMARY_BUDGET_TOKENS,
+                                temperature=0.3, retry=False) or "").strip()
+            held = gi.last_call_held_back()
+    except Exception as exc:
+        return "", f"the model call failed ({exc})", ""
+    if held:
+        return "", f"{held} ({bound:.0f} s at this model's measured speed)", ""
+    note = _usable_summary(out)
+    if not note:
+        return "", "the model's answer had none of the note's sections", _loaded_model_key()
+    return note, "", ""
+
+
+def _window_problem(transcript: str) -> str:
+    """'' when the loaded model's window holds the note's prompt and its whole budget; else why not.
+    In one that cannot (a 1024-token model) the prompt is cut and the answer is no note."""
+    import eli.cognition.gguf_inference as gi
+    llm = getattr(gi, "_llm", None)
+    if llm is None:
+        return "no model is loaded"
+    full = gi._format_prompt(_SUMMARY_SYSTEM, _summary_prompt(transcript))
+    if gi._ctx_max_tokens(llm, full) < SUMMARY_BUDGET_TOKENS:
+        return (f"the loaded model's window ({gi._effective_ctx_limit(llm)} tokens) cannot hold the note's "
+                f"prompt and its {SUMMARY_BUDGET_TOKENS}-token budget")
+    return ""
+
+
+def _loaded_model_key() -> str:
+    try:
+        from eli.cognition.action_trust import _model_key
+        return str(_model_key() or "")
+    except Exception:
+        log.debug("loaded model key unavailable", exc_info=True)
+        return ""
+
+
+def _pending_path() -> Path:
+    from eli.core.paths import data_dir
+    return Path(data_dir()) / "runtime" / "session_summaries_pending.json"
+
+
+def pending_session_summaries() -> list:
+    """Sessions whose hand-off note waits to be written from their stored turns: {session_id,
+    user_id, why, at, model (one that answered with no note, not asked again)}."""
+    try:
+        rows = json.loads(_pending_path().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError):
+        log.warning("profile_extractor: the list of notes still to write is unreadable", exc_info=True)
+        return []
+    return [r for r in rows if isinstance(r, dict) and r.get("session_id")] if isinstance(rows, list) else []
+
+
+def _set_pending(session_id: str, entry: dict | None) -> None:
+    rows = [r for r in pending_session_summaries() if r.get("session_id") != session_id]
+    if entry is not None:
+        rows.append(entry)
+    path = _pending_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(rows, indent=1), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        log.warning("profile_extractor: the list of notes still to write was not saved", exc_info=True)
+
+
+def write_pending_session_summaries() -> dict:
+    """Write the hand-off notes that waited from an earlier close, from their stored turns, as ELI's
+    own work: with a model the owner loaded, when the owner is away (inference_broker.background_turn),
+    as a job (its full budget; a turn that takes the model stops it, and it is taken up again at the
+    next pause). Returns {"written": n, "left": n, "why": the reason the rest wait}."""
+    out = {"written": 0, "left": 0, "why": ""}
+    waiting = pending_session_summaries()
+    if not waiting:
+        return out
+    from eli.cognition import gguf_inference as gi
+    from eli.cognition.inference_broker import background_turn
+    key = _loaded_model_key()
+    for entry in waiting:
+        why = background_turn()
+        if not why and entry.get("model") and entry.get("model") == key:
+            why = "the loaded model is the one that wrote no note for it"
+        if why:
+            out["left"] += 1
+            out["why"] = out["why"] or why
+            continue
+        was_job = gi.is_job_inference()
+        gi.set_job_inference(True)
+        try:
+            r = write_llm_session_summary(session_id=entry["session_id"], user_id=entry.get("user_id") or None,
+                                          background=True, catch_up=True)
+        finally:
+            gi.set_job_inference(was_job)
+        if r.get("llm"):
+            out["written"] += 1
+        else:
+            out["left"] += 1
+            out["why"] = out["why"] or str(r.get("deferred") or r.get("reason") or "no note came back")
+    if out["written"] or out["left"]:
+        log.info("profile_extractor: hand-off notes written from stored turns: %d; still to write: %d%s",
+                 out["written"], out["left"], f" ({out['why']})" if out["why"] else "")
+    return out
 
 
 def write_llm_session_summary(
@@ -1740,6 +1900,8 @@ def write_llm_session_summary(
     *,
     background: bool = False,
     checkpoint: bool = False,
+    at_close: bool = False,
+    catch_up: bool = False,
 ) -> dict[str, Any]:
     """SESSION-END hand-off: generate an in-depth summary of the FULL session and
     UPSERT it into session_summaries (source='session_end'). 100% local — uses
@@ -1747,7 +1909,10 @@ def write_llm_session_summary(
     the broker isn't ready/offline or returns nothing usable. Idempotent: a
     second call for the same session replaces the prior end-of-session row.
 
-    Called at shutdown, so it sees the whole conversation."""
+    Called at shutdown (`at_close`), so it sees the whole conversation. There the note is bounded
+    (_summarise_at_close): one that cannot be written within its bound gets the heuristic summary
+    now and goes on the list of notes still to write, and write_pending_session_summaries
+    (`catch_up`) writes it later from the stored turns, so nothing is lost."""
     ensure_profile_tables(db_path)
     db = db_path or _user_db()
     con = sqlite3.connect(str(db))
@@ -1782,7 +1947,28 @@ def write_llm_session_summary(
         now = time.time()
 
         transcript = _build_transcript(rows)
-        llm_summary = _llm_summarise_session(transcript, broker, background=background)
+        deferred, no_note_from = "", ""
+        if at_close and broker is None:
+            llm_summary, deferred, no_note_from = _summarise_at_close(transcript)
+        elif catch_up and broker is None and _window_problem(transcript):
+            llm_summary, deferred = "", _window_problem(transcript)
+        else:
+            llm_summary = _llm_summarise_session(transcript, broker, background=background)
+            if catch_up and not llm_summary:
+                deferred = "no note came back"
+                try:
+                    import eli.cognition.gguf_inference as _gi_held
+                    deferred = _gi_held.last_call_held_back() or deferred
+                    if deferred == "no note came back":
+                        no_note_from = _loaded_model_key()
+                except ImportError:
+                    log.debug("model runtime unavailable", exc_info=True)
+        if catch_up and not llm_summary:
+            # the heuristic summary written at the close stands; the note still waits
+            _set_pending(sid, {"session_id": sid, "user_id": uid if uid != "unknown" else "", "why": deferred,
+                               "at": now, "model": no_note_from})
+            return {"inserted": False, "session_id": sid, "llm": False, "deferred": deferred,
+                    "reason": deferred, "turns_count": len(rows)}
         if llm_summary:
             # First line (the SUMMARY:) is the short headline; full sectioned
             # text goes in `content` for deep recall.
@@ -1853,6 +2039,13 @@ def write_llm_session_summary(
             log.debug("suppressed exception", exc_info=True)
         if llm_summary or source.endswith("_heuristic"):
             _sync_summary_to_memory_store(summary, source)
+        if (at_close or catch_up) and not checkpoint:
+            _set_pending(sid, None if llm_summary else {
+                "session_id": sid, "user_id": uid if uid != "unknown" else "", "why": deferred,
+                "at": now, "model": no_note_from})
+            if deferred and at_close:
+                log.info("profile_extractor: the hand-off note for this session is written from its stored "
+                         "turns later: %s", deferred)
         return {
             "inserted": True,
             "session_id": sid,
@@ -1860,6 +2053,7 @@ def write_llm_session_summary(
             "turns_count": len(rows),
             "llm": bool(llm_summary),
             "summary": summary,
+            "deferred": deferred,
         }
     finally:
         con.close()

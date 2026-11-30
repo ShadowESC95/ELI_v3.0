@@ -84,12 +84,19 @@ def test_non_kv_errors_still_propagate(monkeypatch):
         )
 
 
+class _TakenLlm(_Llm):
+    """Stopped by ELI's own abort callback during the decode: a turn took the model (cut_short)."""
+
+    def __call__(self, prompt, **kw):
+        g._bg_tls.cut_short = True
+        return super().__call__(prompt, **kw)
+
+
 def test_a_decode_eli_aborted_is_neither_cleared_nor_retried(monkeypatch):
     import pytest
     resume_calls = []
     _patch_helpers(monkeypatch, resume_calls)
-    llm = _Llm(fail_times=4, code=2)
-    monkeypatch.setattr(g._bg_tls, "cut_short", True, raising=False)   # a turn took the model
+    llm = _TakenLlm(fail_times=4, code=2)
     with pytest.raises(RuntimeError, match="returned 2"):
         g._safe_invoke_llm(llm, "p", temperature=0.7, max_tokens=200, top_p=0.9, top_k=40,
                            repeat_penalty=1.1, stop=[], stream=False, grammar=None)
@@ -97,9 +104,11 @@ def test_a_decode_eli_aborted_is_neither_cleared_nor_retried(monkeypatch):
 
 
 def test_an_abort_nothing_asked_for_is_tried_again_as_it_was(monkeypatch):
+    """Even on a thread where an earlier call was cut short: that flag stayed set for good on a daemon's
+    thread, and every later abort there was taken for a turn taking the model."""
     resume_calls = []
     _patch_helpers(monkeypatch, resume_calls)
-    monkeypatch.setattr(g._bg_tls, "cut_short", False, raising=False)
+    monkeypatch.setattr(g._bg_tls, "cut_short", True, raising=False)     # left by an earlier call
     llm = _Llm(fail_times=1, code=2)
     out = g._safe_invoke_llm(llm, "p", temperature=0.7, max_tokens=200, top_p=0.9, top_k=40,
                              repeat_penalty=1.1, stop=[], stream=False, grammar=None)

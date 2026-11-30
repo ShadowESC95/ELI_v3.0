@@ -111,6 +111,19 @@ after that was stopped by the same signal.
 **Fix (this version):** that one call is exempt (`allow_one_call_during_shutdown`); it runs after
 the window has gone, so closing is not slowed.
 
+## Closing ELI takes minutes
+
+**Symptom:** after `Shutdown: flushing`, a background call ends hundreds of seconds in, many calls
+return '' in a thousandth of a second, the session summary runs for minutes, and only then
+`inference abort signalled`.
+**Fix:** the close stops every model call first and starts none (the readings waiting for the owner's
+pause are dropped; the word cues' readings stand). The summary is the one call allowed, only when this
+model's measured speed (llama.cpp's own counters) says its prompt and whole 420-token budget fit in the
+owner's usual pause, and it is stopped at that time; otherwise, or on a model whose window cannot hold
+it, the heuristic summary is written now and the note from the stored turns at a later pause with a
+model loaded (`profile_extractor.write_pending_session_summaries`, listed in
+`runtime/session_summaries_pending.json`).
+
 ---
 
 ## The Linux AppImage does nothing, or: `version 'GLIBC_2.38' not found`

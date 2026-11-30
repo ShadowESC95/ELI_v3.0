@@ -112,3 +112,50 @@ def test_a_call_held_to_a_grammar_is_asked_for_without_reasoning(monkeypatch):
     list(gi._generate_legacy("judge this", system="s", max_tokens=2048, grammar=object()))
     list(gi._generate_legacy("talk to me", system="s", max_tokens=2048))
     assert asked == [True, False]
+
+
+def test_a_stopped_decode_is_one_quiet_line_and_no_second_call(monkeypatch, caplog):
+    """A turn stopping the resolver's call left a traceback ("grammar decode failed — falling back ...
+    llama_decode returned 2") and a second call without the grammar, which came back empty at once;
+    the empty answer then read as CHAT. A stopped decode is no grammar failure: it is deferred."""
+    import logging
+    calls = []
+
+    def stopped(*a, **k):
+        calls.append(k.get("grammar") is not None)
+        raise RuntimeError("llama_decode returned 2")
+    monkeypatch.setattr(li.gguf_inference, "chat_completion", stopped)
+    with caplog.at_level(logging.DEBUG, logger="eli.cognition.llm_intent"):
+        out = li.parse_with_llm("open my project folder")
+    assert out["meta"]["matched_by"] == li.DEFERRED and calls == [True]
+    assert not any(r.exc_info for r in caplog.records)
+
+
+def test_elis_own_work_does_not_ask_while_it_may_not_use_the_model(monkeypatch):
+    """Internal work asked the resolver at launch, before the owner had loaded a model (and loaded one
+    for it), and while the owner was typing."""
+    from eli.cognition import gguf_inference as gi, inference_broker as ib
+    asked = []
+    monkeypatch.setattr(li.gguf_inference, "chat_completion", lambda *a, **k: asked.append(a) or "")
+    monkeypatch.setattr(ib, "background_turn", lambda window=None: "no model is loaded")
+    gi.set_background_inference(True)
+    try:
+        out = li.parse_with_llm("open my project folder")
+    finally:
+        gi.set_background_inference(False)
+    assert asked == [] and out["meta"] == {"matched_by": li.DEFERRED, "why": "no model is loaded"}
+
+
+def test_an_answer_not_given_is_not_kept_for_the_same_words(monkeypatch):
+    asked = []
+
+    def deferred_then_answer(text, context=""):
+        asked.append(text)
+        if len(asked) == 1:
+            return {"action": "CHAT", "args": {}, "confidence": 0.0, "meta": {"matched_by": li.DEFERRED}}
+        return {"action": "DATE", "args": {}, "confidence": 0.9, "meta": {"matched_by": "llm_intent.resolver"}}
+    monkeypatch.setattr(li, "parse_with_llm", deferred_then_answer)
+    li._cache.clear()
+    assert li.parse_cached("what day is it")["meta"]["matched_by"] == li.DEFERRED
+    assert li.parse_cached("what day is it")["action"] == "DATE" and len(asked) == 2
+    li._cache.clear()

@@ -38,6 +38,8 @@ _COMMANDS_NEEDED = len(_COMMANDS) - 1
 
 _lock = threading.Lock()
 _measuring: set = set()
+# Answers so far, per model key, of a quiz a turn or a pause cut short: it goes on from where it stopped.
+_partial: Dict[str, Dict[str, str]] = {}
 # Verdicts for a loaded model whose file cannot be named (moved or deleted after it loaded): kept
 # for as long as that model stays loaded, never written down.
 _unsaved: Dict[str, Any] = {}
@@ -90,35 +92,53 @@ def _verdict_for(key: Optional[str]) -> Optional[Dict[str, Any]]:
 
 
 class _NotAnswered(RuntimeError):
-    """The model went or the call failed: says nothing about how it chooses, so nothing is kept."""
+    """The model went, the call failed, or it was not asked now (a person's turn, ELI closing): says
+    nothing about how it chooses, so nothing is kept."""
 
 
 def _asking_the_loaded_model(key: Optional[str]):
     from eli.cognition import gguf_inference
-    from eli.cognition.llm_intent import parse_with_llm
+    from eli.cognition.llm_intent import DEFERRED, parse_with_llm
 
     def choose(text: str) -> Dict[str, Any]:
         answer = parse_with_llm(text)
-        if (answer.get("meta", {}).get("matched_by") == "llm_intent.failed" or not gguf_inference.is_loaded()
-                or gguf_inference.is_shutting_down() or _model_key() != key):
-            raise _NotAnswered(text)
+        meta = answer.get("meta") or {}
+        if meta.get("matched_by") in ("llm_intent.failed", DEFERRED):
+            raise _NotAnswered(str(meta.get("why") or f"no answer to {text!r}"))
+        if gguf_inference.is_shutting_down():
+            raise _NotAnswered("ELI is shutting down")
+        if not gguf_inference.is_loaded() or _model_key() != key:
+            raise _NotAnswered("the model was changed")
         return answer
 
     return choose
 
 
+_QUESTIONS = len(_TALK) + len(_COMMANDS)
+
+
 def measure(choose=None) -> Dict[str, Any]:
     """Ask the loaded model. `choose(text)` is what it answers with: the resolver, which is what the
-    answer will be used by. Kept against the model file."""
+    answer will be used by. Kept against the model file. A quiz cut short keeps the answers it had
+    (_partial), and the next measure of the same model asks only the questions left."""
     key = _model_key()
     if choose is None:
         choose = _asking_the_loaded_model(key)
-    picked = {text: str((choose(text) or {}).get("action") or "CHAT").upper() for text in _TALK}
-    talk_right = sum(picked[text] == "CHAT" for text in _TALK)
-    commands_right = 0
-    for text, answers in _COMMANDS:
-        picked[text] = str((choose(text) or {}).get("action") or "CHAT").upper()
-        commands_right += picked[text] in answers
+    with _lock:
+        picked = dict(_partial.get(key) or {}) if key else {}
+
+    def ask(text: str) -> str:
+        if text not in picked:
+            picked[text] = str((choose(text) or {}).get("action") or "CHAT").upper()
+            if key:
+                with _lock:
+                    _partial[key] = dict(picked)
+        return picked[text]
+
+    talk_right = sum(ask(text) == "CHAT" for text in _TALK)
+    commands_right = sum(ask(text) in answers for text, answers in _COMMANDS)
+    with _lock:
+        _partial.pop(key, None)
     verdict = {"trusted": talk_right == len(_TALK) and commands_right >= _COMMANDS_NEEDED,
                "talk": f"{talk_right}/{len(_TALK)}", "commands": f"{commands_right}/{len(_COMMANDS)}",
                "at": time.time(), "picked": picked}
@@ -137,14 +157,32 @@ def measure(choose=None) -> Dict[str, Any]:
     return verdict
 
 
-def _measure_in_the_background(key: str) -> None:
-    from eli.cognition.gguf_inference import set_background_inference, set_job_inference
-    set_background_inference(True)      # a person's turn goes first
-    set_job_inference(True)
+def _measure_when_idle(key: str) -> None:
+    """The quiz, on ELI's idle worker (inference_broker.when_idle): ELI's own background work, run once
+    the owner has paused, and given way to any turn. It ran as a job started by a turn, so it waited out
+    every turn of a conversation (502 s) and was then cut off by the close; each turn after that started
+    it again from the first question. Cut short, it is queued again once, for the owner's next pause,
+    and goes on from the question it stopped at; when ELI closes, or the model was changed, it stops."""
+    from eli.cognition import gguf_inference
+    if _model_key() != key:
+        with _lock:
+            _measuring.discard(key)     # another model now: may_choose_actions asks that one
+        return
     try:
         measure()
-    except _NotAnswered as gone:
-        log.info("action trust: no answer to %r, asking again on a later turn", str(gone))
+    except _NotAnswered as stopped:
+        with _lock:
+            left = _QUESTIONS - len(_partial.get(key) or {})
+        if gguf_inference.is_shutting_down() or str(stopped) == "the model was changed" or not gguf_inference.is_loaded():
+            log.info("action trust: %s, %d of %d questions left unasked; they are asked when this model is "
+                     "next loaded", stopped, left, _QUESTIONS)
+            with _lock:
+                _measuring.discard(key)
+            return
+        log.info("action trust: %s; the %d questions left are asked at the owner's next pause", stopped, left)
+        from eli.cognition import inference_broker
+        inference_broker.when_idle(lambda: _measure_when_idle(key))
+        return
     except Exception:
         log.warning("action trust: the model could not be asked; it does not choose actions until the next start",
                     exc_info=True)
@@ -171,5 +209,6 @@ def may_choose_actions() -> bool:
         if start:
             _measuring.add(key)
     if start:
-        threading.Thread(target=_measure_in_the_background, args=(key,), name="action-trust", daemon=True).start()
+        from eli.cognition import inference_broker
+        inference_broker.when_idle(lambda: _measure_when_idle(key))
     return False

@@ -30,10 +30,11 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 _OVERNIGHT_HOUR = 2  # "overnight"/"tonight" → next 02:00
-_CATCHUP_DELAY = 180.0  # missed one-shot tasks run this many seconds after boot — long
-                        # enough for the main model + Whisper to finish loading first, so a
-                        # catch-up never races the boot load for VRAM (recurring jobs reschedule
-                        # to their next window instead; see restore_scheduled_tasks)
+# A one-shot task missed while ELI was off is armed at boot one of the owner's usual pauses later
+# (inference_broker.background_defer_window), and its worker then waits for the model the owner loads
+# and for their quiet since that load (the activity clock, _wait_foreground_idle). It waited a fixed
+# 180 s "for the model and Whisper to load", whatever the machine. Recurring jobs reschedule to their
+# next window (restore_scheduled_tasks).
 
 # VRAM interlock: a background job must never trigger a separate or early model load while the
 # main (GUI) model hasn't claimed its VRAM, which starves VRAM and forces the main model onto
@@ -334,6 +335,21 @@ def _surface(request: str, kind: str, label: str = "Overnight"):
     return _cb
 
 
+_CLOSING = {"ok": False, "skipped": True, "reason": "shutting_down", "said": "ELI was closing"}
+
+
+def _pause(seconds: float) -> bool:
+    """Wait `seconds`; True (at once) when ELI starts closing meanwhile. A job waiting here holds a
+    worker thread, and ELI's exit waits for those: with time.sleep a close waited out a job's whole
+    15-minute wait for the model."""
+    try:
+        from eli.cognition.gguf_inference import _wait_or_shutdown
+    except ImportError:
+        time.sleep(seconds)
+        return False
+    return _wait_or_shutdown(seconds)
+
+
 def _wait_foreground_idle() -> Optional[Dict[str, Any]]:
     """Block until no user-facing turn is active, or return a defer dict."""
     try:
@@ -343,17 +359,29 @@ def _wait_foreground_idle() -> Optional[Dict[str, Any]]:
     _waited = 0.0
     while _waited < _FOREGROUND_WAIT_TIMEOUT:
         try:
-            if not _fra(45.0):
+            # the owner's usual pause since their last turn or the model's load (inference_broker), not 45 s
+            if not _fra():
                 return None
         except Exception:
             return None
-        time.sleep(_FOREGROUND_WAIT_POLL)
+        if _pause(_FOREGROUND_WAIT_POLL):
+            return dict(_CLOSING)
         _waited += _FOREGROUND_WAIT_POLL
     log.info(
         f"[SCHEDULED] deferred: foreground still active after "
         f"{int(_FOREGROUND_WAIT_TIMEOUT)}s — will re-arm"
     )
     return {"ok": False, "skipped": True, "reason": "foreground_busy"}
+
+
+def _catchup_delay() -> float:
+    """How long after boot a missed one-shot task is armed: one of the owner's usual pauses."""
+    try:
+        from eli.cognition.inference_broker import background_defer_window
+        return max(0.0, float(background_defer_window()))
+    except Exception:
+        log.debug("[SCHEDULED] the owner's pace is unavailable; catching up at once", exc_info=True)
+        return 0.0
 
 
 # ── Arming (shared by new schedules + boot restore) ──────────────────────────
@@ -387,7 +415,8 @@ def _arm(pid: str, request: str, when_ts: float, when_spec: str, kind: str,
                         break
                 except Exception:
                     break
-                time.sleep(_MODEL_WAIT_POLL)
+                if _pause(_MODEL_WAIT_POLL):
+                    return dict(_CLOSING)
                 _waited += _MODEL_WAIT_POLL
             else:
                 log.info(
@@ -404,6 +433,8 @@ def _arm(pid: str, request: str, when_ts: float, when_spec: str, kind: str,
 
     def _on_done(task) -> None:
         res = getattr(task, "result", None)
+        if isinstance(res, dict) and res.get("reason") == "shutting_down":
+            return                      # still to do: the persisted entry is armed again at the next start
         busy = isinstance(res, dict) and res.get("reason") == "foreground_busy"
         if isinstance(res, dict) and res.get("skipped") and (busy or not recurring):
             # Not run: still to do. The persisted entry stays (a restart arms it again) and it is
@@ -543,12 +574,12 @@ def restore_scheduled_tasks() -> int:
                     try:
                         wt = parse_when(_when_spec)
                     except Exception:
-                        wt = now + _CATCHUP_DELAY
+                        wt = now + _catchup_delay()
                     catchup = False
                 else:
-                    # One-shot user task missed while off → catch up, but after the model
-                    # and Whisper have settled (not racing the boot load).
-                    wt = now + _CATCHUP_DELAY
+                    # One-shot user task missed while off → catch up, after the model and the owner's
+                    # quiet after its load (its worker waits for both: not racing the boot load).
+                    wt = now + _catchup_delay()
             _arm(str(e.get("pid") or uuid.uuid4().hex[:12]),
                  str(e.get("request") or ""), wt,
                  _when_spec, str(e.get("kind") or "research"),
