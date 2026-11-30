@@ -1120,10 +1120,19 @@ def _eli_runtime_sanitize_path_string(key: str, value: str):
 
 
 def _inside_another_eli_tree(path) -> bool:
-    """Whether a path lies inside an ELI install other than this one (a folder holding the `eli`
-    package, eli.core.paths._is_eli_root)."""
-    from eli.core.paths import _is_eli_root
-    return any(_is_eli_root(parent) for parent in (path, *path.parents))
+    """Whether a path is an ELI install other than this one (a folder holding the `eli` package,
+    eli.core.paths._is_eli_root) or lies in one of the folders it keeps its state in
+    (paths.INSTALL_STATE_FOLDERS). Anything under such a folder counted: a test's or an eval's sandbox in
+    a temp folder that happens to sit inside an ELI tree lost its config folder at the first settings
+    read, and the engine wrote the owner id into this checkout's config/user_id."""
+    from eli.core.paths import INSTALL_STATE_FOLDERS, _is_eli_root
+    state = {folder for _key, folder in INSTALL_STATE_FOLDERS}
+    for parent in (path, *path.parents):
+        if _is_eli_root(parent):
+            inside = path.relative_to(parent).parts
+            if not inside or inside[0] in state:
+                return True
+    return False
 
 
 def _eli_runtime_clear_stale_env_paths():

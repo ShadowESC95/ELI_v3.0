@@ -118,6 +118,16 @@ def _is_eli_root(path: Path) -> bool:
         return False
 
 
+# The folders a source tree keeps its state in, each with the variable that moves it: what of an ELI
+# install a path set for another one points into.
+INSTALL_STATE_FOLDERS = (
+    ("ELI_DATA_DIR", "artifacts"),
+    ("ELI_CONFIG_DIR", "config"),
+    ("ELI_MODELS_DIR", "models"),
+    ("ELI_CACHE_DIR", "cache"),
+)
+
+
 def ensure_install_env() -> None:
     """Pin ELI_* env vars to the checkout whose ``eli`` package was imported.
 
@@ -153,12 +163,7 @@ def ensure_install_env() -> None:
             resolved,
         )
     os.environ["ELI_PROJECT_ROOT"] = str(resolved)
-    for key, sub in (
-        ("ELI_DATA_DIR", "artifacts"),
-        ("ELI_CONFIG_DIR", "config"),
-        ("ELI_MODELS_DIR", "models"),
-        ("ELI_CACHE_DIR", "cache"),
-    ):
+    for key, sub in INSTALL_STATE_FOLDERS:
         cur = (os.environ.get(key) or "").strip()
         if not cur:
             os.environ[key] = str(resolved / sub)
