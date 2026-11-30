@@ -1502,17 +1502,85 @@ def is_running() -> dict:
     """
     daemon = _daemon
     if daemon is None:
-        return {"running": False, "mode": "none", "thread_alive": False}
+        return {"running": False, "mode": "none", "thread_alive": False, "paused": False}
     thread = _daemon_thread
     alive = bool(thread.is_alive()) if thread is not None else False
+    paused = bool(getattr(daemon, "paused", False))
     return {
         # The flag alone is not enough: it stays True if the thread died without
-        # calling stop(). Both must hold.
-        "running": bool(getattr(daemon, "running", False)) and (alive or thread is None),
+        # calling stop(). Both must hold, and a paused daemon (stop_daemon) does no work.
+        "running": bool(getattr(daemon, "running", False)) and (alive or thread is None) and not paused,
         "mode": "in_process",
         "thread_alive": alive,
         "flag": bool(getattr(daemon, "running", False)),
+        "paused": paused,
     }
+
+
+# An earlier "start proactive mode" started `python -m eli.proactive.proactive_daemon`, a module that
+# does not exist, and recorded the child's PID here; the child ended at once, and "stop proactive mode"
+# then sent a signal to that PID, which on Windows is TerminateProcess on whatever program had been
+# given the number since. The daemon runs in ELI's own process now; a recorded PID is acted on only
+# while it is still ELI's daemon (its command line names this module).
+_PID_FILE_NAME = "daemon.pid"
+
+
+def _pid_file() -> Path:
+    from eli.core.paths import proactive_dir
+    return proactive_dir() / _PID_FILE_NAME
+
+
+def recorded_daemon_process():
+    """The process an earlier ELI recorded in proactive/daemon.pid, while it is still ELI's proactive
+    daemon (psutil.Process); None when there is no record, the PID has gone, or the number now belongs
+    to another program."""
+    try:
+        pid = int(_pid_file().read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError):
+        return None
+    if pid <= 0:
+        return None
+    try:
+        import psutil
+        proc = psutil.Process(pid)
+        if any("proactive_daemon" in part for part in proc.cmdline()):
+            return proc
+    except Exception:
+        log.debug("the recorded proactive PID %s is not ELI's daemon", pid, exc_info=True)
+    return None
+
+
+def daemon_status() -> dict:
+    """Whether the proactive daemon runs: the one in this process (is_running), or a process an earlier
+    ELI recorded that is still ELI's daemon. A recorded PID that is alive was taken as the daemon's, so
+    a number reused by another program read as the daemon running."""
+    live = is_running()
+    proc = recorded_daemon_process() if not live["running"] else None
+    return {**live, "running": bool(live["running"] or proc is not None),
+            "detected_via": "in_process" if live["running"] else ("pid_file" if proc is not None else live["mode"]),
+            "pid": proc.pid if proc is not None else 0, "pid_file": str(_pid_file())}
+
+
+def stop_daemon() -> dict:
+    """Stop the daemon's work: the one in this process is paused (start_daemon resumes it), and a process
+    an earlier ELI recorded is ended only while it is still ELI's daemon; the record goes either way."""
+    stopped = []
+    daemon = _daemon
+    if daemon is not None and is_running()["running"]:
+        daemon.pause()
+        stopped.append("in_process")
+    proc = recorded_daemon_process()
+    if proc is not None:
+        try:
+            proc.terminate()
+            stopped.append(f"pid {proc.pid}")
+        except Exception:
+            log.warning("[PROACTIVE] the recorded daemon process %s could not be ended", proc.pid, exc_info=True)
+    try:
+        _pid_file().unlink(missing_ok=True)
+    except OSError:
+        log.warning("[PROACTIVE] the daemon's old PID record could not be removed", exc_info=True)
+    return {"stopped": stopped, **daemon_status()}
 
 def get_daemon() -> ProactiveDaemon:
     global _daemon
@@ -1545,19 +1613,23 @@ def _guarded_daemon_run(daemon) -> None:
 
 
 def start_daemon():
-    global _daemon_started
+    """The daemon, running in this process: a paused one (stop_daemon) resumes, and one whose thread has
+    ended (crashed past the guard) gets a new thread. It started once per process and returned the same
+    daemon ever after, so the window's restart after a crash did nothing."""
+    global _daemon_started, _daemon_thread
     with _daemon_start_lock:
-        if _daemon_started:
-            return _daemon
         daemon = get_daemon()
         _daemon_started = True
-    thread = threading.Thread(
-        target=_guarded_daemon_run, args=(daemon,),
-        daemon=True, name="eli-proactive-daemon",
-    )
-    thread.start()
-    global _daemon_thread
-    _daemon_thread = thread
+        daemon.resume()
+        if _daemon_thread is not None and _daemon_thread.is_alive():
+            return daemon
+        daemon.running = True        # run() sets it too; set first, so a status read right after is true
+        thread = threading.Thread(
+            target=_guarded_daemon_run, args=(daemon,),
+            daemon=True, name="eli-proactive-daemon",
+        )
+        _daemon_thread = thread
+        thread.start()
     return daemon
 
 

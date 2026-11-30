@@ -2,113 +2,62 @@
 
 Lifted from executor_enhanced.py (v3 modularisation). Persona-lock + self_test defer to a
 later slice (they need the shared _load_state/_save_state/_sha256_file helpers).
+
+The daemon runs in ELI's own process (eli.planning.proactive_daemon: the window and the engine start
+it as a thread), on every OS and in the packaged app alike. "Start proactive mode" started
+`python -m eli.proactive.proactive_daemon` instead: no such module exists (it is
+eli.planning.proactive_daemon, whose __main__ is a one-off test run, not the daemon), so the child
+ended at once and its PID was kept, and "stop proactive mode" signalled that PID, which on Windows
+ends whatever program has been given the number since.
 """
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
-from pathlib import Path
 from typing import Any, Dict
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-def _proactive_paths():
-    base = Path(os.environ.get("ELI_ARTIFACTS_DIR", "artifacts")) / "proactive"
-    base.mkdir(parents=True, exist_ok=True)
-    return base, base / "daemon.pid", base / "daemon.log"
+def _said(st: Dict[str, Any]) -> str:
+    if st.get("running"):
+        return "Proactive daemon is RUNNING."
+    return "Proactive daemon is PAUSED." if st.get("paused") else "Proactive daemon is STOPPED."
 
 
 def proactive_status() -> Dict[str, Any]:
-    base, pidf, logf = _proactive_paths()
-    pid = None
-    if pidf.exists():
-        try:
-            pid = int(pidf.read_text().strip())
-        except Exception:
-            pid = None
-    alive = False
-    if pid:
-        try:
-            import psutil as _psutil
-            alive = _psutil.pid_exists(int(pid))
-        except Exception:
-            # psutil missing — the signal-0 probe is POSIX-only. On Windows os.kill with
-            # ANY signal calls TerminateProcess, so os.kill(pid, 0) would KILL the process.
-            if os.name != "nt":
-                try:
-                    os.kill(pid, 0)
-                    alive = True
-                except Exception:
-                    alive = False
-    # In-process daemon: the GUI runs it as a THREAD (no separate PID), so the PID check
-    # above misses it and falsely reports STOPPED (observed: agent_bus daemon_running=False
-    # while '[PROACTIVE] Daemon started'). Also honour the live in-process signals — the
-    # module singleton's running flag and the named daemon thread.
-    if not alive:
-        try:
-            import threading as _th
-            from eli.planning import proactive_daemon as _pd
-            if getattr(getattr(_pd, "_daemon", None), "running", False):
-                alive = True
-            elif any(t.name == "eli-proactive-daemon" and t.is_alive()
-                     for t in _th.enumerate()):
-                alive = True
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-    msg = f"Proactive daemon is {'RUNNING' if alive else 'STOPPED'}."
-    return {"ok": True, "action": "PROACTIVE_STATUS", "pid": pid, "running": alive, "log": str(logf), "content": msg, "response": msg}
+    from eli.planning.proactive_daemon import daemon_status
+    st = daemon_status()
+    msg = _said(st)
+    return {"ok": True, "action": "PROACTIVE_STATUS", "pid": st.get("pid") or None, "running": st["running"],
+            "detected_via": st.get("detected_via"), "content": msg, "response": msg}
 
 
 def proactive_start() -> Dict[str, Any]:
-    base, pidf, logf = _proactive_paths()
-    st = proactive_status()
-    if st.get("running"):
-        return st
+    from eli.planning.proactive_daemon import daemon_status, start_daemon
     try:
-        py = sys.executable if "sys" in globals() else "python3"
-    except Exception:
-        py = "python3"
-    # run as module so imports work
-    argv = [py, "-m", "eli.proactive.proactive_daemon"]
-    try:
-        lf = open(logf, "a", encoding="utf-8")
-        p = subprocess.Popen(argv, stdout=lf, stderr=lf, cwd=str(Path.cwd()))
-        pidf.write_text(str(p.pid), encoding="utf-8")
-        msg = "Proactive daemon started."
-        return {"ok": True, "action": "PROACTIVE_START", "pid": p.pid, "cmd": argv, "log": str(logf), "content": msg, "response": msg}
+        start_daemon()
     except Exception as e:
-        msg = "Failed to start proactive daemon."
+        log.warning("[PROACTIVE] the daemon did not start", exc_info=True)
+        msg = f"The proactive daemon did not start: {e}"
         return {"ok": False, "action": "PROACTIVE_START", "error": repr(e), "content": msg, "response": msg}
+    st = daemon_status()
+    msg = "Proactive daemon started." if st["running"] else f"The proactive daemon did not start. {_said(st)}"
+    return {"ok": bool(st["running"]), "action": "PROACTIVE_START", "running": st["running"],
+            "detected_via": st.get("detected_via"), "content": msg, "response": msg}
 
 
 def proactive_stop() -> Dict[str, Any]:
-    base, pidf, logf = _proactive_paths()
-    pid = None
-    if pidf.exists():
-        try:
-            pid = int(pidf.read_text().strip())
-        except Exception:
-            pid = None
-    if not pid:
-        msg = "Proactive daemon not running (no PID)."
-        return {"ok": True, "action": "PROACTIVE_STOP", "content": msg, "response": msg}
-    try:
-        os.kill(pid, 15)
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    try:
-        pidf.unlink(missing_ok=True)  # py3.8+: if not available it will throw
-    except Exception:
-        try:
-            pidf.unlink()
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-    msg = "Proactive daemon stopped."
-    return {"ok": True, "action": "PROACTIVE_STOP", "pid": pid, "content": msg, "response": msg}
+    from eli.planning.proactive_daemon import stop_daemon
+    st = stop_daemon()
+    if st["running"]:
+        msg = f"The proactive daemon is still running. {_said(st)}"
+    elif st["stopped"]:
+        msg = "Proactive daemon stopped."
+    else:
+        msg = "Proactive daemon was not running."
+    return {"ok": not st["running"], "action": "PROACTIVE_STOP", "running": st["running"],
+            "stopped": st["stopped"], "content": msg, "response": msg}
 
-__all__ = ['_proactive_paths', 'proactive_status', 'proactive_start', 'proactive_stop']
+__all__ = ['proactive_status', 'proactive_start', 'proactive_stop']
 
 
 # ── dispatch handlers (v3 registry) ──
@@ -125,16 +74,14 @@ def _h_proactive_status(a, args):
 
 def _h_proactive_start(a, args):
     try:
-        st = proactive_start()
-        return {"ok": True, "action": a, **st, "content": "proactive started", "response": "proactive started"}
+        return {**proactive_start(), "action": a}
     except Exception as e:
         return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
 
 def _h_proactive_stop(a, args):
     try:
-        st = proactive_stop()
-        return {"ok": True, "action": a, **st, "content": "proactive stopped", "response": "proactive stopped"}
+        return {**proactive_stop(), "action": a}
     except Exception as e:
         return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
