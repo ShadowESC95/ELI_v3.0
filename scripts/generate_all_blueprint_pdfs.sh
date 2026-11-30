@@ -45,7 +45,7 @@ for md in "$BP"/*.md; do
   [ -f "$BP/$stem.pdf" ] || continue   # only refresh PDFs that already exist (don't invent new ones)
   title="ELI — $(title_from_stem "$stem")"
   pandoc "$md" -o "$BP/$stem.pdf" \
-    "${READ_ARGS[@]}" \
+    ${READ_ARGS[@]+"${READ_ARGS[@]}"} \
     --pdf-engine=xelatex \
     --lua-filter="$ROOT/scripts/pandoc_pdf_glyphs.lua" \
     ${FONT_ARGS[@]+"${FONT_ARGS[@]}"} \
