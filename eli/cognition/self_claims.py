@@ -696,7 +696,10 @@ _OFFER = re.compile(
     r"^\W*(?:do you |would you like |d'you )?(?:want|like)\s+me\s+to\b|^\W*(?:shall|should)\s+i\b|^\W*say the word\b", re.I)
 _FOLLOWS = re.compile(
     r"^\W*(?:that(?:'s|’s| is| was) why|this is why|which is why|that means|this means|as a result|until then|"
-    r"because of (?:this|that)|hence|therefore|in other words|put simply)\b", re.I)
+    r"because of (?:this|that)|hence|therefore|in other words|put simply|"
+    # drawn from output it gave just before: "Based on these results, ..."
+    r"(?:based\s+on|according\s+to|going\s+by|judging\s+by|from)\s+(?:these|those|the\s+above|this|that)\s+(?:\w+\s+)?"
+    r"(?:results?|findings?|outputs?|hits|sources?))\b", re.I)
 
 # A question about a fault: what ELI did, got wrong or keeps doing. A diagnosis in the reply
 # is checked against the record on these.
@@ -759,6 +762,9 @@ _SPECIFIC = re.compile(r"`([^`]+)`|([\w.+-]*\d[\w.+%-]*)")
 _ASKED_IF_IT_DID = re.compile(r"\b(?:did\s+you|have\s+you|you\s+said\s+you)\s+(?:\w+ly\s+)?(\w{3,})", re.I)
 _SAYS_YES = re.compile(r"\s*yes\b", re.I)
 _SUPPORT_NEEDED = 0.6
+# Fewer words than this kept of a reply is too little to stand as one ("Sure.", "Right, then."): the model is
+# asked again from what is true (gate_stream's rewrite), and the record's own lines are for when it cannot.
+_TOO_FEW_WORDS = 4
 _FILLER = frozenset("""that this these those with from have been were was your you're they them then than when what
 which will would could should there their about into over also just only some more most very because instead
 since while where here does did doing done being both each other such same after before between through
@@ -950,6 +956,43 @@ _FROM_A_LOOKUP = re.compile(
     r"\b(?:from|per|according\s+to|based\s+on)\s+(?:a|my|the|this|that)\s+"
     r"(?:(?:live|quick|fresh|new|web|online|internet|real[- ]time)\s+)*(?:search|lookup|look-up)\b", re.I)
 _LOOKUP_ACTION = re.compile(r"SEARCH|FETCH|LOOKUP|BROWSE|NEWS|WEATHER", re.I)
+# Output set out as what a search, tool, lookup or retrieval gave back: "[SEARCH RESULTS]", "**Web search
+# results:**", "Tool output:", "Here are the search results:". A label that names a lookup and what it returned,
+# set apart as a label is, in brackets or before a colon. Live, a reply whose sentence about "running a search"
+# was dropped went on with "[SEARCH RESULTS]" and "From: ELI's internal strategy contract & retrieval logs", and
+# nothing had searched anything; neither string is ELI's.
+_RETURNED = r"(?:results?|outputs?|responses?|hits|matches|findings|excerpts?|snippets?)"
+_LOOKED_UP = r"(?:search(?:es|ed)?|look-?ups?|retriev(?:al|ed)|tools?)"
+_OUTPUT_LABEL = re.compile(
+    r"^(?:(?:here\s+(?:is|are)|below\s+(?:is|are)|these\s+are)\s+)?(?:[\w'’.&-]+\s+){0,3}?"
+    r"(?:" + _LOOKED_UP + r"\s+(?:[\w'’.&-]+\s+){0,2}?" + _RETURNED
+    + r"|" + _RETURNED + r"\s+(?:of|from|by)\s+(?:[\w'’.&-]+\s+){0,3}?" + _LOOKED_UP + r")"
+    r"(?:\s*(?:[(—–|-]|\b(?:for|on|about|from|in)\b)[^\n]*)?$", re.I)
+_LABEL = re.compile(r"^[\s>*_#-]*(?:\[\s*(?P<bracketed>[^\]\n]+?)\s*\]|(?P<label>[^:\n\[\]]+?)[\s*_]*:(?!//))")
+# A line of a block of output after a blank line: one more item ("- ...", "2. ...") or field ("Source: ...").
+_FIELD = re.compile(r"^[\s>*_-]*(?:[\w'’.-]+[ \t]?){1,3}[*_]*:\s")
+
+
+def presents_output(unit: str) -> bool:
+    """Whether a unit opens with a label presenting what a search, tool, lookup or retrieval returned
+    (_OUTPUT_LABEL): the claim check holds it, and the lines under it, to what ran this turn."""
+    m = _LABEL.match(str(unit or ""))
+    if not m:
+        return False
+    label = " ".join(re.sub(r"[*_#`]+", " ", m.group("bracketed") or m.group("label")).split())
+    return bool(_OUTPUT_LABEL.match(label))
+
+
+def _promises_work(unit: str) -> bool:
+    """Whether a sentence promises work runtime.action_commitment reads: the follow-through carries it out,
+    or says nothing ran for it."""
+    try:
+        from eli.runtime.action_commitment import detect_action_commitment
+    except ImportError:
+        return False
+    return detect_action_commitment(unit) is not None
+
+
 # Asked for something made up or written out, a weekday in it is not said of today: "It's Saturday
 # morning in the village" in a story.
 _ASKED_TO_WRITE = re.compile(
@@ -1605,7 +1648,6 @@ class _Check:
                 for part in read_message(asked))
         except Exception:
             self.asked_to_act = True
-        self._ran_at_start = bool(facts.get("executed_actions")) or _carried_out_before()
         # What the pipeline recorded, plus the user's own words. Not ELI's. On a turn about ELI the
         # record is read here when nothing put it in front of the model (the cause checks need it).
         self._raw_evidence = without_own_prose(evidence)
@@ -1645,6 +1687,14 @@ class _Check:
         self.code_served = False
         self.claimed_acting = False
         self._lead: Optional[str] = None
+        # Where the reply put its answer in output nothing produced (kept_words at that point), and whether
+        # it kept a promise the follow-through carries out (runtime.action_commitment): then the output was
+        # ahead of that work.
+        self._presented_at: Optional[int] = None
+        self._promised = False
+        self._presenting = False       # inside the lines under a label of output nothing produced
+        self._newlines = 0             # line breaks at the end of what was fed
+        self._new_paragraph = False    # the unit being fed follows a blank line
 
     def _load_record(self) -> None:
         """The pipeline's record of the last turns, read once a turn and kept on it, for the checks
@@ -1711,6 +1761,15 @@ class _Check:
         if agreed:
             ran += [str(a) for a in (agreed.get("ran") or [])]
         return [a for a in dict.fromkeys(a.upper() for a in ran) if a]
+
+    def _anything_ran(self) -> bool:
+        """Whether anything was carried out this turn, or in the rest of a message whose commands ran."""
+        return bool(self._ran()) or _carried_out_before()
+
+    def _presents_what_nothing_gave(self, unit: str) -> bool:
+        """A label presenting a search's or a tool's output (presents_output) on a turn where nothing ran.
+        Not in what the user asked to have written."""
+        return not self._writing and presents_output(unit) and not self._anything_ran()
 
     def _backed(self, sentence: str) -> bool:
         """Whether what ran this turn can stand behind the sentence: an action it is about (a word of
@@ -1785,6 +1844,13 @@ class _Check:
             # dropped, and the turn says nothing was carried out unless something did run
             self.claimed_acting = self.claimed_acting or not self._ran()
             return "is a tool call written out, and nothing ran because of it"
+        if self._presents_what_nothing_gave(s):
+            # the lines under it are that output too (_unit), and the reply's answer was put in it
+            self._presenting = True
+            self._presented_at = self.kept_words
+            return "presents the output of a search or tool, and nothing ran this turn"
+        if self._last_dropped and self._presented_at is not None and _FOLLOWS.search(s):
+            return "draws on output that was dropped"
         maker = self._invented_maker(s)
         if maker:
             return f"names {maker} as its maker, and the licence names someone else"
@@ -1918,7 +1984,11 @@ class _Check:
 
     def feed(self, unit: str) -> List[str]:
         """The text to serve now for this unit: nothing, the unit, or a held heading and the unit."""
+        unit = str(unit or "")
+        blank = not unit.strip()
+        self._new_paragraph = not blank and self._newlines >= 2     # a blank line before it
         out = self._feed(unit)
+        self._newlines = (self._newlines if blank else 0) + unit[len(unit.rstrip()):].count("\n")
         for piece in out:
             if piece:
                 self._line_open = not piece.endswith("\n")
@@ -1937,21 +2007,25 @@ class _Check:
         if not unit:
             return []
         if not unit.strip():
-            return [unit] if (self._heading is None and self._lead is None) else []
+            return [unit] if (self._heading is None and self._lead is None and not self._presenting) else []
         if self._lead is not None:
             # a "Done." held back: what follows says whether it was a report
             lead, self._lead = self._lead, None
-            if _says_it_acted(unit) or _put_nowhere(unit, self._evidence):
+            if _says_it_acted(unit) or _put_nowhere(unit, self._evidence) or self._presents_what_nothing_gave(unit):
                 self.dropped.append(lead)
                 self.claimed_acting = True
                 return self._unit(unit)
             return self._unit(lead) + self._unit(unit)
-        if _DONE_LEAD.match(unit) and not (self._ran_at_start or self._facts.get("executed_actions")):
+        if _DONE_LEAD.match(unit) and not self._anything_ran():
             self._lead = unit
             return []
         return self._unit(unit)
 
     def _unit(self, unit: str) -> List[str]:
+        if self._presenting and (_HEADING.match(unit) or (self._new_paragraph and not (
+                _LIST_ITEM.match(unit) or _FIELD.match(unit)))):
+            # the output ends at a heading, or at a paragraph that is not one more item or field of it
+            self._presenting = False
         if _HEADING.match(unit):
             out = [] if (self._heading is None or self._dropped_under_heading) else [self._heading]
             # a heading can carry the invention too ("The Temporal Drift"); its section stands without it,
@@ -1965,7 +2039,8 @@ class _Check:
         if self._period_window and _is_day_label(unit, self._period_window):
             # a day label written inline ("... --- **Wednesday, 7 October**") opens a section like a heading
             self._skip_section = all(d not in self._period_days for d in days_named(unit, self._period_window))
-        reason = self.why(unit) or ("sits under a day with nothing recorded" if self._skip_section else "")
+        reason = (self.why(unit) or ("sits under a day with nothing recorded" if self._skip_section else "")
+                  or ("is part of output presented from a search or tool that did not run" if self._presenting else ""))
         # a lead saying where things are holds the list under it to the disk ("lives in two places:")
         if _LOCATING_LEAD.search(unit.rstrip()):
             self._locating = True
@@ -1978,6 +2053,7 @@ class _Check:
             return self._dropped(unit)
         self._last_dropped = False
         self.kept_words += len(unit.split())
+        self._promised = self._promised or _promises_work(unit)
         out = [unit] if self._heading is None else [self._heading, unit]
         self._heading = None
         return out
@@ -1994,13 +2070,27 @@ class _Check:
                 self.claimed_acting = True
         return out
 
+    def _claimed_to_act(self) -> bool:
+        """It said it did or is doing something, and nothing was: a claim dropped as such, or output set
+        out with nothing run and no promise kept in the reply for the follow-through to carry out (it runs
+        after the reply, and the output was ahead of it)."""
+        return self.claimed_acting or (self._presented_at is not None and not self._promised)
+
+    def _lost_its_answer(self) -> bool:
+        """The reply put its answer in output nothing produced, and too little was kept after it to answer
+        in its place: what it kept before led up to that output. Not when it kept a promise the
+        follow-through carries out: the real output comes after the reply."""
+        return (self._presented_at is not None and not self._promised
+                and self.kept_words - self._presented_at < _TOO_FEW_WORDS)
+
     def fell_short(self) -> bool:
-        """Too little true was left to serve, it said it had done what was asked and had not, or it
-        denied the record of a period that is in hand: the model says it again from what is true
-        (with the period's lines, which are on the turn), and the record's own lines are only for
-        when it cannot."""
+        """Too little true was left to serve, it said it had done what was asked and had not, it
+        denied the record of a period that is in hand, or its answer was output nothing produced: the
+        model says it again from what is true (with the period's lines, which are on the turn), and
+        the record's own lines are only for when it cannot."""
         return bool(self.dropped) and not self.unrecorded_days and (
-            self.kept_words < 4 or (self.claimed_acting and self.asked_to_act) or self.denied_record)
+            self.kept_words < _TOO_FEW_WORDS or (self._claimed_to_act() and self.asked_to_act) or self.denied_record
+            or self._lost_its_answer())
 
     def afterword(self) -> str:
         """What follows a reply that lost sentences: the record when little or nothing true was
@@ -2012,7 +2102,7 @@ class _Check:
             lines = self._facts.get("_period_lines") or []
             if lines:
                 return ("\n\n" if self.kept_words else "") + "What I have for that period:\n" + "\n".join(f"- {x}" for x in lines)
-        if self.claimed_acting:
+        if self._claimed_to_act():
             # Said plainly when the user asked ELI to do something and was told it had happened.
             # Not under a reply to a greeting or a question: "how are you doing this evening?" got
             # "Nothing was carried out in this turn." — nobody had asked for anything to be done.
@@ -2027,7 +2117,7 @@ class _Check:
                 return "\n\nNothing is recorded earlier today."
             return "\n\nNothing is recorded on " + ", ".join(days[:-1]) + (" or " if len(days) > 1 else "") + days[-1] + "."
         lines = self._facts.get("_record_lines") or []
-        if self.kept_words < 4:
+        if self.kept_words < _TOO_FEW_WORDS:
             if self.about_self and lines:
                 return (("\n" if self.kept_words else "")
                         + "I won't guess at a cause or promise a change a reply can't make. This is what the "
@@ -2155,10 +2245,11 @@ def _patch_backed(check: "_Check") -> bool:
 def _checked(chunks: Iterable[str], check: _Check):
     """Each sentence held until it ends, then served or dropped. Text inside ``` fences passes
     straight through, unless the words before it presented a patch to ELI's own code that nothing
-    made: then the block goes with them."""
+    made, or a block falls under a label of output nothing produced ("Tool output:" with nothing
+    run): then the block goes with them."""
     buf = ""
     in_code = False
-    skip_code = False
+    skip_code = ""              # why the open block is not served: "patch" or "output"
     recent = ""                 # the words since the last code block, for what a block is presented as
     for piece in chunks:
         buf += str(piece or "")
@@ -2171,11 +2262,11 @@ def _checked(chunks: Iterable[str], check: _Check):
                             yield buf[:-2]
                         buf = buf[-2:]
                     break
-                if skip_code:
+                if skip_code == "patch":
                     yield NO_PATCH_NOTE
-                else:
+                elif not skip_code:
                     yield buf[:end + 3]
-                buf, in_code, skip_code, recent = buf[end + 3:], False, False, ""
+                buf, in_code, skip_code, recent = buf[end + 3:], False, "", ""
                 continue
             unit, rest = _next_unit(buf)
             fence = buf.find("```")
@@ -2184,12 +2275,15 @@ def _checked(chunks: Iterable[str], check: _Check):
                 recent = (recent + before)[-600:]
                 if _INVENTED_PATCH.search(recent) and not _patch_backed(check):
                     check.drop(before)
-                    skip_code = True
+                    skip_code = "patch"
                     yield from check.close()
                 else:
                     yield from check.feed(before) + check.close()
-                    yield "```"
-                    check.code_served = True
+                    if check._presenting:
+                        skip_code = "output"      # the block is what the dropped label presented
+                    else:
+                        yield "```"
+                        check.code_served = True
                 buf, in_code = buf[fence + 3:], True
                 continue
             if unit is None:
@@ -2202,7 +2296,8 @@ def _checked(chunks: Iterable[str], check: _Check):
             yield from check.feed(unit)
     if buf:
         if in_code:
-            yield buf
+            if not skip_code:
+                yield buf
         else:
             yield from check.feed(buf)
     yield from check.close()

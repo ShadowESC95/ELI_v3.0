@@ -1302,6 +1302,45 @@ def test_a_source_tag_or_a_written_call_the_user_asked_for_is_not_a_tool_call():
         rc.turn_facts_var.reset(token)
 
 
+# ── output that nothing stands behind ──────────────────────────────────────────────────────────
+
+def test_the_results_a_search_did_return_are_served():
+    reply = ("Here is what the search found.\n\n[SEARCH RESULTS]\nFrom: harbour-festival.example\n"
+             "- The festival runs Friday to Sunday.\n- The parade is on Saturday at noon.\n\n"
+             "The parade is the one to catch.")
+    facts = {"user_input": "when is the harbour festival this year?"}
+    token = rc.turn_facts_var.set(facts)
+    try:
+        assert sc.drop_invented_self_claims(reply) == "Here is what the search found.\n\nThe parade is the one to catch."
+        facts["executed_actions"] = ["WEB_SEARCH"]
+        assert sc.drop_invented_self_claims(reply) == reply
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
+def test_output_set_out_as_a_lookups_is_held_to_what_ran_and_ordinary_labels_are_not():
+    token = rc.turn_facts_var.set({"user_input": "when is the harbour festival?"})
+    try:
+        for label in ("[SEARCH RESULTS]", "**Web search results:**", "Tool output:", "Here are the search results:"):
+            out = sc.drop_invented_self_claims(f"{label}\n- The festival runs Friday to Sunday.\n- Source: harbour.example")
+            assert out == "Nothing was carried out in this turn.", (label, out)
+        # a conclusion drawn from that output goes with it; the promise to search is the follow-through's
+        out = sc.drop_invented_self_claims("Let me search for that.\n\n[SEARCH RESULTS]\n1. Harbour festival, Friday "
+                                           "to Sunday\n\nBased on these results, it runs Friday to Sunday.")
+        assert out == "Let me search for that."
+        # a code block under the label is that output too; a block the reply presents as its own is served
+        fenced = "Tool output:\n```\nfestival.txt  parade.txt\n```\nThe parade file is the newer one."
+        assert sc.drop_invented_self_claims(fenced) == "The parade file is the newer one."
+        own = "Run this to see them:\n```\nls ~/festival\n```"
+        assert sc.drop_invented_self_claims(own) == own
+        for kept in ("Search results can vary from town to town, so check the festival's own page.",
+                     "Rain moves in tonight.\n[BBC]", "The tool is handy: it saves a trip to the box office.",
+                     "Results: the home side won two to one."):
+            assert sc.drop_invented_self_claims(kept) == kept
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
 def test_a_reply_is_judged_once_and_never_its_own_notes(period):
     """Live: the spoken copy of "Playing “Orlo — Ember” on Spotify." was judged again with no turn of its
     own, and "Nothing was carried out in this turn." was read aloud instead; the check's own note

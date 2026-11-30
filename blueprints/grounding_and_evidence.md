@@ -256,7 +256,12 @@ exist, and said "the audit trail is now active" for logging that was always on.
   when ELI is asked about itself, a sentence is also dropped when it says ELI wrote or put a file at
   a path, or that a file is at a path, and nothing is there (`_put_nowhere`; telling the person where
   to put something is not checked); when it says its answer comes from a search and no lookup ran
-  this turn (`_FROM_A_LOOKUP`); and when it places a weekday against now and the clock says
+  this turn (`_FROM_A_LOOKUP`); when it sets out output as a search's or a tool's ("[SEARCH RESULTS]",
+  "**Web search results:**", "Tool output:": a label naming a search, tool, lookup or retrieval and what it
+  returned, in brackets or before a colon) and nothing ran this turn, with the lines under the label (to a
+  heading, or to a paragraph that is not one more item or field of it) and a conclusion drawn from them
+  ("Based on these results, ...") (`presents_output`); and when it places a weekday against now and the
+  clock says
   otherwise ("a fresh Monday looming in six hours" late on a Monday: `query_planner.wrong_day_now`),
   except in writing the person asked for (a story, an example). A reply is judged once: what the
   check served, its own closing notes, and the reply shown at the end of the turn are settled
@@ -264,8 +269,10 @@ exist, and said "the audit trail is now active" for logging that was always on.
   turn with no record of its own: judged again, "Playing ... on Spotify." after the song played was
   taken for a claim nothing backed, and the check's own note was read aloud instead. A new turn
   starts with nothing settled.
-- **A reply that fails is said again.** When too little is left, or it said it did what was asked and had
-  not, the model gets one more go from what actually happened (`gate_stream(rewrite=)`,
+- **A reply that fails is said again.** When too little is left, it said it did what was asked and had
+  not, or its answer was output nothing produced with too little kept after it (live: "I apologize for
+  the delay in responding." was all that stood before "[SEARCH RESULTS]"), the model gets one more go
+  from what actually happened (`gate_stream(rewrite=)`,
   `engine._say_in_own_words`), and the new text has to pass the same check. Only what it adds is
   served: told to go on from what it had said, the model wrote its last paragraph out again, and it
   was shown twice (`not_said_yet`). The record's own line is for
