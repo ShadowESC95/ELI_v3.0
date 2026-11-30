@@ -42,6 +42,17 @@ def test_bare_about_me_still_routes_to_personal_memory():
     assert route_control_text("what do you know about me", "CHAT") == "PERSONAL_MEMORY_SUMMARY"
 
 
+def test_who_i_am_and_who_you_are_is_answered_not_dumped():
+    """"you remember who i am, and who you are?" was routed to one answer in ELI's voice
+    (identity.relational_both), then forced to the runtime report: the guard for questions about the
+    user knew "who am i" but not "who i am", and "who you are" matched the report. The owner got model
+    paths and action counts, and asked what kind of hardcoded answer that was."""
+    for q in ("you remember who i am, and who you are?",
+              "do you know who I am and who you are",
+              "remember who i'm and who you are?"):
+        assert route_control_text(q, "CHAT") is None, q
+
+
 def test_eli_identity_questions_still_reach_self_report():
     """The narrowing must not cost ELI its own identity route."""
     for q in ("who are you",

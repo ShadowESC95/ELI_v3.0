@@ -217,7 +217,7 @@ def route_control_text(user_input: Any, current_action: Any = None) -> str | Non
 
 # The user as what a message is about: what ELI holds about them.
 _ABOUT_THE_USER = re.compile(
-    r"\b(?:about me|about myself|know me|remember me|who am i|what am i|"
+    r"\b(?:about me|about myself|know me|remember me|who am i|what am i|who i am|who i'?m|"
     r"my (?:name|preferences?|profile|tastes?|habits?|style|tone))\b", re.I)
 
 
