@@ -618,10 +618,12 @@ def _load_settings_unsanitized(*, apply_env_overlay: bool = True) -> Dict[str, A
     settings_file = _settings_file()
 
     raw: Dict[str, Any] = {}
+    read_text = ""
     _LAST_LOAD_SETTINGS_FILE_CORRUPT = False
     if settings_file.exists():
         try:
-            parsed = json.loads(settings_file.read_text(encoding="utf-8"))
+            read_text = settings_file.read_text(encoding="utf-8")
+            parsed = json.loads(read_text)
             if isinstance(parsed, dict):
                 raw = parsed
             else:
@@ -644,7 +646,11 @@ def _load_settings_unsanitized(*, apply_env_overlay: bool = True) -> Dict[str, A
             settings_file.parent.mkdir(parents=True, exist_ok=True)
             from eli.core.secure_io import secure_write_text as _secure_write
             with _FILE_LOCK:
-                _secure_write(settings_file, json.dumps(migrated_data, indent=2, ensure_ascii=False), mode=0o600)
+                # Over the file it read only. One written since (a save, which holds this lock, or an
+                # edit) is newer, and the next read brings it up to date: written back regardless, a
+                # read on another thread put the old file back over a voice just chosen.
+                if settings_file.read_text(encoding="utf-8") == read_text:
+                    _secure_write(settings_file, json.dumps(migrated_data, indent=2, ensure_ascii=False), mode=0o600)
             if not _MIGRATION_LOGGED:
                 log.debug(f"[SETTINGS] Migrated {len(migrated_keys)} legacy keys: {migrated_keys}")
                 _MIGRATION_LOGGED = True
