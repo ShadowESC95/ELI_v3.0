@@ -758,12 +758,12 @@ def escalate(
                             evidence, user_input, reasoning_mode=reasoning_mode,
                             action="WEB_SEARCH")
                         if answer and not _is_degenerate(answer):
-                            _note_escalation(f"searched the web and answered from the results ({_why})")
+                            _note_escalation(f"searched the web and answered from the results ({_why})", looked_up=True)
                             return _result(answer, grounded=True, mode="escalation_web", trace=trace)
                         # Synthesis failed — surface raw web results rather than guessing.
                         _raw = str(res.get("response") or res.get("content") or "").strip()
                         if _raw and not _is_degenerate(_raw):
-                            _note_escalation(f"searched the web and showed the raw results ({_why})")
+                            _note_escalation(f"searched the web and showed the raw results ({_why})", looked_up=True)
                             return _result(_raw, grounded=True, mode="escalation_web_raw", trace=trace)
                     else:
                         log.debug(f"[ESCALATION] web results off-topic (relevance={rel:.2f} "
@@ -807,7 +807,8 @@ def escalate(
                             evidence, user_input, reasoning_mode=cur_mode,
                             action="SELF_REPORT")
                         if answer and not _is_degenerate(answer):
-                            _note_escalation(f"gathered more local evidence and answered from it ({_why})")
+                            _note_escalation(f"gathered more local evidence and answered from it ({_why})",
+                                             looked_up=True)
                             return _result(answer, grounded=True,
                                            mode="escalation_local", trace=trace)
                 continue
@@ -823,7 +824,7 @@ def escalate(
                     ("searched the web, the results did not match the question, so declined to guess"
                      if web_searched else
                      "declined to guess: the network is off" if domain == "external" and not online else
-                     "declined to guess: no grounded evidence") + f" ({_why})")
+                     "declined to guess: no grounded evidence") + f" ({_why})", looked_up=web_searched)
                 return _result(msg, grounded=False, mode="ungrounded_hedge", trace=trace)
         except Exception as _tier_err:
             log.debug(f"[ESCALATION] tier {tier} failed: {_tier_err}")
@@ -868,10 +869,16 @@ def _in_own_words(engine: Any, user_input: str, hedge: str, reasoning_mode: Opti
     return said or hedge
 
 
-def _note_escalation(what: str) -> None:
+def _note_escalation(what: str, *, looked_up: bool = False) -> None:
+    """What the escalation did, for the turn's record (self_claims.describe_turn), and whether it looked
+    anything up itself, on the web or in more of ELI's own evidence (`escalation_looked_up`). The claim
+    check reads that, not that the turn escalated: offline the escalation answers from the model's own
+    knowledge, and "... from a live search" had a search behind it on the record."""
     try:
         from eli.kernel.request_context import note_turn_fact
         note_turn_fact("escalation", what)
+        if looked_up:
+            note_turn_fact("escalation_looked_up", True)
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 

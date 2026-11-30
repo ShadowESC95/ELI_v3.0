@@ -256,8 +256,11 @@ exist, and said "the audit trail is now active" for logging that was always on.
   when ELI is asked about itself, a sentence is also dropped when it says ELI wrote or put a file at
   a path, or that a file is at a path, and nothing is there (`_put_nowhere`; telling the person where
   to put something is not checked); when it says its answer comes from a search and no lookup ran
-  this turn (`_FROM_A_LOOKUP`); when it sets out output as a search's or a tool's ("[SEARCH RESULTS]",
-  "**Web search results:**", "Tool output:": a label naming a search, tool, lookup or retrieval and what it
+  this turn (`_FROM_A_LOOKUP`: a search or fetch among the actions carried out, or a search the grounding
+  escalation made itself, which it notes as `escalation_looked_up`; that the turn escalated is not one, since
+  offline the escalation answers from the model's own knowledge); when it sets out output as a search's or
+  a tool's ("[SEARCH RESULTS]", "**Web search results:**", "Tool output:": a label naming a search, tool,
+  lookup or retrieval and what it
   returned, in brackets or before a colon) and nothing ran this turn, with the lines under the label (to a
   heading, or to a paragraph that is not one more item or field of it) and a conclusion drawn from them
   ("Based on these results, ...") (`presents_output`); when it asks to be waited for ("Please allow me a

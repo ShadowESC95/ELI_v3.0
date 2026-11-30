@@ -1410,6 +1410,38 @@ def test_a_wait_stands_while_what_it_waits_for_runs():
         rc.turn_facts_var.reset(token)
 
 
+def test_a_search_is_what_the_escalation_ran_not_that_it_escalated(monkeypatch):
+    """Offline, ELI's default, the escalation answers from the model's own knowledge and searches nothing,
+    and a turn that escalated counted as one with a search behind it: "... from a live search" was served."""
+    from eli.runtime import grounding_escalation as ge
+    reply = "Here is the actual answer, from a live search:\nA river is a natural stream of water."
+    facts = {"user_input": "what is a river?"}
+    token = rc.turn_facts_var.set(facts)
+    try:
+        monkeypatch.setattr("eli.core.config.network_allowed", lambda *a, **k: False)
+        bus = SimpleNamespace(grounding_confidence=0.30, aggregated_confidence=0.30)
+        assert ge.escalate(SimpleNamespace(session_id="s", user_id="u"), "what is a river?", {"action": "CHAT"}, bus,
+                           reasoning_mode="quick") is None
+        assert "own knowledge" in facts["escalation"] and "escalation_looked_up" not in facts
+        assert "from a live search" not in sc.drop_invented_self_claims(reply)
+    finally:
+        rc.turn_facts_var.reset(token)
+    # a search the escalation made itself stands behind it (the executor is a stand-in here, so the
+    # turn's actions do not hold it: only the escalation's own note does)
+    facts = {"user_input": "who won the 2022 world cup final?"}
+    token = rc.turn_facts_var.set(facts)
+    try:
+        monkeypatch.setattr("eli.core.config.network_allowed", lambda *a, **k: True)
+        monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda action, args=None, *a, **k: {
+            "ok": True, "web_grounded": True, "results": [{"title": "Unrelated", "body": "nothing"}], "content": "x"})
+        bus = SimpleNamespace(grounding_confidence=0.26, aggregated_confidence=0.26)
+        ge.escalate(SimpleNamespace(), "who won the 2022 world cup final?", {"action": "CHAT"}, bus, reasoning_mode="quick")
+        assert facts.get("escalation_looked_up") is True and not facts.get("executed_actions")
+        assert "from a live search" in sc.drop_invented_self_claims(reply)
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
 def test_a_reply_is_judged_once_and_never_its_own_notes(period):
     """Live: the spoken copy of "Playing “Orlo — Ember” on Spotify." was judged again with no turn of its
     own, and "Nothing was carried out in this turn." was read aloud instead; the check's own note

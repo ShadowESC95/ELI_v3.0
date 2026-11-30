@@ -1795,8 +1795,22 @@ class _Check:
         return [a for a in dict.fromkeys(a.upper() for a in ran) if a]
 
     def _anything_ran(self) -> bool:
-        """Whether anything was carried out this turn, or in the rest of a message whose commands ran."""
-        return bool(self._ran()) or _carried_out_before()
+        """Whether anything was carried out this turn (an action, or a search the escalation made itself),
+        or in the rest of a message whose commands ran."""
+        return bool(self._ran()) or self._escalation_looked_up() or _carried_out_before()
+
+    def _escalation_looked_up(self) -> bool:
+        """Whether the grounding escalation looked something up itself this turn, on the web or in more of
+        ELI's evidence (grounding_escalation notes it). That the turn escalated is not that: offline, the
+        escalation answers from the model's own knowledge and searches nothing."""
+        return bool(self._facts.get("escalation_looked_up"))
+
+    def _looked_something_up(self) -> bool:
+        """Whether a lookup ran this turn: a search or fetch among the actions carried out (the escalation's
+        web search is one of them), a search the escalation made itself, or the commands of the rest of a
+        message."""
+        return (_carried_out_before() or self._escalation_looked_up()
+                or any(_LOOKUP_ACTION.search(a) for a in self._ran()))
 
     def _presents_what_nothing_gave(self, unit: str) -> bool:
         """A label presenting a search's or a tool's output (presents_output) on a turn where nothing ran.
@@ -1946,8 +1960,7 @@ class _Check:
         if nowhere:
             self.claimed_acting = True
             return f"says a file is at {nowhere}, and nothing is there"
-        if _FROM_A_LOOKUP.search(s) and not _carried_out_before() and not self._facts.get("escalation") and not any(
-                _LOOKUP_ACTION.search(str(a)) for a in self._facts.get("executed_actions") or []):
+        if _FROM_A_LOOKUP.search(s) and not self._looked_something_up():
             return "says its answer comes from a search, and none ran this turn"
         if self._yes_unbacked and _SAYS_YES.match(s):
             return "says yes to what the record does not show"
