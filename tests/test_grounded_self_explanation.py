@@ -144,6 +144,19 @@ def test_a_cause_the_record_does_not_show_is_not_served(sentence, fault_turn):
     assert "that search was not needed" in out and "grounding was 0.26" in out
 
 
+def test_a_question_an_offer_and_a_cause_in_no_part_of_eli_are_served(fault_turn):
+    """Live, 2026-12-01, after a runtime dump the owner asked "what the fuck is that?!?!": the check cut the
+    reply's own account of the dump and its offer as causes the record did not carry, kept a false figure,
+    and what was left read as a stiff list. A question or an offer says nothing is so, and a cause that
+    names no part of ELI diagnoses none."""
+    reply = ("That was the runtime status. If it looks like a wall of text, that's because I dumped the internal "
+             "state to answer your question. Want me to strip this down to the bottleneck instead of dumping the "
+             "whole config next time? Should I keep it to two lines?")
+    out = sc.drop_invented_self_claims(reply)
+    assert "that's because I dumped the internal state to answer your question" in out
+    assert "Want me to strip this down" in out and "Should I keep it to two lines?" in out
+
+
 def test_invented_self_performance_metric_is_dropped(fault_turn):
     """ELI tracks a per-turn confidence and timings, not a 'success rate' for itself — a volunteered
     'est. 67% success rate' is fabricated, said live in reply to a correction of the dates."""
@@ -1627,6 +1640,17 @@ def test_an_invented_figure_or_cause_about_its_own_load_is_not_served(sentence, 
 ])
 def test_what_the_record_shows_of_its_own_load_is_served(sentence, the_model):
     assert sc.runtime_claim_fault(sentence, the_model, asked="how could that response possibly take 2 minutes?") is None
+
+
+def test_a_size_holds_only_as_a_size_the_load_or_a_reading_states(the_model):
+    """Live, 2026-12-01: "You have two GPUs (~32GB total VRAM)" was served on two 8 GB cards, because "32"
+    stood in the evidence as a share of the layers ("tensor_split [32.0, 9.0]")."""
+    asked, evidence = "what the fuck is that?!?!", "tensor_split [32.0, 9.0]"
+    for said in ("You have two GPUs (~32GB total VRAM).", "You have two GPUs with about 32GB of VRAM between them."):
+        assert "32 GB" in (sc.runtime_claim_fault(said, the_model, asked=asked, evidence=evidence) or ""), said
+    assert sc.runtime_claim_fault("Each card has 8 GB.", the_model, asked=asked, evidence=evidence) is None
+    assert sc.runtime_claim_fault("The model file is 29.66 GB.", the_model, asked=asked,
+                                  evidence="Size: 29.66 GB") is None
 
 
 def test_on_a_turn_about_its_speed_the_reply_is_held_to_the_load_and_the_timing(the_model):

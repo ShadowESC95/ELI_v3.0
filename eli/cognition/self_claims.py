@@ -1033,9 +1033,14 @@ _ASKED_TO_WRITE = re.compile(
     r"write|compose|imagine|pretend|role[- ]?play|make\s+up)\b", re.I)
 
 
+def _asks(sentence: str) -> bool:
+    """A question or an offer: it says nothing is so."""
+    return str(sentence or "").rstrip(" *_)\"'’”\n").endswith("?") or bool(_OFFER.search(str(sentence or "")))
+
+
 def _put_nowhere(sentence: str, evidence_low: str) -> Optional[str]:
     """The path a sentence says a file was written to or is at, when nothing is there."""
-    if not _PUT_AT.search(sentence) or _TO_COME.search(sentence) or sentence.rstrip(" *_)\n").endswith("?"):
+    if not _PUT_AT.search(sentence) or _TO_COME.search(sentence) or _asks(sentence):
         return None
     return _invented_path(sentence, evidence_low)
 
@@ -1061,6 +1066,16 @@ _ITS_OWN_WORKINGS = re.compile(
 # On a turn about ELI, its parts named plainly are its own too: "the executor stripped the suffix",
 # "a tool call failed silently", "the parsing was instant; the hardware handshake ...".
 _A_PART = re.compile(r"\b(?:the|a|an|this|that|its|their)\s+(?:[\w-]+\s+){0,2}" + _OWN_PART + r"\b", re.I)
+
+
+# A part of ELI named anywhere in a sentence, with or without "my" or "the".
+_NAMES_A_PART = re.compile(r"\b" + _OWN_PART + r"\b", re.I)
+# What an offer points back at: the sentence before it ("want me to run that now?", "turn it on?").
+_REFERS_BACK = re.compile(r"\b(?:that|it|those|them)\b", re.I)
+# A sentence about the conversation itself: the question, the reply, the wall of text.
+_ABOUT_THE_TALK = re.compile(
+    r"\b(?:your|my|this|that|the)\s+(?:last\s+|previous\s+|first\s+)?(?:question|answer|reply|response|message|"
+    r"wording|dump|output)s?\b|\bwall of text\b", re.I)
 
 
 def speaks_of_its_own_workings(sentence: str) -> bool:
@@ -1521,6 +1536,16 @@ def _holds(raw: str, values: Iterable[float], scale: float = 1.0, *, at_least: b
     return False
 
 
+def _sizes_in(text: str) -> set:
+    """Every size a text states, in MiB ("16384 MiB", "29.66 GB")."""
+    found = set()
+    for m in _SIZE_SAID.finditer(str(text or "")):
+        n = _count_of(m.group(1))
+        if n is not None:
+            found.add(float(n) * _MB[m.group(2).lower()])
+    return found
+
+
 def _in_words(raw: str, text: str) -> bool:
     """The figure as itself in a text (the user's own message, a reading): "48" is not in "1480"."""
     plain = str(raw or "").replace(",", "")
@@ -1646,12 +1671,15 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
         if thing[:5] not in facts.text:
             return f"advises upkeep ({upkeep.group(0)}) that nothing in the record calls for"
 
+    # A size holds when the load or a reading states that size: "~32GB total VRAM" passed on 2026-12-01 because
+    # "32" was in the evidence ("tensor_split [32.0, 9.0]"), on two cards of 16 GB in all.
+    stated = set(facts.sizes_mb) | _sizes_in(known_text)
     for m in _SIZE_SAID.finditer(s):
         if not (_HARDWARE.search(s) or re.search(r"\b(?:memory|weights|experts|model)\b", low)):
             break
         mb = _MB[m.group(2).lower()]
-        if not (_holds(m.group(1), facts.sizes_mb, mb) or _holds(m.group(1), facts.sizes_mb, mb * 1000 / 1024)
-                or _in_words(m.group(1), known_text) or _in_words(m.group(1), said_by_user)):
+        if not (_holds(m.group(1), stated, mb) or _holds(m.group(1), stated, mb * 1000 / 1024)
+                or _holds(m.group(1), _sizes_in(said_by_user), mb)):
             if facts.sizes_mb or known_text.strip():
                 return f"gives {m.group(1)} {m.group(2)}, which neither the load nor the reading shows"
     return None
@@ -1991,6 +2019,13 @@ class _Check:
         if not ran and _INVENTED_FIX.search(s) and not any(
                 w.lower() in known_identifiers() for w in re.findall(r"\b[A-Z][A-Z_]{3,}\b", s)):
             return "proposes a fix ELI has no action for"
+        # A question or an offer says nothing is so: on 2026-12-01 "want me to strip this down instead of dumping
+        # the whole config next time?" was cut as a cause the record did not carry. One that points back at a
+        # sentence just cut ("want me to run that now?") goes with it.
+        if _asks(s):
+            if self._last_dropped and len(s.split()) <= 30 and _REFERS_BACK.search(s):
+                return "rests on a claim that was dropped"
+            return ""
         explains = bool(_INTERNALS.search(s) or _EXPLAINS.search(s))
         if explains and (self._fault or speaks_of_its_own_workings(s) or (self.about_self and _A_PART.search(s))):
             if not self._record:
@@ -1999,11 +2034,15 @@ class _Check:
                 term = _unrecorded_internal(s, self._record_and_asked)
                 if term:
                     return f"gives '{term}' as a cause, which the record does not show"
-                if _EXPLAINS.search(s):
+                # Held to the record's words: a cause, unless it is ELI's account of the conversation itself
+                # and names no part of it ("if it looks like a wall of text, that's because I dumped the
+                # internal state to answer your question" was cut the same day; the reply read as a list).
+                talk = _ABOUT_THE_TALK.search(s) and not _NAMES_A_PART.search(s)
+                if _EXPLAINS.search(s) and not talk:
                     share = _supported(s, self._record_stems)
                     if share < _SUPPORT_NEEDED:
                         return f"explains a cause the record does not carry ({share:.0%} of it is there)"
-        if self._last_dropped and len(s.split()) <= 30 and (_OFFER.search(s) or _FOLLOWS.search(s)):
+        if self._last_dropped and len(s.split()) <= 30 and _FOLLOWS.search(s):
             return "rests on a claim that was dropped"
         return ""
 
