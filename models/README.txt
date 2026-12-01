@@ -1,6 +1,6 @@
 ELI v3 release artifacts (organised copy)
 
-Use these folders by target platform (<version> is the release, such as 3.0.180):
+Use these folders by target platform (<version> is the release, such as 3.0.181):
 
 Windows/
   ELI_v3-<version>-windows-portable.zip
