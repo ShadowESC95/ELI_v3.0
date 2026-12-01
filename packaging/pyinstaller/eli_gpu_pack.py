@@ -509,6 +509,56 @@ def _normalize_cuda_idx(cuda_idx: str) -> str:
     return "cu126"
 
 
+# A library under its SONAME (libggml.so.1): the name every NEEDED entry asks for.
+_SONAME_FORM = re.compile(r"lib[\w+-]+\.so\.\d+")
+# Every name of one library: libggml-cuda.so, libggml-cuda.so.1, libggml-cuda.so.1.1.1.
+_LIBRARY_NAMES = re.compile(r"(lib[\w+-]+\.so)(?:\.\d+)*")
+
+
+def _one_per_library(files: list) -> list:
+    """Of one library's names (one glob's matches, sorted), the file to open: the one named as its
+    SONAME, else the first. A pack whose other names are links opens one file whichever name is used;
+    one unpacked from a wheel, which keeps no links, has a copy under each name, and every copy was
+    opened: three of each llama.cpp library in the process, two gigabytes of them CUDA's."""
+    named = [f for f in files if _SONAME_FORM.fullmatch(Path(f).name)]
+    return (named or list(files))[-1:]
+
+
+def _link_library_copies(libdir: Path) -> int:
+    """Make each copy of a library under another of its names a link to one file, as the libraries were
+    built: a wheel keeps no links, so libggml-cuda.so, .so.1 and .so.1.1.1 unpacked as three 675 MB
+    copies, 2.7 GB more on every machine the pack went to. The fullest name keeps the bytes, and a name
+    is linked only when its bytes are the same. Returns the bytes freed."""
+    import filecmp
+    import os
+    if sys.platform == "win32" or not Path(libdir).is_dir():
+        return 0
+    groups: dict = {}
+    for f in Path(libdir).iterdir():
+        m = _LIBRARY_NAMES.fullmatch(f.name)
+        if m and f.is_file() and not f.is_symlink():
+            groups.setdefault(m.group(1), []).append(f)
+    freed = 0
+    for files in groups.values():
+        keep = max(files, key=lambda f: (len(f.name), f.name))
+        for f in files:
+            if f == keep:
+                continue
+            try:
+                size = f.stat().st_size
+                if size != keep.stat().st_size or not filecmp.cmp(f, keep, shallow=False):
+                    continue
+                tmp = f.with_name(f".{f.name}.link")
+                if tmp.is_symlink() or tmp.exists():
+                    tmp.unlink()
+                tmp.symlink_to(keep.name)
+                os.replace(tmp, f)
+                freed += size
+            except OSError:
+                continue
+    return freed
+
+
 def _libdir_has_cuda_natives(libdir: Path) -> bool:
     if not libdir.is_dir():
         return False
@@ -670,6 +720,8 @@ def _activate_staged_gpu_pack(
         return _fail("wheel did not contain a llama_cpp package")
 
     libdir = staging / "llama_cpp" / "lib"
+    for d in (libdir, staging / "lib"):
+        _link_library_copies(d)
     # Content-based: never skip cudart/cublas when libggml-cuda is in the wheel,
     # even if the caller mislabelled the pack as "vulkan".
     has_cuda = _libdir_has_cuda_natives(libdir)
@@ -1466,7 +1518,7 @@ def _verify(dest: Path, *, require_offload: bool = True) -> tuple[bool, str]:
     # AND older. That combination shipped, and reported
     # "llama.cpp GPU offload support: False" on a machine with a working GPU.
     probe = (
-        "import sys, os, ctypes, ctypes.util\n"
+        "import sys, os, re, ctypes, ctypes.util\n"
         "from pathlib import Path\n"
         f"dest = Path({str(dest)!r})\n"
         "sys.path.insert(0, str(dest))\n"
@@ -1503,7 +1555,9 @@ def _verify(dest: Path, *, require_offload: bool = True) -> tuple[bool, str]:
         "        for p in ('libggml-base.so*', 'libggml-cpu.so*',\n"
         "                  'libggml-vulkan.so*', 'libggml-cuda.so*',\n"
         "                  'libggml.so*'):\n"
-        "            for f in sorted(lib.glob(p)):\n"
+        "            fs = sorted(lib.glob(p))\n"
+        "            fs = ([f for f in fs if re.fullmatch(r'lib[\\w+-]+\\.so\\.\\d+', f.name)] or fs)[-1:]\n"
+        "            for f in fs:\n"
         "                try: ctypes.CDLL(str(f), mode=ctypes.RTLD_GLOBAL)\n"
         "                except Exception: pass\n"
         "import llama_cpp\n"
@@ -1658,7 +1712,7 @@ def preload_native_libs(pack_dir: str | Path) -> None:
         for pat in ("libggml-base.so*", "libggml-cpu.so*",
                     "libggml-vulkan.so*", "libggml-cuda.so*",
                     "libggml.so*"):
-            for f in sorted(lib.glob(pat)):
+            for f in _one_per_library(sorted(lib.glob(pat))):
                 try:
                     ctypes.CDLL(str(f), mode=getattr(ctypes, "RTLD_GLOBAL", 0))
                 except Exception:
@@ -1708,6 +1762,10 @@ def activate_gpu_pack_runtime(dest: str | Path, *, verify: bool = True) -> bool:
     if pack_s not in sys.path:
         sys.path.insert(0, pack_s)
 
+    for d in (pack / "llama_cpp" / "lib", pack / "lib"):
+        freed = _link_library_copies(d)
+        if freed:
+            _say(f"GPU pack: {freed / 2 ** 30:.1f} GB of library copies made links to one file each")
     preload_native_libs(pack)
 
     for name in [k for k in list(sys.modules)
