@@ -151,6 +151,15 @@ what was asked that fits the memory free now. Two things are kept across runs, b
   per card, and every later plan leaves it free (`headroom_mb` takes the largest of the three). A 27B
   planned with 481 MB spare on its first card took 403 MB more there while it loaded, gave it back
   after the first batch, and with a little less free ran out of VRAM after seven minutes.
+- **The batch for experts in RAM** (`_fewer_expert_copies`): with experts kept in RAM llama.cpp copies them
+  to the cards once for every micro-batch of a prompt (op offload), so a prompt makes as many copies as
+  it has batches; 12,000 tokens at batch 256 were 47 copies, 58 s of a 68 s turn on two 8 GB cards. A
+  batch nobody typed (`Request.batch_typed`: typed in Settings, `batch_size_source` "user", or the
+  `ELI_GGUF_N_BATCH` variable) is doubled, as one micro-batch (`Plan.n_ubatch`), and each is weighed by
+  the turn it makes with the prompt and reply seconds this machine's turn record holds (`_turn_seconds`):
+  the prompt's share scaled by the bytes copied per micro-batch and their number, the reply's by the
+  experts left in RAM, which the processor runs for every token. Nothing recorded yet, and the batch
+  stays as asked; never a batch that leaves more of the model in RAM than the RAM free.
 - **A failed load lets go first** (`gguf_inference._let_go_of`): the half-built model lives on in the
   error's traceback, so its frames are cleared and collected before the load is planned again;
   planned while it still held the cards, a 27B got 1 layer of 65.

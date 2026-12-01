@@ -155,7 +155,10 @@ RESPONSE_DELIVERY, S12 LEARNING_STATE_UPDATE. Enable tracing with `ELI_PIPELINE_
   tab's **Models** page lists it and adds to it, and a model chosen by file from a folder nothing
   knew makes that folder known. The speech model is a setting too (`stt_model`, read from the
   settings file; `ELI_WHISPER_MODEL` in the environment still wins), listed from faster-whisper's
-  own model names with what is already on disk marked.
+  own model names with what is already on disk marked. Vision reads this list and nothing beside it:
+  it also took the configured model's own folder and a bare `models`, both resolved against the
+  folder ELI was started in, and with the model moved its path read "None" (`config.get_gguf_model_path`
+  now gives None), so every folder under the home was searched for GGUFs before the window opened.
 - **The learning loop** (`runtime/action_outcomes.py`, `cognition/thoughts.py`, `memory/salience.py`,
   `memory/interest.py`, `cognition/curiosity.py`; `blueprints/epistemic_dynamics.md` §9–§13): every run
   is checked where its effect can be seen, classed by its cause and target, and read back as the chance
