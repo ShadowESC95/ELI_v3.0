@@ -218,3 +218,38 @@ def test_a_stop_signal_ends_eli_after_its_shutdown():
     out = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True, timeout=60)
     assert "shutdown ran" in out.stdout and "still running" not in out.stdout
     assert out.returncode == -signal.SIGTERM
+
+
+def test_ctrl_c_with_a_window_open_ends_its_loop_without_a_traceback():
+    """Ctrl+C in the terminal ran the shutdown, then Python's handler raised KeyboardInterrupt inside
+    whichever Qt callback was running: "Error calling Python override of QObject::eventFilter()" and a
+    traceback as ELI's last words. The event loop is ended instead, and ELI exits after it."""
+    import os
+    import signal
+    import subprocess
+    import sys
+    import textwrap
+    if not hasattr(signal, "SIGKILL"):
+        import pytest
+        pytest.skip("POSIX signals")
+    child = textwrap.dedent("""
+        import os, signal, sys
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QApplication
+        from eli.kernel.engine import install_shutdown_signals
+        class Engine:
+            def shutdown(self):
+                sys.stdout.write("shutdown ran\\n"); sys.stdout.flush()
+        app = QApplication([])
+        install_shutdown_signals(Engine())
+        tick = QTimer(); tick.timeout.connect(lambda: None); tick.start(20)   # Python runs: signals are seen
+        QTimer.singleShot(200, lambda: os.kill(os.getpid(), signal.SIGINT))
+        QTimer.singleShot(20000, lambda: (sys.stdout.write("never quit\\n"), app.quit()))
+        app.exec()
+        sys.stdout.write("loop ended\\n")
+    """)
+    out = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True, timeout=120,
+                         env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+    assert "shutdown ran" in out.stdout and "loop ended" in out.stdout and "never quit" not in out.stdout, out.stderr
+    assert out.returncode == 0
+    assert "KeyboardInterrupt" not in out.stderr and "Traceback" not in out.stderr, out.stderr

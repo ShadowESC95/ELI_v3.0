@@ -1839,13 +1839,22 @@ def install_shutdown_signals(engine) -> None:
     to run the shutdown and leave ELI running: a window closed mid-plan, then killed, stayed up."""
     import os
     import signal
+    import sys
 
     for sig in (signal.SIGINT, signal.SIGTERM):
         prev = signal.getsignal(sig)
 
         def _handler(signum, frame, prev=prev):
             engine.shutdown()
-            if callable(prev):
+            qt = sys.modules.get("PySide6.QtWidgets")
+            app = qt.QApplication.instance() if qt is not None else None
+            if signum == signal.SIGINT and app is not None:
+                # A window is open: its event loop is ended and ELI exits after it, as when the window is
+                # closed. Python's own handler raised KeyboardInterrupt inside whichever Qt callback was
+                # running, which Qt printed as that callback's error. A second Ctrl+C ends the process.
+                signal.signal(signum, signal.SIG_DFL)
+                app.quit()
+            elif callable(prev):
                 prev(signum, frame)
             elif prev == signal.SIG_DFL:
                 signal.signal(signum, signal.SIG_DFL)
