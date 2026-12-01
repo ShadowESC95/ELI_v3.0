@@ -109,8 +109,13 @@ def test_the_machine_is_read_off_the_window_thread(window, monkeypatch):
         return {"ok": True, "name": "Test Card", "total_mb": 8192, "free_mb": 2048, "used_mb": 6144,
                 "util_pct": 50}
 
+    win._runtime_stats_timer.stop()                 # the window's own 2-second reading, and one under way, land first
+    for _ in range(300):
+        app.processEvents()
+        if not getattr(win, "_runtime_stats_reading", False):
+            break
+        time.sleep(0.01)
     monkeypatch.setattr(hp, "get_live_gpu_telemetry", _cards)
-    win._runtime_stats_reading = False
     win.refresh_runtime_telemetry()
     for _ in range(300):
         app.processEvents()
@@ -119,3 +124,4 @@ def test_the_machine_is_read_off_the_window_thread(window, monkeypatch):
         time.sleep(0.01)
     assert on_window_thread and not any(on_window_thread), "the cards were read on the window's thread"
     assert "Test Card" in win.runtime_monitor_summary_label.text()
+    win._runtime_stats_timer.start()
