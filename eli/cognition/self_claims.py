@@ -374,18 +374,40 @@ def refers_to_recent_action(text: Any, rows: List[Dict[str, Any]], *, now: Optio
     return bool(last) and not last.get("ok", True) and (asks or reacts_to_last_reply(said))
 
 
+def _reacts_to_nothing_said_here(said: str, facts: Optional[Dict[str, Any]], mem: Any, user_id: str) -> bool:
+    """A bare reaction ("what?", "whats up eli?") in a session where ELI has not replied yet: there is
+    nothing of its to react to. "whats up eli?" opened a session, was taken for a reaction to ELI's last
+    reply, and the last session's turn record was handed over: ELI answered about that session's speed.
+    Unknown without a session (no turn facts): read as before."""
+    bare = without_address(said)
+    if not reacts_to_last_reply(said) or _OWN_BEHAVIOUR_RE.search(bare) or complains_about_eli(bare) \
+            or asks_about_own_runtime(bare):
+        return False
+    session = str((facts or {}).get("session_id") or "")
+    if not session:
+        return False
+    if mem is None:
+        try:
+            from eli.memory.memory import get_memory
+            mem = get_memory()
+        except Exception:
+            mem = None
+    return not any(str(r.get("session_id") or "") == session
+                   for r in recent_turn_rows(mem, user_id=user_id, limit=8))
+
+
 def about_eli(text: Any, *, mem: Any = None, user_id: str = "") -> bool:
     """Whether a message is about ELI's own behaviour: its wording says so (asks_about_own_behaviour),
     or what ELI just did does (refers_to_recent_action). Read once a turn: the answer is kept on the
     turn for every check that asks."""
     said = str(text or "")
-    if asks_about_own_behaviour(said):
-        return True
     try:
         from eli.kernel.request_context import turn_facts_var
         facts = turn_facts_var.get()
     except ImportError:
         facts = None
+    if asks_about_own_behaviour(said):
+        return not _reacts_to_nothing_said_here(said, facts, mem, user_id)
     if not (facts or {}).get("request_id"):
         return False             # no turn the pipeline is recording: no record to read
     kept = facts.get("_about_eli")
@@ -1070,8 +1092,13 @@ _A_PART = re.compile(r"\b(?:the|a|an|this|that|its|their)\s+(?:[\w-]+\s+){0,2}" 
 
 # A part of ELI named anywhere in a sentence, with or without "my" or "the".
 _NAMES_A_PART = re.compile(r"\b" + _OWN_PART + r"\b", re.I)
-# What an offer points back at: the sentence before it ("want me to run that now?", "turn it on?").
-_REFERS_BACK = re.compile(r"\b(?:that|it|those|them)\b", re.I)
+# What an offer points back at: the sentence before it ("want me to run that now?", "turn it on?"). A
+# "that" a verb or a person follows opens a clause and points at nothing: "do you have another checkpoint
+# that isn't MoE?" was cut on 2026-12-01 as resting on the sentence cut before it.
+_REFERS_BACK = re.compile(
+    r"\b(?:it|those|them)\b|\bthat\b(?!\s+(?:is|isn['’]t|are|aren['’]t|was|wasn['’]t|were|has|hasn['’]t|have|"
+    r"had|will|won['’]t|would|can|can['’]t|could|should|does|doesn['’]t|do|don['’]t|did|might|may|you|i|we|they|"
+    r"he|she|it)\b)", re.I)
 # A sentence about the conversation itself: the question, the reply, the wall of text.
 _ABOUT_THE_TALK = re.compile(
     r"\b(?:your|my|this|that|the)\s+(?:last\s+|previous\s+|first\s+)?(?:question|answer|reply|response|message|"

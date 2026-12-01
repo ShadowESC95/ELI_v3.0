@@ -155,6 +155,10 @@ def test_a_question_an_offer_and_a_cause_in_no_part_of_eli_are_served(fault_turn
     out = sc.drop_invented_self_claims(reply)
     assert "that's because I dumped the internal state to answer your question" in out
     assert "Want me to strip this down" in out and "Should I keep it to two lines?" in out
+    # a question after a sentence that was cut stands when it points back at nothing ("that isn't")
+    out = sc.drop_invented_self_claims("The vector index conflates the two artists. Do you have another "
+                                       "checkpoint that isn't MoE?")
+    assert "vector index" not in out and "Do you have another checkpoint that isn't MoE?" in out
 
 
 def test_invented_self_performance_metric_is_dropped(fault_turn):
@@ -1066,6 +1070,19 @@ def test_a_message_about_the_action_that_just_ran_is_about_eli(pipeline_turn):
                          "asked": "take a screenshot and tell me what is on it"})
     assert sc.about_eli(said)
     assert not sc.about_eli("take another screenshot")       # a request, not a question about it
+
+
+def test_a_bare_reaction_opening_a_session_reacts_to_nothing(pipeline_turn):
+    """Live, 2026-12-01: "whats up eli?" opened a session and was taken for a reaction to ELI's last
+    reply; the last session's turn record was handed over and ELI answered about that session's speed.
+    A reaction needs a reply of ELI's in this session; a question about ELI does not."""
+    earlier = {"action": "CHAT", "asked": "why is it so slow", "session_id": "last-session"}
+    pipeline_turn("whats up eli?", earlier, session_id="this-session")
+    assert not sc.about_eli("whats up eli?")
+    pipeline_turn("whats up eli?", earlier, dict(earlier, session_id="this-session"), session_id="this-session")
+    assert sc.about_eli("whats up eli?"), "after a reply of ELI's in this session it reacts to that reply"
+    pipeline_turn("why did you take so long to answer?", earlier, session_id="this-session")
+    assert sc.about_eli("why did you take so long to answer?"), "a question about ELI needs no reply to react to"
 
 
 def test_without_that_action_it_is_not(pipeline_turn):
