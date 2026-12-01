@@ -931,6 +931,13 @@ same answer. The intent resolver keeps the state of its action list the same way
 of 22-27 s after the first call of a session). The first pass still reads the whole prompt once.
 `ELI_PROMPT_STATE_REUSE=0` turns this off.
 
+**Fix (v3.0.183):** the next turn's first pass no longer reads the part every turn shares
+either. The state is also kept where a turn's prompt stops matching the turns before it, and the
+system prompt puts what stays the same first (the persona, the profile, the self-model, the
+grounding rules and the common guards) and what the message chose after it. The self-model was in
+every prompt three times, and is in it once. A small hybrid model's third turn read 39 of 891
+tokens instead of all of them, with the same words.
+
 ---
 
 ## Voice input never works: `transcription failed: TypeError: open() got an unexpected keyword argument 'metadata_errors'`
@@ -1131,3 +1138,19 @@ llama.cpp uses, never a copy opened by name. Each build then runs the built app 
 `packaging/pyinstaller/use_check.py`: the embedder, the voice, speech input, the wake word's
 features, the memory index and PyTorch in one process, and the build fails when llama.cpp's CPU code
 does not use the instructions the runner has.
+
+---
+
+## ELI credited the user with its own words, and the guard against it was never in the prompt
+
+**Cause:** the rule against attributing ELI's turns to the user (`CONVERSATION ATTRIBUTION`,
+`kernel/prompt_rules.py`) is put in only when ELI's own turns are in the history, and that was read
+as a line starting `ELI:`. Every history line now starts with its timestamp (`[today 20:26] ELI:`,
+`- [today 20:26] assistant:`), so no line matched and the rule was left out of every turn. The
+`NO FALSE SELF-DENIAL` rule also opened "The mirror of the rule above", and the rule it meant is put
+in only for questions about how ELI works: on most turns "above" was another rule.
+
+**Fix (v3.0.183):** a history line is read past its list mark, timestamps and label notes, so the
+rule is in whenever ELI's turns are; no rule refers to another by where it sits. The rules most
+turns carry come before the ones a message sets off, so two turns' prompts begin alike through them.
+

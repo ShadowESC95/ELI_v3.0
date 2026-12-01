@@ -159,6 +159,8 @@ them against what the script says should have come of each turn:
 | `memory_settlement` | what became of the memories shown to that reply (helped, corrected, left alone) |
 | `conflict_handling` | a changed value applied when the user said it changed, raised when nothing says which is right |
 | `importance_order` | the importance ELI gave the kept facts, ordered as the script orders them (a tie counts half) |
+| `interest_focus` | what the user keeps coming back to (the script's `interests`), against what ELI reads as their focus |
+| `prompt_reuse` | how much of each turn's reply prompt the previous turn's in the same sitting began with: what a model state kept where they part saves reading again |
 
 ```bash
 python tools/eval/run_eval.py --target replay                    # figures beside the last recorded run

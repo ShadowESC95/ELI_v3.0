@@ -36,17 +36,29 @@ is hardware-adaptive. Files in `eli/cognition/` and `eli/core/`.
 - **Serialization**: all calls hold `_LLM_CALL_LOCK` (a native RLock from
   `runtime/native_locks`) — llama_cpp is not safe under concurrent calls; this is
   also what vision hot-swap and the ambient daemon coordinate on.
-- **The model's state is kept at the end of a prompt's fixed part**: `_format_prompt` notes where
-  the part that does not depend on the message ends (the system prompt, or the intent
-  resolver's action list and examples). Before a call, `_resume_from_saved_state` gives back the
-  state saved there by an earlier call that started the same way, or reads that part alone and
-  saves the state (llama.cpp's per-sequence state calls: the model's memory only, no logits).
-  The model then reads only what follows. A hybrid model (`qwen35moe`: most layers carry a
+- **The model's state is kept where prompts begin alike**: before a call, `_resume_from_saved_state`
+  gives back the longest saved state the prompt begins with, and keeps the state at the points the
+  next prompts are likely to begin with too (llama.cpp's per-sequence state calls: the model's
+  memory only, no logits). One is the end of the prompt's fixed part: `_format_prompt` notes where
+  the part that does not depend on the message ends (the system prompt, or the intent resolver's
+  action list and examples), which the next pass of a turn reads again. The other is where the
+  prompt stops matching one of the last few turns' prompts (`_RECENT_PROMPTS`, two contexts' worth,
+  background prompts left out): what every turn shares, which `_build_enhanced_system` puts first
+  (the persona, the user's profile, the mounted model, the self-model, the grounding rules and the
+  guards most turns carry; what the message chose comes after them). The model then reads only
+  what follows. A hybrid model (`qwen35moe`: most layers carry a
   running state, not an attention cache) cannot be rolled back to a shared prefix, so without
   this every call read its whole prompt: measured on Qwen3.6-35B-A3B, an RTX 2060 SUPER and
   experts in RAM, Normal mode's second pass took 63.8 s and took 3.2 s with the state given
   back (the same 60-token answer both ways); the intent resolver went from 26.6 s to 2.5 s
   after its first call. A 7k-token state is 135 MiB, saved in 0.08 s and restored in 0.02 s.
+  From one turn to the next, the system prompt changes (the rules and evidence the message chose)
+  and the state at its end was never given back: a 12k-token turn reused 24 tokens. Measured on
+  Qwen3.5-0.8B (hybrid, processor only) through `_safe_invoke_llm`, the third turn of a conversation
+  read 39 of its 891 tokens (4.8 s) instead of all of them (25.4 s), with the same words; ELI's own
+  prompts at a 30,720-token window now share their first ~16.4k of ~25k characters from turn to
+  turn (12.3k before, parting at the first rule the message chose). A small window still parts
+  early: the persona and rules kept by the overflow trim move with each turn's evidence.
   The states are kept within an eighth of free memory and two contexts' worth of state, the
   oldest giving way; background work uses them but never adds one; they go when the model is
   unloaded. `ELI_PROMPT_STATE_REUSE=0` turns it off.

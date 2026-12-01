@@ -344,7 +344,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 ## Inference
 | Module | LOC | Role |
 |---|---|---|
-| `gguf_inference.py` | 3010 | Model-agnostic GGUF inference: model resolution (no baked model), family-aware chat templating, graceful GPU-layer fallback, streaming, output cleaning, token budgeting. |
+| `gguf_inference.py` | 3533 | Model-agnostic GGUF inference: model resolution (no baked model), family-aware chat templating, graceful GPU-layer fallback, streaming, output cleaning, token budgeting. |
 | `inference_broker.py` | 447 | Thin GGUF broker (`infer`) used by agents/coding/patching. |
 
 ## Reasoning & engagement
@@ -596,7 +596,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `belief.py` | 283 | Belief revision — what ELI holds, how strongly, and what it takes to change it. |
 | `epistemics.py` | 907 | What ELI's figures mean and whether they are borne out: the chance a reply, a claim, a recalled memory, a route, an act or a proposal is right, each kind with its own features, calibrated on what became of such figures; base rates; the test a gate asks before holding a reply to a line (`worse_below`); Brier, ECE, reliability; the entropy of a vote. |
 | `chat_grounding_gate.py` | 183 | Fail-closed CHAT gate — skip LLM when user-fact grounding is required but absent. |
-| `context_budget.py` | 130 | Sizing and trimming the memory block that goes into a prompt. |
+| `context_budget.py` | 147 | Sizing and trimming the memory block that goes into a prompt. |
 | `correction_patterns.py` | 655 | Shared patterns for user correction / dispute turns. |
 | `emotion_palette.py` | 254 | Emotion / tone palette — the shared taxonomy ELI expresses through. |
 | `emotion_timeline.py` | 452 | Emotion timeline — the durable record of how the USER has been feeling. |
@@ -892,7 +892,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 ## `kernel/`
 | Module | Lines | Role |
 |---|---:|---|
-| `prompt_rules.py` | 205 | Conditional assembly of the system-prompt rule block. |
+| `prompt_rules.py` | 218 | Conditional assembly of the system-prompt rule block. |
 | `request_context.py` | 166 | Per-request state for `CognitiveEngine`. |
 | `stages/_common.py` | 466 | Shared primitives of the engine stages. |
 | `stages/fast_actions.py` | 232 | The direct fast path: the actions whose executor result is the answer. |

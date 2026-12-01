@@ -191,7 +191,9 @@ exist, and said "the audit trail is now active" for logging that was always on.
   many prompt characters, how long retrieval took (`memory/retrieval.retrieve_for_turn`) and, for
   each model call, its prompt tokens and the seconds spent reading them, the tokens written and the
   seconds spent writing them, and any wait for the model behind other work (`gguf_inference._CallTiming`:
-  llama.cpp's own counters where it keeps them, measured otherwise). `describe_turn` writes that into the
+  llama.cpp's own counters where it keeps them, read while the call holds the model so another call's
+  work is never counted as its own, measured otherwise; read before the call had the model, a
+  background job's decode made a 12.6 s reply 97 s of reading, and the batch planner sizes from these). `describe_turn` writes that into the
   turn's signed audit row (`orchestrator_audit_ledger`), the timing before the longer parts since the row
   is cut to a fixed length, so the row answers "why did you do that" and "why did that take so long" later.
 - **Asked about itself, ELI is handed the record.** For a question or complaint about its own
