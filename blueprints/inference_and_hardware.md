@@ -1,6 +1,6 @@
 # ELI Inference & Hardware Boot
 
-> **Updated for 3.0.182.** GGUF path is canonical (optional Ollama backend still
+> **Updated for 3.0.183.** GGUF path is canonical (optional Ollama backend still
 > exists as a secondary path). VRAM fit reads llama.cpp's layer slots from the GGUF
 > header (model-agnostic): `{arch}.block_count`, plus a slot for each further pass of a
 > model that runs blocks again (`{arch}.loop.*`, `gguf_sizes.layer_slots`), with a size
