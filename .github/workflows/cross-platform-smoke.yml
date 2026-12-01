@@ -28,6 +28,9 @@ name: cross-platform-smoke
 
 on:
   workflow_dispatch:
+  schedule:
+    # weekly, for the combinations a push leaves out (below): macOS on Python 3.11
+    - cron: '41 5 * * 1'
   pull_request:
     paths-ignore: ['**/*.md', '**/*.pdf', 'blueprints/**', 'docs/**']
   push:
@@ -56,6 +59,14 @@ jobs:
         # below 3.13 only, so ELI cannot be installed on 3.13 and every 3.13 job failed at pip
         # (installer-smoke was pinned to 3.12 for the same reason). Add 3.13 when misaki supports it.
         python: ["3.11", "3.12"]
+        # GitHub gives this account about two Apple-silicon runners at a time, and a version push asked
+        # for four at once (this workflow's two, installer-smoke's, the release's): the two left waiting
+        # were dropped after 15 minutes without running a step ("not acquired by Runner"), and every
+        # push showed red. On a push macOS runs the Python the Mac app ships (3.12); 3.11 on macOS runs
+        # weekly and by hand.
+        exclude:
+          - os: ${{ github.event_name == 'push' && 'macos-latest' || 'no-such-runner' }}
+            python: "3.11"
     runs-on: ${{ matrix.os }}
     # Windows runners default to PowerShell, which cannot parse the `python - <<'PY'`
     # heredoc the dashboard step is built on — it failed with a .ps1 ParserError on both
