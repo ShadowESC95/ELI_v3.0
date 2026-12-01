@@ -1178,6 +1178,8 @@ def _request_key(req: Request) -> Optional[tuple]:
     from eli.core import moe_offload
     from eli.core.gguf_sizes import cache_setting
     from eli.core.hardware_profile import fit_priority as _priority_setting, normalize_fit_priority
+    if not req.model_path or not os.path.isfile(req.model_path):
+        return None                               # no file to plan for: nothing to reuse
     try:
         st = os.stat(req.model_path)
         layers = None if req.n_gpu_layers is None or int(req.n_gpu_layers) < 0 else int(req.n_gpu_layers)

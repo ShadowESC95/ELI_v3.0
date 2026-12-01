@@ -350,6 +350,16 @@ def test_a_model_left_in_more_ram_than_is_free_says_replies_will_read_the_disk(m
     assert not q.reads_from_disk and not any("read from the disk" in n for n in q.notes)
 
 
+def test_a_model_that_is_not_there_is_no_request_and_no_traceback(machine, caplog):
+    """The start-up window asked for a plan with no model chosen ("None") and for a model since moved:
+    each wrote a traceback to the terminal. A file that is not there is no request to key."""
+    import logging
+    with caplog.at_level(logging.DEBUG, logger=load_plan.log.name):
+        assert load_plan._request_key(_req(model_path="None")) is None
+        assert load_plan._request_key(_req(model_path="/nowhere/moved.gguf")) is None
+    assert not [r for r in caplog.records if r.exc_info], "a missing model file wrote a traceback"
+
+
 def test_one_question_asked_two_ways_is_one_search(machine, monkeypatch, tmp_path, caplog):
     """The start-up window's preview named both cards and the fit profile; the tuner and the load left
     them to their defaults. The same question, keyed by how each caller wrote it, was searched by each:

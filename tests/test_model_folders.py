@@ -154,6 +154,33 @@ def test_a_bare_file_name_in_a_setting_is_read_under_elis_root_not_where_eli_was
     assert root.resolve() in folders
 
 
+def test_vision_never_searches_the_folder_eli_was_started_in(own, settings, tmp_path, monkeypatch):
+    """Live, 2026-12-01: the chosen model had been moved, the model path read "None", and vision took
+    that path's folder, which is the one ELI was started in (the home folder, from a terminal), and
+    searched every folder under it for GGUFs before the window opened: five minutes, through other
+    programs' caches and a website's node_modules. Vision reads the one list, nothing beside it."""
+    from eli.core import config
+    from eli.perception import vision
+    started_in = tmp_path / "started-in"
+    (started_in / "models").mkdir(parents=True)
+    monkeypatch.chdir(started_in)
+    monkeypatch.setattr(config, "get_gguf_model_path", lambda: "None")
+    dirs = [p.resolve() for p in vision._candidate_model_dirs()]
+    assert started_in.resolve() not in dirs and (started_in / "models").resolve() not in dirs
+    assert dirs == [p.resolve() for p in mf.model_folders()]
+
+
+def test_no_model_configured_is_no_path_not_one_named_none(monkeypatch):
+    import types
+    from eli.core import config
+    import eli.core.paths as paths
+    for name in ("ELI_GGUF_MODEL_PATH", "ELI_MODELS_DIR", "ELI_GGUF_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(config, "get", lambda key, default=None: default)
+    monkeypatch.setattr(paths, "PATHS", types.SimpleNamespace(model=None))
+    assert config.get_gguf_model_path() is None
+
+
 def test_the_home_and_temporary_folders_and_what_holds_them_are_never_model_folders(
         own, settings, tmp_path, monkeypatch):
     home = tmp_path / "home" / "someone"
