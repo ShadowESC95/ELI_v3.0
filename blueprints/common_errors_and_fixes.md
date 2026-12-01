@@ -1,6 +1,6 @@
 # ELI — Common Errors & Fixes
 
-> **Updated for 3.0.181 (December 2026).** Primary path: GitHub Releases
+> **Updated for 3.0.182 (December 2026).** Primary path: GitHub Releases
 > (`ELI-Setup-*.exe`, macOS dmg, Linux AppImage, portable `./ELI_Setup.sh`).
 > Wizard core stages hard-fail until nomic + voice + chat model are present.
 > Windows: one desktop ELI + GUI singleton. **Home** tab ≠ Home Assistant.
@@ -520,10 +520,10 @@ The **AppImage** is the easiest path: it bundles its own **Python 3.12**, so Arc
 Python is irrelevant, and as of **v2.1.21** it
 bundles every Qt xcb library too. Download and run:
 ```bash
-U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.181
-wget "$U/ELI_v3-3.0.181-x86_64.AppImage"
-chmod +x ELI_v3-3.0.181-x86_64.AppImage
-./ELI_v3-3.0.181-x86_64.AppImage
+U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.182
+wget "$U/ELI_v3-3.0.182-x86_64.AppImage"
+chmod +x ELI_v3-3.0.182-x86_64.AppImage
+./ELI_v3-3.0.182-x86_64.AppImage
 ```
 **Run it directly** (as above) so it FUSE-mounts in place — `--appimage-extract-and-run`
 unpacks ~4 GB into `/tmp`, which fails with `libz.so.1: file too short` when `/tmp` is a small
@@ -1124,7 +1124,7 @@ only, with no AVX, AVX2 or FMA: an embedding took about 15 times as long as with
 app's had no dot-product instructions. Nothing before a release used the engine: the `--selftest`
 imports modules.
 
-**Fix (v3.0.181):** the Linux and Windows apps carry one CPU backend for each level of x86
+**Fix (v3.0.182):** the Linux and Windows apps carry one CPU backend for each level of x86
 instructions and ggml loads the best the processor runs; the Mac app is built for Apple M1
 (`docs/RELEASE_PIPELINE.md`, "The engine's CPU code"). ELI's own calls into ggml reach the libraries
 llama.cpp uses, never a copy opened by name. Each build then runs the built app on
