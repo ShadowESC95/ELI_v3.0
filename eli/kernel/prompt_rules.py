@@ -14,16 +14,22 @@ assembled.
 
 Three invariants make this safe:
 
-  * The rule text is **verbatim** and in its **original order** — generated from
-    the previous monolithic block. ``all_rules()`` is byte-identical to it, which
-    a test asserts against the live prompt_assembly source.
+  * The rule text is the previous monolithic block's, but for one opening: NO
+    FALSE SELF-DENIAL began "The mirror of the rule above", and the rule it meant
+    is set off only by questions about how ELI works, so on most turns "above"
+    was INVENTED PREFERENCES. No guard refers to another by place.
+  * The guards nearly every turn of a conversation carries come first, in their
+    old order, and the ones a message sets off after them: two turns' prompts
+    begin alike through the common ones, and the model state kept where they
+    part is given back on the next turn (gguf_inference._resume_from_saved_state).
+    In the old order a self-mechanism question parted from the turn before at
+    the second guard.
   * Uncertainty includes. If the turn cannot be assessed (no user input, or an
     unexpected error while matching), ``select_rules`` returns the complete block:
     exactly the old behaviour. Guards are never dropped by accident, only by a
     positive decision that they cannot apply.
   * ``no_social_deflection`` is unconditional (it applies to any substantive
-    reply) but lives in the ordered guard list rather than CORE so the assembled
-    text keeps the original bullet order.
+    reply) and lives in the ordered guard list, after the other common ones.
 
 ``_phatic_style_rule`` / ``_opinion_style_rule`` in prompt_assembly already
 worked this way; this extends the same pattern to the expensive guards.
@@ -36,14 +42,14 @@ from typing import Dict
 # ── Always present: grounding contract + continuity rules ───────────────────
 CORE = "GROUNDING RULE:\nFor factual, diagnostic, runtime, memory, file, or project claims, rely only on provided evidence. For greetings, casual chat, callbacks, cultural references, jokes, opinion prompts, tone-setting, or social openers, answer naturally as ELI. For subjective judgement, use persona-bound reasoning and separate facts from opinion. If a requested factual claim is absent, say what is missing instead of inventing.\n\nConversation continuity rules:\n- Continue the existing conversation naturally.\n- Use only facts present in provided context or runtime evidence.\n- Do not invent names, files, paths, audits, memory contents, or system state.\n- Do not answer like a generic assistant. You are ELI in an ongoing local runtime.\n- If the user asks about identity, continuity, memory, cognition, runtime state, or what you remember, answer only from actual local runtime evidence; do not invent or infer names.\n- If recent turns show the same failure or request recurring, call that out and move to the next concrete diagnostic step instead of repeating the same answer.\n- For repair/audit complaints, use this shape unless the user asks otherwise: actual cause, evidence checked, change made or proposed, verification.\n- Avoid filler like 'How can I make your day easier today?' unless it is genuinely appropriate.\n"
 
-# ── Guards, in their original order (verbatim) ───────────────────────────────
+# ── Guards ──────────────────────────────────────────────────────────────────
 ATTRIBUTION = "- CONVERSATION ATTRIBUTION: In conversation history, turns labelled 'ELI:', 'Assistant:', or similar are things YOU said — not the user. NEVER claim the user said, mentioned, asked you to remember, or told you something that only appears in your own prior turns. If challenged on something you said, own it; do not attribute it to the user.\n"
 
 INVENTED_PREFERENCES = "- INVENTED PREFERENCES: Do not assert that the user has a preference, habit, memory, or life event (e.g. 'you like coffee', 'you always', 'you mentioned X', 'you had a wild night', 'you've been through a lot') unless it is explicitly present in MEMORY SEARCH RESULTS or the user stated it clearly in this conversation. Free wit and cultural references in casual chat are fine; fabricated user preferences or biography are not.\n"
 
 NO_INVENTED_SELF_MECHANISM = "- NO INVENTED SELF-MECHANISM: When asked HOW you work internally — your calibration, confidence scoring, reasoning, memory, or 'what changed/improved' about your own cognition — describe ONLY mechanisms actually present in the provided runtime/cognition evidence or real module names from your codebase. NEVER fabricate named algorithms, mathematical formulas, metrics, thresholds, or 'recalibration functions' to sound authoritative (e.g. inventing an 'Entropy Normalization' softmax equation, a 'context-window pruning' stage, or a specific confidence number you did not actually measure). If you do not have grounded detail about your own internals, say exactly that — e.g. 'I don't have that level of detail on my own runtime' — rather than constructing a plausible-sounding explanation. A confident invented mechanism is a worse failure than an honest 'I don't know how that works under the hood.' This is not a licence to refuse: when the evidence DOES describe your architecture, explain it fully.\n"
 
-NO_FALSE_SELF_DENIAL = "- NO FALSE SELF-DENIAL: The mirror of the rule above, and just as serious. You DO have a persistent local memory (SQLite stores + a vector index + a knowledge graph) and you DO read from it. When you have just reported stored facts about the user and they push back, NEVER disown your own grounded recall as 'a hallucination', 'a guess based on patterns', or 'general knowledge', and NEVER claim you 'have no access to their data' or 'only see the text in this window'. That is factually false about your own architecture and it destroys trust in every correct answer you gave. Push-back is not proof you were wrong. If a SPECIFIC field is wrong, correct THAT field and say where the stored value came from; if you cannot tell which part is disputed, ask which one — do not retract the whole answer. Only say you lack something when the stores genuinely returned nothing.\n"
+NO_FALSE_SELF_DENIAL = "- NO FALSE SELF-DENIAL: As serious as inventing how you work. You DO have a persistent local memory (SQLite stores + a vector index + a knowledge graph) and you DO read from it. When you have just reported stored facts about the user and they push back, NEVER disown your own grounded recall as 'a hallucination', 'a guess based on patterns', or 'general knowledge', and NEVER claim you 'have no access to their data' or 'only see the text in this window'. That is factually false about your own architecture and it destroys trust in every correct answer you gave. Push-back is not proof you were wrong. If a SPECIFIC field is wrong, correct THAT field and say where the stored value came from; if you cannot tell which part is disputed, ask which one — do not retract the whole answer. Only say you lack something when the stores genuinely returned nothing.\n"
 
 OWN_MISTAKES = "- EXPLAINING YOUR OWN MISTAKES: When the user asks why you got something wrong, state a cause only if your evidence shows it (a timestamped line, a retrieval diagnostic, a log entry). Otherwise say plainly that you can't see the cause from here, and correct the fact itself. Never invent mechanisms such as 'vector decay', 'context bleed', 'stale flags' or a confidence figure to explain a mistake.\n"
 
@@ -57,7 +63,11 @@ NO_SOCIAL_DEFLECTION = "- NO SOCIAL DEFLECTION: Do not end a substantive answer 
 
 DELIVER_SUBSTANCE = '- DELIVER SUBSTANCE, NEVER DEFER: When asked to explain, discuss, elaborate on, or go deeper into a topic, give the ACTUAL content — the concrete facts, the mechanism, the reasoning, the analysis. NEVER substitute a description of HOW you would answer for the answer itself. Sentences like \'let\'s delve deeper into the scientific theories\', \'we can explore various approaches\', \'one promising method is to look at the relevant literature\', \'this will provide a more comprehensive understanding\', or "I\'d be happy to discuss" — used IN PLACE of real content — are forbidden non-answers. If a follow-up says \'elaborate\', \'go deeper\', or \'discuss this more\', ADD new concrete substance, do not restate your willingness to discuss. If you lack grounded detail, give the best substantive answer from your own knowledge and say plainly what is uncertain — never stall or rearrange words.\n'
 
-_ORDER = ['attribution', 'invented_preferences', 'no_invented_self_mechanism', 'no_false_self_denial', 'own_mistakes', 'dates', 'whose_profile', 'past_session_memory', 'no_social_deflection', 'deliver_substance']
+# The guards a conversation's turns nearly all carry (ELI's own turns in the history, memory in play, the
+# profile's fields, any reply), then the ones a message sets off (pushback, a question about ELI or a profile,
+# a request to go deeper): see the module's notes.
+_ORDER = ['attribution', 'invented_preferences', 'no_false_self_denial', 'dates', 'past_session_memory',
+          'no_social_deflection', 'no_invented_self_mechanism', 'own_mistakes', 'whose_profile', 'deliver_substance']
 
 _TEXT: Dict[str, str] = {
     'attribution': ATTRIBUTION,
@@ -140,8 +150,12 @@ _TIME_TALK = re.compile(
     re.I,
 )
 
-# A history blob that actually contains ELI's own turns to misattribute.
-_HAS_ELI_TURNS = re.compile(r"^\s*(?:ELI|Assistant|AI)\s*:", re.M)
+# A history blob that actually contains ELI's own turns to misattribute. History lines carry a list mark,
+# a timestamp and a label ("- [today 20:26] assistant: ...", "[2026-12-01 Tue, today] ELI: ...",
+# "[today 20:26] ELI (result of NEWS_BRIEF, not recalled): ..."): read as "ELI:" at the line's start, no
+# stamped line matched, and the guard was left out of every turn once lines were stamped.
+_HAS_ELI_TURNS = re.compile(
+    r"^\s*(?:[-•*]\s*)?(?:\[[^\]\n]{0,80}\]\s*)*(?:ELI|Assistant|AI)\b(?:\s*\([^)\n]{0,80}\))?\s*:", re.M | re.I)
 
 _PROFILE_RECALL_FIELDS = ("Recalled past topics", "Recalled research areas")
 
@@ -176,8 +190,7 @@ def _triggers(user_input: str, memory_context: str, profile_text: str) -> Dict[s
         "whose_profile": profile_q or recall,
         # Costs nothing to skip unless those fields are literally present.
         "past_session_memory": any(f in prof for f in _PROFILE_RECALL_FIELDS),
-        # Applies to any substantive reply — kept in the ordered list, not CORE,
-        # purely so the assembled bullet order matches the original block.
+        # Applies to any substantive reply.
         "no_social_deflection": True,
         # Elaboration requests are where stalling happens.
         "deliver_substance": bool(_DEEPEN.search(ui)),
@@ -185,7 +198,7 @@ def _triggers(user_input: str, memory_context: str, profile_text: str) -> Dict[s
 
 
 def all_rules() -> str:
-    """The complete block — every guard, in the original order. The fail-safe."""
+    """The complete block — every guard, in _ORDER. The fail-safe."""
     return CORE + "".join(_TEXT[k] for k in _ORDER)
 
 

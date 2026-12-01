@@ -412,16 +412,19 @@ Answer:"""
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # Live self-model: inject ELI's current agents, capabilities, model and world room, read
-        # fresh each turn, so its self-knowledge tracks the code. Private context: used for
-        # accuracy, narrated only when asked.
+        # Live self-model: ELI's current agents, capabilities, model and world room, read fresh each
+        # turn, so its self-knowledge tracks the code. Private context: used for accuracy, narrated
+        # only when asked. It goes in once, with the rules that stay the same from turn to turn (below):
+        # it was also put at the head of the brief, and the turn dossier in the brief carries it too,
+        # so every prompt read it three times.
         _awareness_text = None   # read once a turn: each read asks the ledger, the goals and the document index
         try:
             _aw = getattr(self, "_awareness", None)
             if _aw is not None:
-                _sm = _awareness_text = _aw.context_block()
-                if _sm and _sm.strip():
-                    situation_brief = (_sm.strip() + "\n\n" + (situation_brief or "")).strip()
+                _awareness_text = _aw.context_block()
+                if _awareness_text and str(_awareness_text).strip() and situation_brief:
+                    from eli.cognition.prompt_dedupe import dedupe as _dedupe, keys_of as _keys_of
+                    situation_brief, _ = _dedupe(str(situation_brief), _keys_of(str(_awareness_text)))
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
@@ -436,7 +439,7 @@ Answer:"""
         # Trim the persona (keep its head: VOICE + HARD CONSTRAINTS) to the room left. Quick/chat turns
         # keep the full persona.
         try:
-            from eli.cognition.context_budget import chars_per_token, output_reserve_tokens
+            from eli.cognition.context_budget import chars_per_token, head_within, output_reserve_tokens
             _nctx = self._effective_n_ctx()
             # The window less the reply's room (the reserve the generator holds back), in measured
             # characters per token.
@@ -451,7 +454,7 @@ Answer:"""
             )
             _persona_budget = max(self._PERSONA_MIN_CHARS, _target_chars - _other_chars)
             if _nctx > 0 and len(persona) > _persona_budget:
-                persona = persona[:_persona_budget].rstrip() + "\n[persona trimmed to fit evidence]"
+                persona = head_within(persona, _persona_budget) + "\n[persona trimmed to fit evidence]"
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
@@ -547,14 +550,18 @@ Answer:"""
                 "- For public figures, be candid but fair: criticise ideas/actions, do not invent facts.\n\n"
             )
 
-        base_rules = (
-            _user_context_rule
-            + _phatic_style_rule
-            + _opinion_style_rule
-        )
+        # What stays the same from one turn to the next goes first (the user's profile, the mounted
+        # model, the self-model, the grounding rules every turn carries), and what this message chose
+        # after it (the guards it can set off, the rapport and opinion modes): the model state kept
+        # where two turns' prompts part is given back on the next turn (gguf_inference
+        # _resume_from_saved_state), and with the chosen modes first the turns parted straight after
+        # the persona.
+        base_rules = _user_context_rule
         _mounted_auth = _mounted_model_authority_line()
         if _mounted_auth:
             base_rules += _mounted_auth + "\n\n"
+        if _awareness_text and str(_awareness_text).strip():
+            base_rules += str(_awareness_text).strip() + "\n\n"
         try:
             from eli.kernel import prompt_rules as _pr
             base_rules += _pr.select_rules(
@@ -564,6 +571,8 @@ Answer:"""
             log.debug("prompt_rules selection failed; using the full block", exc_info=True)
             from eli.kernel import prompt_rules as _pr_all
             base_rules += _pr_all.all_rules()
+        if _phatic_style_rule or _opinion_style_rule:
+            base_rules += "\n" + _phatic_style_rule + _opinion_style_rule
 
         # Runtime facts come from the situation brief (context_synthesiser _get_runtime_state),
         # mid-prompt where attention is strongest. The old tail-append is gone so it doesn't compete
@@ -579,15 +588,6 @@ Answer:"""
         except Exception:
             _wm_block = ""
 
-        # ── Awareness block (capability inventory + code changes) ─────────────
-        _awareness_block = ""
-        try:
-            if self._awareness:
-                _awareness_block = (_awareness_text if _awareness_text is not None
-                                    else self._awareness.context_block())
-        except Exception:
-            _awareness_block = ""
-
         # ── Engagement/session narrative ──────────────────────────────────────
         _engagement_block = ""
         try:
@@ -602,8 +602,6 @@ Answer:"""
             enhanced_system = f"{persona}\n\n{base_rules}\n"
             if reasoning_instruction:
                 enhanced_system += reasoning_instruction + "\n\n"
-            if _awareness_block:
-                enhanced_system += _awareness_block + "\n\n"
             if _wm_block:
                 enhanced_system += _wm_block + "\n\n"
             if _engagement_block:
@@ -691,8 +689,6 @@ Answer:"""
         enhanced_system = f"{persona}\n\n{base_rules}\n"
         if reasoning_instruction:
             enhanced_system += reasoning_instruction + "\n\n"
-        if _awareness_block:
-            enhanced_system += _awareness_block + "\n\n"
         if _wm_block:
             enhanced_system += _wm_block + "\n\n"
         if _engagement_block:

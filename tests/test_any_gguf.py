@@ -651,12 +651,59 @@ def test_each_call_of_a_turn_notes_what_it_read_and_wrote(monkeypatch):
 def test_llama_cpps_own_counts_are_used_where_it_keeps_them(monkeypatch):
     from eli.cognition import gguf_inference as g
     counts = iter([(1000.0, 500.0, 300, 40), (117400.0, 58700.0, 11950, 451)])
-    monkeypatch.setattr(g._CallTiming, "_counters", lambda self, wait: next(counts))
+    monkeypatch.setattr(g._CallTiming, "_counters", lambda self: next(counts))
     timing = g._CallTiming(object(), 11650, stream=True)
+    timing.taken()
+    timing.given_back()
     out = timing.finish()
     assert out["timed_by"] == "llama.cpp"
     assert (out["prompt_read"], out["prompt_s"]) == (11650, 116.4)
     assert (out["generated"], out["generation_s"]) == (412, 58.2)      # the first token comes from the prompt's pass
+
+
+def test_only_the_calls_own_work_is_counted(monkeypatch):
+    """The counts were read before the call asked for the model, and a background job that took it
+    in between was counted as the call's own: a 12.6 s reply was recorded as 97 s of reading, and the
+    batch planner sizes from these records. They are read while the call holds the model."""
+    from eli.cognition import gguf_inference as g
+    perf = {"now": (1000.0, 500.0, 300, 40)}
+    held = []
+
+    def counters(self):
+        held.append(g._LLM_CALL_LOCK.locked())
+        return perf["now"]
+    monkeypatch.setattr(g._CallTiming, "_counters", counters)
+    monkeypatch.setattr(g, "_fit_generation_budget", lambda llm, p, m: (p, m))
+    monkeypatch.setattr(g, "is_background_inference", lambda: False)
+    monkeypatch.setattr(g, "_make_stopping_criteria", lambda bg: None)
+    monkeypatch.setattr(g, "_effective_ctx_limit", lambda llm: 4096)
+    monkeypatch.setattr(g, "_estimate_prompt_tokens", lambda llm, p: 500)
+    monkeypatch.setattr(g, "_resume_from_saved_state", lambda llm, p, create: "")
+
+    def add(ms_read, ms_written, read, written):
+        a, b, c, d = perf["now"]
+        perf["now"] = (a + ms_read, b + ms_written, c + read, d + written)
+
+    class _Llm:
+        _ctx = types.SimpleNamespace(ctx=object())
+        n_batch = 256
+
+        def n_ctx(self):
+            return 4096
+
+        def __call__(self, prompt, **kw):
+            add(2000.0, 3000.0, 500, 60)                # this call: 500 tokens read in 2 s, 61 written in 3 s
+            return {"choices": [{"text": "ok"}], "usage": {"completion_tokens": 61}}
+
+    timing = g._CallTiming(_Llm(), 500, stream=False)
+    assert held == [], "nothing is read before the call has the model"
+    add(95000.0, 4000.0, 11000, 80)                    # a background job has the model first
+    g._safe_invoke_llm(_Llm(), "p", temperature=0.7, max_tokens=64, top_p=0.9, top_k=40,
+                       repeat_penalty=1.1, stop=[], stream=False, grammar=None, timing=timing)
+    out = timing.finish()
+    assert held == [True, True], "read when the call has the model and before it gives it back"
+    assert (out["timed_by"], out["prompt_read"], out["prompt_s"]) == ("llama.cpp", 500, 2.0)
+    assert (out["generated"], out["generation_s"]) == (61, 3.0)
 
 
 def test_background_calls_are_not_put_on_the_turn(monkeypatch):

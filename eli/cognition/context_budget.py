@@ -35,6 +35,23 @@ def output_reserve_tokens(max_tokens: int, n_ctx: int) -> int:
     return max(1, min(ceiling, max(256, int(n_ctx) // 8)))
 
 
+def head_within(text: str, limit: int) -> str:
+    """The start of `text` in at most `limit` characters, ending where a paragraph does, else where a
+    line does, else at the limit itself (a paragraph or line ending in the first half is too much to
+    give up). A cut at a character count left half a sentence ("unless the user explicitly writes
+    in"), and moved with every turn's evidence, so no two turns' prompts began alike past it and a
+    model state kept there was never given back."""
+    text = str(text or "")
+    limit = max(0, int(limit))
+    if len(text) <= limit:
+        return text
+    for end in ("\n\n", "\n"):
+        at = text.rfind(end, 0, limit + len(end))      # a break just past the limit: the head is whole
+        if at >= limit // 2:
+            return text[:at].rstrip()
+    return text[:limit].rstrip()
+
+
 _MEASURED: dict = {}
 _SAMPLE = ("The meeting moved to Tuesday, so please send the report before noon. def load(path): "
            "return json.loads(open(path).read()) # 42 rows, 3.5 MB. I work nights now; my dog is called Max. ")

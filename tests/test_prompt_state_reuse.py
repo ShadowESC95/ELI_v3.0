@@ -201,3 +201,75 @@ def test_a_stopped_call_does_not_read_the_fixed_part_at_all(monkeypatch):
         assert llm.read == []
     finally:
         gi.clear_cancel_generation()
+
+
+# ── from one turn to the next ──────────────────────────────────────────────────────────────────────
+# The system prompt changes every turn (the rules chosen for the message, the evidence), so the state
+# at its end is never given back to the next turn. ELI's 12,000-token turns shared their first ~45%
+# (the persona and the standing rules) with the turn before, and a hybrid model reused 24 tokens.
+
+STABLE = "You are ELI. " + "A standing rule. " * 30
+
+
+def _turn(llm, rules, said):
+    """One turn: the saved-state step, then the call reading the rest of its prompt."""
+    how, full = _ready(llm, STABLE + rules + " Evidence for this turn.", said)
+    llm.eval(llm.tokenize(full.encode())[llm.n_tokens:])
+    return how, full
+
+
+def test_the_next_turn_reads_only_what_follows_the_part_every_turn_shares():
+    llm = _Llm()
+    _, first = _turn(llm, "OPINION MODE.", "what do you think of it?")
+    _, second = _turn(llm, "GROUNDING RULE.", "where is the file?")         # here the shared start is kept
+    shared = gi._common_start(llm.tokenize(first.encode()), llm.tokenize(second.encode()))
+    assert shared > len(STABLE), "what every turn shares: the template's start, the persona, the standing rules"
+    llm.read.clear()
+    how, third = _ready(llm, STABLE + "DEPTH RULE. Evidence for this turn.", "explain it fully")
+    whole = llm.tokenize(third.encode())
+    assert how == "saved", "the turn keeps its own fixed part for its next pass"
+    assert llm.read == whole[shared:llm.n_tokens], "read from where the turns part, not from the start"
+
+
+def test_background_work_is_not_a_turn_to_part_from():
+    """Background work keeps no state, and its prompts (notes on the session, a summary) would push
+    the turns' own out of the few kept, leaving the next turn nothing to part from."""
+    llm = _Llm()
+    _, first = _turn(llm, "OPINION MODE.", "what do you think of it?")
+    _ready(llm, "Write notes on the session. " * 10, "the session so far", create=False)
+    assert gi._RECENT_PROMPTS[id(llm)] == [tuple(llm.tokenize(first.encode()))]
+
+
+def test_a_call_in_between_does_not_lose_the_turns_shared_start():
+    llm = _Llm()
+    _turn(llm, "OPINION MODE.", "what do you think of it?")
+    _ready(llm, "The intent resolver. " * 10, "sort my downloads")           # the resolver, between turns
+    _turn(llm, "GROUNDING RULE.", "where is the file?")
+    llm.read.clear()
+    _ready(llm, STABLE + "DEPTH RULE. Evidence for this turn.", "explain it fully")
+    assert len(llm.read) < len(gi._format_prompt(STABLE, "x")) - len(STABLE), "the shared start was put back"
+
+
+def test_the_rules_a_message_chooses_come_after_the_ones_every_turn_carries():
+    """The prompt as ELI builds it: an opinion question and a recall question choose different modes
+    and guards, and their prompts begin alike through the persona, the self-model and the grounding
+    rules every turn carries. With the chosen modes first, they parted straight after the persona."""
+    from eli.kernel.engine import CognitiveEngine
+    from eli.kernel import prompt_rules
+
+    class _Awareness:
+        capability_count = 0
+
+        def context_block(self):
+            return "SELF-MODEL: seven agents, one room"
+
+    engine = CognitiveEngine()
+    engine._awareness = _Awareness()
+    opinion = engine._build_enhanced_system(memory_context="ELI: rivers cut valleys over time",
+                                            user_input="what do you think of rivers?")
+    recall = engine._build_enhanced_system(memory_context="ELI: rivers cut valleys over time",
+                                           user_input="do you remember what I said about rivers?")
+    assert "OPINION / JUDGEMENT MODE" in opinion and "OPINION / JUDGEMENT MODE" not in recall
+    shared = len(gi.os.path.commonprefix([opinion, recall]))
+    assert opinion.index("SELF-MODEL: seven agents, one room") < shared
+    assert opinion.index(prompt_rules.CORE) + len(prompt_rules.CORE) <= shared

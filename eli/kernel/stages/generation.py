@@ -310,7 +310,8 @@ def _truncate_system_prompt_preserving_evidence(enhanced_system: str, sys_budget
     head_keep = min(len(head_region), head_floor + leftover // 2)
     tail_keep = min(len(tail_region), tail_floor + (leftover - leftover // 2))
     if len(head_region) > head_keep:
-        head_region = head_region[:head_keep].rstrip() + "\n\n…[persona/rules trimmed to fit]…\n\n"
+        from eli.cognition.context_budget import head_within
+        head_region = head_within(head_region, head_keep) + "\n\n…[persona/rules trimmed to fit]…\n\n"
     if len(tail_region) > tail_keep:
         tail_region = "\n\n…[closing rules trimmed to fit]…\n\n" + tail_region[-tail_keep:].lstrip()
     return head_region + evidence_region + tail_region

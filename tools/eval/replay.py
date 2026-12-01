@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -76,7 +77,7 @@ MEASURE = 3               # the scoring's own version: a change to how a figure 
 FIGURES = ("facts_precision", "facts_recall", "claims_precision", "claims_recall",
            "recall_at_1", "recall_at_3", "mrr", "evidence_recall", "answer_recall",
            "settlement_accuracy", "memory_settlement", "conflict_handling", "importance_order",
-           "interest_focus")
+           "interest_focus", "prompt_reuse")
 VERDICTS = ("accepts", "disputes", "neither")
 EXPECTS = ("update", "raise")
 _TURN_KEYS = {"say", "keep", "matters", "claim", "recall", "verdict", "conflict", "eli", "states"}
@@ -453,6 +454,10 @@ def score(script: Dict[str, Any], obs: Sequence[Dict[str, Any]], state: Dict[str
 
     # what the user keeps coming back to, against what ELI reads as their focus
     focus = [str(w) for w in state.get("focus") or []]
+    # how much of each turn's reply prompt the previous turn's in the same sitting began with
+    figures["prompt_reuse"] = _mean([o["prompt_same_as_last"] / o["prompt_chars"] for sess in obs
+                                     for o in sess.get("turns") or []
+                                     if o.get("prompt_same_as_last") is not None and o.get("prompt_chars")])
     figures["interest_focus"] = _mean([1.0 if any(has(w, [stem]) for w in focus) else 0.0
                                        for stem in script.get("interests") or []])
     counts["interests"] = len(script.get("interests") or [])
@@ -613,6 +618,7 @@ def _session_process(script_path: str, index: int, box: str, model: str) -> None
     E._reply_label, G._safe_invoke_llm, engine._record_turn_audit_row = _label, _invoke, _audit
 
     turns: List[Dict[str, Any]] = []
+    last_prompt = ""        # the previous turn's reply prompt in this sitting: what a model state could carry over
     for ti, t in enumerate(sitting.get("turns") or []):
         if model == D.STUB:
             G._llm.reply = str(t.get("eli") or D.STUB_REPLY)
@@ -644,6 +650,12 @@ def _session_process(script_path: str, index: int, box: str, model: str) -> None
             "shown": [{"id": i, "text": str((text_of.get(i) or {}).get("text") or "")} for i in shown_ids],
             "new_rows": _rows_since(db, before),
         }
+        # the turn's reply prompt (its longest), and how much of it the previous turn's began with: the
+        # part a model that keeps its state between turns need not read again
+        prompt = max(seen["prompts"], key=len) if seen["prompts"] else ""
+        o["prompt_chars"] = len(prompt)
+        o["prompt_same_as_last"] = len(os.path.commonprefix([prompt, last_prompt])) if last_prompt else None
+        last_prompt = prompt
         if t.get("recall"):
             o["evidence"] = has(reply, t["recall"]) or any(has(p, t["recall"]) for p in seen["prompts"])
         if t.get("verdict") is not None and counts_before:

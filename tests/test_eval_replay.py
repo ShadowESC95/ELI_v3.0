@@ -224,6 +224,17 @@ def test_the_users_focus_is_held_to_what_they_keep_coming_back_to(tmp_path):
     assert got["figures"]["interest_focus"] == 0.5 and got["info"]["focus"] == ["week", "gardening"]
 
 
+def test_prompt_reuse_is_how_much_of_each_turns_prompt_the_last_one_began_with(tmp_path):
+    """A model state kept where two turns' prompts part is given back on the next turn: the share of
+    each prompt the previous turn's in the same sitting began with is what need not be read again.
+    A sitting's first turn has nothing before it."""
+    script = _script(tmp_path, [{"say": "hello there"}, {"say": "and again"}, {"say": "once more"}])
+    obs = _obs([{"prompt_chars": 100, "prompt_same_as_last": None},
+                {"prompt_chars": 100, "prompt_same_as_last": 60},
+                {"prompt_chars": 200, "prompt_same_as_last": 40}])
+    assert R.score(script, obs, {})["figures"]["prompt_reuse"] == round((0.6 + 0.2) / 2, 4)
+
+
 def test_a_figure_with_nothing_to_rest_on_is_not_measured(tmp_path):
     got = R.score(_script(tmp_path, [{"say": "hello there"}]), _obs([{}]), {})
     assert all(v is None for v in got["figures"].values())

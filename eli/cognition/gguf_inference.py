@@ -79,7 +79,7 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 from pathlib import Path
-from typing import Optional, Dict, Any, Generator, Sequence, Union
+from typing import Optional, Dict, Any, Generator, List, Sequence, Union
 
 from llama_cpp import Llama, LlamaGrammar, LogitsProcessorList
 
@@ -1663,6 +1663,8 @@ def _fit_generation_budget(llm, full_prompt: str, max_tokens):
 # the resolver's call in between used to push the turn's prompt out of their cache.
 _stable_prefix_var: "ContextVar[str]" = ContextVar("eli_stable_prompt_prefix", default="")
 _SAVED_STATES: "OrderedDict[tuple, Dict[str, Any]]" = OrderedDict()
+# The last prompts' tokens by model (id), to find where the next prompt stops matching them
+_RECENT_PROMPTS: Dict[int, List[tuple]] = {}
 # The saved states together take no more than this share of the memory free when one is added,
 # and no more than two full contexts' worth of state.
 _SAVED_STATES_SHARE = 0.125
@@ -1671,6 +1673,7 @@ _SAVED_STATES_SHARE = 0.125
 def forget_saved_states() -> None:
     """Drop every saved model state (a model was unloaded or replaced)."""
     _SAVED_STATES.clear()
+    _RECENT_PROMPTS.clear()
 
 
 def _saved_states_room() -> int:
@@ -1707,68 +1710,128 @@ def _load_seq_state(llm, saved, tokens) -> bool:
     return True
 
 
+def _common_start(a, b) -> int:
+    """How many tokens two token lists begin with alike."""
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def _note_recent_prompt(llm, tokens) -> None:
+    """Keep this prompt's tokens with the last few, as many as two contexts hold: the next prompt's
+    start is measured against them (_resume_from_saved_state)."""
+    kept = _RECENT_PROMPTS.setdefault(id(llm), [])
+    kept.append(tuple(tokens))
+    try:
+        hold = 2 * int(llm.n_ctx())
+    except Exception:
+        hold = 2 * len(tokens)
+    while len(kept) > 1 and sum(len(k) for k in kept) > hold:
+        kept.pop(0)
+
+
 def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
-    """Before a call: put back the saved state for this prompt's fixed part, or read that part
-    alone and save the state there. What follows is then all the model reads. Returns what was
-    done ("restored", "saved", "") for the timing log. Any failure leaves an ordinary full read."""
+    """Before a call: put back the longest saved state this prompt begins with, and keep the state at
+    the points the next prompts are likely to begin with too: the end of this prompt's fixed part (the
+    next pass of a turn reads the same system prompt), and where this prompt stops matching a recent one
+    (the next turn: what stays the same from turn to turn, the persona and the standing rules, ends
+    there, and the rules, evidence and history of the turn follow). Only what follows the state put
+    back is then read. A hybrid model (qwen35moe: most layers carry a running state llama.cpp cannot
+    roll back) read every prompt whole without this: ELI's 12,000-token turns shared their first
+    ~45% with the turn before and 24 tokens were reused, a minute a reply with its experts in RAM.
+    Returns "saved" when a state was kept, "restored" when one was only put back, "" otherwise. Any
+    failure leaves an ordinary full read; an abort is handed on as it is."""
     if os.environ.get("ELI_PROMPT_STATE_REUSE", "1").strip().lower() in ("0", "false", "no", "off"):
         return ""
-    fixed = _stable_prefix_var.get()
-    if not fixed or not full_prompt.startswith(fixed) or len(fixed) >= len(full_prompt):
-        return ""
+    if not create and not any(e["llm"]() is llm for e in list(_SAVED_STATES.values())):
+        return ""          # background work only puts back what a turn kept: nothing kept, nothing to read
     try:
-        prefix = llm.tokenize(fixed.encode("utf-8"), add_bos=True, special=True)
         whole = llm.tokenize(full_prompt.encode("utf-8"), add_bos=True, special=True)
-        n = 0
-        for a, b in zip(prefix, whole):
-            if a != b:
-                break
-            n += 1
-        # Worth it only past one batch: below that the fixed part is read in one step anyway.
-        if n < max(1, int(getattr(llm, "n_batch", 0) or 0)) or n >= len(whole):
+        batch = max(1, int(getattr(llm, "n_batch", 0) or 0))
+        # the points a state is worth keeping at: past one batch (below that it is read in one step
+        # anyway) and before the prompt's end (the call reads at least its last token itself)
+        points = set()
+        fixed = _stable_prefix_var.get()
+        if fixed and full_prompt.startswith(fixed) and len(fixed) < len(full_prompt):
+            points.add(_common_start(llm.tokenize(fixed.encode("utf-8"), add_bos=True, special=True), whole))
+        for recent in _RECENT_PROMPTS.get(id(llm), ()):
+            points.add(_common_start(recent, whole))
+        if create:
+            # background work keeps no state, and its prompts (notes, a summary of the session) would
+            # push the turns' own out of the few kept
+            _note_recent_prompt(llm, whole)
+        points = sorted(n for n in points if batch <= n < len(whole))
+        if not points and not _SAVED_STATES:
             return ""
-        prefix = whole[:n]
-        key = (id(llm), n, hash(tuple(prefix)))
-        entry = _SAVED_STATES.get(key)
-        if entry is not None and entry["llm"]() is llm and entry["tokens"] == prefix:
-            if _load_seq_state(llm, entry["state"], prefix):
-                _SAVED_STATES.move_to_end(key)
-                return "restored"
-            _SAVED_STATES.pop(key, None)
-            return ""
+        # the longest saved state the prompt begins with
+        at, put_back = 0, None
+        for key, entry in list(_SAVED_STATES.items()):
+            n = len(entry["tokens"])
+            if at < n < len(whole) and entry["llm"]() is llm and tuple(whole[:n]) == tuple(entry["tokens"]):
+                at, put_back = n, key
+        restored = False
+        began = 0
+        if put_back is not None:
+            entry = _SAVED_STATES[put_back]
+            if _load_seq_state(llm, entry["state"], list(entry["tokens"])):
+                _SAVED_STATES.move_to_end(put_back)
+                restored, began = True, at
+            else:
+                _SAVED_STATES.pop(put_back, None)
+                at = 0
         if not create:
-            return ""
+            return "restored" if restored else ""
+        wanted = [n for n in points if n > at and not any(
+            len(e["tokens"]) == n and e["llm"]() is llm and tuple(e["tokens"]) == tuple(whole[:n])
+            for e in _SAVED_STATES.values())]
+        if not wanted:
+            return "restored" if restored else ""
         if _USER_CANCEL.is_set() or (_SHUTDOWN.is_set() and not getattr(_bg_tls, "allow_during_shutdown", False)):
-            return ""           # a stopped call reads nothing: the call itself stops at once
-        # Read the fixed part alone. An attention cache that already holds it is cut back to it
-        # instead; a running state cannot be cut back and is read again.
-        held = list(llm._input_ids[: llm.n_tokens]) if llm.n_tokens else []
-        if held[:n] == prefix and llm._ctx.kv_cache_seq_rm(-1, n, -1):
-            llm.n_tokens = n
-        else:
-            llm.reset()
-            llm._ctx.kv_cache_clear()
-            llm.eval(prefix)
-        state = _save_seq_state(llm)
-        if state is None:
-            return ""
-        size = int(state[1])
-        # No more than two contexts' worth of state either: "available" memory counts the file cache
-        # a model's weights are mapped from, and a 35B's experts can be most of it.
+            return "restored" if restored else ""     # a stopped call reads nothing: it stops at once
+        if not restored:
+            # An attention cache that already holds the start of this prompt is cut back to it instead;
+            # a running state cannot be cut back and is read again.
+            held = list(llm._input_ids[: llm.n_tokens]) if llm.n_tokens else []
+            same = min(_common_start(held, whole), wanted[0])
+            if same and llm._ctx.kv_cache_seq_rm(-1, same, -1):
+                llm.n_tokens, at = same, same
+            else:
+                llm.reset()
+                llm._ctx.kv_cache_clear()
+                at = 0
         try:
             n_ctx = int(llm.n_ctx())
         except Exception:
             n_ctx = 0
-        room = _saved_states_room()
-        if n_ctx > 0:
-            room = min(room, int(2 * n_ctx * size / max(1, n)))
-        if size > room:
-            return ""
-        while _SAVED_STATES and sum(int(e["state"][1]) for e in _SAVED_STATES.values()) + size > room:
-            _SAVED_STATES.popitem(last=False)
-        import weakref
-        _SAVED_STATES[key] = {"llm": weakref.ref(llm), "tokens": prefix, "state": state}
-        return "saved"
+        kept = 0
+        for n in wanted:
+            if n > at:
+                llm.eval(whole[at:n])
+                at = n
+            state = _save_seq_state(llm)
+            if state is None:
+                break
+            size = int(state[1])
+            # No more than two contexts' worth of state either: "available" memory counts the file cache
+            # a model's weights are mapped from, and a 35B's experts can be most of it.
+            room = _saved_states_room()
+            if n_ctx > 0:
+                room = min(room, int(2 * n_ctx * size / max(1, n)))
+            if size > room:
+                continue
+            while _SAVED_STATES and sum(int(e["state"][1]) for e in _SAVED_STATES.values()) + size > room:
+                _SAVED_STATES.popitem(last=False)
+            import weakref
+            _SAVED_STATES[(id(llm), n, hash(tuple(whole[:n])))] = {
+                "llm": weakref.ref(llm), "tokens": list(whole[:n]), "state": state}
+            kept += 1
+        if kept:
+            _SWLOG.debug("[GGUF][STATE] %d of the prompt's %d tokens put back; the state kept at token %s",
+                         began, len(whole), ", ".join(str(n) for n in wanted))
+        return "saved" if kept else ("restored" if restored else "")
     except Exception as exc:
         if _decode_error_code(exc) == "2":
             # Aborted, by Stop, shutdown or a turn taking the model: nothing is wrong with the state
@@ -1787,6 +1850,7 @@ def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
 def _drop_saved_states_for(llm) -> None:
     """Drop every saved sequence state tied to this model. Called after a KV-slot decode failure so
     the retry starts from a cleared cache instead of reloading a state that would re-fill it."""
+    _RECENT_PROMPTS.pop(id(llm), None)
     try:
         for _k in [k for k, e in list(_SAVED_STATES.items())
                    if e.get("llm") is not None and e["llm"]() is llm]:
@@ -1946,11 +2010,13 @@ def _stopped_mid_call(bg: bool, job: bool) -> bool:
     return False
 
 
-def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, top_k, repeat_penalty, stop, stream, grammar):
+def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, top_k, repeat_penalty, stop, stream, grammar,
+                     timing: Optional["_CallTiming"] = None):
     """
     Invoke llama.cpp safely:
     - serialize calls via _LLM_CALL_LOCK
     - if requested tokens exceed context window, retry with smaller max_tokens
+    `timing` reads llama.cpp's counts when this call has the model and again before it gives it back.
     """
     # Fit the request to the window before calling, not after it throws. Every generation passes
     # here, so a budget can't be bypassed (streaming used to pass max_tokens straight through and
@@ -2058,11 +2124,13 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
         # native call on it would be on freed memory.
         if getattr(getattr(llm, "_ctx", None), "ctx", llm) is None:
             raise RuntimeError("the model was unloaded before this call could run")
+        if timing is not None:
+            timing.taken()
         if _skip_resume[0]:
             return
         _how = _resume_from_saved_state(llm, full_prompt, create=not bg)
         if _how:
-            log.debug(f"[GGUF][STATE] {_how} the model state for the prompt's fixed part")
+            log.debug(f"[GGUF][STATE] {_how} a model state for the prompt's start")
 
     for _ in range(4):
         try:
@@ -2105,6 +2173,8 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                 def _stream_done():
                     if _holding[0]:
                         _holding[0] = False
+                        if timing is not None:
+                            timing.given_back()
                         _safe_release()
                     _note_token_confidence(_confidence)
 
@@ -2145,6 +2215,8 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                     **extra,
                 )
             finally:
+                if timing is not None:
+                    timing.given_back()
                 _safe_release()
             _note_token_confidence(_confidence)
             if _stopped_mid_call(bg, job):
@@ -2482,36 +2554,28 @@ class _CallTiming:
     """Where one call's time went: waiting for the model, reading the prompt, writing the reply.
 
     Counted by llama.cpp itself where it keeps the counts (prompt and generation milliseconds and
-    tokens of this model's context, `llama_perf_context`, read with the model lock held so the model
-    cannot be freed under the read), measured here otherwise: the time to the first piece is the
-    prompt, the rest is the reply, and each streamed piece is a token. The wait is the time this call
-    spent for the model lock before anything of its own ran: another call held it. Noted on the
-    turn (`model_timing`), where the turn's audit row says it and a question about ELI's speed is
-    answered from it; logged with the rest of the TIMING lines."""
+    tokens of this model's context, `llama_perf_context`), read when the call has the model (taken,
+    from _safe_invoke_llm) and again before it gives it back (given_back), so the model cannot be
+    freed under a read and no other call's work is in them. They were read before the call asked for
+    the model, and a background job that took it in between was counted as this call's: a reply of
+    12.6 s was recorded as 97 s of reading, and the batch planner sizes from these records
+    (load_plan._turn_seconds). Measured here otherwise: the time to the first piece is the prompt, the
+    rest is the reply, and each streamed piece is a token. The wait is the time from asking for the
+    model to having it. Noted on the turn (`model_timing`), where the turn's audit row says it and a
+    question about ELI's speed is answered from it; logged with the rest of the TIMING lines."""
 
     def __init__(self, llm, prompt_tokens: int, *, stream: bool):
         self.llm, self.prompt_tokens, self.stream = llm, int(prompt_tokens or 0), bool(stream)
-        asked = time.perf_counter()
-        _held = getattr(_LLM_CALL_LOCK, "locked", None)
-        self.busy = bool(callable(_held) and _held()) and not _native_lock_held_here()
-        self.before = self._counters(wait=True)
-        self.started = time.perf_counter()
-        self.waited = (self.started - asked) if self.busy else 0.0
+        self.asked = self.started = time.perf_counter()
+        self.waited = 0.0
+        self.before: Optional[tuple] = None
+        self.after: Optional[tuple] = None
         self.first: Optional[float] = None
         self.pieces = 0
 
-    def _counters(self, *, wait: bool) -> Optional[tuple]:
-        """(prompt ms, generation ms, prompt tokens, generated tokens) so far, or None. Waiting for the
-        lock, a foreground call says so and a background one holding it yields (native_locks)."""
-        if wait and _fg_preempt_enabled():
-            _FG_PRIORITY.set()
-        try:
-            got = _LLM_CALL_LOCK.acquire() if wait else _LLM_CALL_LOCK.acquire(blocking=False)
-        finally:
-            if wait and _fg_preempt_enabled():
-                _FG_PRIORITY.clear()
-        if not got:
-            return None
+    def _counters(self) -> Optional[tuple]:
+        """(prompt ms, generation ms, prompt tokens, generated tokens) so far, or None. Read only while
+        this call holds the model lock."""
         try:
             ctx = getattr(getattr(self.llm, "_ctx", None), "ctx", None)
             if ctx is None or not isinstance(self.llm, Llama):
@@ -2522,8 +2586,18 @@ class _CallTiming:
         except Exception:
             _SWLOG.debug("llama.cpp timings unreadable", exc_info=True)
             return None
-        finally:
-            _LLM_CALL_LOCK.release()
+
+    def taken(self) -> None:
+        """The call has the model: how long it waited for it, and llama.cpp's counts so far. A retry
+        of the same call takes it again; the first time is the one counted from."""
+        if self.before is None:
+            self.started = time.perf_counter()
+            self.waited = self.started - self.asked
+            self.before = self._counters()
+
+    def given_back(self) -> None:
+        """The call is about to give the model back: llama.cpp's counts at its end."""
+        self.after = self._counters()
 
     def pieces_of(self, chunks):
         """The stream, passed through, with the time of its first piece and the count of all."""
@@ -2535,9 +2609,9 @@ class _CallTiming:
 
     def finish(self, *, completion_tokens: int = 0) -> Dict[str, Any]:
         ended = time.perf_counter()
-        after = self._counters(wait=False)
+        after = self.after
         out: Dict[str, Any] = {"prompt_tokens": self.prompt_tokens, "stream": self.stream,
-                               "waited_s": round(self.waited, 2) if self.busy else 0.0}
+                               "waited_s": round(self.waited, 2)}
         if self.before is not None and after is not None and after[2] >= self.before[2] \
                 and after[3] >= self.before[3]:
             p_ms, g_ms, p_n, g_n = (a - b for a, b in zip(after, self.before))
@@ -2684,6 +2758,7 @@ def _generate_legacy(
             stop=stop,
             stream=True,
             grammar=grammar,
+            timing=timing,
         )
         _streamed_any = False
         try:
@@ -2736,6 +2811,7 @@ def _generate_legacy(
             stop=stop,
             stream=False,
             grammar=grammar,
+            timing=timing,
         )
         _elapsed = time.perf_counter() - started
         log.debug(f"[GGUF][TIMING] nonstream_call_total={_elapsed:.3f}s")

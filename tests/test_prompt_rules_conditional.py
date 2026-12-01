@@ -12,6 +12,8 @@ Plus the fail-safe: an unassessable turn gets the complete block.
 from __future__ import annotations
 
 
+import re
+
 import pytest
 
 from eli.kernel import prompt_rules as pr
@@ -135,15 +137,42 @@ def test_self_mechanism_questions_get_the_no_invented_mechanism_guard(ui):
     assert pr.NO_INVENTED_SELF_MECHANISM in pr.select_rules(ui)
 
 
-def test_self_mechanism_guard_precedes_the_rule_that_references_it():
-    """NO FALSE SELF-DENIAL opens 'The mirror of the rule above' — so the rule it
-    mirrors must actually sit immediately above it."""
-    block = pr.all_rules()
-    i = block.index("- NO INVENTED SELF-MECHANISM:")
-    j = block.index("- NO FALSE SELF-DENIAL:")
-    assert i < j, "the mirrored rule must come first"
-    between = block[block.index("\n", i) + 1:j].strip()
-    assert between == "", f"another rule sits between them: {between[:60]!r}"
+def test_no_guard_refers_to_another_by_place():
+    """NO FALSE SELF-DENIAL opened 'The mirror of the rule above', and the rule it meant is set off
+    only by questions about how ELI works: on most turns 'above' was INVENTED PREFERENCES. Any
+    guard can be left out, so none points at another by where it sits."""
+    for key in pr._ORDER:
+        assert not re.search(r"\b(?:the )?rule (?:above|below)\b|\bthe (?:previous|next|preceding) rule\b",
+                             pr._TEXT[key], re.I), key
+
+
+def test_the_guards_most_turns_carry_come_before_the_ones_a_message_sets_off():
+    """Two turns over the same memory, one asking how ELI works: their rules begin alike through
+    every guard the other carries too, so the model state kept there is given back on the next turn.
+    In the old order they parted at the second guard."""
+    ctx = "[2026-12-01 Tue, today] You: the cards ran out of memory\n[2026-12-01 Tue, today] ELI: the batch was too big\n"
+    plain = pr.select_rules("and how long will the fix take?", ctx, "Name: X")
+    probing = pr.select_rules("how do you decide what to say?", ctx, "Name: X")
+    shared = len(__import__("os").path.commonprefix([plain, probing]))
+    assert plain[:shared] == plain, "every guard of the plain turn sits before where they part"
+    assert pr.NO_INVENTED_SELF_MECHANISM in probing[shared:]
+
+
+@pytest.mark.parametrize("line", [
+    "[2026-12-01 Tue, today] ELI: your dog is Biscuit",
+    "- [today 20:26] assistant: your dog is Biscuit",
+    "[today 20:26] ELI (result of NEWS_BRIEF, not recalled): the sea wall story",
+    "ELI: your dog is Biscuit",
+])
+def test_the_attribution_guard_sees_elis_turns_with_their_timestamps(line):
+    """History lines carry a timestamp before the speaker: read as 'ELI:' at the line's start, the
+    guard against crediting the user with ELI's words was left out of every turn."""
+    assert pr.ATTRIBUTION in pr.select_rules("what did I say", "[today 20:25] You: hi\n" + line + "\n")
+
+
+def test_the_user_saying_eli_is_not_elis_turn():
+    assert pr.ATTRIBUTION not in pr.select_rules("what is 2+2", "[today 20:25] You: Eli: are you there\n"
+                                                 "[today 20:25] You: elixir recipes\n")
 
 
 def test_casual_turn_does_not_pay_for_the_self_mechanism_guard():

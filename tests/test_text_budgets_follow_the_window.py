@@ -32,6 +32,19 @@ def test_the_persona_is_trimmed_to_its_share_of_the_window(monkeypatch):
     assert len(small) < 20000 <= len(big)
 
 
+def test_a_trimmed_persona_ends_where_a_paragraph_does_and_stays_put_from_turn_to_turn():
+    """Cut at a character count, the persona ended mid-sentence, and the cut moved with each turn's
+    evidence, so no two turns' prompts began alike past it."""
+    from eli.cognition.context_budget import head_within
+    persona = "VOICE: dry and direct.\n\nHARD CONSTRAINTS:\n- Never invent a file.\n- Always cite.\n\nWORLD: a room."
+    cut = head_within(persona, len(persona) - 3)
+    assert cut == "VOICE: dry and direct.\n\nHARD CONSTRAINTS:\n- Never invent a file.\n- Always cite."
+    assert {head_within(persona, n) for n in range(len(cut), len(persona))} == {cut}, "the same cut for a range of budgets"
+    assert head_within(persona, 40) == "VOICE: dry and direct.", "a paragraph, then a line"
+    assert head_within("one long line with no break at all", 10) == "one long l"
+    assert head_within(persona, 10 ** 6) == persona
+
+
 def test_compact_prompt_is_chosen_by_fit_not_by_window_size(monkeypatch):
     E, eng = _engine(monkeypatch, 4096)
     monkeypatch.setattr(E, "_load_persona_text", lambda: "x" * 30000)       # 7500 tokens
@@ -160,4 +173,9 @@ def test_the_self_model_is_read_once_for_a_prompt():
     system = engine._build_enhanced_system(memory_context="notes on rivers",
                                            user_input="tell me how rivers shape a valley")
     assert _Awareness.reads == 1
-    assert system.count("SELF-MODEL: seven agents, one room") == 2, "the prompt itself is unchanged"
+    assert system.count("SELF-MODEL: seven agents, one room") == 1, "once, not again at the head of the brief"
+    # the turn dossier in the brief carries it too: the prompt still reads it once
+    system = engine._build_enhanced_system(
+        memory_context="notes on rivers", user_input="tell me how rivers shape a valley",
+        situation_brief="[MACHINE & ELI RUNTIME — verified]\nELI v3\n\nSELF-MODEL: seven agents, one room")
+    assert system.count("SELF-MODEL: seven agents, one room") == 1 and "MACHINE & ELI RUNTIME" in system
