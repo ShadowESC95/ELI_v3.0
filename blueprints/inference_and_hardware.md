@@ -168,7 +168,19 @@ what was asked that fits the memory free now. Two things are kept across runs, b
   with every expert in RAM, 0.5 GB without). When nothing fits with it, the search runs again with op
   offload off (`Plan.op_offload`, passed to the load): the experts' work on a long prompt stays on the
   processor, where zero-copy already keeps them (`moe_offload.apply_zero_copy`).
-- **One plan per request**: the start-up window's preview, the hardware tuner and the load ask for the
+- **Costs measured as planned**: a card's compute buffers depend on where the experts are (Inkling 2
+  Mini at a 30,000 context: 7.1 GB on the first card with every expert on the cards, 0.4 GB with them
+  in RAM), so they are measured with every expert on the cards for a placement that has them there,
+  and with the experts in RAM for one that keeps any in RAM (`_Search.costs`). A placement with only
+  some layers' experts in RAM is predicted from the in-RAM figure and confirmed by its own simulation.
+- **More in RAM than is free is said**: weights left in RAM are mapped from the file, and what RAM
+  cannot hold is read from the disk again for every reply. A plan that leaves more there than the RAM
+  free (`Plan.reads_from_disk`) says so in its notes, with the two ways out: a smaller quantisation,
+  or a shorter context where that sends more experts to the GPUs.
+- **One plan per request**: a request is keyed by what its choices resolve to (`_request_key`: a
+  setting left to its default and the same value given outright are one question), and each search
+  says what it is for when it starts (`[LOAD_PLAN] planning <model>: context …`). The start-up
+  window's preview, the hardware tuner and the load ask for the
   same request in turn; a plan stands while free memory on every card has moved by less than the
   spare room it left there (`load_plan._still_planned`) and is used again rather than simulated
   again. A preview for choices since changed stops at its next simulation (`load_plan.stop_when`):
