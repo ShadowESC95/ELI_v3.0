@@ -188,6 +188,8 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
 
     _mem_refresh_sig = pyqtSignal()
 
+    _runtime_stats_sig = pyqtSignal(object)   # a reading of the machine, taken off this thread
+
     _sc_capture_sig  = pyqtSignal(str)
 
     _qa_result_sig   = pyqtSignal(str)
@@ -281,6 +283,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.self_improve_failures_signal.connect(self._update_failures_display, Qt.ConnectionType.QueuedConnection)
         self.self_improve_improvements_signal.connect(self._update_improvements_display, Qt.ConnectionType.QueuedConnection)
         self.self_improve_candidates_signal.connect(self._update_candidates, Qt.ConnectionType.QueuedConnection)
+        self._runtime_stats_sig.connect(self._show_runtime_stats, Qt.ConnectionType.QueuedConnection)
 
         # Connect new proactive signals
         self.proactive_suggestions_signal.connect(self._update_suggestions_display, Qt.ConnectionType.QueuedConnection)

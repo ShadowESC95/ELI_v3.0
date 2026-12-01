@@ -511,14 +511,6 @@ class FeaturesMixin:
             })
         elif self.detected_system_info.get("has_gpu"):
             stats["gpu_name"] = "GPU detected, live VRAM telemetry unavailable"
-
-        self.detected_system_info.update({
-            "cpu_count": stats["cpu_threads"],
-            "total_ram_gb": stats["ram_total_gb"] or self.detected_system_info.get("total_ram_gb", 0.0),
-            "available_ram_gb": stats["ram_free_gb"] or self.detected_system_info.get("available_ram_gb", 0.0),
-            "has_gpu": stats["gpu_present"] or self.detected_system_info.get("has_gpu", False),
-            "vram_mb": stats["vram_free_mb"] or self.detected_system_info.get("vram_mb", 0),
-        })
         return stats
 
     def _update_runtime_monitor_panel(
@@ -538,7 +530,39 @@ class FeaturesMixin:
         panel["graph"].set_values(list(history) if available and history else [])
 
     def refresh_runtime_telemetry(self):
-        stats = self._read_live_runtime_stats()
+        """Every 2 s: read the machine on a thread of its own and show the reading here. The reading
+        runs nvidia-smi, which took seconds while a model too large for the free RAM read a long
+        prompt (up to its 6 s limit each time): on this thread the window stopped answering and the
+        desktop offered to force-quit it. One reading at a time; a tick during one is skipped."""
+        if getattr(self, "_runtime_stats_reading", False):
+            return
+        self._runtime_stats_reading = True
+
+        def _read():
+            try:
+                stats = self._read_live_runtime_stats()
+            except Exception:
+                log.debug("the machine could not be read", exc_info=True)
+                stats = None
+            try:
+                self._runtime_stats_sig.emit(stats)
+            except RuntimeError:
+                pass        # the window is gone: nothing to show it in
+
+        import threading
+        threading.Thread(target=_read, name="eli-runtime-stats", daemon=True).start()
+
+    def _show_runtime_stats(self, stats):
+        self._runtime_stats_reading = False
+        if not stats:
+            return
+        self.detected_system_info.update({
+            "cpu_count": stats["cpu_threads"],
+            "total_ram_gb": stats["ram_total_gb"] or self.detected_system_info.get("total_ram_gb", 0.0),
+            "available_ram_gb": stats["ram_free_gb"] or self.detected_system_info.get("available_ram_gb", 0.0),
+            "has_gpu": stats["gpu_present"] or self.detected_system_info.get("has_gpu", False),
+            "vram_mb": stats["vram_free_mb"] or self.detected_system_info.get("vram_mb", 0),
+        })
 
         self._runtime_stat_history["cpu"].append(stats["cpu_percent"])
         self._runtime_stat_history["ram"].append(stats["ram_percent"])

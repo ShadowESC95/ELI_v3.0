@@ -92,3 +92,30 @@ def test_a_picture_asked_for_in_the_chat_is_made_without_the_image_studio(window
         time.sleep(0.02)
     assert any("Generated 1 image" in s and "/tmp/kite.png" in s for s in said), said
     assert not win._chat_image_busy, "the next picture can be asked for"
+
+
+def test_the_machine_is_read_off_the_window_thread(window, monkeypatch):
+    """Live, 2026-12-01: while a model read a long prompt, nvidia-smi took seconds, and the reading
+    every 2 s ran it on the window's thread: the desktop said ELI was not responding and offered to
+    force-quit it. The reading is now taken on a thread of its own and shown in the window."""
+    import threading
+    import time
+    import eli.core.hardware_profile as hp
+    win, app = window
+    on_window_thread = []
+
+    def _cards():
+        on_window_thread.append(threading.current_thread() is threading.main_thread())
+        return {"ok": True, "name": "Test Card", "total_mb": 8192, "free_mb": 2048, "used_mb": 6144,
+                "util_pct": 50}
+
+    monkeypatch.setattr(hp, "get_live_gpu_telemetry", _cards)
+    win._runtime_stats_reading = False
+    win.refresh_runtime_telemetry()
+    for _ in range(300):
+        app.processEvents()
+        if on_window_thread and not win._runtime_stats_reading:
+            break
+        time.sleep(0.01)
+    assert on_window_thread and not any(on_window_thread), "the cards were read on the window's thread"
+    assert "Test Card" in win.runtime_monitor_summary_label.text()
