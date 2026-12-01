@@ -1,4 +1,4 @@
-"""Stage 12 coordinator — single entry for post-response learning and persistence hooks."""
+"""S12 coordinator — single entry for post-response learning and persistence hooks."""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
@@ -73,7 +73,7 @@ def finalize_turn(
         log.debug(f"[LEARNING] learn_from_result failed: {exc}")
 
     # 4. Session digest is triggered inside _learn_from_result (every 20 turns)
-    # process() completes whatever a turn skipped; this turn did Stage 12 itself.
+    # process() completes whatever a turn skipped; this turn did S12 itself.
     _request_context.note_turn_fact("finalized", True)
 
     # 5. Task-event capture. The CHAT path (_finalize_chat_result -> _maybe_store_memory)
@@ -91,7 +91,7 @@ def finalize_turn(
             capture_task_events(str(user_input or ""))
     except Exception as exc:
         log.debug(f"[LEARNING] task event capture failed: {exc}")
-    # process() completes whatever a turn skipped; this turn did Stage 12 itself.
+    # process() completes whatever a turn skipped; this turn did S12 itself.
     _request_context.note_turn_fact("finalized", True)
 
     log_pipeline_stage(

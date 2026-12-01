@@ -47,7 +47,7 @@ def _grounding_threshold() -> float:
         return 0.55
 
 
-# Stage 2: per-mode confidence targets and iterative-deepening budget. Quick stays fast (0 deepen
+# Per-mode confidence targets and iterative-deepening budget. Quick stays fast (0 deepen
 # iterations); deeper modes try harder and escalate the reasoning mode one tier per iteration to
 # gather more before answering.
 _MODE_TARGET = {
@@ -773,7 +773,7 @@ def escalate(
 
             if tier == "local_deepen":
                 # Iterative deepening: re-dispatch the bus broadly, escalating the reasoning mode one tier per
-                # iteration (each pass gets a bigger agent time budget, Stage 1b) until grounding crosses this
+                # iteration (each pass gets a bigger agent time budget) until grounding crosses this
                 # mode's target or the iteration budget is spent. Stop early on no improvement. Quick is
                 # excluded (max_iters=0).
                 best_deep = None
@@ -781,7 +781,7 @@ def escalate(
                 cur_mode = _canon_mode(reasoning_mode)
                 for _i in range(max_iters):
                     cur_mode = _next_mode(cur_mode)  # quick→normal→advanced→research→expert
-                    # Stage 3a: each iteration also gathers MORE evidence (counts),
+                    # Each iteration also gathers MORE evidence (counts),
                     # not just more time — 1.5×, 2.0×, 2.5×, … (capped).
                     _gather_mult = min(3.0, 1.0 + 0.5 * (_i + 1))
                     deep = _redispatch_broad(engine, user_input, intent,

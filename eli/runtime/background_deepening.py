@@ -1,7 +1,7 @@
-"""Stage 3b — background deepening.
+"""Background deepening.
 
 When a QUICK answer is poorly grounded on a checkable factual turn, the fast reply
-is returned immediately (quick never deepens synchronously — Stage 2), and a
+is returned immediately (quick never deepens synchronously), and a
 background thread keeps gathering: it re-dispatches the agent bus broadly at a
 deeper mode with a larger gather budget, and — only if it genuinely crosses a
 grounding bar — surfaces a better answer asynchronously via the proactive panel.
@@ -54,7 +54,7 @@ def schedule(engine: Any, user_input: str, intent: Dict[str, Any],
     try:
         from eli.cognition.reasoning_modes import canonical_mode
         if canonical_mode(reasoning_mode) != "quick":
-            return False  # deeper modes already deepen synchronously (Stage 2)
+            return False  # deeper modes already deepen synchronously
     except Exception:
         return False
     try:

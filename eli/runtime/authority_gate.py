@@ -6,7 +6,7 @@ upstream by approval_engine + persistence_gate; this module exists as
 a hook point for future role-based or capability-based access control.
 Do not add blocking logic here without coordinating with approval_engine.
 
-Caller contract (engine.process() Stage 2 is FAIL-CLOSED):
+Caller contract (engine.process() S02 is FAIL-CLOSED):
   * check() must return a dict with an explicit boolean "allowed". A missing
     "allowed" key is treated as DENY, not allow.
   * To block, return {"allowed": False, "reason": "<why>"} — the reason is

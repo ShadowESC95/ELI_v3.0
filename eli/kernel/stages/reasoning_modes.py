@@ -260,9 +260,9 @@ class ReasoningModesMixin:
                               gen_overrides: Dict[str, Any], situation_brief: str) -> str:
         """Two-stage private CoT: private scratchpad reasoning → final clean answer.
 
-        Stage 1 (private): generate a structured, exhaustive reasoning chain — never
+        Pass 1 (private): generate a structured, exhaustive reasoning chain — never
         shown to the user; only used as context for stage 2.
-        Stage 2 (final):   condense the private reasoning into a clean, direct answer
+        Pass 2 (final):    condense the private reasoning into a clean, direct answer
         with no step-narration or preamble.
 
         Per-stage budgets come from `mode_presets["cot"]` keys
@@ -281,7 +281,7 @@ class ReasoningModesMixin:
         temp_reason    = float(preset.get("temperature_reasoning", min(0.50, base_temp)))
         temp_final     = float(preset.get("temperature_final",     max(0.10, base_temp - 0.15)))
 
-        # Stage 1: private chain-of-thought scratchpad
+        # S09 pass 1: private chain-of-thought scratchpad
         try:
             from eli.world.world_event_bus import fire_reasoning_stage_event as _frs
             _frs("chain_of_thought", 1, 2, "private_scratchpad_reasoning")
@@ -319,7 +319,7 @@ class ReasoningModesMixin:
             f"max_tok={max_tok_reason}, temp={temp_reason:.2f})"
         )
 
-        # Stage 2: final answer informed by private reasoning
+        # S09 pass 2: final answer informed by private reasoning
         try:
             from eli.world.world_event_bus import fire_reasoning_stage_event as _frs
             _frs("chain_of_thought", 2, 2, "final_synthesis")
@@ -346,7 +346,7 @@ class ReasoningModesMixin:
         final_overrides = dict(gen_overrides or {})
         final_overrides["temperature"] = temp_final
         final_overrides["max_tokens"]  = max_tok_final
-        # Stage 2 already has the scratchpad — it must synthesise, not re-open a
+        # Pass 2 already has the scratchpad — it must synthesise, not re-open a
         # second <think> block that truncates to empty. Same closed-think prefill.
         try:
             from eli.cognition.gguf_inference import force_no_think as _fnt2
@@ -377,7 +377,7 @@ class ReasoningModesMixin:
         max_tok_rev = int(preset.get("max_tokens_revise", 1500))
         gen_temp = float(preset.get("temperature", 0.3))
 
-        # Stage 1: initial response
+        # S09 pass 1: initial response
         try:
             from eli.world.world_event_bus import fire_reasoning_stage_event as _frs
             _frs("constitutional_ai", 1, 3, "initial_draft")
@@ -393,7 +393,7 @@ class ReasoningModesMixin:
         )
         log.debug(f"[REASONING][Constitutional] initial draft ({len(initial)} chars, max_tok={max_tok_gen})")
 
-        # Stage 2: critique against principles
+        # S09 pass 2: critique against principles
         try:
             from eli.world.world_event_bus import fire_reasoning_stage_event as _frs
             _frs("constitutional_ai", 2, 3, "principle_critique")
@@ -436,7 +436,7 @@ class ReasoningModesMixin:
         )
         log.debug(f"[REASONING][Constitutional] critique ({len(critique)} chars, max_tok={max_tok_crit})")
 
-        # Stage 3: revise — but only if the critique found CONCRETE issues. This replaces the
+        # S09 pass 3: revise — but only if the critique found CONCRETE issues. This replaces the
         # gamed P1-P5 PASS/FAIL parse: the 7B is far more reliable producing specific problems
         # than emitting consistent PASS/FAIL tokens (it used to dupe/contradict them).
         crit_text = str(critique or "").strip()

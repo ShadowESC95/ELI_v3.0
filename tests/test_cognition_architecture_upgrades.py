@@ -11,6 +11,26 @@ def test_pipeline_trace_stage_names():
     assert stage_label(12) == "LEARNING_STATE_UPDATE"
 
 
+def test_every_stage_label_is_one_of_the_twelve():
+    """The orchestrator numbered its own steps 1-12 (3 HyDE, 8 merge, 11 generation, 12 done) and the
+    stream path logged "Stage 11: LLM Generation" and "Stage 12: Confidence", next to the pipeline's
+    S01-S12 in which 11 is delivery and 12 learning: two numberings of one turn. Every label, trace key
+    and mode step now names the pipeline stage it runs in."""
+    import re
+    from pathlib import Path
+    from eli.cognition import reasoning_modes as rm
+    from eli.kernel.pipeline_trace import STAGE_NAMES
+    root = Path(__file__).resolve().parents[1] / "eli"
+    for path in root.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"""["']stage_\d""", text), f"{path}: a stage key outside S01-S12"
+        assert not re.search(r"\[(?:PIPELINE|ORCHESTRATOR)\][^\n]*\bStage \d", text), f"{path}: a log label outside S01-S12"
+        for n in re.findall(r"\bS(\d\d)(?:_[a-z]|\b)", text):
+            assert int(n) in STAGE_NAMES, f"{path}: S{n} is no pipeline stage"
+    for steps in rm._MODE_TASK_PIPELINE.values():
+        assert all(re.match(r"S(\d\d)_", s) and int(s[1:3]) in STAGE_NAMES for s in steps)
+
+
 def test_orchestrator_planner_mode_maps_quick_to_fast():
     from eli.cognition.reasoning_modes import orchestrator_planner_mode, mode_orchestrator_depth
     assert orchestrator_planner_mode("quick") == "fast"

@@ -474,7 +474,7 @@ class OrchestratorMemoryAgent:
                 "meta": {"kind": "knowledge_graph", "query": query},
             }]
         except Exception as e:
-            log.debug(f"[ORCHESTRATOR] Stage 5b: KG search error: {e}")
+            log.debug(f"[ORCHESTRATOR] S06 knowledge-graph search error: {e}")
             return []
 
 
@@ -498,7 +498,7 @@ class OrchestratorMemoryAgent:
 
     def semantic_search(self, query: str, limit: int) -> List[Dict[str, Any]]:
         """
-        Stage 6: True FAISS vector semantic search.
+        S06: FAISS vector semantic search.
         Uses the hyde_query (hypothetical answer + original query) as the
         embedding input so HyDE improves recall automatically.
         Also pulls recent conversation turns as a secondary source.
@@ -526,9 +526,9 @@ class OrchestratorMemoryAgent:
                             "text": text,
                             "meta": h,
                         })
-                log.debug(f"[ORCHESTRATOR] Stage 6: FAISS → {len(hits)} vector hits (ntotal={ntotal})")
+                log.debug(f"[ORCHESTRATOR] S06 FAISS → {len(hits)} vector hits (ntotal={ntotal})")
         except Exception as e:
-            log.debug(f"[ORCHESTRATOR] Stage 6 FAISS error: {e}")
+            log.debug(f"[ORCHESTRATOR] S06 FAISS error: {e}")
 
         # ── Secondary: conversation history search ────────────────────────
         try:
@@ -545,7 +545,7 @@ class OrchestratorMemoryAgent:
                         "meta": h,
                     })
         except Exception as e:
-            log.debug(f"[ORCHESTRATOR] Stage 6 conv search error: {e}")
+            log.debug(f"[ORCHESTRATOR] S06 conversation search error: {e}")
 
         return hits
 
@@ -777,25 +777,24 @@ class AgentOrchestrator:
 
         wm = OrchestratorContext(user_input=user_input)
         def _eli_orch_complete_final_stage(status: str, note: str = "") -> None:
-            # Ensure downstream consumers always see a complete stage trail:
-            # stages that were not needed are explicitly marked as skipped,
-            # and stage_12 records final completion/handoff status.
+            # A complete stage trail: steps not needed are marked skipped, and S11_handoff records
+            # how the turn was handed back. Keys are pipeline_trace's S01–S12, by the stage each step runs in.
             defaults = {
-                "stage_3": "skipped_not_required",
-                "stage_4": "skipped_not_required",
-                "stage_5_6_7": "skipped_not_required",
-                "stage_8": "skipped_not_required",
-                "stage_9": "skipped_not_required",
-                "stage_10": "skipped_not_required",
-                "stage_10_5": "skipped_not_required",
-                "stage_11": "skipped_not_required",
+                "S06_hyde": "skipped_not_required",
+                "S05_plan": "skipped_not_required",
+                "S06_retrieval": "skipped_not_required",
+                "S07_merge": "skipped_not_required",
+                "S07_rerank": "skipped_not_required",
+                "S07_assembly": "skipped_not_required",
+                "S07_handoff": "skipped_not_required",
+                "S09_generation": "skipped_not_required",
             }
             for key, value in defaults.items():
                 wm.trace.setdefault(key, value)
-            wm.trace["stage_12"] = str(status or "completed")
+            wm.trace["S11_handoff"] = str(status or "completed")
             if note:
-                wm.trace["stage_12_note"] = str(note)
-            _eli_pipe_orch("stage_12", status=wm.trace["stage_12"], note=(note or "none"))
+                wm.trace["S11_handoff_note"] = str(note)
+            _eli_pipe_orch("S11_handoff", status=wm.trace["S11_handoff"], note=(note or "none"))
 
         stm = ShortTermEpisodic(
             session_id=self.engine.session_id,
@@ -810,7 +809,7 @@ class AgentOrchestrator:
             rag_ready=bool(getattr(self.engine, "document_rag", None)),
         )
 
-        wm.trace["stage_1"] = "intent_routing"
+        wm.trace["S03_route"] = "intent_routing"
         _cached = getattr(self.engine, "_turn_resolved_intent", None)
         if (isinstance(_cached, dict) and _cached.get("text") == user_input
                 and isinstance(_cached.get("intent"), dict)
@@ -820,7 +819,7 @@ class AgentOrchestrator:
                 self.engine._turn_resolved_intent = None
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
-            log.debug(f"[ORCHESTRATOR] Stage 1: reusing engine-resolved intent → {intent.get('action')}")
+            log.debug(f"[ORCHESTRATOR] S03 reusing engine-resolved intent → {intent.get('action')}")
         else:
             intent = self.engine.parse_intent(user_input, stm.recent_turns)
         # Honour the engine's META_DIAGNOSTIC->CHAT veto. The orchestrator re-resolves intent, so
@@ -835,13 +834,13 @@ class AgentOrchestrator:
                 intent = {"action": "CHAT", "args": {"message": user_input},
                           "confidence": 0.9, "meta": {"matched_by": "phase13_chat_veto"}}
         wm.intent = intent
-        log.debug(f"[ORCHESTRATOR] Stage 1: Intent Routing → {intent.get('action')}")
-        _eli_pipe_orch("stage_1", action=intent.get("action"), confidence=float(intent.get("confidence") or 0.0))
+        log.debug(f"[ORCHESTRATOR] S03 intent routing → {intent.get('action')}")
+        _eli_pipe_orch("S03_route", action=intent.get("action"), confidence=float(intent.get("confidence") or 0.0))
 
-        wm.trace["stage_2"] = "persona_lock_verify"
+        wm.trace["S02_persona_lock"] = "persona_lock_verify"
         wm.persona_ok = self.engine.verify_persona_lock()
-        log.debug(f"[ORCHESTRATOR] Stage 2: Persona Lock → {wm.persona_ok}")
-        _eli_pipe_orch("stage_2", persona_ok=wm.persona_ok)
+        log.debug(f"[ORCHESTRATOR] S02 persona lock → {wm.persona_ok}")
+        _eli_pipe_orch("S02_persona_lock", persona_ok=wm.persona_ok)
         if not wm.persona_ok:
             self.engine.repair_persona_lock()
 
@@ -972,17 +971,17 @@ class AgentOrchestrator:
                         result.get("content") or result.get("response") or result.get("error") or ""
                     ).strip()
 
-                wm.trace["stage_nonchat"] = "executor_observation_loop"
+                wm.trace["S06_executor"] = "executor_observation_loop"
                 wm.trace["tool_action"] = action
                 wm.trace["tool_observations"] = observations[:]
-                _eli_pipe_orch("stage_nonchat", tool_action=action, obs_count=len(observations))
-                wm.trace["stage_3"] = "skipped_nonchat_hyde"
-                wm.trace["stage_4"] = "skipped_nonchat_planner"
-                wm.trace["stage_5_6_7"] = "skipped_nonchat_retrieval"
-                wm.trace["stage_8"] = "skipped_nonchat_hybrid_merge"
-                wm.trace["stage_9"] = "skipped_nonchat_rerank"
-                wm.trace["stage_10"] = "nonchat_executor_evidence_assembly"
-                _eli_pipe_orch("stage_10", mode="nonchat_executor_evidence_assembly")
+                _eli_pipe_orch("S06_executor", tool_action=action, obs_count=len(observations))
+                wm.trace["S06_hyde"] = "skipped_nonchat_hyde"
+                wm.trace["S05_plan"] = "skipped_nonchat_planner"
+                wm.trace["S06_retrieval"] = "skipped_nonchat_retrieval"
+                wm.trace["S07_merge"] = "skipped_nonchat_hybrid_merge"
+                wm.trace["S07_rerank"] = "skipped_nonchat_rerank"
+                wm.trace["S07_assembly"] = "nonchat_executor_evidence_assembly"
+                _eli_pipe_orch("S07_assembly", mode="nonchat_executor_evidence_assembly")
                 log.debug(f"[ORCHESTRATOR] Stages 3-9 skipped → not required for {action}")
                 wm.assembled_context = (
                     "You are ELI.\n"
@@ -995,7 +994,7 @@ class AgentOrchestrator:
                 )
                 wm.final_prompt = user_input
 
-                wm.trace["stage_10_5"] = "persona_handoff"
+                wm.trace["S07_handoff"] = "persona_handoff"
                 try:
                     if hasattr(self.engine, "_build_persona_handoff_once"):
                         wm.persona_handoff = self.engine._build_persona_handoff_once(
@@ -1007,13 +1006,13 @@ class AgentOrchestrator:
                             reasoning_mode=reasoning_mode,
                         )
                     _ph = str(getattr(wm, "persona_handoff", "") or "")
-                    log.debug(f"[ORCHESTRATOR] Stage 10.5: Persona Handoff → {len(_ph)} chars")
+                    log.debug(f"[ORCHESTRATOR] S07 persona handoff → {len(_ph)} chars")
                 except Exception as _ph_err:
-                    log.debug(f"[ORCHESTRATOR] Stage 10.5: Persona Handoff unavailable: {_ph_err}")
+                    log.debug(f"[ORCHESTRATOR] S07 persona handoff unavailable: {_ph_err}")
 
-                wm.trace["stage_11"] = "llm_generation"
-                log.debug(f"[ORCHESTRATOR] Stage 11: LLM Generation → {'streaming' if stream else 'oneshot'}")
-                _eli_pipe_orch("stage_11", mode=("streaming" if stream else "oneshot"), action=action)
+                wm.trace["S09_generation"] = "llm_generation"
+                log.debug(f"[ORCHESTRATOR] S09 generation → {'streaming' if stream else 'oneshot'}")
+                _eli_pipe_orch("S09_generation", mode=("streaming" if stream else "oneshot"), action=action)
 
                 if stream:
                     result_stream = self.engine.generate_stream_from_assembled_prompt(
@@ -1048,10 +1047,10 @@ class AgentOrchestrator:
                     "trace": wm.trace,
                 }
 
-            wm.trace["stage_nonchat"] = "executor_direct_result"
-            wm.trace["stage_10"] = "skipped_nonchat_direct_result"
-            wm.trace["stage_10_5"] = "skipped_nonchat_direct_result"
-            wm.trace["stage_11"] = "skipped_nonchat_direct_result"
+            wm.trace["S06_executor"] = "executor_direct_result"
+            wm.trace["S07_assembly"] = "skipped_nonchat_direct_result"
+            wm.trace["S07_handoff"] = "skipped_nonchat_direct_result"
+            wm.trace["S09_generation"] = "skipped_nonchat_direct_result"
             _eli_orch_complete_final_stage(
                 "completed",
                 note="nonchat_direct_result",
@@ -1059,7 +1058,7 @@ class AgentOrchestrator:
             self.engine._in_orchestrator = False
             return result
 
-        wm.trace["stage_4"] = "planner"
+        wm.trace["S05_plan"] = "planner"
         retrieval_plan = self.planner_agent.plan_retrieval(
             user_input, intent, "", stm, reasoning_mode=reasoning_mode)
         retrieval_plan["window"] = _followup_window(self.engine, user_input,
@@ -1071,18 +1070,18 @@ class AgentOrchestrator:
             for _eli_source in ("need_keyword", "need_semantic", "need_rag", "need_kg"):
                 retrieval_plan[_eli_source] = False
             retrieval_plan["skip_hyde"] = True
-        log.debug("[ORCHESTRATOR] Stage 4: Planner → mode=%s %s" % (
+        log.debug("[ORCHESTRATOR] S05 planner → mode=%s %s" % (
             reasoning_mode or "balanced", retrieval_plan))
-        _eli_pipe_orch("stage_4", mode=(reasoning_mode or "balanced"))
+        _eli_pipe_orch("S05_plan", mode=(reasoning_mode or "balanced"))
 
-        wm.trace["stage_3"] = "hyde_query_expansion"
+        wm.trace["S06_hyde"] = "hyde_query_expansion"
         wm.hyde_query = self.memory_agent.build_hyde_query(
             user_input, skip_hyde=retrieval_plan.get("skip_hyde", False))
         hyde_preview = wm.hyde_query[:60] + "..." if len(wm.hyde_query) > 60 else wm.hyde_query
-        log.debug(f"[ORCHESTRATOR] Stage 3: HyDE Query → {hyde_preview}")
-        _eli_pipe_orch("stage_3", hyde_chars=len(wm.hyde_query or ""))
+        log.debug(f"[ORCHESTRATOR] S06 HyDE query → {hyde_preview}")
+        _eli_pipe_orch("S06_hyde", hyde_chars=len(wm.hyde_query or ""))
 
-        wm.trace["stage_5_6_7"] = "sequential_retrieval"
+        wm.trace["S06_retrieval"] = "sequential_retrieval"
         keyword_hits, semantic_hits, rag_hits, kg_hits = self.memory_agent.sequential_retrieve(
             user_input=user_input,
             hyde_query=wm.hyde_query,
@@ -1104,8 +1103,8 @@ class AgentOrchestrator:
                              if _dstats["passages"] else "0 (no documents indexed yet)")
             except Exception:
                 log.debug("document stats unavailable", exc_info=True)
-        log.debug(f"[ORCHESTRATOR] Stage 5/6/7: Sequential Retrieval → keyword: {len(keyword_hits)} semantic: {len(semantic_hits)} rag: {_rag_note} kg: {len(kg_hits)}")
-        _eli_pipe_orch("stage_5_6_7", keyword=len(keyword_hits), semantic=len(semantic_hits), rag=len(rag_hits), kg=len(kg_hits))
+        log.debug(f"[ORCHESTRATOR] S06 retrieval → keyword: {len(keyword_hits)} semantic: {len(semantic_hits)} rag: {_rag_note} kg: {len(kg_hits)}")
+        _eli_pipe_orch("S06_retrieval", keyword=len(keyword_hits), semantic=len(semantic_hits), rag=len(rag_hits), kg=len(kg_hits))
         try:
             from eli.kernel.request_context import note_turn_fact as _note
             _wsn = getattr(getattr(self.memory_agent, "_last_turn_retrieval", None), "window_stats", None) or {}
@@ -1117,23 +1116,23 @@ class AgentOrchestrator:
         except Exception:
             log.debug("retrieval note skipped", exc_info=True)
 
-        wm.trace["stage_8"] = "hybrid_merge"
+        wm.trace["S07_merge"] = "hybrid_merge"
         # The plan's merge_cap (40 by default, scaled by mode); this was a fixed 20 whatever the
         # mode gathered, so Advanced cut 110 hits to 20 before ranking.
         # Document passages are shown whole in their own block below, not cut to evidence-row length.
         wm.merged_hits = self.memory_agent.hybrid_merge(
             keyword_hits, semantic_hits, [], kg_hits=kg_hits,
             limit=max(8, int(retrieval_plan.get("merge_cap") or 20)))
-        log.debug(f"[ORCHESTRATOR] Stage 8: Hybrid Merge → {len(wm.merged_hits)} items")
-        _eli_pipe_orch("stage_8", merged=len(wm.merged_hits))
+        log.debug(f"[ORCHESTRATOR] S07 hybrid merge → {len(wm.merged_hits)} items")
+        _eli_pipe_orch("S07_merge", merged=len(wm.merged_hits))
 
-        wm.trace["stage_9"] = "heuristic_rerank"
+        wm.trace["S07_rerank"] = "heuristic_rerank"
         from eli.core.cognition_tunables import get_tunable as _cog_get
         from eli.cognition.reranker import rerank_candidates as _rerank
         _top_k = int(_cog_get("cog.rerank_top_k"))
         wm.reranked_hits = _rerank(user_input, wm.merged_hits, limit=_top_k)
-        log.debug(f"[ORCHESTRATOR] Stage 9: Heuristic Rerank → {len(wm.reranked_hits)} items")
-        _eli_pipe_orch("stage_9", reranked=len(wm.reranked_hits), method="heuristic_rerank")
+        log.debug(f"[ORCHESTRATOR] S07 rerank → {len(wm.reranked_hits)} items")
+        _eli_pipe_orch("S07_rerank", reranked=len(wm.reranked_hits), method="heuristic_rerank")
 
         # Specialist AgentBus (memory prefetched above — no duplicate recall).
         try:
@@ -1201,7 +1200,7 @@ class AgentOrchestrator:
                 searched=getattr(getattr(self.memory_agent, "_last_turn_retrieval", None), "searched", None))
         except Exception:
             log.debug("memory diagnostics skipped", exc_info=True)
-        wm.trace["stage_10"] = "context_assembly"
+        wm.trace["S07_assembly"] = "context_assembly"
         wm.assembled_context, wm.final_prompt = self.engine.assemble_precise_context(
             user_input=user_input,
             working_memory=wm,
@@ -1293,10 +1292,10 @@ class AgentOrchestrator:
         _diag_block = _memory_diag.block(getattr(self.engine, "_memory_diag", None))
         if _diag_block:
             wm.assembled_context = f"{_diag_block}\n\n{wm.assembled_context}".strip()
-        log.debug(f"[ORCHESTRATOR] Stage 10: Context Assembly → {len(wm.assembled_context)} chars")
-        _eli_pipe_orch("stage_10", assembled_chars=len(wm.assembled_context or ""))
+        log.debug(f"[ORCHESTRATOR] S07 context assembly → {len(wm.assembled_context)} chars")
+        _eli_pipe_orch("S07_assembly", assembled_chars=len(wm.assembled_context or ""))
 
-        wm.trace["stage_10_5"] = "persona_handoff"
+        wm.trace["S07_handoff"] = "persona_handoff"
         try:
             if hasattr(self.engine, "_build_persona_handoff_once"):
                 wm.persona_handoff = self.engine._build_persona_handoff_once(
@@ -1308,9 +1307,9 @@ class AgentOrchestrator:
                     reasoning_mode=reasoning_mode,
                 )
             _ph = str(getattr(wm, "persona_handoff", "") or "")
-            log.debug(f"[ORCHESTRATOR] Stage 10.5: Persona Handoff → {len(_ph)} chars")
+            log.debug(f"[ORCHESTRATOR] S07 persona handoff → {len(_ph)} chars")
         except Exception as _ph_err:
-            log.debug(f"[ORCHESTRATOR] Stage 10.5: Persona Handoff unavailable: {_ph_err}")
+            log.debug(f"[ORCHESTRATOR] S07 persona handoff unavailable: {_ph_err}")
 
         # Private reasoning modes (chain_of_thought, self_consistency, tree_of_thoughts,
         # constitutional_ai) must hand off to _run_chat_reasoning_loop, or the call below collapses
@@ -1326,9 +1325,9 @@ class AgentOrchestrator:
             )
 
         if _chat_is_private and hasattr(self.engine, "_run_chat_reasoning_loop"):
-            log.debug(f"[ORCHESTRATOR] Stage 11: private reasoning loop -> {reasoning_mode}")
-            wm.trace["stage_11"] = "llm_generation_private_loop"
-            _eli_pipe_orch("stage_11_private_loop", mode=str(reasoning_mode), action=action)
+            log.debug(f"[ORCHESTRATOR] S09 private reasoning loop -> {reasoning_mode}")
+            wm.trace["S09_generation"] = "llm_generation_private_loop"
+            _eli_pipe_orch("S09_private_loop", mode=str(reasoning_mode), action=action)
             try:
                 _loop_intent = dict(intent) if isinstance(intent, dict) else {"action": "CHAT"}
                 _loop_result = self.engine._run_chat_reasoning_loop(
@@ -1368,9 +1367,9 @@ class AgentOrchestrator:
         if _esc_early is not None:
             return _esc_early
 
-        wm.trace["stage_11"] = "llm_generation"
-        log.debug(f"[ORCHESTRATOR] Stage 11: LLM Generation → {'streaming' if stream else 'oneshot'}")
-        _eli_pipe_orch("stage_11", mode=("streaming" if stream else "oneshot"), action=action)
+        wm.trace["S09_generation"] = "llm_generation"
+        log.debug(f"[ORCHESTRATOR] S09 generation → {'streaming' if stream else 'oneshot'}")
+        _eli_pipe_orch("S09_generation", mode=("streaming" if stream else "oneshot"), action=action)
 
         if stream:
             result_stream = self.engine.generate_stream_from_assembled_prompt(

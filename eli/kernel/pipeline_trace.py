@@ -1,6 +1,6 @@
 """Canonical 12-stage pipeline trace — single numbering for blueprint, orchestrator, and engine.
 
-Every runtime path logs via ``log_pipeline_stage()`` so "stage 12" always means
+Every runtime path logs via ``log_pipeline_stage()`` so "S12" always means
 LEARNING + STATE UPDATE from ``pipeline.py`` STEPS, not an ad-hoc sub-label.
 """
 from __future__ import annotations

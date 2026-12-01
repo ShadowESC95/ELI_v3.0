@@ -5,6 +5,7 @@ Cognitive Engine – grounded multi-phase controller for ELI.
 from __future__ import annotations
 
 import logging
+from eli.kernel.pipeline_trace import log_pipeline_stage
 from eli.cognition.output_governor import govern_output
 from .scheduler import get_scheduler
 from eli.execution.router_enhanced import route as route_intent
@@ -849,7 +850,7 @@ def _mw_rs_is_runtime_status_question(text) -> bool:
     low = raw.lower()
     if not low:
         return False
-    # Pure persona/identity questions must go through Stage 11 LLM, not the
+    # Pure persona/identity questions must go through S09 synthesis, not the
     # runtime-status technical dump path. Bail out early if no technical
     # runtime keyword is present alongside the identity phrase.
     import re as _re
@@ -1556,12 +1557,14 @@ MAIN_REPLY_DONE_SENTINEL = "__MAIN_REPLY_DONE__"
 
 
 def _required_pipeline_stages(action_u: str, mode: str) -> set:
-    """Which of the 12 pipeline stages this turn's trace expects to need."""
-    required_ids = {1, 2, 3, 4, 12}
+    """Which of the 12 pipeline stages (pipeline_trace.STAGE_NAMES) this turn's trace expects to need:
+    every turn is taken in, guarded, routed, gated, delivered and learned from; a chat reply also asks
+    the model and synthesises; a mode past Quick plans, runs the bus, assembles and governs too."""
+    required_ids = {1, 2, 3, 4, 11, 12}
     if action_u == "CHAT":
-        required_ids.add(11)
+        required_ids.update({8, 9})
     if mode != "quick":
-        required_ids.update({5, 6, 7, 8, 9, 10, 11})
+        required_ids.update({5, 6, 7, 8, 9, 10})
     return required_ids
 
 
@@ -2853,7 +2856,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         """Create the fallback plan used when AgentBus has no plan.
 
         This is not a user-facing answer template. It is trace metadata and
-        Stage 11/12 routing input so non-Quick turns cannot terminate at raw
+        S09/S12 routing input so non-Quick turns cannot terminate at raw
         executor evidence.
         """
         try:
@@ -2894,20 +2897,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             mode_contract = {}
 
-        stage_defs = [
-            (1, "perceive_ingest"),
-            (2, "input_guards_and_normalization"),
-            (3, "route_and_action_contract"),
-            (4, "grounding_and_control_gate"),
-            (5, "orchestrator_planner"),
-            (6, "agent_bus_parallel_dispatch"),
-            (7, "memory_and_context_assembly"),
-            (8, "inference_broker_setup"),
-            (9, "reasoning_loop_or_control_synthesis"),
-            (10, "output_governor"),
-            (11, "persona_bound_final_synthesis"),
-            (12, "learning_and_state_commit"),
-        ]
+        from eli.kernel.pipeline_trace import STAGE_NAMES
+        stage_defs = sorted((n, name.lower()) for n, name in STAGE_NAMES.items())
 
         required_ids = _required_pipeline_stages(action_u, mode)
 
@@ -2917,6 +2908,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             stage_matrix.append(
                 {
                     "stage": sid,
+                    "id": f"S{sid:02d}",
                     "name": name,
                     "required": required,
                     "skippable": not required,
@@ -2929,19 +2921,19 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             "reasoning_mode": mode,
             "query_class": str(query_class or ""),
             "agents_used": agents,
-            "requires_stage_1": True,
-            "requires_stage_11": mode != "quick",
-            "requires_stage_12": True,
+            "requires_S01": True,
+            "requires_S09": mode != "quick",
+            "requires_S12": True,
             "grounded": bool(grounded),
-            "stage_order": [f"{row['stage']} {row['name']}" for row in stage_matrix],
+            "stage_order": [f"{row['id']} {row['name']}" for row in stage_matrix],
             "stage_matrix": stage_matrix,
             "mode_instructions": mode_instructions,
             "mode_tasks": mode_tasks,
             "mode_generation_overrides": mode_gen,
             "mode_runtime_targets": mode_runtime,
             "mode_contract": mode_contract,
-            "skip_policy": "non-required stages may be skipped when not needed by the active route; stage 12 must always close the turn",
-            "final_stage_guarantee": "stage_12_learning_and_state_commit_must_run",
+            "skip_policy": "non-required stages may be skipped when not needed by the active route; S12 must always close the turn",
+            "final_stage_guarantee": "S12_learning_and_state_commit_must_run",
         }
 
     def _prepend_crisis_steering(self, brief: str) -> str:
@@ -3036,7 +3028,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         Returns True when the GGUF model is loaded and its on-disk path matches
         the expected path from gguf_inference.get_model_path().
 
-        Called at Stage 2 of the orchestrator pipeline before every inference
+        Called at S02 (input guards) before every inference
         pass.  If it returns False, orchestrator triggers repair_persona_lock().
         """
         if not self._gguf_available:
@@ -4353,7 +4345,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             log.debug("what the last command acted on was not kept", exc_info=True)
 
     def _finalize_turn_backstop(self, facts: Dict[str, Any], reply: str, result: Any) -> None:
-        """Stage 12 for every exit. _process_impl has ~80 exits and only some
+        """S12 for every exit. _process_impl has ~80 exits and only some
         stored the turn: the orchestrator path (most CHAT turns) never stored
         ELI's reply, and middleware answers stored nothing at all. This runs once
         when a turn ends normally and does only what the turn didn't. Runs as the
@@ -5251,7 +5243,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
 
         # Quick keeps its deterministic short-circuit. Non-quick modes (CoT/SC/ToT/CAI) fall through
-        # to the full Stage 1-12 pipeline where each runs its real multi-pass algorithm. Replacing the
+        # to the full S01–S12 pipeline where each runs its real multi-pass algorithm. Replacing the
         # pipeline with one GGUF synthesis gave near-identical paraphrases across all four.
         try:
             _eli_pipe("mw_runtime_status_check")
@@ -5273,7 +5265,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         # Quick returns deterministic live memory-runtime evidence directly. Non-quick modes
         # synthesise it via the local GGUF (non-quick runs the full pipeline and never returns
         # executor/evidence packets verbatim). Skipping GGUF made Self-C and Constitutional AI return
-        # raw telemetry identical to Quick. Non-quick falls through to Stage 1-12.
+        # raw telemetry identical to Quick. Non-quick falls through to S01–S12.
         try:
             _eli_pipe("mw_memory_runtime_check")
             _mw_mrs_text = _eli_shortcut_text
@@ -5352,7 +5344,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     return _eli_rm_out
 
                 # Non-Quick falls through to the full pipeline. It used to do one GGUF synthesis pass that
-                # bypassed Stage 1-12 and the mode-specific algorithm. The Quick-direct path above is unchanged.
+                # bypassed S01–S12 and the mode-specific algorithm. The Quick-direct path above is unchanged.
 
         except Exception as _eli_recent_mem_middleware_err:
             log.debug(f"[ENGINE][WARN] recent-memory-processing middleware failed: {_eli_recent_mem_middleware_err}")
@@ -5431,7 +5423,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     }
 
                 # Non-quick falls through to the full pipeline; a single GGUF synthesis pass
-                # bypassed Stage 1-12 and the mode's algorithm. (The quick-direct path above is
+                # bypassed S01–S12 and the mode's algorithm. (The quick-direct path above is
                 # unchanged.)
         except Exception as _eli_self_report_middleware_err:
             log.debug(f"[ENGINE][WARN] self-report recent-updates middleware failed: {_eli_self_report_middleware_err}")
@@ -5780,20 +5772,21 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             )
         log.debug(f"[COGNITIVE][TIMING] route={time.perf_counter() -t_route:.3f}s total_since_start={time.perf_counter() -t0:.3f}s")
         # ── Always-visible pipeline stage header ──────────────────────────────
-        _pipe_action_s1 = str(intent.get("action") or "CHAT").upper()
-        _pipe_conf_s1 = float(intent.get("confidence") or 0.0)
-        _pipe_matched_s1 = str((intent.get("meta") or {}).get("matched_by") or "unknown")[:50]
-        log.debug(f"[PIPELINE] Stage 1: Intent → {_pipe_action_s1} (conf={_pipe_conf_s1:.2f} via={_pipe_matched_s1})")
-        _request_context.note_turn_fact("via", _pipe_matched_s1)
+        _pipe_action = str(intent.get("action") or "CHAT").upper()
+        _pipe_conf = float(intent.get("confidence") or 0.0)
+        _pipe_matched = str((intent.get("meta") or {}).get("matched_by") or "unknown")[:50]
+        log_pipeline_stage(3, component="engine",
+                           detail=f"intent {_pipe_action} conf={_pipe_conf:.2f} via={_pipe_matched}")
+        _request_context.note_turn_fact("via", _pipe_matched)
         if not _is_autonomous_source(source):
             self._assess_route(intent, user_input)
 
         _agreed = ((intent.get("args") or {}).get("agreed")
-                   if _pipe_matched_s1 in ("pending_proposal.confirm", "message.instructions_and_talk") else None)
-        if _pipe_action_s1 == "CHAT" and isinstance(_agreed, dict):
+                   if _pipe_matched in ("pending_proposal.confirm", "message.instructions_and_talk") else None)
+        if _pipe_action == "CHAT" and isinstance(_agreed, dict):
             return self._carry_out_agreed(user_input, _agreed, source=source, stream=stream,
                                           reasoning_mode=reasoning_mode, **kwargs)
-        if _pipe_action_s1 == "CHAT" and _pipe_matched_s1 != "pending_proposal.task":
+        if _pipe_action == "CHAT" and _pipe_matched != "pending_proposal.task":
             # A short reply straight after ELI asked something is the answer to it.
             try:
                 from eli.runtime.pending_proposal import get_follow_up, is_short_answer
@@ -6040,7 +6033,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             _cmeta["allow_chat_without_evidence"] = True
             intent["meta"] = _cmeta
 
-        # Stage 2: persona lock verify (authority gate), fail-closed: a missing "allowed" key is DENY,
+        # S02: persona lock verify (authority gate), fail-closed: a missing "allowed" key is DENY,
         # and a gate exception denies privileged/side-effecting actions but lets read-only and
         # conversational ones degrade open, so a gate bug can't mute ELI. The authority_gate stub always
         # returns allowed=True today, so behaviour is unchanged.
@@ -6346,7 +6339,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             trace["grounding_confidence"] = float(getattr(bus_result, "grounding_confidence", 0.0) or 0.0)
             trace["confidence_label"] = bus_result.confidence_label
             trace["agents_used"] = bus_result.agents_used
-            # ── Always-visible Stage 5-9 summary ─────────────────────────────
+            # ── Always-visible S06 summary ───────────────────────────────────
             if _qclass != "PHATIC":
                 _pipe_bus_agents = list(getattr(bus_result, "agents_used", []) or [])
                 _pipe_bus_conf = float(getattr(bus_result, "aggregated_confidence", 0.0) or 0.0)
@@ -6432,7 +6425,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 except Exception as _esc_err:
                     log.debug(f"[COGNITIVE] grounding escalation skipped: {_esc_err}")
 
-                # Stage 3b, background deepening: quick mode returns its fast answer now, but for a poorly
+                # Background deepening: quick mode returns its fast answer now, but for a poorly
                 # grounded checkable factual turn keep gathering on a background thread and surface a better
                 # answer in the Proactive panel. Non-blocking, tightly gated, deduped (cog.background_deepen /
                 # ELI_BACKGROUND_DEEPEN).
@@ -6908,9 +6901,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     "AUTHORITATIVE CONTROL EVIDENCE\n"
                     f"{_ev_text}\n\n"
                     "PIPELINE CONTRACT\n"
-                    "- Stage 1 has ingested the user request and runtime mode.\n"
+                    "- S01 has ingested the user request and runtime mode.\n"
                     "- Do not return this evidence packet raw.\n"
-                    "- Use Stage 11/12 final synthesis and learning for the visible answer.\n"
+                    "- Use S09 synthesis and S12 learning for the visible answer.\n"
                     "- Preserve concrete values from evidence and do not invent missing facts.\n"
                     "- If asked why a specific past action failed or succeeded and the evidence "
                     "above has no record of that specific event, say plainly that you have no "

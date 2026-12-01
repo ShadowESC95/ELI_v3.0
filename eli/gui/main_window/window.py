@@ -391,7 +391,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             log.debug(f"[GUI] CognitiveEngine init skipped (non-fatal): {_ce_init_err}")
 
     _REASONING_MODE_LABELS = {
-        # New public names (Stage 1 rename) → stable internal keys.
+        # Public names → stable internal keys.
         "⚡ Quick": "quick",
         "🧠 Normal": "chain_of_thought",
         "🔬 Advanced": "self_consistency",

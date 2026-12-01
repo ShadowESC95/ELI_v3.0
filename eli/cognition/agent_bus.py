@@ -1052,7 +1052,7 @@ class BusMemoryAgent(_BaseAgent):
 
             from eli.core.cognition_tunables import snapshot as _cog_snapshot
             _tn = _cog_snapshot()  # user-tunable gather limits (GUI: Settings → Cognition)
-            # Stage 3a: per-turn gather multiplier — the confidence-deepening loop
+            # Per-turn gather multiplier — the confidence-deepening loop
             # raises this each iteration so a deeper pass gathers MORE evidence
             # (counts), not just gets more time. 1.0 = unchanged (the common path).
             try:
@@ -2046,9 +2046,9 @@ class OrchestratorAgent(_BaseAgent):
                 plan = {
                     "type": "grounded_evidence_synthesis",
                     "primary_action": action,
-                    "requires_stage_1": True,
-                    "requires_stage_11": True,
-                    "requires_stage_12": True,
+                    "requires_S01": True,
+                    "requires_S09": True,
+                    "requires_S12": True,
                     "may_skip_middle_stages": True,
                     "subtasks": [
                         "ingest user request and runtime mode",

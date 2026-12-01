@@ -1,4 +1,4 @@
-"""Engine stage — memory commit (Stage 12: learning + state commit).
+"""Engine stage — memory commit (S12: learning + state commit).
 
 Owns the *write* side of a turn: deciding what is worth remembering, storing the
 user/assistant turns, and learning from the executed result. Mixed into

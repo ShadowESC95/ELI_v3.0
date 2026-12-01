@@ -32,7 +32,7 @@ _MODE_ALIASES = {
     "constitutional ai": "constitutional_ai",
     "constitutional-ai": "constitutional_ai",
     "constitutional_ai": "constitutional_ai",
-    # New public mode names (Stage 1 rename). Internal keys are kept stable;
+    # Public mode names. Internal keys are kept stable;
     # these are the user-facing names that map onto them.
     "normal": "chain_of_thought",
     "advanced": "self_consistency",
@@ -40,7 +40,7 @@ _MODE_ALIASES = {
     "expert": "constitutional_ai",
 }
 
-# Public display names (Stage 1 rename: quick/normal/advanced/research/expert).
+# Public display names: quick/normal/advanced/research/expert.
 _DISPLAY = {
     "quick": "Quick",
     "chain_of_thought": "Normal",
@@ -56,8 +56,8 @@ _MODE_INSTRUCTION_STACK = {
         "If evidence is required, quote concrete values from grounded context without embellishment.",
     ],
     "chain_of_thought": [
-        "Stage 1 (private scratchpad): think exhaustively step-by-step — never shown to user.",
-        "Stage 2 (final answer): synthesize the scratchpad into a clean direct response only.",
+        "Pass 1 (private scratchpad): think exhaustively step-by-step — never shown to user.",
+        "Pass 2 (final answer): synthesize the scratchpad into a clean direct response only.",
         "Prefer deterministic facts and reproducible checks over stylistic elaboration.",
     ],
     "self_consistency": [
@@ -79,39 +79,39 @@ _MODE_INSTRUCTION_STACK = {
 
 _MODE_TASK_PIPELINE = {
     "quick": [
-        "stage_1_intent_route",
-        "stage_2_direct_answer_or_control_evidence",
-        "stage_3_finalize_response",
+        "S03_intent_route",
+        "S09_direct_answer_or_control_evidence",
+        "S10_finalize_response",
     ],
     "chain_of_thought": [
-        "stage_1_intent_route",
-        "stage_2_context_assembly",
-        "stage_3_private_scratchpad_reasoning",
-        "stage_4_private_final_synthesis",
-        "stage_5_confidence_gate_and_finalize",
+        "S03_intent_route",
+        "S07_context_assembly",
+        "S09_private_scratchpad_reasoning",
+        "S09_private_final_synthesis",
+        "S10_confidence_gate_and_finalize",
     ],
     "self_consistency": [
-        "stage_1_intent_route",
-        "stage_2_context_assembly",
-        "stage_3_generate_n_private_samples",
-        "stage_4_private_consensus_selection",
-        "stage_5_confidence_gate_and_finalize",
+        "S03_intent_route",
+        "S07_context_assembly",
+        "S09_generate_n_private_samples",
+        "S09_private_consensus_selection",
+        "S10_confidence_gate_and_finalize",
     ],
     "tree_of_thoughts": [
-        "stage_1_intent_route",
-        "stage_2_context_assembly",
-        "stage_3_private_branch_proposal",
-        "stage_4_private_branch_selection",
-        "stage_5_private_best_branch_development",
-        "stage_6_confidence_gate_and_finalize",
+        "S03_intent_route",
+        "S07_context_assembly",
+        "S09_private_branch_proposal",
+        "S09_private_branch_selection",
+        "S09_private_best_branch_development",
+        "S10_confidence_gate_and_finalize",
     ],
     "constitutional_ai": [
-        "stage_1_intent_route",
-        "stage_2_context_assembly",
-        "stage_3_private_initial_draft",
-        "stage_4_private_principle_critique",
-        "stage_5_private_revision",
-        "stage_6_confidence_gate_and_finalize",
+        "S03_intent_route",
+        "S07_context_assembly",
+        "S09_private_initial_draft",
+        "S09_private_principle_critique",
+        "S09_private_revision",
+        "S10_confidence_gate_and_finalize",
     ],
 }
 
@@ -572,9 +572,9 @@ _MODE_DESCRIPTIONS = {
         "matters or you want raw evidence without persona narration."
     ),
     "chain_of_thought": (
-        "Private, two-pass scratchpad-then-synthesize. Stage 1: private scratchpad "
+        "Private, two-pass scratchpad-then-synthesize. Pass 1 (in S09): private scratchpad "
         "reasoning pass at temp ~0.5 — the model works through the problem step-by-step "
-        "exhaustively (never shown to user). Stage 2: final synthesis pass at lower "
+        "exhaustively (never shown to user). Pass 2 (in S09): final synthesis pass at lower "
         "temperature (~0.35) that converts the private reasoning into a clean, direct "
         "answer with no step-narration. strip_reasoning_leaks() scrubs any scaffold "
         "prefixes from stage 2 output. Two sequential GGUF calls; cheapest of the four "
@@ -589,18 +589,18 @@ _MODE_DESCRIPTIONS = {
         "(fact recall, math, structured outputs)."
     ),
     "tree_of_thoughts": (
-        "Private, propose-then-develop. Stage 1: propose K candidate approaches at "
-        "higher temperature - different angles or framings of the problem. Stage 2: "
+        "Private, propose-then-develop. Pass 1 (in S09): propose K candidate approaches at "
+        "higher temperature - different angles or framings of the problem. Pass 2 (in S09): "
         "best candidate is selected and developed in a focused pass at lower "
         "temperature. K and per-stage budgets come from mode_presets. Branches, scores, "
         "and unchosen paths all private. Highest exploration cost; for open-ended "
         "problems where the right framing is not obvious from the question."
     ),
     "constitutional_ai": (
-        "Private, generate-critique-revise. Stage 1: draft answer at gen_temp. "
-        "Stage 2: critique pass at lower temperature (gen_temp - 0.1, max_tokens "
+        "Private, generate-critique-revise. Pass 1 (in S09): draft answer at gen_temp. "
+        "Pass 2 (in S09): critique pass at lower temperature (gen_temp - 0.1, max_tokens "
         "from mode_presets.max_tokens_critique) parsing P1-P5 principles as PASS/FAIL "
-        "via regex. Stage 3: revised final answer that incorporates the critique. "
+        "via regex. Pass 3 (in S09): revised final answer that incorporates the critique. "
         "Three sequential LLM passes - the most expensive mode by token cost and "
         "wall time. Use for high-stakes outputs where self-correction matters more "
         "than speed."
@@ -628,7 +628,7 @@ __all__ = [
 ]
 
 
-# ── Per-mode agent time-budget multiplier (Stage 1b) ─────────────────────────
+# ── Per-mode agent time-budget multiplier ─────────────────────────────────────
 # Quick/Normal default to 1.0 (no change to the common path); deeper modes get
 # proportionally more agent time. Tunable via cognition_tunables (percent).
 _MODE_BUDGET_KEY = {

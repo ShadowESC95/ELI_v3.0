@@ -170,6 +170,6 @@ def test_runtime_orchestrator_plan_includes_mode_contract_matrix():
     assert isinstance(plan.get("mode_runtime_targets"), dict)
     assert isinstance(plan.get("mode_generation_overrides"), dict)
     assert isinstance(plan.get("stage_matrix"), list) and plan["stage_matrix"]
-    assert plan.get("final_stage_guarantee") == "stage_12_learning_and_state_commit_must_run"
+    assert plan.get("final_stage_guarantee") == "S12_learning_and_state_commit_must_run"
     stage12 = [s for s in plan["stage_matrix"] if s.get("stage") == 12]
     assert stage12 and stage12[0].get("required") is True

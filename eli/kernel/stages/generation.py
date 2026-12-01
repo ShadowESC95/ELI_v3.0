@@ -13,6 +13,7 @@ import re
 import time
 from typing import Any, Dict, Generator, List, Optional
 
+from eli.kernel.pipeline_trace import log_pipeline_stage
 from eli.cognition.output_governor import govern_output
 from eli.cognition.output_governor import normalize_assistant_text as _output_governor_normalize
 from eli.execution.router_enhanced import route as route_intent
@@ -1030,7 +1031,7 @@ class GenerationMixin:
                         log.info("[COGNITIVE] Stream: the model's reply was %s (%r); asking again without streaming",
                                  _wrong, _head[:80])
                     else:
-                        log.debug("[COGNITIVE] Stream: generate() produced zero visible tokens; falling back to non-streaming Stage 11")
+                        log.debug("[COGNITIVE] Stream: generate() produced zero visible tokens; falling back to non-streaming S09")
                     if _is_phatic_stream:
                         try:
                             from eli.cognition.gguf_inference import force_no_think as _fnt_ph_fallback
@@ -2219,7 +2220,7 @@ class GenerationMixin:
 
         # Reasoning-mode recovery (ELI_REASONING_MODE_RECOVERY_V1): some indirect stream paths omit
         # the reasoning_mode kwarg. process() stamps the active mode on self; recover it here to
-        # keep the non-Quick contracts in Stage 11 and the fallback guards.
+        # keep the non-Quick contracts in S09 and the fallback guards.
         if not reasoning_mode:
             reasoning_mode = getattr(self, "_current_reasoning_mode", None) or None
 
@@ -2359,7 +2360,8 @@ class GenerationMixin:
                     except Exception:
                         log.debug("suppressed exception", exc_info=True)
                 log.debug(f"[COGNITIVE] Persona handoff → {len(situation_brief)} char brief")
-                log.debug(f"[PIPELINE] Stage 10: Context → {len(memory_context)}ch  Stage 10.5: Persona Handoff → {len(situation_brief)}ch")
+                log_pipeline_stage(7, component="stream",
+                                   detail=f"context {len(memory_context)}ch, persona handoff {len(situation_brief)}ch")
                 _eli_pipe_stream("persona_handoff", chars=len(situation_brief))
         except Exception as _handoff_err:
             log.debug(f"[COGNITIVE] Persona handoff failed (non-fatal): {_handoff_err}")
@@ -2388,7 +2390,7 @@ class GenerationMixin:
         if not situation_brief:
             situation_brief = ""
 
-        # 3. Build a minimal working-memory object for Stage 11.
+        # 3. Build a minimal working-memory object for S09.
         try:
             _wm_recent_turns = list(context or [])
         except Exception:
@@ -2407,12 +2409,12 @@ class GenerationMixin:
         full_tokens: List[str] = []
         yielded = False
 
-        # 4. Primary Stage 11 streaming path.
+        # 4. Primary S09 streaming path.
         try:
-            log.debug("[COGNITIVE] Stream: Stage 11 primary path")
-            log.debug(f"[PIPELINE] Stage 11: LLM Generation → streaming ({reasoning_mode or 'quick'} mode)")
+            log.debug("[COGNITIVE] Stream: S09 primary path")
+            log_pipeline_stage(9, component="stream", detail=f"generation streaming ({reasoning_mode or 'quick'} mode)")
             log.debug(
-                f"[COGNITIVE][PIPELINE] stage_11_enter "
+                f"[COGNITIVE][PIPELINE] S09_enter "
                 f"req={_eli_pipeline_req} "
                 f"mode={reasoning_mode or 'quick'} "
                 f"ctx_chars={len(situation_brief)} "
@@ -2420,7 +2422,7 @@ class GenerationMixin:
                 f"bus_result={bool(pre_built_bus_result)}"
             )
             _eli_pipe_stream(
-                "stage_11_enter",
+                "S09_enter",
                 mode=(reasoning_mode or "quick"),
                 ctx_chars=len(situation_brief),
                 memory_chars=len(pre_built_memory_context or str()),
@@ -2456,35 +2458,34 @@ class GenerationMixin:
                         self._store_assistant_turn(final_text)
                     except Exception as _store_err:
                         log.debug(f"[COGNITIVE] Stream assistant-turn store failed: {_store_err}")
-                    # ── Stage 12: Confidence scoring ──────────────────────────
+                    # ── S10: confidence scoring ───────────────────────────────
                     try:
-                        _s12_intent_conf = float(
+                        _s10_intent_conf = float(
                             (getattr(pre_built_bus_result, "intent_confidence", None)
                              or 0.6) if pre_built_bus_result else 0.6
                         )
-                        _s12_score = self._score_response_confidence(
-                            prompt, final_text, memory_context, _s12_intent_conf, None)
-                        _s12_agent_conf = float(
+                        _s10_score = self._score_response_confidence(
+                            prompt, final_text, memory_context, _s10_intent_conf, None)
+                        _s10_agent_conf = float(
                             getattr(pre_built_bus_result, "aggregated_confidence", 0.0) or 0.0
                         ) if pre_built_bus_result else 0.0
-                        _s12_label = str(
+                        _s10_label = str(
                             getattr(pre_built_bus_result, "confidence_label", "?") or "?"
                         ) if pre_built_bus_result else "?"
-                        _s12_threshold = 0.54 if (reasoning_mode or "quick") == "quick" else 0.66
-                        _s12_pass = "PASS" if _s12_score >= _s12_threshold else "LOW"
-                        log.debug(
-                            f"[PIPELINE] Stage 12: Confidence → "
-                            f"response={_s12_score:.2f} agent={_s12_agent_conf:.2f} "
-                            f"({_s12_label}) threshold={_s12_threshold:.2f} [{_s12_pass}]"
-                        )
+                        _s10_threshold = 0.54 if (reasoning_mode or "quick") == "quick" else 0.66
+                        _s10_pass = "PASS" if _s10_score >= _s10_threshold else "LOW"
+                        log_pipeline_stage(
+                            10, component="stream",
+                            detail=(f"confidence response={_s10_score:.2f} agent={_s10_agent_conf:.2f} "
+                                    f"({_s10_label}) threshold={_s10_threshold:.2f} [{_s10_pass}]"))
                         # A low confidence score is a quality signal, not a code bug: no traceback or file for the
                         # self-heal patcher, and filing it polluted the failure log and made casual low-confidence
                         # turns look like recurring bugs. Debug-log it, don't file it.
-                        if _s12_score < _s12_threshold:
-                            log.debug(f"[COGNITIVE] low stream confidence score={_s12_score:.2f} "
-                                      f"(agent={_s12_agent_conf:.2f}, mode={reasoning_mode or 'quick'})")
-                    except Exception as _s12_err:
-                        log.debug(f"[PIPELINE] Stage 12: Confidence scoring failed: {_s12_err}")
+                        if _s10_score < _s10_threshold:
+                            log.debug(f"[COGNITIVE] low stream confidence score={_s10_score:.2f} "
+                                      f"(agent={_s10_agent_conf:.2f}, mode={reasoning_mode or 'quick'})")
+                    except Exception as _s10_err:
+                        log_pipeline_stage(10, component="stream", detail=f"confidence scoring failed: {_s10_err}")
                 # ── Stream meta publish ───────────────────────────────────────
                 # _last_request_meta is not updated by the streaming generator path;
                 # publish it here so the GUI confidence badge reflects this turn.
@@ -2501,14 +2502,14 @@ class GenerationMixin:
                     _s_label = str(
                         getattr(pre_built_bus_result, "confidence_label", "") or ""
                     ) if pre_built_bus_result else ""
-                    # "confidence" is this turn's own response score (Stage 12, above) — the
+                    # "confidence" is this turn's own response score (S10, above) — the
                     # number the GUI badge is meant to show. "aggregated_confidence" is the
                     # agent-bus telemetry, a different, supplementary number. This used to store
                     # the agent aggregate in BOTH fields, which is 0.0 for any phatic turn (the
                     # agent bus is deliberately skipped for those) — the badge read "conf 0.00"
-                    # for a reply Stage 12 had just scored 0.79.
+                    # for a reply S10 had just scored 0.79.
                     try:
-                        _s_confidence = float(_s12_score)
+                        _s_confidence = float(_s10_score)
                     except Exception:
                         _s_confidence = _s_agg
                     self._last_request_meta = {
@@ -2540,16 +2541,16 @@ class GenerationMixin:
                 log.debug(f"[COGNITIVE][TIMING] stream_total={_time.perf_counter() - started:.3f}s")
                 return
 
-            log.debug("[COGNITIVE] Stream: Stage 11 primary path yielded zero visible tokens")
+            log.debug("[COGNITIVE] Stream: S09 primary path yielded zero visible tokens")
             log.debug(
-                f"[COGNITIVE][PIPELINE] stage_11_zero_token "
+                f"[COGNITIVE][PIPELINE] S09_zero_token "
                 f"req={_eli_pipeline_req} "
                 f"mode_at_check={reasoning_mode or None} "
                 f"full_tokens_count={len(full_tokens)} "
                 f"situation_brief_len={len(situation_brief)}"
             )
             _eli_pipe_stream(
-                "stage_11_zero_token",
+                "S09_zero_token",
                 mode_at_check=(reasoning_mode or None),
                 full_tokens_count=len(full_tokens),
                 situation_brief_len=len(situation_brief),
@@ -2558,10 +2559,10 @@ class GenerationMixin:
             _mode_now = str(reasoning_mode or "quick").strip().lower()
             if _mode_now not in {"quick", "fast", "direct"}:
                 _fault = (
-                    "Internal cognition-pipeline fault: Stage 11 produced zero visible tokens while "
+                    "Internal cognition-pipeline fault: S09 produced zero visible tokens while "
                     f"reasoning_mode={_mode_now}. I am blocking direct GGUF fallback because this is a "
                     "non-Quick mode. The correct path is router → AgentBus plan → memory/context grounding "
-                    "→ Stage 11 synthesis → governor. Current failure point: generate_stream_from_assembled_prompt "
+                    "→ S09 synthesis → S10 governor. Current failure point: generate_stream_from_assembled_prompt "
                     "returned no visible chunks."
                 )
                 yield _fault
@@ -2573,11 +2574,11 @@ class GenerationMixin:
                 return
 
         except Exception as _stage11_err:
-            log.debug(f"[COGNITIVE] Stream Stage 11 primary failed: {_stage11_err}")
+            log.debug(f"[COGNITIVE] Stream S09 primary failed: {_stage11_err}")
             _mode_now = str(reasoning_mode or "quick").strip().lower()
             if _mode_now not in {"quick", "fast", "direct"}:
                 _fault = (
-                    "Internal cognition-pipeline fault: Stage 11 raised an exception in a non-Quick mode. "
+                    "Internal cognition-pipeline fault: S09 raised an exception in a non-Quick mode. "
                     f"reasoning_mode={_mode_now}; error={_stage11_err}. Direct GGUF fallback blocked."
                 )
                 yield _fault
@@ -2709,7 +2710,7 @@ class GenerationMixin:
                 return
         except Exception as _p43_e:
             log.debug(f'[COGNITIVE][PHASE43] silent-action suppress check failed: {_p43_e}')
-        msg = "❌ CognitiveEngine stream produced no visible output after Stage 11 and direct GGUF fallback."
+        msg = "❌ CognitiveEngine stream produced no visible output after S09 and direct GGUF fallback."
         log.debug(f"[COGNITIVE] {msg}")
         yield msg
         return

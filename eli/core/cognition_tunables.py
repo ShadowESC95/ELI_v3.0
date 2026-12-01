@@ -171,7 +171,7 @@ TUNABLES: List[Tunable] = [
             "Agent time-budget for Expert mode (% of base) — maximum rigor.",
             250, 25, 600, 5, "Reasoning-mode budgets"),
 
-    # ── Background deepening (Stage 3b) ──────────────────────────────────────
+    # ── Background deepening ─────────────────────────────────────────────────
     Tunable("cog.background_deepen", "Background deepening (0=off, 1=on)",
             "When a Quick answer is poorly grounded on a checkable factual turn, "
             "keep gathering on a background thread and surface a better answer in "

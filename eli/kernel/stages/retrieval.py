@@ -270,7 +270,7 @@ class RetrievalMixin:
                     mem_results = self.memory.recall_memory(
                         query=query, limit=limit)
 
-                    # Stage 3: HyDE query expansion for deeper semantic recall. HyDE fires a second
+                    # S06: HyDE query expansion for deeper semantic recall. HyDE fires a second
                     # GGUF call (~10s on slow hardware), so skip it unless the query is complex
                     # enough to benefit, the vector store is populated and HyDE isn't disabled.
                     _hyde_disabled = (

@@ -865,7 +865,7 @@ class _ReportTab(QWidget):
         )
 
     def _build_outline_prompt(self) -> str:
-        """Stage 1: Ask the LLM for a structured outline matching the
+        """Step 1: Ask the model for a structured outline matching the
         doc-type's structural conventions and the user's brief."""
         title = self._title.text().strip() or "Untitled"
         doc_type = self._template_combo.currentText()
