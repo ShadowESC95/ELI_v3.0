@@ -66,9 +66,9 @@ def machine(monkeypatch, tmp_path):
         return [Device(i, f"CUDA{i}", f"Card {i}", f, 4096.0, False) for i, f in enumerate(state["free"])]
 
     def _simulate(model_path, *, n_ctx, n_batch, n_gpu_layers, split_mode, main_gpu, tensor_split, type_k, type_v,
-                  flash_attn, experts_in_ram, weights, gpu_names, op_offload=None):
+                  flash_attn, experts_in_ram, weights, gpu_names, op_offload=None, n_ubatch=None):
         state["sims"].append(dict(n_ctx=n_ctx, n_batch=n_batch, n_gpu_layers=n_gpu_layers, split=tensor_split,
-                                  experts_in_ram=experts_in_ram, op_offload=op_offload))
+                                  experts_in_ram=experts_in_ram, op_offload=op_offload, n_ubatch=n_ubatch))
         if state["unreadable"]:
             return Footprint(ok=False, error="llama_model_load: error loading model: unknown model architecture",
                              unreadable=True)
@@ -214,6 +214,53 @@ def test_experts_go_to_ram_only_as_far_as_they_must(machine):
     assert p.n_gpu_layers == BLOCKS + 1
     assert p.experts_in_ram is not None and 0 < p.experts_in_ram < BLOCKS
     _within_reserve(p, machine)
+
+
+def test_a_batch_nobody_set_is_the_one_that_makes_the_shortest_turn_here(machine, monkeypatch):
+    """With experts kept in RAM, llama.cpp copies them to the cards once for every micro-batch of a prompt:
+    12,000 tokens at batch 256 were 47 copies of 18 layers' experts, 58 s of a 68 s turn on two 8 GB
+    cards. A larger batch makes fewer copies but can keep more experts in RAM, which every token of a
+    reply is run through on the processor: each is weighed by the turn it makes with the seconds this
+    machine recorded. Nothing recorded yet, or a batch the user set, and the batch stays as asked."""
+    machine["weights"] = _weights(experts_mb=300.0)
+    machine["free"] = [1700.0, 1700.0]
+    monkeypatch.setattr(load_plan, "_turn_seconds", lambda: None)
+    asked = load_plan.plan(_req(n_batch=256))
+    assert asked.n_batch == 256 and asked.n_ubatch is None and asked.experts_in_ram, "nothing measured yet"
+
+    monkeypatch.setattr(load_plan, "_turn_seconds", lambda: (58.0, 10.0))       # prompts are the turn
+    load_plan.forget_plans()
+    assert load_plan.plan(_req(n_batch=256, batch_typed=True)).n_batch == 256, "the user's batch"
+    load_plan.forget_plans()
+    grown = load_plan.plan(_req(n_batch=256))
+    assert grown.n_batch > 256 and grown.n_ubatch == grown.n_batch == grown.llama_kwargs()["n_ubatch"]
+    assert any("copied to the cards once for each batch" in n for n in grown.notes)
+    assert any(s["n_ubatch"] == grown.n_batch for s in machine["sims"]), "planned as one micro-batch"
+    _within_reserve(grown, machine)
+
+    import types
+    real_search = load_plan._Search
+
+    class _ShortOfRam(real_search):                  # RAM free holds no more than the batch asked left there
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self.free_ram_mb = asked.experts_in_ram * 300.0
+    monkeypatch.setattr(load_plan, "_Search", _ShortOfRam)
+    load_plan.forget_plans()
+    short = load_plan.plan(_req(n_batch=256))
+    assert short.experts_in_ram == asked.experts_in_ram, "a batch that leaves more in RAM than RAM holds"
+    monkeypatch.setattr(load_plan, "_Search", real_search)
+
+    monkeypatch.setattr(load_plan, "_turn_seconds", lambda: (1.0, 60.0))        # replies are the turn
+    load_plan.forget_plans()
+    kept = load_plan.plan(_req(n_batch=256))
+    assert kept.n_batch == 256 and kept.experts_in_ram == asked.experts_in_ram, \
+        "more experts in RAM would slow every reply for a prompt that is quick already"
+
+
+def test_a_model_with_no_experts_in_ram_keeps_its_batch(machine):
+    p = load_plan.plan(_req(n_batch=256))
+    assert p.n_batch == 256 and p.n_ubatch is None and not p.experts_in_ram
 
 
 def test_all_experts_in_ram_only_when_chosen_by_that_name(machine, monkeypatch):

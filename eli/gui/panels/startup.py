@@ -719,6 +719,7 @@ class StartupModelSelectionDialog(QDialog):
                 log.debug("batch setting unreadable for the start-up window", exc_info=True)
                 _initial_batch = self.target_batch_spin.minimum()
         self.target_batch_spin.setValue(_initial_batch)
+        self.initial_batch = int(self.target_batch_spin.value())   # what it opened with: not the user's choice
         form.addRow("Target batch", self.target_batch_spin)
 
         self.compute_mode_combo = QComboBox()
@@ -1270,6 +1271,8 @@ class StartupModelSelectionDialog(QDialog):
             # the plan the load will make: the model loaded now is closed first
             "as_if_unloaded": True,
         }
+        if int(self.target_batch_spin.value()) != int(getattr(self, "initial_batch", 0) or 0):
+            overrides["batch_typed"] = True           # changed here: the user's batch, kept as set
         self._plan_generation += 1
         self.plan_preview_label.setText("Working out how the model will load…")
         generation = self._plan_generation
