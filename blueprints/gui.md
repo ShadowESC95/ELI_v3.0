@@ -201,7 +201,9 @@ timeout that **denies** if the GUI never answers.
 ## Honest assessment
 
 - **Strong:** genuine feature-rich desktop product — dockable panels, quick-action board,
-  live telemetry, local model management, first-boot wizard, scientific workspace.
+  live telemetry (read every 2 s on a thread of its own: `refresh_runtime_telemetry` runs nvidia-smi, which
+  took seconds under load and made the window Not Responding on the window's thread), local model management,
+  first-boot wizard, scientific workspace.
   v3 decomposition makes the GUI easier to navigate and test than the v2 god-file.
 - **Weak / watch:**
   1. **One window, built in a test.** The pre-decomposition single-file copy was removed

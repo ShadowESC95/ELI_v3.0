@@ -145,6 +145,18 @@ what was asked that fits the memory free now. Two things are kept across runs, b
   compute-buffer figure and a reading from a load at least as large (as many layers on the card or
   more, a batch and a context as large): a reading with one layer on a card never stands for thirty,
   and another model's reading never stands for this one.
+- **What a load takes while it loads** (`watching_the_load`, kept in the same file as `while loading`):
+  what each card gives up beyond the plan while llama.cpp builds the model, read on the card's first
+  load in a process and from a load that finished. It is the runtime's, not the model's, so it is kept
+  per card, and every later plan leaves it free (`headroom_mb` takes the largest of the three). A 27B
+  planned with 481 MB spare on its first card took 403 MB more there while it loaded, gave it back
+  after the first batch, and with a little less free ran out of VRAM after seven minutes.
+- **A failed load lets go first** (`gguf_inference._let_go_of`): the half-built model lives on in the
+  error's traceback, so its frames are cleared and collected before the load is planned again;
+  planned while it still held the cards, a 27B got 1 layer of 65.
+- **Prediction blocks hold nothing** (`gguf_sizes.weights`): the last `<arch>.nextn_predict_layers`
+  blocks (MTP) are loaded by llama.cpp only for drafting, which ELI never asks for, so they count as no
+  weights; counted, a 27B's 430 MB block was planned onto a card that never held it.
 - **Re-sharing before giving up**: when the simulation puts more on a card than the prediction did,
   what that card took beyond it is counted against it and the layers are shared out again (once per
   card at most) before a layer, the batch or the context is given up.
@@ -214,9 +226,14 @@ what was asked that fits the memory free now. Two things are kept across runs, b
 Portable/AppImage builds download a CUDA or Vulkan build of `llama-cpp-python`
 per machine (the bundled runtime is CPU-only, safe everywhere) and shadow the
 bundled copy via `sys.path`. The pack's preload (`preload_native_libs`, and the
-install check's probe) loads its ggml libraries into the global scope by name, and
+install check's probe) loads its ggml libraries into the global scope by name, one
+file of each (`_one_per_library`: the one named as its SONAME, `libggml.so.1`), and
 never a CPU backend of one instruction set (`libggml-cpu-haswell.so`, ...): each
-exports the same names, and one loaded so would serve every other's calls.
+exports the same names, and one loaded so would serve every other's calls. A wheel
+keeps no links, so a pack unpacks each library under its three names as three copies
+(the 0.3.38.1 CUDA pack: 2.7 GB more); they are made links to one file on install and
+on activation (`_link_library_copies`), as the libraries were built, and ELI had opened
+all three.
 
 - **`gpu_pack_looks_installed()`** is the trust-first check every normal boot
   uses: marker file + backend metadata + native libs present on disk, no

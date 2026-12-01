@@ -177,7 +177,7 @@ work" was answered "Could not open me a sense of how tides work").
 
 ---
 
-## ELI's account of its own behaviour (`cognition/self_claims.py`, 1,804 lines)
+## ELI's account of its own behaviour (`cognition/self_claims.py`, 2,534 lines)
 
 Routing, retrieval and escalation run before the model is called and never reach it, so asked
 "why did you search the web?" a model can only invent. Live, a 35B model blamed "vector search
@@ -231,6 +231,10 @@ exist, and said "the audit trail is now active" for logging that was always on.
   ends at a stop inside a closing bracket too (`command_splitter.sentences`). "your logs are still
   saying that you are speaking the reply, but i am not hearing anything" got the last-response dump,
   and a complaint about the wake word the outcome log; both are answered as what they are.
+- **A question or an offer says nothing is so** (`_asks`): neither is cut as a cause the record does
+  not carry; an offer that points back ("want me to run that now?") right after a sentence was cut goes
+  with it. On 2026-12-01 a reply lost its offer and its own account of a dump this way, kept a false
+  figure, and read as a stiff list.
 - **The claim check** (`gate_stream` on streamed replies, `drop_invented_self_claims` in
   `govern_output`). A sentence is dropped when it reports a change nothing made ("logging is
   now active", when no action ran); promises a standing change a reply cannot make ("no web
@@ -238,12 +242,15 @@ exist, and said "the audit trail is now active" for logging that was always on.
   against the real actions, settings, tunables, tables, modules and the filesystem); proposes
   a fix ELI has no action for; or, on a fault question, explains a cause the record does not
   carry (most of the sentence's content has to be written in the audit rows or the period
-  log); or names a maker other than the one the shipped licence names (`license_info.made_by`,
+  log; an account of the conversation itself that names no part of ELI, "that's because I
+  dumped the internal state to answer your question", is not held to it); or names a maker other than the one the shipped licence names (`license_info.made_by`,
   also given to the model as WHO MADE YOU). A sentence whose specifics (a file, a figure) are all
   in the live facts (the loaded model file, the load as the loader reported it) states what is true
   and is kept: "I am running on <the loaded model>" is not a claim to have done something. On a turn
   about ELI, and in any sentence that speaks of its own model or load, figures and causes are held to
-  the load, the model file and the record's timing (`runtime_claim_fault`): a count of parameters,
+  the load, the model file and the record's timing (`runtime_claim_fault`; a size holds only as a size
+  the load or a reading states, number and unit, so "~32GB total VRAM" on two 8 GB cards goes even when
+  "32" stands elsewhere in the evidence): a count of parameters,
   layers, experts, a context or a batch must be one of the load's (as rounded where it is written) or
   the user's own; a speed must be one the record timed; a time put on a part of the turn must be that
   part's time, and one put on a part nothing measured (disk, loading, the databases) is dropped; a part
