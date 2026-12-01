@@ -237,6 +237,7 @@ class Plan:
     asked: Dict[str, int] = field(default_factory=dict)   # what the search started from
     cannot_open: bool = False            # llama.cpp cannot open the file: the first note says why
     cannot_fit: bool = False             # no placement fits the memory free now: the last note says why
+    reads_from_disk: bool = False        # more of the model stays in RAM than is free: a note says so
     op_offload: Optional[bool] = None    # llama.cpp's own default when None; False: see plan()
 
     @property
@@ -893,7 +894,8 @@ class _Search:
         self.free = [float(d.free_mb) for d in devs]
         self.xr = [xr_reserve_mb(d) for d in devs]          # kept free for a headset's programs
         self.fixed = _parse_list(req.tensor_split) if str(req.tensor_split or "").strip() else None
-        self.ram_mb = float(cpu_ram_budget_mb(float(detect_hardware().available_ram_gb)))
+        self.free_ram_mb = float(detect_hardware().available_ram_gb) * 1024.0
+        self.ram_mb = float(cpu_ram_budget_mb(self.free_ram_mb / 1024.0))
         self.notes: List[str] = []
         self.tried = 0
         self.started = time.monotonic()
@@ -933,19 +935,25 @@ class _Search:
                         op_offload=self.op_offload)
 
     def costs(self, ctx: int, batch: int, kv: Tuple[str, str], experts: Optional[int]) -> Optional[_Costs]:
-        """Every unit's cost at this context, batch and cache type. Caches and compute buffers don't
-        depend on where the experts are, so one measurement serves every expert placement."""
-        key = (ctx, batch, kv)
+        """Every unit's cost at this context, batch and cache type. The caches do not depend on where the
+        experts are; the compute buffers do, so they are measured as planned: with every expert on the
+        cards, or with the experts in RAM. Measured once with them on the cards, Inkling 2 Mini at a
+        30,000 context showed 7.1 GB of compute buffer on the first card, against 0.4 GB with them in RAM:
+        that card got no layer, no expert went to a GPU and the batch was cut to 64. A placement with
+        only some layers' experts in RAM is predicted from the in-RAM figure and confirmed by its own
+        simulation, which counts what a card takes beyond it (`_extra`)."""
+        in_ram = experts is not None
+        key = (ctx, batch, kv, in_ram)
         if key not in self._costs:
-            self._costs[key] = self._measure_costs(ctx, batch, kv) if self.measure \
-                else self._estimate_costs(ctx, batch, kv)
+            self._costs[key] = self._measure_costs(ctx, batch, kv, self.expert_blocks if in_ram else None) \
+                if self.measure else self._estimate_costs(ctx, batch, kv)
         got = self._costs[key]
         return got.with_experts(self.weights, experts) if got is not None else None
 
-    def _measure_costs(self, ctx, batch, kv) -> Optional[_Costs]:
+    def _measure_costs(self, ctx, batch, kv, experts: Optional[int] = None) -> Optional[_Costs]:
         if self.unreadable:
             return None
-        fp = self._sim(ctx, batch, self.units, self._split_for(self.units), kv, None, None)
+        fp = self._sim(ctx, batch, self.units, self._split_for(self.units), kv, experts, None)
         if fp.unreadable:
             self.unreadable = fp.error
             return None
@@ -1013,7 +1021,7 @@ class _Search:
             if fp.ok and host_ok and all(use[d] <= room[d] for d in use):
                 out = dict(ctx=ctx, batch=batch, layers=layers, kv=kv, experts=experts, counts=counts,
                            flash=bool(fp.flash_attn if fp.flash_attn is not None else costs.flash_attn),
-                           use=use, host=fp.host_mb)
+                           use=use, host=fp.host_mb, host_weights=fp.host_weights_mb)
                 break
             if not fp.ok or not host_ok or self.fixed or sum(1 for u in self.usable if u) < 2:
                 break
@@ -1092,16 +1100,30 @@ _plans: Dict[tuple, Plan] = {}
 
 
 def _request_key(req: Request) -> Optional[tuple]:
-    """The request as a key: every choice but as_if_unloaded (the memory is what is checked), the model
-    file as it is on disk, and the expert-offload choice."""
-    from dataclasses import fields
+    """The request as the search reads it: each choice resolved as _plan resolves it (a setting left to
+    its default and the same value given outright are one question; every card ticked is every card),
+    the model file as it is on disk and the expert-offload choice. as_if_unloaded is left out: the
+    memory is what _still_planned checks. The start-up window's preview, the hardware tuner, the voice's
+    room on the cards and the load each built the same question their own way, and each searched."""
     from eli.core import moe_offload
+    from eli.core.gguf_sizes import cache_setting
+    from eli.core.hardware_profile import fit_priority as _priority_setting, normalize_fit_priority
     try:
         st = os.stat(req.model_path)
-    except OSError:
+        layers = None if req.n_gpu_layers is None or int(req.n_gpu_layers) < 0 else int(req.n_gpu_layers)
+        cards = tuple(sorted(set(_parse_list(req.gpu_devices, int)))) if str(req.gpu_devices or "").strip() else ()
+        if cards and cards == tuple(sorted(d.index for d in devices())):
+            cards = ()
+        return (str(req.model_path), st.st_size, st.st_mtime_ns, int(req.n_ctx or 0), layers,
+                max(32, int(req.n_batch or 0) or _default_batch()), _threads(req.n_threads),
+                cache_setting(req.cache_type_k), cache_setting(req.cache_type_v or req.cache_type_k),
+                bool(req.use_mmap), bool(req.use_mlock),
+                normalize_fit_priority(req.fit_priority or _priority_setting()),
+                tuple(_parse_list(req.tensor_split)), cards, str(req.split_mode or "layer").strip().lower(),
+                int(req.main_gpu or 0), bool(req.cpu_only), moe_offload.mode())
+    except Exception:
+        log.debug("[LOAD_PLAN] the request could not be keyed for reuse", exc_info=True)
         return None
-    choices = tuple((f.name, getattr(req, f.name)) for f in fields(req) if f.name != "as_if_unloaded")
-    return choices, st.st_size, st.st_mtime_ns, moe_offload.mode()
 
 
 def _still_planned(p: Plan) -> bool:
@@ -1140,6 +1162,10 @@ def plan(req: Request) -> Optional[Plan]:
         if made is not None and _still_planned(made):
             log.info("[LOAD_PLAN] the plan made for this request still fits the memory free now: used again")
             return replace(made, notes=list(made.notes))
+    if key is not None:
+        # said when a search starts, with what it is for: two searches for one question show as two lines alike
+        log.info("[LOAD_PLAN] planning %s: context %s, batch %s, GPU layers %s, %s", Path(req.model_path).name,
+                 key[3] or "auto", key[5], "as many as fit" if key[4] is None else key[4], key[11])
     p = _plan(req)
     if key is not None and p is not None and getattr(p, "_fit", None):
         with _plans_lock:
@@ -1304,6 +1330,19 @@ def _plan(req: Request) -> Optional[Plan]:
         p.notes.append(f"asked ctx={ctx} gpu_layers={'all' if ceiling >= s.units else ceiling} "
                        f"batch={batch} KV {kv0[0] or 'f16'}; the most that fits now is shown above")
     p.notes.append(f"{s.tried} configurations {'simulated by llama.cpp' if s.measure else 'estimated from the file'}")
+    in_ram = float(chosen.get("host_weights") or 0.0)
+    if in_ram > s.free_ram_mb:
+        # The weights left in RAM are mapped from the file: what RAM cannot hold is read from the disk
+        # again at every pass over it. Inkling 2 Mini Q8_0 loaded with 22.7 GB of experts in RAM and
+        # 9.5 GB free, and its first reply was not out after four minutes; nothing had said it would be so.
+        p.reads_from_disk = True
+        what = f" (the experts of {p.experts_in_ram} layers)" if p.experts_in_ram else ""
+        p.notes.append(
+            f"{in_ram / 1024:.1f} GB of this model stays in RAM{what} and {s.free_ram_mb / 1024:.1f} GB of RAM is "
+            f"free: the rest is read from the disk again for every reply, so replies will be very slow. A "
+            f"smaller quantisation of the model fits in memory" + (
+                "; so does a shorter context, which leaves the GPUs room for more of the experts"
+                if p.experts_in_ram and ctx_typed else ""))
     if s.measure:
         # what the plan left spare on each card, for _still_planned: the room the search measured, less use
         costs = s.costs(p.n_ctx, p.n_batch, chosen["kv"], p.experts_in_ram)

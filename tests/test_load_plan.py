@@ -60,7 +60,7 @@ def machine(monkeypatch, tmp_path):
     # "extra": MiB a card takes per unit it holds beyond what the file and the measured costs say
     # (a buffer llama.cpp keeps there that the prediction does not know of)
     state = {"free": [2000.0, 2000.0], "weights": _weights(), "unreadable": False, "sims": [], "extra": {},
-             "op_offload_copies": False}
+             "op_offload_copies": False, "compute_with_experts_on_cards": 0.0}
 
     def _devices():
         return [Device(i, f"CUDA{i}", f"Card {i}", f, 4096.0, False) for i, f in enumerate(state["free"])]
@@ -75,6 +75,12 @@ def machine(monkeypatch, tmp_path):
         lines = _llama_log(n_ctx=n_ctx, n_batch=n_batch, n_gpu_layers=n_gpu_layers,
                            tensor_split=tensor_split, gpu_names=gpu_names)
         fp = load_plan.parse_footprint(lines, weights, gpu_names, experts_in_ram=experts_in_ram)
+        if state["compute_with_experts_on_cards"] and experts_in_ram is None:
+            # a model whose compute buffers are far larger with its experts on the cards than in RAM
+            for name in list(fp.compute):
+                if name in gpu_names:
+                    fp.compute[name] += state["compute_with_experts_on_cards"]
+                    fp.per_device[name] = fp.per_device.get(name, 0.0) + state["compute_with_experts_on_cards"]
         if state["op_offload_copies"] and op_offload is not False and experts_in_ram and gpu_names:
             # llama.cpp's op offload keeps room on the first card to copy the experts kept in RAM there
             kept = sum(weights.expert_bytes[:experts_in_ram]) / MIB
@@ -314,6 +320,53 @@ def test_the_same_request_is_planned_once_while_the_memory_stands(machine, tmp_p
     ran = len(machine["sims"])
     load_plan.forget_plans()
     load_plan.plan(_req(model_path=str(model), n_ctx=4096))
+    assert len(machine["sims"]) > ran
+
+
+def test_costs_are_measured_with_the_experts_where_the_plan_puts_them(machine, monkeypatch):
+    """Inkling 2 Mini's compute buffers are 7.1 GB on its first card with every expert on the cards and
+    0.4 GB with them in RAM. Measured once with them on the cards and used for every placement, that
+    figure left the first card without a layer, sent no expert to a GPU and cut the batch from 256 to 64."""
+    _moe_on_small_cards(machine, monkeypatch)
+    machine["compute_with_experts_on_cards"] = 1500.0
+    p = load_plan.plan(_req(n_ctx=4096))
+    assert p.n_gpu_layers == BLOCKS + 1 and p.n_batch == 512, p.describe()
+    assert p.tensor_split and all(share > 0 for share in p.tensor_split), "both cards carry layers"
+    assert p.experts_in_ram and p.experts_in_ram < BLOCKS, "and some layers' experts are on the cards"
+
+
+def test_a_model_left_in_more_ram_than_is_free_says_replies_will_read_the_disk(machine, monkeypatch):
+    """Inkling 2 Mini Q8_0 loaded with 22.7 GB of experts in RAM and 9.5 GB free: its first reply was not
+    out after four minutes, and nothing had said it would be so."""
+    _moe_on_small_cards(machine, monkeypatch)
+    monkeypatch.setattr(hp, "detect_hardware", lambda *a, **k: hp.HardwareProfile(ram_gb=4.0, available_ram_gb=0.5))
+    p = load_plan.plan(_req(n_ctx=4096))
+    assert p.experts_in_ram and p.reads_from_disk
+    said = [n for n in p.notes if "read from the disk" in n]
+    assert said and "0.5 GB of RAM is free" in said[0] and "smaller quantisation" in said[0]
+    assert "shorter context" in said[0], "the context was typed: a shorter one is a way out too"
+    monkeypatch.setattr(hp, "detect_hardware", lambda *a, **k: hp.HardwareProfile(ram_gb=32.0, available_ram_gb=24.0))
+    q = load_plan.plan(_req(n_ctx=4096))
+    assert not q.reads_from_disk and not any("read from the disk" in n for n in q.notes)
+
+
+def test_one_question_asked_two_ways_is_one_search(machine, monkeypatch, tmp_path, caplog):
+    """The start-up window's preview named both cards and the fit profile; the tuner and the load left
+    them to their defaults. The same question, keyed by how each caller wrote it, was searched by each:
+    eight searches in one start for Inkling 2 Mini, 13 s apiece."""
+    import logging
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"GGUF")
+    monkeypatch.setattr(hp, "fit_priority", lambda: "balanced")
+    with caplog.at_level(logging.INFO, logger="eli.core.load_plan"):
+        load_plan.plan(_req(model_path=str(model), fit_priority="balanced", gpu_devices="0,1", n_gpu_layers=-1))
+        ran = len(machine["sims"])
+        load_plan.plan(_req(model_path=str(model), fit_priority="", gpu_devices="", n_gpu_layers=None))
+    assert len(machine["sims"]) == ran, "the second is the first, written another way"
+    started = [r.getMessage() for r in caplog.records if "planning model.gguf" in r.getMessage()]
+    assert len(started) == 1 and "context 8192, batch 512" in started[0]
+    # one card alone is another question
+    load_plan.plan(_req(model_path=str(model), gpu_devices="1"))
     assert len(machine["sims"]) > ran
 
 
