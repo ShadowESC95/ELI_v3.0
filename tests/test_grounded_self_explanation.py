@@ -802,6 +802,37 @@ def _gated(reply, said="open the report", ran=(), **kw):
         rc.turn_facts_var.reset(token)
 
 
+def test_a_rewording_that_loses_a_list_item_loses_its_number_too():
+    """A hedge said again from what ELI knows dropped two list items that added causes of their own and
+    kept their numbers, joined on one line: "Here is why it happened without your input: 1. 2. You
+    didn't choose it". An item goes with its number, a lead-in with no items left goes too, and the
+    layout stays."""
+    said = ("The split wasn't you. Here is why it happened without your input:\n"
+            "1. **Hardware Detection:** The loader scans your GPUs.\n"
+            "2. **The Ratio:** This ratio is the algorithm's attempt to balance the load.\n"
+            "You didn't choose it.")
+    out = sc.only_what_it_was_given(said, "the split was chosen for you, you did not choose it", "where did I choose it?")
+    assert out == "The split wasn't you. You didn't choose it."
+    steps = "Nothing ran.\nThe steps:\n1. Open the file.\n2. Save it."
+    assert sc.only_what_it_was_given(steps, "Nothing ran. Open the file, save it.") == steps, "a list number is no figure"
+
+
+def test_the_end_of_the_reply_passes_the_check_on_its_own():
+    """The engine marks the end of the visible reply with a chunk of its own. The check held it with the
+    last sentence, and "...the token stream.__MAIN_REPLY_DONE__" reached the reply and the saved trace."""
+    from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as done
+    facts = {"user_input": "hello there"}
+    token = rc.turn_facts_var.set(facts)
+    try:
+        out = list(sc.gate_stream(["It's raining", " in the valley.", done, "\n\nShall I add it?"]))
+    finally:
+        rc.turn_facts_var.reset(token)
+    assert done in out, "the mark passes as its own chunk"
+    i = out.index(done)
+    assert "".join(out[:i]) == "It's raining in the valley." and all(done not in c for c in out if c != done)
+    assert "Shall I add it?" in "".join(out[i + 1:])
+
+
 def test_a_reply_that_fails_the_check_is_said_again_by_the_model():
     asked = []
 

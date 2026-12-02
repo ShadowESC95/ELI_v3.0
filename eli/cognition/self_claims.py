@@ -2373,7 +2373,24 @@ def _checked(chunks: Iterable[str], check: _Check):
     in_code = False
     skip_code = ""              # why the open block is not served: "patch" or "output"
     recent = ""                 # the words since the last code block, for what a block is presented as
+    try:
+        from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as reply_done
+    except Exception:
+        reply_done = None
     for piece in chunks:
+        if reply_done is not None and piece == reply_done:
+            # The end of the visible reply: what is held is served now and the mark passes on its own.
+            # Held with the last sentence, it reached the reply as text ("...token stream.__MAIN_REPLY_DONE__").
+            if buf:
+                if in_code:
+                    if not skip_code:
+                        yield buf
+                else:
+                    yield from check.feed(buf)
+                buf = ""
+            yield from check.close()
+            yield piece
+            continue
         buf += str(piece or "")
         while buf:
             if in_code:
@@ -2454,16 +2471,39 @@ def only_what_it_was_given(text: str, facts: str, asked: str = "") -> str:
     figure, code name, path or name that neither the facts nor what was asked holds. "" when nothing
     is left. A wording says the facts in other words; it does not bring new ones."""
     held = f"{facts}\n{asked}".lower()
-    kept: List[str] = []
-    for unit in re.split(r"(?<=[.!?])\s+|\n+", str(text or "")):
+    # Split as the live check splits (_next_unit): a list item keeps its number, and the layout stays.
+    # Split at each ". ", "1." was a sentence of its own and stayed when its item went, and the items were
+    # joined with spaces: "Here is why it happened without your input: 1. 2. You didn't choose it".
+    units: List[str] = []
+    buf = str(text or "")
+    while buf:
+        unit, buf = _next_unit(buf, final=True)
+        if unit is None:
+            break
+        units.append(unit)
+    item = re.compile(r"^\s*(?:\*\*)?(?:[-*•]+|\d+[.)])\s+")
+    keep: List[bool] = []
+    for unit in units:
         if not unit.strip():
+            keep.append(True)
             continue
-        extra = [x for x in _specifics(unit) if x.lower() not in held]
+        extra = [x for x in _specifics(item.sub("", unit)) if x.lower() not in held]   # a list number is no figure
         if extra:
             log.debug("[SELF-CLAIM] dropped a sentence that adds %s to what it was given: %s", extra[0], unit[:100])
-            continue
-        kept.append(unit.strip())
-    return " ".join(kept).strip()
+        keep.append(not extra)
+    # a lead-in ("Here is why:") whose list items all went goes with them
+    for n, unit in enumerate(units):
+        if keep[n] and unit.rstrip().endswith(":"):
+            items = []
+            for m in range(n + 1, len(units)):
+                if not units[m].strip():
+                    continue
+                if not item.match(units[m]):
+                    break
+                items.append(m)
+            if items and not any(keep[m] for m in items):
+                keep[n] = False
+    return re.sub(r"\n{3,}", "\n\n", "".join(u for u, k in zip(units, keep) if k)).strip()
 
 
 def holds_up(text: str, evidence: str = "") -> bool:
