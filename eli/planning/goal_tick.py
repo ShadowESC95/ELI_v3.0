@@ -73,8 +73,7 @@ def _emit_governed_proposal(proposal: Dict[str, Any]) -> Dict[str, Any]:
     try:
         sig = inspect.signature(fn)
         kwargs = {k: v for k, v in proposal.items() if k in sig.parameters}
-        # the queue takes the proposal itself as its payload: without it every goal tick failed
-        # ("missing 1 required positional argument: 'payload'") and the mission layer never ran
+        # The queue takes the proposal itself as its payload.
         if "payload" in sig.parameters and "payload" not in kwargs:
             kwargs["payload"] = dict(proposal)
         if kwargs:
@@ -84,8 +83,7 @@ def _emit_governed_proposal(proposal: Dict[str, Any]) -> Dict[str, Any]:
                 rec = fn(proposal)
             except TypeError:
                 rec = fn()
-        # plain data: the scheduler files each tick's items as attention metadata (JSON), and a
-        # ProposalRecord object there made every scheduler tick raise from 3 Nov on
+        # Plain data: the scheduler files each tick's items as JSON attention metadata.
         return {"ok": True, "record": rec.to_dict() if hasattr(rec, "to_dict") else rec, "proposal": proposal}
     except Exception as exc:
         return {"ok": False, "error": str(exc), "proposal": proposal}

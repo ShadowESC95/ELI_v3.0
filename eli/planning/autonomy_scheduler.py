@@ -10,18 +10,13 @@ from eli.execution.operator_policy import load_policy
 from eli.runtime.operator_state import safe_proposal_summary, safe_goal_summary
 from eli.planning.attention_queue import append_attention, recent_attention, summarize_attention
 
-# Autonomous self-upgrade/LoRA triggering fires only in "goal_driven" mode, the one policy mode
-# that already carries elevated-autonomy semantics here (goal_tick attention severity is bumped
-# for it). Intervals are conservative: this decides whether to invoke the existing, already-gated
-# upgrade/training machinery, not how to run it.
+# Autonomous self-upgrade/LoRA triggering fires only in "goal_driven" mode; this only decides whether to invoke the gated machinery.
 _SELF_UPGRADE_CHECK_INTERVAL_SEC = 3 * 24 * 3600
 _LORA_CHECK_INTERVAL_SEC = 7 * 24 * 3600
 
 
 def scheduler_state_path() -> Path:
-    # artifacts_dir() rather than project_root()/artifacts: identical under the
-    # frozen rthook (both pin the same user root) and correct for a bare pip
-    # install, where the project root is the package directory.
+    # artifacts_dir(), which is also right for a bare pip install.
     return _artifacts_dir() / "runtime" / "autonomy_scheduler.json"
 
 
@@ -81,16 +76,10 @@ def _proposal_counts(summary: Dict[str, Any]) -> Dict[str, int]:
 
 
 def _maybe_check_self_upgrade(state: Dict[str, Any], now: float) -> int:
-    """Autonomously schedule a self-upgrade check when a newer release exists
-    and it has been long enough since the last check. Returns attention items
-    added (0 or 1). Never raises -- a failed check just tries again next
-    interval.
+    """Schedule a self-upgrade check when a newer release exists and it has been long enough
+    since the last check. Returns attention items added (0 or 1). Never raises.
 
-    This is the "decide to invoke it" layer that was missing: SelfUpgrader
-    and the `self_upgrade` scheduled-task kind both already exist and are
-    fully gated (network behind netguard, the upgrade itself behind the same
-    verified-download/rollback machinery as a manual "update ELI" request) --
-    nothing here bypasses that. It only decides WHEN to ask.
+    Only decides when to ask: SelfUpgrader and the `self_upgrade` task kind keep their own gates.
     """
     last = state.get("last_self_upgrade_check")
     last_f = float(last) if isinstance(last, (int, float)) else 0.0
@@ -244,10 +233,7 @@ def scheduler_tick(limit: int = 3, now: float | None = None, cooldown_sec: int =
             )
             attention_added += 1
 
-    # goal_driven is the one mode that acts. Everything else keeps the propose-and-wait
-    # behaviour; this used to be true of goal_driven too, which made the mode a label.
-    # The approval engine still decides per action, so selecting goal_driven grants a
-    # standing intent to act, not a bypass of the gate.
+    # goal_driven is the one mode that acts; the approval engine still decides per action.
     if mode == "goal_driven":
         try:
             from eli.planning.goal_execution import run_due_goals
@@ -255,9 +241,7 @@ def scheduler_tick(limit: int = 3, now: float | None = None, cooldown_sec: int =
         except Exception as exc:
             execution = {"ok": False, "count": 0, "items": [], "error": str(exc)}
         out["execution"] = execution
-        # Sustained work: advance one unfinished goal a step further. Separate from the
-        # single-shot execution above because a goal that needs four steps should still
-        # finish, across restarts, rather than tick forever without converging.
+        # Sustained work: advance one unfinished goal a step, so multi-step goals finish across restarts.
         try:
             from eli.planning.work_loop import work_tick
             out["work"] = work_tick(limit=1, now=now)
@@ -319,9 +303,7 @@ def scheduler_tick(limit: int = 3, now: float | None = None, cooldown_sec: int =
         )
         attention_added += 1
 
-    # Autonomous self-maintenance triggering: the "decide to invoke it" layer for self_upgrade/lora
-    # that didn't exist (both were pull-only, even with a newer release on GitHub or enough reviewed
-    # training data). goal_driven mode only; every other mode stays pull-only as before.
+    # Autonomous self-maintenance triggering (self_upgrade/lora), goal_driven mode only.
     if mode == "goal_driven":
         attention_added += _maybe_check_self_upgrade(state, now)
         attention_added += _maybe_check_lora_retrain(state, now)

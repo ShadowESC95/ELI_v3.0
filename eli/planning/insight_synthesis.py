@@ -20,10 +20,7 @@ log = get_logger(__name__)
 
 _MIN_REFRESH_INTERVAL = 1800.0  # 30 min — don't re-synthesise more often than this
 
-# What counts as ELI's own record-keeping lives in one place (eli/core/self_provenance); this
-# module used to carry a private category set and prefix list. Keeps the fix for
-# get_recent_observations handing this synthesiser ten rows of its own bookkeeping ("Proactive
-# daemon started", repeated), which it answered every 30 minutes all night in nearly the same words.
+# What counts as ELI's own record-keeping lives in one place (eli/core/self_provenance).
 from eli.core.self_provenance import observation_text as _observation_text  # noqa: F401
 
 
@@ -70,9 +67,7 @@ def refresh_insight(memory: Any = None, force: bool = False) -> str:
                     return str(d.get("insight") or "")
             except Exception:
                 pass
-        # Yield to the user: never run a background synthesis while a foreground request is (or
-        # was just) generating — on a slow/CPU-offloaded model this insight call otherwise wedges
-        # itself between the user's turns / a document's sections.
+        # Yield to the user: no background synthesis while a foreground request is or was just generating.
         if not force:
             try:
                 from eli.cognition.inference_broker import foreground_recently_active
@@ -109,9 +104,7 @@ def refresh_insight(memory: Any = None, force: bool = False) -> str:
             sums = []
         sums = [s for s in sums if s][:3]
         if not obs and not sums:
-            # Nothing but plumbing to reflect on. Keep the last real insight
-            # rather than burning an inference call to restate the daemon's
-            # own start-up history back at the user.
+            # Nothing but plumbing to reflect on: keep the last real insight.
             return get_cached_insight()
 
         material = "OBSERVATIONS:\n" + "\n".join(f"- {o[:200]}" for o in obs)

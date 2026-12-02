@@ -99,9 +99,7 @@ def drain_records(limit: int = 100, archive: bool = True) -> List[ProposalRecord
     drained = rest[: max(0, int(limit))]
     remaining = waiting + rest[len(drained):]
 
-    # Write remaining back to the queue file FIRST so that a crash between
-    # here and the archive write loses archive entries (acceptable) rather than
-    # leaving records in both files and re-executing them (not acceptable).
+    # Rewrite the queue first: a crash then loses archive entries rather than re-executing records.
     if remaining:
         q.write_text(
             "".join(json.dumps(r.to_dict(), ensure_ascii=False) + "\n" for r in remaining),
