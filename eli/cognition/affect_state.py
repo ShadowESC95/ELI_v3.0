@@ -1,13 +1,9 @@
 """
-eli/cognition/affect_state.py
-─────────────────────────────
 The user's affect as a latent state, read through its observations.
 
 Each turn gives a read of how the user sounds or writes: an emotion label with how sure the
-reader was, and from the voice an arousal figure. Read one at a time, the labels jumped from turn
-to turn, a mood was a count of reads of one kind, and a read the reader was unsure of counted as
-much as one it was sure of once it passed a line. Here the reads are what they are: noisy
-observations of a state that moves smoothly and fades toward neutral when nothing is heard.
+reader was, and from the voice an arousal figure. The reads are noisy observations of a state
+that moves smoothly and fades toward neutral when nothing is heard.
 
     x_t = φ x_{t−1} + w_t          the state [valence, arousal], with inertia φ = e^(−Δt/τ)
     y_t = c_t x_t + v_t            a read: valence from the label at the reader's sureness c_t,
@@ -39,43 +35,20 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# The time constants tried, in minutes, when identifying this user's: the search space of the
-# method, from a mood that turns within a few sentences to one that lasts a working day.
+# Time constants tried (minutes): from a mood that turns in a few sentences to one lasting a working day.
 TAU_GRID_MINUTES = (5.0, 15.0, 30.0, 60.0, 120.0, 240.0, 480.0)
-# How much the state wanders, as a share of the reads' spread, tried alongside: a mood that sits
-# where it is between reads, up to one that wanders as far as the reads do.
+# How much the state wanders, as a share of the reads' spread, tried alongside.
 Q_GRID = (0.05, 0.1, 0.25, 0.5, 1.0)
 # Below this many reads the likelihood cannot tell the constants apart; the grids' middles stand.
 IDENTIFY_MIN_READS = 4
-# A mood that turns is a change the wander does not foresee. When the last two innovations ran
-# larger than the filter expected (their mean normalised square past the 95 % point of a chi-square
-# with two degrees of freedom, divided by two), the state's uncertainty is raised to what the
-# innovations say the state must have moved beyond the reads' noise (the innovation-based adaptive
-# filter, Mehra, 1970), so the state can move to where the reads now are.
+# A mood that turns: innovations past the chi-square 95 % point raise the state's uncertainty (Mehra, 1970).
 SURPRISE_WINDOW = 2
 SURPRISE_95 = 5.991 / SURPRISE_WINDOW
-# A read's value is a label at ±1 (or 0 for neutral) taken at the reader's sureness c, and it sees
-# the state only as far as the reader is sure: y = c·x + v. Its noise is the label's own uncertainty
-# c(1 − c) plus a floor measured from this user's reads, so what a read says of the state,
-# c²/(c(1 − c) + floor), rises with the reader's sureness and is nothing at c = 0. (Taken as
-# y = x + v, a turn with nothing read, kept as neutral at sureness 0, had the least noise there is:
-# the most precise evidence of a neutral user.) A turn with nothing read is not an observation at
-# all: the state only fades over it. The state's long-run spread is the reads' mean square about
-# neutral. Until there are reads enough to measure, both are the variance of a label as likely
-# either way, 1/4.
+# A read sees the state as far as its reader is sure (y = c·x + v); floor and spread start at 1/4.
 FLOOR_PRIOR = 0.25
-# The floor is measured from the read-to-read innovations (each read predicted by the one before it:
-# half their mean square, von Neumann's successive-difference variance, 1941), each weighed by what
-# it sees: a difference sees the state, and so its noise, only as far as the less sure of its two
-# reads does (c²). The measured floor stands alone once the differences together see as much as two
-# between fully sure reads (FLOOR_MEASURED_AT: the three reads it always took, now counted by what
-# they see); short of that, the prior stands for the part not yet seen. Counted by number, twenty
-# reads the reader was barely sure of (neutral, each y = 0) measured the floor as almost nothing, and
-# a single sure read after them was taken as a mood, not a spike.
+# The floor comes from read-to-read differences (von Neumann, 1941), weighed by c²; alone once they see this much.
 FLOOR_MEASURED_AT = 2.0
-# A state is meant, not a spike, when it is at least this far from neutral (the same line the reads
-# were held to one by one) and stands at least Z_SIG standard deviations from zero (90 %, one-sided:
-# a single read reaches about 0.75, three reads in a row about 1.7).
+# A state is meant, not a spike, at least this far from neutral and Z_SIG standard deviations from zero.
 STATE_MIN = 0.45
 from eli.cognition.epistemics import Z_SIG  # noqa: E402  (the project's one significance point)
 HOW_MANY_READS = 40
@@ -202,8 +175,7 @@ def _run(obs: Sequence[Dict[str, Any]], tau_minutes: float, q_scale: float = 0.2
         if len(recent) == SURPRISE_WINDOW and sum(i * i / v for i, v in recent) / len(recent) > SURPRISE_95:
             p_v = max(p_v, sum(i * i for i, _ in recent) / len(recent) - r_v)   # the state moved: the reads say so
         s = h * h * p_v + r_v
-        # A measured floor can be none at all; a read then weighs nothing only when it is sure to the
-        # full of a state already held without doubt (nothing left to tell it from the state).
+        # A measured floor can be zero; a read then weighs nothing only against a state already held without doubt.
         if s > 0.0:
             innovation = o["y_v"] - h * x_v
             loglik += -0.5 * (math.log(2.0 * math.pi * s) + innovation * innovation / s)

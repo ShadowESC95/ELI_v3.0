@@ -1,6 +1,4 @@
 """
-eli/cognition/working_memory.py
-======================================
 Session-level Working Memory for ELI.
 
 An "active dossier" for the current engagement — facts, decisions, and context
@@ -47,9 +45,7 @@ IMPORTANCE_THRESHOLD = 0.65  # auto-pin memories above this score
 _RECALL_PIN_TURNS = 1  # a recalled pin is shown on the turn it came back and the next
 _RECALL_PIN_SHOWN = 5
 
-# Executor command echoes ("SET_USER_NAME: Got it. I'll call you SCREENSHOT.") are ALL-CAPS token +
-# colon. They are tool output, not user facts, and pinning them made the model call the user
-# SCREENSHOT. Real facts are mixed-case, so no legitimate pin is rejected.
+# Executor command echoes (ALL-CAPS token + colon) are tool output, not user facts; real facts are mixed-case.
 _ACTION_ECHO_RE = re.compile(r"^\s*[A-Z][A-Z0-9_]{3,}\s*:")
 
 
@@ -81,12 +77,9 @@ class _PinnedFact:
         self.last_hit_turn = turn
         self.hit_count = 1
         self.importance = importance
-        # When this fact was first pinned (wall-clock, immutable). restore() used to reset it to
-        # now, discarding the real age of every cross-session fact. It reads back the persisted
-        # `saved_at`; it now backs the age display.
+        # When this fact was first pinned (wall-clock, immutable); restore() reads back the persisted saved_at.
         self.ts = float(ts) if ts is not None else time.time()
-        # Wall-clock of the last reference, next to last_hit_turn (a turn count), so staleness can
-        # be judged by elapsed time too. A restored fact starts "last touched" at restore time.
+        # Wall-clock of the last reference, beside last_hit_turn, so staleness can be judged by elapsed time too.
         self.last_hit_ts = time.time()
 
     def touch(self, turn: int) -> None:
@@ -100,8 +93,7 @@ class WorkingMemory:
     Session-scoped working memory: one instance per user and conversation (the engine keeps one for
     each, CognitiveEngine._working_memory). `user_id` is whose pins these are ("" for the machine's
     owner, an API member's id for theirs) and `session_id` the conversation; both key the rows
-    persist() writes, and restore() brings back only that user's. The engine used to hold one for
-    every caller, so one user's "remember that ..." was in every other user's prompt.
+    persist() writes, and restore() brings back only that user's.
 
     Usage
     -----
@@ -123,7 +115,7 @@ class WorkingMemory:
         self.user_id = str(user_id or "")
         self.session_id = str(session_id or "")
 
-    # ── Public API ────────────────────────────────────────────────────────────
+    # Public API
 
     def advance_turn(self) -> None:
         """Call once per request before processing."""
@@ -136,9 +128,7 @@ class WorkingMemory:
         Pin a fact.  Returns True if newly added, False if already present
         (which still refreshes the hit counter).
         """
-        # Never pin tool-output echoes (e.g. "SET_USER_NAME: ... I'll call you
-        # SCREENSHOT.") — they masquerade as high-importance facts and corrupt
-        # the persona brief on every subsequent turn.
+        # Never pin tool-output echoes: they masquerade as high-importance facts.
         if _is_junk_pin(text):
             return False
 
@@ -193,8 +183,7 @@ class WorkingMemory:
         from eli.memory.salience import is_question
         text = str(user_input or "").strip()
         low = text.lower()
-        # The ways an English request to keep something opens: at the start of a clause, after at most
-        # a "please" or a "can you". The verb after "do you"/"can't"/"don't" asks or denies, not requests.
+        # How an English request to keep something opens: at a clause start, after at most "please" or "can you".
         _trigger = re.compile(
             r"(?:^|[.!?;:]\s+|,\s*|\band\s+|\bso\s+)(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+)?"
             r"(?:remember|note|keep\s+in\s+mind|don'?t\s+forget|make\s+a\s+note|store\s+this|save\s+this)"
@@ -209,8 +198,7 @@ class WorkingMemory:
 
         if is_question(text):
             return
-        # A name only through the shared extractor: the old "my name is (.+)" pinned
-        # "User identity: my name is not fucking listed", and "i'm X" pinned moods.
+        # A name only through the shared extractor, which refuses non-names and moods.
         try:
             from eli.runtime.identity_validation import extract_explicit_identity_facts
             _facts = extract_explicit_identity_facts(user_input)
@@ -219,9 +207,7 @@ class WorkingMemory:
                 self.pin(f"User's name is {_nm}", source="identity_extract", importance=0.85)
         except Exception:
             pass
-        # Tastes and kinds through the graph's statement reader (eli/memory/knowledge_graph.statements),
-        # the one that reads "I'd like to book a table" as a wish and "I don't like X" as a dislike;
-        # the old "i like (.+)" pinned both as likings.
+        # Tastes and kinds through the graph's statement reader (knowledge_graph.statements), which tells wishes and dislikes apart.
         try:
             from eli.memory.knowledge_graph import statements
             for subject, predicate, obj in statements(text):
@@ -230,8 +216,7 @@ class WorkingMemory:
         except Exception:
             pass
 
-        # Session/device/plan corrections — pin immediately so ELI does not
-        # confuse this machine with prior sessions (laptop vs PC, travel, etc.).
+        # Session/device/plan corrections are pinned at once so ELI does not confuse this machine with prior sessions.
         if re.search(
             r"\b(on (the|my) (pc|laptop|phone|machine)|not the laptop|beside me|"
             r"talking to you on|i live in|he lives in|driving from|collect him|"
@@ -253,9 +238,7 @@ class WorkingMemory:
             return ""
         now = time.time()
         lines = ["WORKING MEMORY (pinned facts for this session):"]
-        # A recalled memory is pinned when a search returns it and stays relevant while searches
-        # keep returning it. Shown every turn regardless, a session filled the block with weeks-old
-        # quotes ("stayed up far too late last night") whatever was being asked.
+        # A recalled memory is pinned when a search returns it, and stays only while searches keep returning it.
         _recalled = [f for f in self._facts.values() if f.source == "memory_recall"
                      and self._turn - f.last_hit_turn <= _RECALL_PIN_TURNS]
         _recalled = sorted(_recalled, key=lambda f: (f.last_hit_turn, f.importance),
@@ -267,7 +250,7 @@ class WorkingMemory:
             src = f"({fact.source})" if fact.source != "auto" else ""
             age = _age_label(now - fact.ts)
             if fact.source == "memory_recall":
-                # ts is when it was said; "pinned 19d ago" let "last night" in it read as last night
+                # ts is when it was said, so its relative words keep their meaning
                 try:
                     from eli.cognition.evidence_format import turn_stamp
                     said = turn_stamp(fact.ts, now)
@@ -290,9 +273,7 @@ class WorkingMemory:
                 continue
             if fact.importance >= 0.8 and fact.hit_count >= 2:
                 try:
-                    # its importance is the memory store's to weigh from the evidence (an explicit
-                    # pin is the user asking for it to be kept: eli/memory/salience.importance_of),
-                    # not the pin's own figure for the session's prompt
+                    # its importance is the memory store's to weigh (salience.importance_of), not the pin's session figure
                     memory_store.store_memory(
                         fact.text,
                         tags=["working_memory", fact.source, "session_pin"],
@@ -345,14 +326,11 @@ class WorkingMemory:
             conn.execute("DELETE FROM working_memory_pins WHERE user_id = ? AND session_id = ?",
                          (self.user_id, self.session_id))
             for key, fact in self._facts.items():
-                # A recalled memory is already in long-term memory and comes back when it is
-                # relevant. Carried over as a pin it showed up in every prompt of every later
-                # session, 59 days on ("stayed up far too late last night").
+                # A recalled memory is already in long-term memory: carried over as a pin it filled every later prompt.
                 if fact.source == "memory_recall":
                     continue
                 if fact.importance >= 0.65:
-                    # saved_at stores the fact's original pin time (fact.ts), not the flush time, so
-                    # a restored fact isn't made to look as old as its last persist() call.
+                    # saved_at is the fact's original pin time (fact.ts), not the flush time.
                     conn.execute(
                         "INSERT OR REPLACE INTO working_memory_pins "
                         "(user_id, session_id, key, text, source, importance, hit_count, saved_at, last_hit) "
@@ -388,14 +366,11 @@ class WorkingMemory:
             for row in rows:
                 key, text, source, importance, hit_count, saved_at, last_hit_ts = row
                 if text and text.strip() and (key or self._key(text)) not in self._facts:
-                    # saved_at is this fact's real original pin time, written
-                    # by persist() -- preserve it instead of reporting every
-                    # restored fact as freshly pinned "now".
+                    # saved_at is the real original pin time written by persist().
                     fact = _PinnedFact(text, source or "auto", self._turn,
                                        float(importance or 0.5), ts=saved_at)
                     fact.hit_count = int(hit_count or 1)
-                    # When it was last used, not "now": a restore used to make every pin look
-                    # freshly reaffirmed, so nothing carried over ever aged out.
+                    # When it was last used, not "now", so carried-over pins can still age out.
                     if last_hit_ts:
                         fact.last_hit_ts = float(last_hit_ts)
                     self._facts[key or self._key(text)] = fact
@@ -420,7 +395,7 @@ class WorkingMemory:
             ],
         }
 
-    # ── Internal ──────────────────────────────────────────────────────────────
+    # Internal
 
     @staticmethod
     def _key(text: str) -> str:
@@ -428,17 +403,10 @@ class WorkingMemory:
         return re.sub(r"\s+", " ", (text or "").lower().strip())[:120]
 
     def _evict_stale(self) -> None:
-        """Remove facts not referenced in the last MAX_AGE_TURNS turns, OR
-        not referenced in MAX_AGE_SECONDS of wall-clock time (by last_hit_ts,
-        NOT ts -- a fact reaffirmed daily must not age out just because it
-        was first pinned a while ago).
-
-        Turn count alone under-evicts a session that's left open but chatted
-        with rarely: a user who sends one message every few days would need
-        MAX_AGE_TURNS separate DAYS before a stale pin from the first message
-        ever aged out, since the turn counter barely moves. The wall-clock
-        check catches that case; the turn check still catches a BUSY session
-        where MAX_AGE_TURNS passes quickly but little real time has."""
+        """Remove facts not referenced in the last MAX_AGE_TURNS turns, OR not referenced in
+        MAX_AGE_SECONDS of wall-clock time (by last_hit_ts, not ts: a fact reaffirmed daily must not
+        age out). The wall-clock check covers a session left open and rarely used; the turn check a
+        busy one."""
         now = time.time()
         stale = [
             k for k, f in self._facts.items()
