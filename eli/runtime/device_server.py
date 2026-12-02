@@ -1,20 +1,13 @@
-"""ELI's own device server — original, MQTT-first. No Home Assistant.
+"""ELI's own device server: MQTT-first, no Home Assistant.
 
-ELI keeps its own device registry and talks to devices directly over MQTT (the open
-DIY-IoT lingua franca: ESPHome / Tasmota / Zigbee2MQTT, or anything that speaks MQTT).
-Two ways devices appear:
-  • manual — register a device with its command/state topics, or
-  • discovery — if you set a discovery prefix, ELI auto-populates from the standard
-    retained MQTT discovery messages those firmwares already publish.
+ELI keeps its own device registry and talks to devices directly over MQTT (ESPHome / Tasmota /
+Zigbee2MQTT, or anything that speaks MQTT). Devices are registered by hand with their
+command/state topics, or discovered from the retained MQTT discovery messages under a prefix.
 
-Design notes:
-  • The broker is a LOCAL-network service; ELI registers its host with netguard so the
-    offline-by-default socket guard permits *that host only* (nothing else opens up).
-  • Fully degrades: with no broker configured or paho-mqtt absent, every call returns
-    ``{"ok": False, ...}`` with a helpful message — ELI never crashes offline.
+  • The broker's host (only) is registered with netguard.
+  • With no broker configured or paho-mqtt absent, every call returns ``{"ok": False, ...}``
+    with a helpful message.
   • State arrives on a background MQTT thread; the registry is lock-guarded.
-
-This module is ELI-native; it does not import or require Home Assistant.
 """
 from __future__ import annotations
 
@@ -31,8 +24,7 @@ from eli.core.secure_io import secure_write_text
 log = logging.getLogger(__name__)
 
 _DEVICE_TYPES = {"light", "switch", "fan", "sensor", "climate", "media", "cover", "outlet"}
-# What a registry key may hold (a discovered device is keyed by its broker id with anything else
-# made "_"): a key goes into file names, URLs and API paths.
+# A registry key goes into file names, URLs and API paths.
 _DEVICE_KEY_UNSAFE = re.compile(r"[^A-Za-z0-9_.:-]")
 
 
@@ -74,7 +66,7 @@ class DeviceServer:
         if self.list_automations():
             self._ensure_scheduler()
 
-    # ── Persistence ─────────────────────────────────────────────────────────
+    # Persistence
     def _load(self) -> None:
         try:
             p = _registry_path()
@@ -93,7 +85,7 @@ class DeviceServer:
         except Exception:
             log.debug("device_server: registry save failed", exc_info=True)
 
-    # ── Registry ────────────────────────────────────────────────────────────
+    # Registry
     def register_device(self, *, device_id: str, name: str = "", dtype: str = "switch",
                         command_topic: str = "", state_topic: str = "",
                         room: str = "", attrs: Optional[dict] = None,
@@ -230,7 +222,7 @@ class DeviceServer:
                 out.append(row)
             return out
 
-    # ── Connection ──────────────────────────────────────────────────────────
+    # Connection
     def status(self) -> Dict[str, Any]:
         cfg = _cfg()
         with self._lock:
@@ -287,10 +279,7 @@ class DeviceServer:
     def connect(self, autodetect: bool = True) -> Dict[str, Any]:
         cfg = _cfg()
         if not cfg["host"] and autodetect:
-            # "no MQTT broker configured (set mqtt_host)" was a dead end for anyone who doesn't know what
-            # MQTT is, and nothing called the host suggestions that already existed. Look for a broker
-            # (mDNS first, then the conventional local names) and save what answers, so the common case
-            # needs no configuration.
+            # Look for a broker (mDNS, then the conventional local names) and save what answers.
             try:
                 from eli.runtime.mqtt_setup import autodetect_broker
                 det = autodetect_broker(timeout=2.0)
@@ -311,8 +300,7 @@ class DeviceServer:
         except Exception:
             return {"ok": False, "error": "paho-mqtt not installed (pip install paho-mqtt)"}
 
-        # Permit the broker host (and its resolved IP) through netguard — that host
-        # ONLY; the offline-by-default policy is otherwise unchanged.
+        # Permit the broker host (and its IP) through netguard, that host only.
         try:
             from eli.core import netguard
             hosts = [cfg["host"]]
@@ -370,7 +358,7 @@ class DeviceServer:
         except Exception:
             log.debug("device_server: subscribe failed %s", topic, exc_info=True)
 
-    # ── MQTT callbacks (background thread) ───────────────────────────────────
+    # MQTT callbacks (background thread)
     def _on_connect(self, client, userdata, flags, rc, *args) -> None:
         self._connected = (rc == 0)
         if rc != 0:
@@ -419,8 +407,7 @@ class DeviceServer:
                 "binary_sensor": "sensor", "climate": "climate", "cover": "cover"}
         dtype = tmap.get(component, "switch")
         unique_id = str(cfg_obj.get("unique_id") or cfg_obj.get("uniq_id") or "/".join(parts[1:-1]))
-        # The registry key is ELI's own, made of characters safe in a path, a file name and a URL: a
-        # broker's id is whatever the device sends (slashes, spaces, anything) and stays a field.
+        # The registry key is ELI's own and path/file/URL-safe; the broker's id stays a field.
         did = _DEVICE_KEY_UNSAFE.sub("_", unique_id)
         self.register_device(
             device_id=did,
@@ -456,7 +443,7 @@ class DeviceServer:
             except Exception:
                 log.debug("device-state trigger dispatch failed", exc_info=True)
 
-    # ── Control ─────────────────────────────────────────────────────────────
+    # Control
     def control(self, device_id: str, command: str, value: Any = None) -> Dict[str, Any]:
         with self._lock:
             dev = self._devices.get(device_id)
@@ -464,10 +451,7 @@ class DeviceServer:
             return {"ok": False, "error": f"unknown device: {device_id}"}
         driver_name = (dev.get("driver") or "mqtt").lower()
 
-        # A BLE bulb is switched by a vendor payload written to a GATT characteristic, not MQTT and not
-        # the bluetooth driver (its "on" is `connect`, which reports success and does nothing). Route
-        # lights whose id is a BLE address to the GATT writer whatever driver is recorded, since people
-        # hand-register them as "mqtt".
+        # A light whose id is a BLE address is switched by a GATT write, whatever driver is recorded.
         cmd_l = (command or "").lower().strip()
         if (str(dev.get("type") or "").lower() in ("light", "bulb", "lamp")
                 and cmd_l in ("on", "off", "toggle", "rgb", "colour", "color")):
@@ -485,8 +469,7 @@ class DeviceServer:
                     self._record_usage(device_id, cmd_l, dev)
                 return res
 
-        # Non-MQTT devices (AirPlay / Fire TV / Cast / UPnP) route to their local driver,
-        # which manages its own connection — no broker required.
+        # Non-MQTT devices route to their local driver, which manages its own connection.
         if driver_name != "mqtt":
             from eli.runtime import device_drivers
             drv = device_drivers.get_driver(driver_name)
@@ -538,7 +521,7 @@ class DeviceServer:
         self._record_usage(device_id, cmd, dev, value=value if cmd in ("brightness", "set_brightness", "set") else None)
         return {"ok": True, "device": device_id, "command": cmd}
 
-    # ── Usage / preference tracking + awareness ──────────────────────────────
+    # Usage / preference tracking and awareness
     def _record_usage(self, device_id: str, cmd: str, dev: dict, value: Any = None) -> None:
         """Append a usage event (for ELI to learn preferences) + feed the LLM's memory.
         Best-effort; never raises into control(). `value` is what the command set, when it set one."""
@@ -612,7 +595,7 @@ class DeviceServer:
         return {"connected": st.get("connected"), "broker": st.get("broker"),
                 "device_count": st.get("device_count"), "on": on, "rooms": rooms}
 
-    # ── Scenes (a named group of device actions: "movie mode" etc.) ──────────
+    # Scenes (a named group of device actions: "movie mode" etc.)
     def _scenes_path(self) -> "Path":
         return _registry_path().parent / "scenes.json"
 
@@ -664,7 +647,7 @@ class DeviceServer:
         return {"ok": any(r.get("ok") for r in results), "scene": sc["name"],
                 "ran": sum(1 for r in results if r.get("ok"))}
 
-    # ── Automations: a trigger (time / sun / device-state) runs an action ────
+    # Automations: a trigger (time / sun / device-state) runs an action
     def _automations_path(self) -> "Path":
         return _registry_path().parent / "automations.json"
 
@@ -871,9 +854,7 @@ class DeviceServer:
             time.sleep(20)
 
 
-# mDNS service type → (friendly kind, human label, can ELI control it locally?, how).
-# "controllable" reflects whether a real LOCAL control path exists (no cloud); the
-# control drivers themselves are added incrementally — discovery never fakes control.
+# mDNS service type → (kind, label, controllable locally?, how); discovery never fakes control.
 _MDNS_KINDS: Dict[str, Dict[str, Any]] = {
     "_mqtt._tcp.local.":            {"kind": "mqtt_broker", "label": "MQTT broker",       "control": "mqtt"},
     "_esphomelib._tcp.local.":      {"kind": "esphome",     "label": "ESPHome device",    "control": "mqtt"},
@@ -892,15 +873,12 @@ _MDNS_KINDS: Dict[str, Dict[str, Any]] = {
     "_http._tcp.local.":            {"kind": "http",        "label": "Web service",       "control": None},
 }
 
-# Local control paths considered "real" today vs. still on the roadmap. Keep this honest:
-# only mark a device controllable here when a driver can actually act on it. As drivers
-# land (UPnP/DLNA, Cast, AirPlay via pyatv, Fire TV via ADB) move them into _CONTROL_LIVE.
+# Only drivers that can act on a device today count as controllable.
 _CONTROL_LIVE = {"mqtt", "upnp", "bluetooth"}   # genuinely actionable right now
 _CONTROL_ROADMAP = {"cast", "airplay", "adb", "atvremote", "hue"}  # detectable, driver pending
 # "cloud" (Spotify) intentionally excluded — not local-first.
 
-# How long one service record may take to resolve in a whole-network sweep, so a slow record cannot
-# stall it (milliseconds). A sweep for a few named service types passes its own.
+# How long one service record may take to resolve in a whole-network sweep (ms).
 _MDNS_RESOLVE_MS = 900
 
 
@@ -919,8 +897,7 @@ def _mdns_discover(timeout: float, found: List[dict], errors: List[str], *,
     class _L(ServiceListener):
         def _grab(self, zc, type_, name):
             try:
-                # Short per-service resolve so one slow record can't stall the sweep; the
-                # ServiceBrowser keeps firing add_service as records arrive.
+                # Short per-service resolve so one slow record can't stall the sweep.
                 info = zc.get_service_info(type_, name, timeout=int(resolve_ms))
                 if not info:
                     return
@@ -970,10 +947,7 @@ def _mdns_discover(timeout: float, found: List[dict], errors: List[str], *,
             log.debug("suppressed exception", exc_info=True)
 
 
-# Rolling discovery cache: devices answer at different moments (mDNS is bursty), so MERGE
-# every sweep into a short-lived cache keyed by (host, kind) and return the union seen within
-# the TTL. That's why a second "Refresh" is instant and accumulates devices instead of starting
-# cold. last_seen lets the UI age out stale entries.
+# Rolling discovery cache keyed by (host, kind): each sweep merges into the union seen within the TTL.
 _DISC_LOCK = threading.Lock()
 _DISC_CACHE: Dict[tuple, dict] = {}
 _DISC_TTL = 300.0  # seconds an entry survives without being re-seen
@@ -1212,8 +1186,7 @@ def discover(timeout: float = 3.0, fresh: bool = False, include_bluetooth: bool 
         ctx = contextlib.nullcontext()
 
     with ctx:
-        # mDNS, SSDP (network) and Bluetooth run in parallel — independent transports/radios.
-        # Either side can be turned off (network-only or Bluetooth-only) via the flags.
+        # mDNS, SSDP and Bluetooth run in parallel; either side can be turned off by the flags.
         ssdp_timeout = min(4.0, max(1.5, timeout))
         t_ssdp = None
         if include_network:
@@ -1317,9 +1290,7 @@ def bluetooth_control_by_name(name: str, command: str, scan_timeout: float = 3.0
     if not uniq:
         return {"ok": False, "error": "I don't see any Bluetooth devices — is Bluetooth switched on?"}
 
-    # Resolve: a specific spoken name wins; generic words ("headphones") match the
-    # strongest-signal device; a two-word name ("kitchen speaker") matches on its non-generic
-    # word ("kitchen") so it doesn't collide with every speaker.
+    # A specific spoken name wins; generic words match the strongest-signal device.
     from eli.runtime.device_names import GENERIC_DEVICE_WORDS as _GENERIC, match_bluetooth_name
     match = None
     if name_l and name_l not in _GENERIC:
