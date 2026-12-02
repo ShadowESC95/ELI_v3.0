@@ -15,20 +15,8 @@ log = get_logger(__name__)
 
 
 def _already_stored(mem, text: str) -> bool:
-    """True when this exact reflection text is already in the store.
-
-    The previous check asked ``recall_memory("reflection", limit=5)`` whether the
-    new text appeared among the five rows it returned. That is a relevance query,
-    not an existence query: once the store held a hundred reflections the five it
-    chose were almost never the one being written, the check passed, and the row
-    was appended again. A live machine accumulated 135 reflection rows, 34 of them
-    exact duplicates — six identical copies of one of them — which then dominated
-    retrieval by sheer count.
-
-    An exact match on the text column answers the question that was actually
-    being asked. Falls back to the old behaviour only if the table cannot be
-    queried directly, so a schema change degrades to "store it" rather than
-    silently dropping reflections.
+    """True when this exact reflection text is already in the store (an exact match on the text
+    column). Falls back to a recall query only if the table cannot be queried directly.
     """
     text = str(text or "").strip()
     if not text:
@@ -58,13 +46,9 @@ def _already_stored(mem, text: str) -> bool:
 
 
 
-# Canonical topic-noise vocabulary, shared because it wasn't: the proactive daemon had its own
-# ~180-word list that never got these fixes and reported "Current focus areas" as `afternoon (x11),
-# doing (x10), today (x10), memory (x9), world (x7)`; four of those are in this set.
+# Canonical topic-noise vocabulary, shared by every topic counter.
 TOPIC_STOPWORDS = frozenset({
-            # topic_words() strips apostrophes ("you're" -> "youre"), so contraction forms must be
-            # listed without them or they survive and get counted as subjects (the Proactive tab
-            # reported "youre (x9)" as the second-strongest topic of the day).
+            # topic_words() strips apostrophes, so contractions are listed without them.
             "youre", "im", "wont", "isnt", "didnt", "theres", "ive", "youve",
             "hes", "shes", "doesnt", "couldnt", "wouldnt", "havent", "wasnt",
             "arent", "werent", "hasnt", "hadnt", "youll", "theyre", "weve",
@@ -84,26 +68,20 @@ TOPIC_STOPWORDS = frozenset({
             "told", "ask", "asked", "seeing", "want", "need", "make", "made",
             "using", "use", "used", "lately", "stuff", "things", "thing", "your",
             "yours", "still", "back", "thats", "whats", "gonna", "wanna", "let",
-            # Filler that reached a live report as "Top topics: doing,
-            # evening, afternoon, head, mean" — none of which was a subject
-            # anyone discussed.
+            # Filler that is never a subject.
             "doing", "does", "mean", "means", "meant", "evening", "afternoon",
             "night", "today", "tomorrow", "yesterday", "sorry", "remember",
             "again", "sure", "actually", "maybe", "think", "thought", "guess",
             "looks", "looking", "talking", "discussing", "anything", "everything",
             "something", "nothing", "another", "though", "each", "every",
-            # Expletives and intensifiers. Not a content filter, ELI still hears and answers them, and
-            # tone_analyzer._FRUSTRATION reads the raw text on purpose. topic_focus is "what does this person
-            # care about", and an intensifier isn't one ("fuck (x8)" showed as a top interest).
-            # Auxiliary verbs too: "did" survived into an FTS5 query and matched any memory containing it.
+            # Expletives, intensifiers and auxiliary verbs are never a topic (tone_analyzer reads the raw text).
             "did", "had", "has", "was", "were", "am", "are", "be", "being",
             "come", "came", "goes", "went", "gets", "getting", "put", "puts",
             "fuck", "fucking", "fucked", "fucks", "shit", "shite", "shitty",
             "crap", "damn", "damned", "bloody", "bollocks", "arse", "ass",
             "bastard", "bugger", "feck", "fecking", "wtf", "christ", "jesus",
             "hell", "goddamn", "piss", "pissed", "sucks", "sucked",
-            # Interjections and laughter are style (tone_analyzer reads them as humour), and vague
-            # determiners aren't subjects: "well x29, haha x27, last x18, high x18" led the topic list.
+            # Interjections, laughter and vague determiners are style, not subjects.
             "well", "haha", "hahaha", "hehe", "lol", "lmao", "hmm", "ahh", "yeah", "yep", "nope",
             "last", "high", "next", "many", "long", "quite", "rather", "kind", "sort", "bit", "lot",
             # Non-expletive intensifiers in the same category — emphasis, not topic.
@@ -161,18 +139,12 @@ def topic_words(text: str) -> set:
     return out
 
 
-# Shared so the report header and the daemon's greeting cannot drift apart. The
-# 12/17 boundaries are the ones proactive_daemon already used for its greeting.
+# Shared so the report header and the daemon's greeting cannot drift apart.
 def part_of_day(ts: Optional[float] = None) -> str:
     """"night" / "morning" / "afternoon" / "evening" for a wall-clock time.
 
-    NIGHT WRAPS around midnight, and leaving it out is not a cosmetic gap. With
-    only three bands, `hour < 12` claimed "morning" for every hour after
-    midnight, so at 00:21 the context synthesiser told the model -- as
-    authoritative fact, under "Do not guess the time or the part of day" --
-    that it was morning, and ELI duly opened with "Morning, Alex." It was
-    obeying a wrong fact, not hallucinating, which is why the prose in
-    context_synthesiser.py must be kept in step with these boundaries.
+    Night wraps around midnight. The prose in context_synthesiser.py must be kept in step
+    with these boundaries.
     """
     hour = time.localtime(ts if ts is not None else time.time()).tm_hour
     if hour < 5 or hour >= 21:
@@ -199,9 +171,7 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
     """Generate a reflection summary from the last N hours."""
     mem = get_memory()
     insights: List[str] = []
-    # Each section below swallows its own exceptions so one bad source doesn't kill the whole
-    # reflection, but "every section failed" and "every section found nothing" gave the same
-    # confident conclusion. Track failures so the final message is honest about which.
+    # Each section swallows its own exceptions; failures are tracked so the conclusion says which failed.
     section_errors: List[str] = []
 
     # App usage patterns
@@ -237,12 +207,9 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
         user_msgs = [c for c in recent if c.get("role") == "user"]
         if user_msgs:
             insights.append(f"Conversation volume: {len(user_msgs)} user messages in last {hours}h")
-            # Topic detection from user messages. Aggressive stopword filtering +
-            # a minimum frequency so the report shows real subjects, not
-            # conversational filler ("about", "just", "know", "going", etc.).
+            # Topic detection from user messages, with stopwords and a minimum frequency.
             all_words: Dict[str, int] = {}
-            # Count DISTINCT MESSAGES a word appears in, not raw occurrences: one
-            # message saying "head" twice is not a topic raised twice.
+            # Count the distinct messages a word appears in, not raw occurrences.
             for msg in user_msgs:
                 for clean in topic_words(msg.get("content", "") or ""):
                     all_words[clean] = all_words.get(clean, 0) + 1
@@ -272,9 +239,7 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
 
         repeated = repeated_event_signals(limit=12, days=max(1, int((hours + 23) // 24)))
         if repeated:
-            # Internal/meta actions are not meaningful "patterns" for a human
-            # report — they're just the assistant's own plumbing. Drop them, and
-            # dedup by label so the same action isn't listed twice.
+            # Internal/meta actions are plumbing, not patterns; dedup by label.
             from eli.core.self_provenance import is_meta_action
             parts = []
             seen = set()
@@ -298,8 +263,7 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
         if challenges:
             insights.append(f"User correction/challenge signals: {len(challenges)} recent events")
 
-        # Source from real generation EVENTS, not filesystem mtime — a touched/
-        # copied old file must never be reported as "just generated".
+        # From real generation events, not filesystem mtime.
         generated = recent_generated_artifacts(hours=hours, limit=5)
         if generated:
             names = ", ".join(g.get("name", "") for g in generated if g.get("name"))
@@ -308,8 +272,7 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
                 f"; latest={generated[0].get('name')}"
             )
 
-        # Continuous User Model — surface the user's current focus so reflections track
-        # how the user (not just the system) is evolving.
+        # Continuous User Model: the user's current focus.
         try:
             from eli.runtime.user_model import read_user_model
             _um = read_user_model()
@@ -342,18 +305,13 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
         if not _already_stored(mem, reflection_text):
             try:
                 _refl_row = mem.store_memory(reflection_text, tags=["reflection", "auto"])
-                # This reflection restates the failure memories it counted — link it so
-                # recall/confirmation-counting treats them as one lineage, not independent evidence.
+                # Link it to the failure memories it restates, so they count as one lineage.
                 _parent_ids = [f.get("id") for f in failures if str(f.get("id", "")).isdigit()]
                 if _refl_row.get("id") and _parent_ids:
                     mem.link_derivation(_refl_row["id"], _parent_ids, kind="reflection")
             except Exception:
                 log.debug("reflection: aggregate store failed", exc_info=True)
-        # Also store each individual insight so reflection surfaces can cite it. These are telemetry,
-        # not facts about anyone: recall filters them by source ('eli_reflection') so they can't compete
-        # with real user memories (see _noise_sources in memory.recall_memory). They used to be written
-        # under a kind/tag combination picked to dodge that filter, which is how 83% of everything ELI
-        # could recall became its own failure counts and keyword tallies.
+        # Each insight is stored as telemetry under source 'eli_reflection', which recall filters out.
         for _ins in insights[:6]:
             _ins_text = str(_ins or "").strip()
             if not _ins_text or len(_ins_text) < 15:
@@ -372,9 +330,7 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
                 log.debug("reflection: insight store failed", exc_info=True)
 
     if section_errors:
-        # Incomplete, not a verified all-clear -- say so plainly, whatever the sources that did load
-        # found: a period where one source failed and another proposed a lesson was reported as if
-        # every source had been read.
+        # Incomplete, not a verified all-clear: say so plainly.
         insights.append(
             f"Could not fully verify activity for this period — "
             f"{len(section_errors)} data source(s) failed to load "

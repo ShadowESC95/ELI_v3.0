@@ -103,9 +103,7 @@ def _linux_kernel_adapters() -> List[BtAdapter]:
     for path in sorted(glob.glob("/sys/class/bluetooth/hci*")):
         name = os.path.basename(path)
         addr = ""
-        # Current kernels give an adapter no `address` file. That is not an error (the address is
-        # read from hciconfig below); treated as one, its traceback filled the terminal on every
-        # look at the adapters.
+        # Current kernels give an adapter no `address` file; that is not an error (hciconfig gives it).
         address_file = os.path.join(path, "address")
         if os.path.isfile(address_file):
             try:
@@ -257,16 +255,11 @@ def recovery_hint(adapters: Optional[List[BtAdapter]] = None) -> str:
     kind = platform_kind()
 
     if kind == "linux":
-        # If any adapter is usable, Bluetooth is ready: say nothing. A machine can have several
-        # controllers (built-in, USB dongle, a phantom); this box has hci0 down, hci2 a zero-MAC ghost
-        # and hci1 up. Reporting the first down adapter had ELI say "Bluetooth radio is off" and ask for
-        # a sudo reset while a good controller worked. Judge the capability ("can I scan?"), not one
-        # device.
+        # Any usable adapter means Bluetooth is ready: judge the capability, not one device.
         if any(getattr(a, "powered", False) or getattr(a, "bluez", False)
                or a.state == "up" for a in adapters):
             return ""
-        # Derive from the resolved adapter list (honours callers/tests that
-        # pass adapters) — skip explicit zero-MAC ghosts like _linux_hci_down.
+        # From the resolved adapter list, skipping zero-MAC ghosts.
         down = [a.id for a in adapters
                 if a.state == "down" and a.source == "kernel"
                 and (not getattr(a, "address", "") or _valid_mac(a.address))]
@@ -357,9 +350,7 @@ def _linux_ensure_radio() -> Tuple[bool, str]:
         return re.findall(r"Controller\s+([0-9A-Fa-f:]{17})", listing or "")
 
     adapters = list_adapters()
-    # A usable controller anywhere means we can scan; an idle or phantom sibling is irrelevant. Any
-    # down adapter used to abort here, telling a box with a working hci1 that "Bluetooth radio is
-    # off".
+    # A usable controller anywhere means we can scan.
     if any(getattr(a, "powered", False) or getattr(a, "bluez", False)
            or a.state == "up" for a in adapters) or _controllers():
         return True, ""
@@ -1299,12 +1290,9 @@ def linux_pair_session(
         return False, str(e), "error"
 
 
-# What Windows' pairing call answers when the device is paired (Windows.Devices.Enumeration
-# .DevicePairingResultStatus); every other status (NotPaired, ConnectionRejected,
-# AuthenticationTimeout, PairingCanceled, AccessDenied, ...) is a failure, said as it came.
+# What Windows' pairing call answers when paired; every other status is a failure, said as it came.
 _PAIRED = ("Paired", "AlreadyPaired")
-# WinRT's asynchronous calls awaited from Windows PowerShell: .GetAwaiter() is not callable on them
-# there, so every call failed at that point.
+# WinRT async calls awaited from Windows PowerShell, where .GetAwaiter() is not callable.
 _WINRT_AWAIT = (
     "Add-Type -AssemblyName System.Runtime.WindowsRuntime;"
     "$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {"
