@@ -53,13 +53,8 @@ def _foreground_busy(window: Optional[float] = None) -> bool:
     """True when a user turn is running, or ran recently enough to defer chores: within the owner's
     usual pause between turns this session (_OwnerPace), unless `window` says otherwise.
 
-    Re-queried at EVERY guard rather than snapshotted once per tick. The blocks
-    this gates each run multi-minute LLM work, so a reading taken at the top of
-    the tick is already stale by the time the later guards consult it. Observed
-    live on a CPU-offloaded 27B: one foreground turn waited behind BOTH a 241s
-    news synthesis and a 156s self-improvement pass, which started from a single
-    reading taken seconds before the user typed. The in-flight abort can yield a
-    generation already running; only a fresh reading stops the NEXT one starting.
+    Re-queried at every guard: the blocks it gates each run multi-minute LLM work, so a reading
+    taken at the top of the tick is stale by the later guards.
     """
     try:
         from eli.cognition.inference_broker import foreground_recently_active as _fra
@@ -147,33 +142,13 @@ class ProactiveDaemon:
             _SWLOG.debug("suppressed exception", exc_info=True)
         return True
 
-    # Low-level helpers (agent DB)
-
-    def _safe_execute_query(self, query, params=(), fetch_all=True):
-        """
-        Executes query against AGENT DB (proactive/internal).
-        Missing tables -> empty result.
-        """
-        try:
-            con = sqlite3.connect(str(self.db_path))
-            cur = con.cursor()
-            cur.execute(query, params)
-            result = cur.fetchall() if fetch_all else cur.fetchone()
-            con.close()
-            return result
-        except sqlite3.OperationalError as e:
-            if "no such table" in str(e):
-                return [] if fetch_all else None
-            raise
-
     # Reads: USER DB. Writes: AGENT DB.
 
     def _frequent_behaviour_patterns(self) -> List[Dict[str, Any]]:
         """Things the user does a lot that never become time-scheduled rules (screenshots, media, news)
         make ELI offer to streamline them: 'frequent_behavior' signals for goal autogenesis. The bar is
-        eli.planning.habits.offer_threshold, from how the owner answered such offers before (it was a
-        fixed 8). An action that fails more often than it works is not a routine but something broken:
-        it goes to repair as a recurring error, and is never offered to be done faster."""
+        eli.planning.habits.offer_threshold. An action that fails more often than it works goes to
+        repair as a recurring error, and is never offered to be done faster."""
         mem = self.user_mem
         if not hasattr(mem, "get_detected_habits"):
             return []
@@ -662,22 +637,6 @@ class ProactiveDaemon:
             seen[name] = error
         self._tick_failures = seen
 
-    def track_error(self, error_type: str, error_message: str, context: str):
-        """
-        Track recurring errors (WRITE AGENT DB).
-        """
-        try:
-            # Use Memory’s failure logger (dedup + occurrence_count)
-            self.agent_mem.log_failure(
-                user_input=context or error_message,
-                error=f"{error_type}: {error_message}",
-                confidence=1.0,
-                context={"context": context},
-                command=error_type,
-            )
-        except Exception as e:
-            log.debug(f"[PROACTIVE] Error tracking failed: {e}")
-
     def generate_morning_report(self) -> str:
         """
         Morning report should read:
@@ -855,12 +814,9 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
             return "\n".join(lines_out)
 
     def _handle_high_priority_world_suggestion(self, action: str, reason: str, priority: float) -> None:
-        """A world-awareness signal strong enough to matter (priority >= 0.70) — but strong
-        signal alone isn't permission to interrupt. Defer if the user is mid-turn, and don't
-        re-raise the same suggestion inside its cooldown window (attention_queue's own
-        suppression, reused rather than a second cooldown store). Nothing here executes the
-        suggested action — say so; a "[AUTO] ... triggered" label on a suggestion nobody ran
-        is a confabulation: ELI stating an operation happened when it didn't."""
+        """A world-awareness signal strong enough to matter (priority >= 0.70). Deferred while the user
+        is mid-turn and not re-raised inside its cooldown (attention_queue's own suppression). Nothing
+        here runs the suggested action, and the suggestion says so."""
         try:
             if _foreground_busy():
                 return
@@ -1315,11 +1271,9 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
     def tell_job_ended(self, job: Dict[str, Any], record: str) -> str:
         """A job the person asked to hear about has ended: said in the conversation that asked for
         it, as ELI's own turn. The words are the model's, from the job manager's record of how it
-        ended (held to that record before they are kept), the way the check-in is worded; with no
-        model resident, or nothing the record bears, the record's own line is what is said. It is
-        kept as ELI's turn of that conversation and put on the queue the window shows in the chat.
-        Before, it reached only the reminder queue, so the conversation had no trace of it and a
-        later "how did it go?" had nothing to read. Returns what was said."""
+        ended (held to that record before they are kept); with no model resident, or nothing the
+        record bears, the record's own line is what is said. Kept as ELI's turn of that conversation
+        and put on the queue the window shows in the chat. Returns what was said."""
         said = record
         try:
             from eli.cognition.inference_broker import get_broker
@@ -1389,18 +1343,8 @@ _daemon_start_lock = threading.Lock()
 
 
 def is_running() -> dict:
-    """Whether a proactive daemon is live IN THIS PROCESS.
-
-    The GUI starts the daemon as a thread inside its own process, so no pid file is
-    ever written. `frontier_status` only checked `proactive/daemon.pid`, and
-    therefore reported `daemon_running=False pid=0` while the daemon was demonstrably
-    working — in the same session it produced world suggestions, a news digest and a
-    pattern analysis. ELI disowning a capability it is actively using is the same
-    class of fault as fabricating one.
-
-    Deliberately does NOT call get_daemon(): that constructs an instance on demand,
-    so a status check would create the very thing it is reporting on.
-    """
+    """Whether a proactive daemon is live in this process (the GUI runs it as a thread, with no
+    pid file). Does not call get_daemon(), which would create the daemon it reports on."""
     daemon = _daemon
     if daemon is None:
         return {"running": False, "mode": "none", "thread_alive": False, "paused": False}
