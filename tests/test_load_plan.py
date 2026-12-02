@@ -445,7 +445,7 @@ def test_a_typed_context_is_kept_and_its_cost_in_experts_said(machine, monkeypat
     p = load_plan.plan(_req(n_ctx=65536, fit_priority="max_gpu"))
     assert p.n_ctx == 65536 and p.experts_in_ram
     said = next(n for n in p.notes if "the context you set" in n)
-    assert f"keeps the experts of {p.experts_in_ram} layers in RAM" in said and "at 8192 tokens" in said
+    assert f"keeps {load_plan.experts_in_ram_words(p.experts_in_ram, p.expert_layers)} in RAM" in said and "at 8192 tokens" in said
 
 
 def test_the_start_up_window_plans_as_the_cards_will_be_once_the_loaded_model_is_closed(machine, monkeypatch):
@@ -818,3 +818,19 @@ def test_on_windows_each_ggml_library_is_opened_once_by_name(monkeypatch, tmp_pa
         for fn, (lib, restype, argtypes) in load_plan.GGML_FUNCTIONS.items():
             func = getattr(ggml, fn)
             assert func.lib == (lib if expected else "llama") and (func.restype, func.argtypes) == (restype, argtypes)
+
+
+@pytest.mark.parametrize("n, of, said", [
+    (24, 24, "every layer's experts"),          # a looped model: 24 stored layers, 48 in llama.cpp's count
+    (20, 24, "experts of 20 of 24 layers"),
+    (19, 0, "experts of the first 19 layers"),  # the model's own count not known
+])
+def test_experts_in_ram_are_counted_against_the_layers_that_have_them(n, of, said):
+    """Inkling 2 Mini stores 24 layers and runs its middle 12 three times: 48 layers to llama.cpp. All
+    its experts in RAM were said as "the experts of the first 24 layers", which read as half of 48."""
+    assert load_plan.experts_in_ram_words(n, of) == said
+    plan = load_plan.Plan(model_path="m.gguf", n_ctx=4096, n_gpu_layers=49, n_batch=256, n_threads=4,
+                          cache_type_k="q8_0", cache_type_v="q8_0", flash_attn=True, split_mode=1, main_gpu=0,
+                          tensor_split=None, experts_in_ram=n, blocks=48, expert_layers=of)
+    assert f", {said} in RAM" in plan.describe()
+

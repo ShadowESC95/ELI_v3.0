@@ -41,6 +41,7 @@ class LocalModelManager:
                 for d in (plan.get("devices") or []) if d.get("planned_mb")]
         self.gpu_name = _card_names(used) if used else ""
         self.experts_in_ram = report.get("moe_experts_in_ram_layers")
+        self.expert_layers = int(report.get("moe_expert_layers") or 0)
         self.plan_text = str(plan.get("text") or "")
         self.is_loaded = True
         self.load_error = None
@@ -48,10 +49,12 @@ class LocalModelManager:
     def status_line(self) -> str:
         """The status bar's ready line: the model and what it loaded with, where."""
         from eli.core.hardware_profile import describe_gpu_layers
+        from eli.core.load_plan import experts_in_ram_words
         return (f"🟢 Model ready: {Path(self.model_path).name} (ctx={self.n_ctx} "
                 f"gpu={describe_gpu_layers(self.n_gpu_layers)}"
                 + (f" on {self.gpu_name}" if self.gpu_name and self.n_gpu_layers != 0 else "")
-                + (f", experts of {self.experts_in_ram} layers in RAM" if self.experts_in_ram else "")
+                + (f", {experts_in_ram_words(self.experts_in_ram, getattr(self, 'expert_layers', 0))} in RAM"
+                   if self.experts_in_ram else "")
                 + f" batch={self.n_batch})")
 
     def load_model(

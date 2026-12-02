@@ -212,6 +212,17 @@ class Request:
     batch_typed: bool = False            # the user set the batch (Settings, ELI_GGUF_N_BATCH): kept as set
 
 
+def experts_in_ram_words(n: int, of: int = 0) -> str:
+    """How many layers' experts stay in RAM, said against the model's own count of layers with experts:
+    a looped model (Inkling 2 Mini: 24 layers stored, its middle 12 run three times, 48 in llama.cpp's
+    count) was said to keep "the experts of the first 24 layers" in RAM, which read as half of 48 and
+    was every one of them."""
+    n, of = int(n or 0), int(of or 0)
+    if of and n >= of:
+        return "every layer's experts"
+    return f"experts of {n} of {of} layers" if of else f"experts of the first {n} layers"
+
+
 @dataclass
 class Plan:
     model_path: str
@@ -238,6 +249,7 @@ class Plan:
     asked: Dict[str, int] = field(default_factory=dict)   # what the search started from
     cannot_open: bool = False            # llama.cpp cannot open the file: the first note says why
     cannot_fit: bool = False             # no placement fits the memory free now: the last note says why
+    expert_layers: int = 0               # layers with experts in the file (0: not known)
     reads_from_disk: bool = False        # more of the model stays in RAM than is free: a note says so
     op_offload: Optional[bool] = None    # llama.cpp's own default when None; False: see plan()
     n_ubatch: Optional[int] = None       # the batch as one micro-batch (_fewer_expert_copies); else llama-cpp-python's
@@ -289,7 +301,7 @@ class Plan:
             where = (f"{self.layers_on_gpu}/{self.blocks} layers on GPU"
                      + (" + output" if self.n_gpu_layers > self.blocks else "")
                      + (f" ({'; '.join(parts)})" if parts else ""))
-        experts = (f", experts of the first {self.experts_in_ram} layers in RAM"
+        experts = (f", {experts_in_ram_words(self.experts_in_ram, self.expert_layers)} in RAM"
                    if self.experts_in_ram else "")
         kv = self.cache_type_k or "f16"
         return (f"ctx={self.n_ctx} batch={self.n_batch} {where}{experts}, KV {kv}, "
@@ -736,7 +748,7 @@ _SIMS_PER_NOTE = 10
 
 
 class PlanningStopped(Exception):
-    """ELI is shutting down: the plan is given up between simulations."""
+    """The plan is given up between simulations: ELI is shutting down, or a newer choice is planned."""
 
 
 _planning = threading.local()
@@ -1428,7 +1440,7 @@ def _plan(req: Request) -> Optional[Plan]:
         if int(chosen["batch"]) > grown_from:
             kept = s.expert_blocks if moe_mode == "all" else int(chosen.get("experts") or 0)
             s.notes.append(
-                f"batch {int(chosen['batch'])} rather than {grown_from}: the experts of {kept} layers stay in RAM "
+                f"batch {int(chosen['batch'])} rather than {grown_from}: {experts_in_ram_words(kept, s.expert_blocks)} stay in RAM "
                 f"and are copied to the cards once for each batch of a prompt ({sum(s.weights.expert_bytes[:kept]) / 2 ** 30:.1f} GB "
                 f"each), and replies here have taken {seconds[0]:.0f} s to read their prompt and {seconds[1]:.0f} s "
                 f"to write, so fewer copies make the shorter turn. A batch set in Settings is kept as set")
@@ -1452,7 +1464,8 @@ def _plan(req: Request) -> Optional[Plan]:
              experts_in_ram=chosen["experts"], blocks=s.blocks, devices=devs,
              use_mb={int(k): float(v) for k, v in chosen["use"].items()}, host_mb=float(chosen["host"]),
              measured=s.measure, use_mmap=req.use_mmap, use_mlock=req.use_mlock, notes=s.notes,
-             op_offload=s.op_offload, n_ubatch=int(chosen["batch"]) if s.ubatch_is_batch else None)
+             op_offload=s.op_offload, n_ubatch=int(chosen["batch"]) if s.ubatch_is_batch else None,
+             expert_layers=int(s.expert_blocks or 0))
     p.asked = {"n_ctx": ctx, "n_gpu_layers": ceiling, "n_batch": batch}
     if s.fixed and p.experts_in_ram:
         # A manual split shares layers, and the experts kept in RAM are the first layers': on two cards at
@@ -1463,20 +1476,21 @@ def _plan(req: Request) -> Optional[Plan]:
         idle = [devs[d].name for d in range(min(len(room), len(devs)))
                 if counts[d] > 0 and one_layer and room[d] - p.use_mb.get(devs[d].index, 0.0) >= one_layer]
         if idle:
-            p.notes.append(f"the manual split leaves room on {', '.join(idle)} while the experts of "
-                           f"{p.experts_in_ram} layers stay in RAM; Auto split fills each card")
+            p.notes.append(f"the manual split leaves room on {', '.join(idle)} while "
+                           f"{experts_in_ram_words(p.experts_in_ram, p.expert_layers)} stay in RAM; Auto split fills each card")
     if p.experts_in_ram and moe_mode == "all":
         p.notes.append(f"the experts of every layer are kept in RAM, as chosen (Expert offload: all experts in "
                        f"RAM); Auto keeps only as many as the GPUs' free memory requires")
     elif p.experts_in_ram and ctx_typed and floor_ctx < p.n_ctx:
         least = s.fewest_experts(floor_ctx, p.n_batch, chosen["kv"])
         if least is not None and int(least["experts"]) < int(p.experts_in_ram):
-            p.notes.append(f"the context you set ({p.n_ctx} tokens) keeps the experts of {p.experts_in_ram} "
-                           f"layers in RAM; at {least['ctx']} tokens it would be {least['experts']}. With the "
+            p.notes.append(f"the context you set ({p.n_ctx} tokens) keeps "
+                           f"{experts_in_ram_words(p.experts_in_ram, p.expert_layers)} in RAM; at {least['ctx']} "
+                           f"tokens, {experts_in_ram_words(int(least['experts']), p.expert_layers)}. With the "
                            f"context on auto, Max GPU puts experts on the GPUs before context")
     elif p.experts_in_ram and experts_first and p.n_ctx < ctx:
         p.notes.append(f"context {p.n_ctx} rather than {ctx}: Max GPU keeps experts on the GPUs before context "
-                       f"(the experts of {p.experts_in_ram} layers stay in RAM)")
+                       f"({experts_in_ram_words(p.experts_in_ram, p.expert_layers)} stay in RAM)")
     asked = (ctx, ceiling, batch, kv0[0])
     if (p.n_ctx, p.n_gpu_layers, p.n_batch, p.cache_type_k) == asked and p.experts_in_ram is None:
         p.notes.append("your settings fit as asked")
@@ -1490,7 +1504,7 @@ def _plan(req: Request) -> Optional[Plan]:
         # again at every pass over it. Inkling 2 Mini Q8_0 loaded with 22.7 GB of experts in RAM and
         # 9.5 GB free, and its first reply was not out after four minutes; nothing had said it would be so.
         p.reads_from_disk = True
-        what = f" (the experts of {p.experts_in_ram} layers)" if p.experts_in_ram else ""
+        what = f" ({experts_in_ram_words(p.experts_in_ram, p.expert_layers)})" if p.experts_in_ram else ""
         p.notes.append(
             f"{in_ram / 1024:.1f} GB of this model stays in RAM{what} and {s.free_ram_mb / 1024:.1f} GB of RAM is "
             f"free: the rest is read from the disk again for every reply, so replies will be very slow. A "
