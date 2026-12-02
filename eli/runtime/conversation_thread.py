@@ -14,10 +14,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Set by the engine immediately before routing so the web prepass can expand queries. It is the
-# turn's: each turn runs in a context of its own (CognitiveEngine.process), so the topic ends with
-# the turn. A process-wide dict kept the last turn's topic for every later one, another user's
-# included: a bare "do a search" searched whatever an earlier reply had been about.
+# Set by the engine before routing so the web prepass can expand queries; per turn, in the turn's own context.
 _thread_topic_var: "contextvars.ContextVar[str]" = contextvars.ContextVar("eli_thread_topic", default="")
 
 _ENTERTAINMENT_RE = re.compile(
@@ -145,8 +142,7 @@ def expand_web_query(user_input: str, thread_topic: str = "") -> str:
         if topic.lower() not in low:
             q = f"{topic} {q}"
     elif topic and _SEARCH_VERB_RE.search(raw) and not web_query_has_substance(q):
-        # "google it": the topic is what "it" is. A search that names something is left as the
-        # user said it ("look up ORBIT" became "Coco now ORBIT" while a film was the topic).
+        # "google it": the topic is what "it" is; a search that names something is left as said.
         q = topic
     return re.sub(r"\s+", " ", q).strip()
 
@@ -226,9 +222,7 @@ def build_thread_aware_query(user_input: str, turns: Optional[List[Dict[str, str
              or subject.lower() in {"some facts", "facts", "info", "some info",
                                     "and come with some facts", "come with some facts"})
     if vague and (is_grounding_demand(raw) or _SEARCH_VERB_RE.search(raw)):
-        # "look it up": what the user last asked about. Only when no earlier message names
-        # anything does the show being talked about stand in (it gave "Coco now facts
-        # reviews plot summary" two messages after the talk had moved on to ORBIT).
+        # "look it up": what the user last asked about; the show being talked about only when no earlier message names anything.
         earlier = last_subject(turns or [])
         if earlier:
             return expand_web_query(earlier, topic)

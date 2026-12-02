@@ -117,9 +117,7 @@ class ChangeReport:
         return "\n".join(lines)
 
 
-# ---------------------------------------------------------------------------
 # Helpers
-# ---------------------------------------------------------------------------
 
 def _classify(path: str) -> str:
     for prefix, label in _SUBSYSTEM.items():
@@ -186,9 +184,7 @@ def _git_diff(repo: Path, since: str) -> List[FileChange]:
     return changes
 
 
-# ---------------------------------------------------------------------------
 # Main class
-# ---------------------------------------------------------------------------
 
 class CodeMonitor:
     """
@@ -204,9 +200,7 @@ class CodeMonitor:
     STATE_FILE = ".code_monitor_state.json"
 
     def __init__(self, repo_root: Optional[Path] = None):
-        # What was last seen of ELI's own tree is this install's runtime state (paths.data_dir()):
-        # kept in the tree, every engine start in a test or an eval wrote it into the checkout. Another
-        # tree a caller names keeps its own beside it.
+        # What was last seen of ELI's own tree is runtime state (paths.data_dir()); another tree keeps its own beside it.
         if repo_root is None:
             try:
                 from eli.core.paths import get_paths

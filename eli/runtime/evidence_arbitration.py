@@ -35,9 +35,7 @@ def _trim(text: Any, n: int = 280) -> str:
 
 
 def _score_tool_result(rec: Any) -> EvidenceItem:
-    # Default to None (unknown), not True -- a missing "ok" field is an
-    # unverified outcome, not a confirmed success (it used to score the same
-    # 0.86 as a real success).
+    # A missing "ok" is an unverified outcome, not a success.
     ok = _get(rec, "ok", None)
     status = str(_get(rec, "status", "ok") or "ok")
     action = str(_get(rec, "action", "") or "")
@@ -45,11 +43,7 @@ def _score_tool_result(rec: Any) -> EvidenceItem:
     payload = _get(rec, "payload", {}) or {}
     created_at = str(_get(rec, "created_at", "") or _utc_now())
 
-    # None (missing) and False (failure) both land on the lower score --
-    # unverified isn't trustworthy just because it isn't a known failure.
-    # A result that reports success is trusted by the action's own measured reliability (the chance
-    # such a run works, from its runs here: evidence_ledger.predict_success), once there is history;
-    # the fixed figure stands only until then.
+    # Missing and failed both score low; a reported success is scored by the action's measured reliability once there is history.
     score = 0.86 if (ok is not None and bool(ok)) else 0.30
     if ok is not None and bool(ok) and action:
         try:

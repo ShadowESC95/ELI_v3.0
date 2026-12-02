@@ -20,8 +20,7 @@ _VAGUE_DYNAMIC_STATUS_RE = re.compile(
     r")\b"
 )
 
-# A message challenging ELI ("what the hell", "not what i asked"): one reader,
-# eli/cognition/correction_patterns.
+# A message challenging ELI: one reader, eli/cognition/correction_patterns.
 from eli.cognition.correction_patterns import is_user_challenge  # noqa: E402,F401
 
 _POISONED_ASSISTANT_TURN_RE = re.compile(

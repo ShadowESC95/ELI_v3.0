@@ -1,29 +1,22 @@
-"""Evidence planner + gatherer — the DAG/plan principle for generative & grounded tasks.
+"""Evidence planner and gatherer for generative and grounded tasks.
 
-Before ELI writes a document / script (or any grounded synthesis) it must INTUIT
-what evidence the task needs, run the real agents/tools to gather it, and
-synthesise from THAT — never from generic priors. This is the hybrid mechanism
-the design requires:
+Before ELI writes a document or script it plans which evidence the task needs, runs the real
+agents/tools to gather it, and synthesises from that:
 
-  1. plan_channels(): the model proposes which evidence channels THIS task needs
-     (intuition/awareness), over a fixed set of *real* evidence sources. A
-     deterministic, signal-based floor guarantees the obvious channel is always
-     chosen even if the model step is skipped (quick mode) or fails — so it is
-     reliable without hardcoding the OUTPUT.
-  2. gather(): runs the real agent/tool per channel — the SAME agents the bus
-     uses — in the live process, and returns grounded evidence + sources.
+  1. plan_channels(): the model proposes which evidence channels this task needs, over a fixed
+     set of real sources, with a deterministic signal-based floor (quick mode, or a failed step).
+  2. gather(): runs the real agent/tool per channel, the same agents the bus uses, and returns
+     grounded evidence and sources.
 
-Channels (each backed by a real tool):
-  • code    → code_examiner (tier-1/2 always; tier-3 LLM logic review in deeper
-              modes) + a file_code repo scan + the self-improvement failure/proposal
-              signals + the architecture blueprint. This is the "actually analyse
-              the files to see what can be upgraded" path.
+Channels:
+  • code    → code_examiner (tier-1/2 always; tier-3 LLM logic review in deeper modes) + a
+              file_code repo scan + the self-improvement failure/proposal signals + the
+              architecture blueprint.
   • web     → WEB_SEARCH (net-gated; no-ops offline).
   • memory  → memory recall (user/project facts).
   • runtime → live runtime/system status.
 
-Mode-aware (deeper modes gather deeper), bounded, exception-isolated. No hardcoded
-output: the planner only ever chooses among real evidence sources.
+Mode-aware (deeper modes gather deeper), bounded, exception-isolated.
 """
 from __future__ import annotations
 
@@ -41,9 +34,7 @@ _PER_CHANNEL_CAP = 1800
 _TOTAL_CAP = 5200
 
 
-# --------------------------------------------------------------------------- #
-# Planning                                                                    #
-# --------------------------------------------------------------------------- #
+# Planning
 def _deterministic_channels(action: str, query: str) -> List[str]:
     """Signal-based FLOOR — guarantees the obvious channel is gathered even when
     the model planning step is skipped/fails. Not the final word; unioned with the
@@ -112,15 +103,12 @@ def plan_channels(action: str, query: str, mode: str = "quick") -> List[str]:
     return chans or ["web"]
 
 
-# --------------------------------------------------------------------------- #
-# Gathering — each channel runs the REAL agent/tool                            #
-# --------------------------------------------------------------------------- #
+# Gathering: each channel runs the real agent or tool
 def _gather_code(query: str, mode: str, session_id: str, user_id: str) -> Tuple[str, List[str]]:
     blocks: List[str] = []
     src: List[str] = []
     deep = str(mode or "quick").strip().lower() in _DEEP_MODES
-    # (a) real code analysis — "what could actually be upgraded": syntax/lint
-    #     (+ LLM logic review in deeper modes) over resolved targets.
+    # (a) Code analysis over resolved targets (with LLM logic review in deeper modes).
     try:
         from eli.runtime import code_examiner as _ce
         targets = _ce.resolve_targets(query)

@@ -78,8 +78,7 @@ def evaluate_record(record: ProposalRecord, user_confirmed: bool = False, approv
         record.policy_reason = f"auto-approved: {record.action_class}"
         return record
 
-    # Every class that is not auto-approved needs the user's yes (MANUAL_APPROVE is the rest of
-    # ACTION_CLASSES; test_approval_engine holds the two sets to exactly that).
+    # Every class not auto-approved needs the user's yes (MANUAL_APPROVE is the rest of ACTION_CLASSES).
     if user_confirmed:
         record.approval_state = "approved"
         record.requires_confirmation = False

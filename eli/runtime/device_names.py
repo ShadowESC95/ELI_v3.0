@@ -78,8 +78,7 @@ def save_custom_name(key: str, name: str) -> Dict[str, Any]:
             names[key] = name[:64]
         else:
             names.pop(key, None)
-        # Only the keys changed here are saved: the whole load_settings() view handed back wrote
-        # every default and one-session environment override into the file.
+        # Only the keys changed here are saved, not the whole load_settings() view.
         delta: Dict[str, Any] = {"device_custom_names": names}
         # Keep audio_output_aliases in sync for sink:* keys (voice router compat).
         if key.startswith("sink:") or key.startswith("sinkid:"):
@@ -198,8 +197,7 @@ def list_nameable_devices() -> List[Dict[str, Any]]:
     return rows
 
 
-# A word that names a kind of device, not one device: "headphones", "the speaker". Said alone it means
-# the nearest such device; inside a longer name ("kitchen speaker") it is not what tells devices apart.
+# A word that names a kind of device, not one device: alone it means the nearest such device.
 GENERIC_DEVICE_WORDS = frozenset({
     "headphones", "headphone", "headset", "earbuds", "earphones", "earphone", "buds", "airpods",
     "speaker", "speakers", "soundbar", "bluetooth", "device", "it", "music",
