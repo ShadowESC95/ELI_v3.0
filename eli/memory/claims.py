@@ -1,20 +1,10 @@
 """Bitemporal claims: what ELI believes about the user, when it was true, and when ELI learned it.
 
-Each claim has a valid interval (valid_from .. valid_to, open while it still holds) and a record
-interval (recorded_at .. superseded_at, open while ELI still believes it). A single-valued fact such
-as where someone lives supersedes the old value instead of sitting beside it, and the old claim is
-kept, so "what did I do for work last spring" and "what did you think on 1 March" both have answers.
-
-Where a claim came from is one vocabulary (ORIGINS, as eli/cognition/belief.PROVENANCE_WEIGHT weighs
-it): the user's own word (user_said, user_explicit, user_passing), a document, something observed, ELI's
-inference. Each confirmation is kept with its own source, so a claim is as sure as what bore it out
-(each source by its weight, the user's word once per day it was said), and a restatement on another day
-is another confirmation.
-
-A disputed claim is never settled silently: when something that is not the user's word contradicts the
-user's, both stand marked disputed, ELI raises it (a "conflict" thought, and a turn fact the reply reads,
-eli/cognition/belief.voice), and the user's next word on it settles it: their statement of either value,
-or their answer to the question ELI asked (answer_conflicts).
+Each claim has a valid interval (valid_from .. valid_to, open while it holds) and a record interval
+(recorded_at .. superseded_at, open while ELI believes it). A single-valued fact supersedes the old
+value, which is kept for history questions. Origins use belief.PROVENANCE_WEIGHT's vocabulary and
+each confirmation keeps its own source. A claim that contradicts the user's own word is never settled
+silently: both stand disputed, ELI raises it, and the user's next word settles it (answer_conflicts).
 """
 from __future__ import annotations
 
@@ -55,9 +45,7 @@ CREATE INDEX IF NOT EXISTS idx_claims_rel ON memory_claims(subject, relation, st
 
 _KEY = re.compile(r"\s+")
 
-# Who a claim is about. SUBJECT_USER is the owner of this install; ELI's own positions (its stances,
-# eli/cognition/stance_store) are SUBJECT_ELI and never stand among the user's facts. They used to be
-# recorded under the default subject and came back as things known about the user.
+# Who a claim is about: SUBJECT_USER is this install's owner; ELI's own stances are SUBJECT_ELI, never among the user's facts.
 SUBJECT_USER = "user"
 SUBJECT_ELI = "eli"
 
@@ -68,28 +56,18 @@ def user_subject(owner_key: str = "") -> str:
     key = str(owner_key or "").strip()
     return f"{SUBJECT_USER}:{key}" if key else SUBJECT_USER
 
-# What the user is doing at the moment. These change often, so a newer value replaces the old one
-# whoever reported it, instead of the two standing side by side as a dispute.
+# What the user is doing now changes often: a newer value replaces the old one whoever reported it.
 CHANGES_OFTEN = frozenset({"watching", "playing", "reading", "listening_to"})
 
 # Bumped when extraction changes, so the history is read again (Memory.backfill_claims).
 EXTRACT_VERSION = "2"
 
-# Where a claim came from, as belief revision names provenance (eli/cognition/belief.PROVENANCE_WEIGHT),
-# so a source counts toward a claim exactly as it counts toward a belief: the user's own word 1 (said
-# outright) or 0.65 (in passing), a document 0.6, something observed 0.5, ELI's own inference 0.35, a
-# source nobody recorded 0.3. Profile facts and ELI's stances are recorded under the belief names.
+# Origins as belief revision names provenance (belief.PROVENANCE_WEIGHT), so a source counts alike toward a claim and a belief.
 ORIGINS = {"user_said": "user_explicit", "user_explicit": "user_explicit", "user_passing": "user_passing",
            "document": "document", "observed": "observed", "eli_said": "inferred", "inferred": "inferred"}
-# The origins that are the user's own word: a newer one replaces an older one (the user's life
-# changed), and one of them is what a claim of anything else is disputed against.
+# The user's own word: a newer one replaces an older one, and other origins are disputed against it.
 USERS_WORD = frozenset({"user_said", "user_explicit", "user_passing"})
-# ELI's own reading of what the user said: a line its model wrote about them (the session summary's
-# facts, eli/runtime/profile_extractor), read by the same patterns as their own words (extract_about).
-# It is no source of its own against their word: agreeing with a claim of theirs it is one more source,
-# counted once however often it is read again; on a side of a dispute it supports that side and settles
-# nothing; contradicting their word it is no claim at all (record returns None); on a relation they have
-# not spoken to it stands, as ELI's inference, until they do.
+# ELI's model's reading of the user: one more source when it agrees with their word, no claim against it, an inference elsewhere.
 READING = "inferred"
 
 
@@ -211,8 +189,7 @@ _ENDINGS = ("ing", "es", "ed", "en", "s", "d", "n", "e")
 _CONTRACTED = re.compile(r"(?<=\w)['’](?:re|s|m|ve|ll|d)\b")
 # What turns a statement into its denial: two records that differ in it are never one fact.
 _DENIES = re.compile(r"\b(?:not|no|never|none|nor|without|cannot)\b|n['’]t\b", re.I)
-# The words every record about the user shares, which say nothing of what the fact is (beside the
-# pronouns scoring.STOPWORDS already leaves out).
+# Words every record about the user shares, which say nothing of the fact itself.
 _OF_THE_USER = frozenset({"user", "has", "have", "had", "he", "she", "him", "his", "her"})
 
 
@@ -362,8 +339,7 @@ def record(conn, relation: str, value: str, *, subject: str = "user", single_val
         if weighed == "hold":
             return None
         verdict = weighed
-    # Said before what ELI already holds (history read back in order, or a late report): it held until
-    # the newer value took over, and it does not replace it.
+    # Said before what ELI already holds: it held until the newer value took over, and does not replace it.
     standing_from = max((float(r[4] or 0.0) for r in cur), default=0.0)
     if single_valued and cur and vfrom < standing_from:
         cursor = conn.execute(
@@ -810,12 +786,7 @@ def basis(claim: Dict[str, Any]) -> str:
     return f"sure {sure:.2f}: {how} {times}{against}{checked}"
 
 
-# ── extraction: a small, exact set of first-person statements ──────────────────────────────────────
-# One rule for every relation: the frame a statement is said in ("I live in", "My dog is called") is
-# read whatever its case, at the start of a sentence or in the middle; only a value that has to look
-# like a name or a place (a capital, (?-i:...)) is held to its case. Some patterns were compiled
-# case-blind and some not, so "My dog is called Pepper" (a sentence's capital M) was no claim at all,
-# and its contradiction could never be raised.
+# Extraction: a small, exact set of first-person statements; the frame is case-blind, only a name or place value keeps its case.
 
 _SCHEDULE = r"(nights?|days?|evenings?|weekends?|mornings?|part[- ]time|full[- ]time|from home|remotely|shifts?)"
 _PLACE = r"((?-i:[A-Z][\w'’-]*(?:\s+[A-Z][\w'’-]*){0,3}))"
@@ -827,18 +798,13 @@ _PATTERNS: List[Tuple[str, str, bool, "re.Pattern"]] = [
     ("occupation", "single", True, re.compile(r"\bI\s+work\s+as\s+(?:an?\s+)?([a-z][a-z -]{2,40}?)(?=[.,;!?]|\s+(?:at|for|in|now|but|and)\b|$)", re.I)),
     ("lives_in", "single", True, re.compile(rf"\bI(?:'ve| have)?\s+(?:now\s+)?(?:live in|moved to|relocated to|am based in|'m based in)\s+{_PLACE}", re.I)),
 ]
-# Whatever the user names: "my <one word> is called / is named / 's name is <Name>" is that thing's
-# name (dog_name, sister_name, boat_name), and so is "I have / own a <one word> called / named <Name>".
-# A bare "my <x> is <Word>" says a name only of an animal (the kinds this always read): "my brother is
-# Irish" is not his name.
+# "my <word> is called <Name>" / "I have a <word> named <Name>" names that thing; a bare "my <x> is <Word>" only an animal.
 _PET = re.compile(rf"\bmy\s+([a-z]+)(?:'s\s+name\s+is|\s+is\s+(?:called|named)|,?\s+(?:called|named))\s+{_NAME}\b"
                   rf"|\bmy\s+(dog|cat|rabbit|parrot|horse)\s+is\s+{_NAME}\b"
                   rf"|\bI\s+(?:have|own|keep)\s+(?:a|an|one)\s+([a-z]+),?\s+(?:called|named)\s+{_NAME}\b", re.I)
 # A schedule said in the singular ("the night shift") is the one said in the plural ("nights").
 _ONE_SHIFT = re.compile(r"^(night|day|evening|morning|weekend)$")
-# A change the statement itself says happened ("now", "we moved", "the shift changed"): the user's new
-# word replaces their old one. Without one, a value that contradicts what they said is weighed, and
-# raised when the evidence does not settle it (record(changed=False)).
+# A change the statement says happened ("now", "we moved") replaces the user's old word; otherwise a contradiction is weighed.
 _CHANGED = re.compile(r"\b(?:now|nowadays|these days|any\s*more|no longer|moved|moving|changed|switched|started|"
                       r"new|since|recently|just|anymore)\b", re.I)
 _PAST = re.compile(r"\b(?:I\s+used\s+to|I\s+no\s+longer|I\s+don'?t\s+.{0,20}\s+any\s*more|I\s+stopped|I\s+quit)\b", re.I)
@@ -848,8 +814,7 @@ _NO_LONGER = re.compile(r"\bI\s+(?:no longer|don'?t\s+(?:work|live)\b.{0,30}\ban
 _HEDGED = re.compile(r"\b(?:maybe|might|perhaps|thinking of|considering|planning to|hoping to|hope to|would like to|if i|when i|imagine|suppose|what if)\b", re.I)
 
 
-# "I'm watching X", "still watching X", "I've been playing X", "X is on in the background". Present tense
-# only: "going to play", "was watching" and "watching it was days ago" are not what is happening now.
+# Present tense only: "going to play" or "was watching" is not what is happening now.
 _VERBS = (("watching", r"w[a-z]{0,2}tch(?:ing|in)"), ("playing", r"pla?y(?:ing|in)"),
           ("reading", r"read(?:ing|in)"), ("listening_to", r"listen(?:ing|in)\s+to"))
 _ADVERBS = r"(?:(?:still|currently|now|just|actually|also|literally|only|really)\s+)*"
@@ -969,12 +934,7 @@ def record_from_text(conn, text: str, *, source_memory_id: Optional[int] = None,
     return ids
 
 
-# ── a line written about the user ──────────────────────────────────────────────────────────────────
-# ELI's model writes what it learned of the user in the third person, or with no subject at all: "The
-# user lives in Fenwick Bay", "They have a dog named Biscuit", "Owns a dog named Pepper", "Their sister
-# is called Maren". Said in the first person, the patterns above read it as they read the user's own
-# words: one reader for both. "He" and "she" are left alone: in a line about the user they are as often
-# someone the line has just named ("Has a sister named Maren. She is a ferry pilot").
+# A line written about the user (third person or no subject) is read as first person by the same patterns; "he"/"she" are left alone.
 _ABOUT_SUBJECT = re.compile(r"^(?:the\s+user|user|they)\b(?!['’])\s*", re.I)
 _ABOUT_OWNER = re.compile(r"\b(?:the\s+)?user(?:'s|’s)|\btheir\b", re.I)
 _VERB_FIRST = re.compile(r"^((?:(?:now|currently|still|also|recently|usually|mostly|often|just)\s+)*)([a-z]+)\b", re.I)
@@ -1006,8 +966,7 @@ def first_person(line: str) -> str:
     if not verb or verb.group(2).lower() in ("i", "my"):
         return s
     word = verb.group(2)
-    # with no subject, the line starts with what is said of the user: a verb in the third person or
-    # the past ("Moved to Ashby Green")
+    # With no subject, the line starts with a verb in the third person or the past ("Moved to Ashby Green").
     low = word.lower()
     if not subject and not (low in _BASE_FORM or (len(low) > 2 and low.endswith(("s", "ed")))):
         return s

@@ -22,10 +22,7 @@ def resolve_embedder_path() -> str:
     env_embed = os.getenv('ELI_EMBED_MODEL_PATH', '').strip()
     if env_embed:
         return str(Path(env_embed).expanduser().resolve())
-    # First where the download puts it (eli.core.model_download: models_dir()/embeddings). Only
-    # <project root>/models was looked in, and the folder above ELI_MODELS_DIR: an installed ELI keeps
-    # its models in its data folder and ELI_MODELS_DIR may be any folder, so the embedder fetched there
-    # was never found and memory recall ran on keywords alone.
+    # First where the download puts it (eli.core.model_download: models_dir()/embeddings).
     own = models_dir().joinpath(*_EMBEDDER_REL[1:])
     candidates = [own, _project_root().joinpath(*_EMBEDDER_REL)]
     # A frozen build (PyInstaller/AppImage) may carry one in the bundle when the data folder has none.
@@ -67,22 +64,13 @@ except ImportError:
     FAISS_AVAILABLE = False
 
 SAVE_EVERY   = 50
-# The width of a vector when no embedder has said its own: nomic-embed-text-v1.5's, the one ELI ships.
-# Every index is made at the loaded embedder's own width (VectorStore._dim), and an index made by
-# another embedder is rebuilt, never fed vectors of the wrong width.
+# Width when no embedder has said its own (nomic-embed-text-v1.5's); every index is made at the loaded embedder's width.
 EMBED_DIM    = 768
-# The task prefixes an embedder was trained with, by its GGUF architecture: nomic's embedders read a
-# stored passage as "search_document: ..." and a question as "search_query: ..." (they are trained
-# asymmetrically, and every stored memory was embedded as a question). A model with no known pair
-# gets none.
+# Task prefixes by GGUF architecture (nomic embedders are trained asymmetrically); a model with no known pair gets none.
 _TASK_PREFIXES = {"nomic-bert": ("search_query: ", "search_document: ")}
-# How much of the machine's RAM the semantic index may take, vectors and their metadata together.
-# An IndexFlat holds every vector in RAM and searches them all, so the cap on entries is what fits
-# in this share (a 32 GiB PC: about 100,000 memories; an 8 GiB phone: a quarter of that). It was a
-# fixed 50,000 whatever the machine.
+# Share of RAM the semantic index may take, vectors and metadata together; the entry cap is what fits in it.
 INDEX_RAM_SHARE = 0.01
-# A prune takes the index this far under its cap, so the next one is this many adds away. Pruning to
-# exactly the cap made every add after it prune again.
+# A prune goes this far under the cap, so the next one is this many adds away.
 PRUNE_HEADROOM = 0.10
 def entry_cap(meta: Optional[List[Dict[str, Any]]] = None, dim: int = EMBED_DIM) -> int:
     """How many entries the index may hold on this machine: INDEX_RAM_SHARE of its RAM over what
@@ -113,8 +101,7 @@ def reset_vector_store(discard: bool = False) -> None:
     if old is not None:
         if discard:
             old._discarded = True
-        # Closed, so a rebuild it is running stops and its embedder is freed: dropped, it kept running
-        # and its finishing flush put the old index and texts back where the wipe had removed them.
+        # Closed, so a running rebuild stops and its embedder is freed; dropped, its final flush restored the wiped index.
         try:
             old.close()
         except Exception:  # noqa: BLE001 - the instance is dropped whatever its embedder does
@@ -165,10 +152,7 @@ def get_vector_store() -> Optional["VectorStore"]:
 
 
 
-# Relative, never absolute. On a real index the worst real query scored 0.5294 and the best
-# nonsense one 0.5377, so any absolute floor that rejects gibberish rejects real questions too.
-# The cutoff is relative to each query's own best hit. 0.94 was the knee on the real index;
-# 0.96 starts cutting good results. It tightens the pool, it can't detect nonsense.
+# Relative to each query's own best hit, never absolute (real and nonsense queries score alike); it only tightens the pool.
 SIM_RELATIVE_FLOOR = 0.94
 SIM_MIN_KEEP = 3
 
@@ -241,8 +225,7 @@ class VectorStore:
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
-        # Separate lock for _embed serialisation. RLock keeps re-entrant
-        # callers (e.g. add() -> _embed -> ... ) from self-deadlocking.
+        # Separate re-entrant lock for _embed, so add() -> _embed -> ... cannot self-deadlock.
         self._embed_lock = threading.RLock()
         self._embedder: Any = None
         self._closed = False
@@ -262,8 +245,7 @@ class VectorStore:
         self._load_tombstones()
         self._init_embedder()
         self._check_embedder_identity()
-        # Saves are batched (SAVE_EVERY, and at shutdown), so an unclean exit can leave the newest
-        # memories out of the saved index: the catch-up embeds whatever the index is missing.
+        # Saves are batched, so an unclean exit can leave the newest memories out: the catch-up embeds what is missing.
         if self._embedder is not None:
             threading.Thread(target=self._auto_rebuild, daemon=True, name="eli-vs-rebuild").start()
 
@@ -364,8 +346,7 @@ class VectorStore:
                 return []
             k = min(self._index.ntotal, max(top_k, -(-top_k * len(self._meta) // mine)))
             distances, indices = self._index.search(vec, k)
-            # the entries read under the same lock as the search: a prune or a rebuild swapping the
-            # index in between paired a vector with another entry's text
+            # Entries read under the search's lock, so a prune or rebuild cannot pair a vector with another entry's text.
             matched = [(dist, dict(self._meta[idx])) for dist, idx in zip(distances[0], indices[0])
                        if 0 <= idx < len(self._meta)]
         results = []
@@ -511,14 +492,10 @@ class VectorStore:
                 def _get_llm(self): return self._llm
                 def get_llm(self): return self._llm
                 def embed(self, text, role="query"):
-                    # a stored passage as a document, a question as a query, each with the embedder's own
-                    # prefix; a text that says its task already keeps it
+                    # A stored passage as a document, a question as a query; a text that names its task keeps it.
                     pfx = '' if text.startswith(('search_query:', 'search_document:', 'classification:', 'clustering:')) \
                         else _prefixes[1 if role == "document" else 0]
-                    # llama.cpp prints "init: embeddings required but some input tokens were not marked as
-                    # outputs -> overriding" from C on every embedding, out of reach of verbose=False. Harmless,
-                    # but memory/RAG embeds many times per turn and it dominated the startup console, making a
-                    # healthy boot look like it was failing. Scoped narrowly to this call so a real error surfaces.
+                    # llama.cpp prints an "embeddings required ... overriding" line from C on every embedding; silence only this call.
                     from eli.utils.native_io import quiet_native_stderr
                     with quiet_native_stderr():
                         r = self._llm.create_embedding(pfx + text)
@@ -661,8 +638,7 @@ class VectorStore:
                 loaded = self._index.ntotal
                 log.debug(f"[VECTOR_STORE] Loaded {loaded} vectors")
                 if loaded != len(self._meta):
-                    # position i of the index is the text of meta[i]: out of step, every hit after the
-                    # first difference carried another memory's text
+                    # Position i of the index is the text of meta[i]; out of step, hits carry another memory's text.
                     log.warning("[VECTOR_STORE] the saved index (%d) and its metadata (%d) differ: rebuilt "
                                 "from the memory database", loaded, len(self._meta))
                     self._index, self._meta = self._new_index(), []
@@ -714,11 +690,8 @@ class VectorStore:
     def _prune(self, cap: int) -> bool:
         """Take the index PRUNE_HEADROOM under `cap`: deleted memories go first, then the oldest.
 
-        The kept vectors are copied out of the index, never embedded again. Re-embedding the
-        50,000 kept texts on every add past the cap took a memory write minutes to hours. The
-        copy is done under the store lock, so an add or a second prune cannot slip in between
-        reading the index and swapping the new one in. Each vector moves with its own metadata row,
-        so position i of the index is still the text of _meta[i]. Returns whether it pruned.
+        Kept vectors are copied out under the store lock, never re-embedded, each with its own
+        metadata row. Returns whether it pruned.
         """
         with self._lock:
             total = len(self._meta)
@@ -793,8 +766,7 @@ class VectorStore:
         next start loaded 2 vectors. Returns whether the new index was swapped in."""
         cap = entry_cap(texts_and_meta, getattr(self, "_dim", EMBED_DIM))
         if cap and len(texts_and_meta) > cap:
-            # the newest that fit, as a prune keeps them: the rebuild used to take every row and the
-            # first add after it pruned the whole index again
+            # the newest that fit, as a prune keeps them
             texts_and_meta = list(texts_and_meta)[-cap:]
         new_index = self._new_index()
         new_meta: List[Dict[str, Any]] = []
@@ -815,8 +787,7 @@ class VectorStore:
                           "the index on disk is kept")
                 return False
             with self._lock:
-                # what was added while this was built goes in too: the startup rebuild runs while the
-                # first turns store memories, and the swap used to drop them until the next start
+                # what was added while this was built goes in too (the startup rebuild runs while the first turns store memories)
                 built = {_as_int(_entry_id(e)) for e in new_meta}
                 for vec, entry in getattr(self, "_added_during", []):
                     if _entry_id(entry) is None or _as_int(_entry_id(entry)) not in built:
@@ -839,29 +810,13 @@ class VectorStore:
 
 def _get_index_paths(create: bool = True) -> tuple:
     """
-    Resolve FAISS artifacts into the vector dir, honouring the standard overrides. With
-    `create` False (a reader asking where the index is: a status report, a check of where
-    the stores are), nothing is made and no legacy index is carried over: asking used to
-    create the folder, in this machine's own data folder for a check run outside a sandbox.
+    Resolve FAISS artifacts into the vector dir (artifacts_dir(), or ELI_ARTIFACTS_DIR /
+    ELI_DATA_DIR). With `create` False (a reader asking where the index is), nothing is made
+    and no legacy index is carried over.
 
     Expected files:
     - <artifacts>/vectors/index.faiss
     - <artifacts>/vectors/meta.json   (canonical; legacy meta.pkl is migrated)
-
-    This used to hardcode `_project_root() / "artifacts" / "vectors"`, which was wrong
-    in two ways:
-
-    * **Installed builds.** `_is_dev_mode()` is False when frozen, so every other
-      store resolves to the platform data dir while this one kept pointing inside the
-      installation — a read-only AppImage mount, where the mkdir below cannot succeed.
-    * **Redirection.** It ignored ELI_ARTIFACTS_DIR/ELI_DATA_DIR, so a run that had
-      redirected every database still wrote its vectors into the real semantic memory.
-      Observed live: a throwaway test session appended five auto-reflections about
-      itself into the user's index (292 -> 297 vectors), and only the absence of faiss
-      in the test environment kept the suite from doing the same.
-
-    Dev-tree behaviour is unchanged: `artifacts_dir()` IS `<project_root>/artifacts`
-    in dev mode, so an existing checkout resolves to exactly the same directory.
     """
     from pathlib import Path
     env = os.environ.get("ELI_ARTIFACTS_DIR") or os.environ.get("ELI_DATA_DIR")
@@ -882,9 +837,7 @@ def _get_index_paths(create: bool = True) -> tuple:
     try:
         vdir.mkdir(parents=True, exist_ok=True)
     except OSError:
-        # Read-only or otherwise unwritable target — fall back to the user data dir
-        # rather than letting VectorStore.__init__ raise and take semantic memory
-        # down with it.
+        # Unwritable target: fall back to the user data dir rather than let VectorStore.__init__ raise.
         from eli.core.paths import artifacts_dir
         vdir = artifacts_dir() / "vectors"
         vdir.mkdir(parents=True, exist_ok=True)
@@ -896,16 +849,11 @@ def _get_index_paths(create: bool = True) -> tuple:
 
 
 def _migrate_legacy_index_location(index_path, vdir) -> None:
-    """Carry a pre-existing index over from the old hardcoded project-local path.
+    """Copy a pre-existing index over from the old hardcoded project-local path.
 
-    Only runs when the resolved location has no index yet and the legacy one does, so
-    it cannot clobber a live index, and it copies rather than moves — an installed
-    build sharing a checkout keeps working either way.
-
-    Only for the installation's own data folder. A redirected store (ELI_ARTIFACTS_DIR or
-    ELI_DATA_DIR: the test sandbox, a tmp_path, a second profile) starts empty: the copy put the
-    checkout's whole semantic memory, every memory's text in meta.json, into the test sandbox,
-    and every test that recalled searched the developer's own memories.
+    Only when the resolved location has no index and the legacy one does (it never clobbers, and
+    copies rather than moves), and only for the installation's own data folder: a redirected store
+    (ELI_ARTIFACTS_DIR / ELI_DATA_DIR) starts empty.
     """
     from pathlib import Path
     import shutil
@@ -936,11 +884,8 @@ def _legacy_meta_path(meta_path: str) -> str:
 def _load_meta(meta_path: str):
     """Load vector metadata as JSON (canonical) or migrate a legacy pickle once.
 
-    JSON-only going forward: pickle deserialization executes arbitrary code, so
-    a poisoned meta file shipped with a redistributed ELI would be an RCE-on-load
-    vector. A pre-existing *local* meta.pkl (the user's own trusted artifact) is
-    read once here and rewritten as JSON by the next save, after which the pickle
-    is retired. Returns (meta_list, migrated_from_pickle).
+    Pickle runs code on load, so only a pre-existing local meta.pkl is read, once; the next save
+    rewrites it as JSON. Returns (meta_list, migrated_from_pickle).
     """
     import json as _json
     if os.path.exists(meta_path):

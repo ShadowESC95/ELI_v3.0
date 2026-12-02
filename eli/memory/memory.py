@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 
-# eli/memory/memory.py
-
 import json
 import os
 import sqlite3
@@ -23,9 +21,7 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-# ---------------------------------------------------------------------
 # DB path resolution
-# ---------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class DBPaths:
@@ -81,9 +77,7 @@ def resolve_db_paths() -> DBPaths:
     )
 
 
-# ---------------------------------------------------------------------
 # Memory instances (per-db singletons)
-# ---------------------------------------------------------------------
 
 _memory_singletons: Dict[str, "Memory"] = {}
 _memory_lock = threading.Lock()
@@ -118,18 +112,10 @@ class _MemoryModule(type(_this_module)):
 _this_module.__class__ = _MemoryModule
 
 
-# Association (Hebbian learning, Hebb 1949, in ACT-R's terms): memories that went together into an
-# answer the user endorsed are linked (Memory.strengthen_links); a link's strength is the base-level
-# activation of its uses, so it fades without use as a memory does (eli/memory/policy.base_activation);
-# and a recall spreads from what it found to what is strongly linked to it, a third channel beside the
-# vector and keyword ones. Kept only while it measurably improves recall: its test switches it off
-# otherwise (tests/test_memory_learning.py, the replay figures, which measure it with
-# ELI_MEMORY_ASSOCIATION=0 against it on).
+# Association: memories in an endorsed answer are linked (strengthen_links) and recall spreads along strong links; ELI_MEMORY_ASSOCIATION=0 turns it off.
 ASSOCIATION = os.environ.get("ELI_MEMORY_ASSOCIATION", "1").strip() != "0"
 
-# How many candidates each recall channel fetches for each place in the caller's limit: ELI's own
-# records, deleted rows and stale index entries are dropped after the fetch, and the one ranking
-# (eli/cognition/reranker.rerank_candidates) needs the candidates it chooses between.
+# Candidates each recall channel fetches per place in the limit: own records, deleted rows and stale entries are dropped after.
 _OVERFETCH = 3
 
 
@@ -152,8 +138,7 @@ def get_memory(db_path: Union[str, Path, None] = None) -> "Memory":
 
     with _memory_lock:
         if key not in _memory_singletons:
-            # Canonical rule: default user memory writes only to its own DB.
-            # No implicit fan-out into agent.sqlite3 or any secondary store.
+            # Default user memory writes only to its own DB, never fanning out into agent.sqlite3.
             _memory_singletons[key] = Memory(db_path=db_path)
         return _memory_singletons[key]
 
@@ -183,9 +168,7 @@ def get_memory_authority() -> Dict[str, str]:
     }
 
 
-# ---------------------------------------------------------------------
 # SQLite helpers
-# ---------------------------------------------------------------------
 
 import re as _re_sql
 
@@ -199,8 +182,7 @@ _KNOWN_TABLES: frozenset = frozenset({
     "agent_dispatches", "proactive_insights",
 })
 
-# Written by the self-improvement engine and the proactive daemon on agent.sqlite3. Both databases are created
-# from one schema, so user.sqlite3 carries empty copies of these; reports must read them from the agent database.
+# Written on agent.sqlite3; user.sqlite3 carries empty copies from the shared schema, so reports read the agent database.
 AGENT_OWNED_TABLES = ("improvements", "failures", "corrections", "capability_proposals")
 
 _IDENTIFIER_RE = _re_sql.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
@@ -223,9 +205,7 @@ def _table_names(conn: sqlite3.Connection) -> set[str]:
     return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
 
 
-# ---------------------------------------------------------------------
 # Memory
-# ---------------------------------------------------------------------
 
 class _MemoryMeta(type):
     """Metaclass that intercepts Memory._instance = None to clear singleton cache."""
@@ -237,9 +217,7 @@ class _MemoryMeta(type):
         super().__setattr__(name, value)
 
 
-# ═══════════════════════════════════════════════════════════════
-# HELPER FUNCTIONS
-# ═══════════════════════════════════════════════════════════════
+# Helper functions
 
 def _eli_count_table(conn, table_name: str) -> int:
     try:
@@ -284,10 +262,7 @@ def _migrate_memory_provenance(conn) -> None:
         log.debug("suppressed exception", exc_info=True)
 
 
-# Storage-policy columns (eli/memory/policy.py): event_ts is when it was said (ts is when written),
-# seen_count/last_seen count repeats, last_recalled/recall_count count answers a memory helped with,
-# exposure_count counts retrievals alone, corrected_count counts answers it was part of that were corrected.
-# text_key dedupes.
+# Storage-policy columns (policy.py): event_ts is when it was said, ts when written; the counts track repeats, recalls and corrections; text_key dedupes.
 _POLICY_COLUMNS = [
     ("event_ts", "REAL"),
     ("seen_count", "INTEGER DEFAULT 1"),
@@ -350,8 +325,7 @@ def _ensure_policy_schema(conn) -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_memory_lineage_parent ON memory_lineage(parent_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_memories_origin ON memories(origin)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_memories_user ON memories(user_id)")
-        # Memories that went together into an answer the user endorsed (Memory.strengthen_links), one row
-        # per pair (a < b): how often and when, so the link's strength fades as a memory's does.
+        # Memories that went together into an endorsed answer (strengthen_links), one row per pair (a < b), so the link fades as a memory does.
         conn.execute("CREATE TABLE IF NOT EXISTS memory_links (a INTEGER NOT NULL, b INTEGER NOT NULL, "
                      "user_id TEXT NOT NULL DEFAULT '', uses INTEGER NOT NULL DEFAULT 1, first_used REAL, "
                      "last_used REAL, PRIMARY KEY (a, b, user_id))")
@@ -360,12 +334,9 @@ def _ensure_policy_schema(conn) -> None:
         log.debug("[MEMORY] policy tables not created", exc_info=True)
 
 
-# Tables whose rows are one user's (eli/memory/policy.owner_key): '' is the owner, so every row from
-# before the column existed is the owner's. memories gets its column with the policy columns
-# (_POLICY_COLUMNS), so its archive table carries it too.
+# Tables whose rows are one user's (policy.owner_key): '' is the owner, so older rows are the owner's.
 _OWNED_TABLES = ("user_patterns", "observations", "habits", "habit_events")
-# Conversation rows that are not turns: fragment-guard NOOP entries stored before the NOOP-suppression
-# fix (internal routing events; fed back, the model mimics their JSON). Every reader of turns leaves them out.
+# Conversation rows that are not turns: old fragment-guard NOOP entries (fed back, the model mimics their JSON).
 _NOT_A_TURN_LIKE = ('%"event": "input_fragment_guard"%', '%fragmentary_input%')
 # Memories that are ELI's own looking back (a reflection, its own insight), not something it was told.
 _OWN_REFLECTION_KINDS = ("reflection", "assistant_insight")
@@ -392,23 +363,7 @@ def _owned_scope(conn, table: str, user_id=None) -> tuple:
 def _ensure_memory_indexes(conn) -> None:
     """Create the recall indexes. Called LAST, after every table exists.
 
-    This used to sit in the middle of schema creation, four statements sharing one
-    `try` that ended in `except Exception: pass`. Two faults compounded:
-
-      * `CREATE INDEX ... ON conversation_turns(...)` ran roughly twenty lines
-        BEFORE `CREATE TABLE ... conversation_turns`, so on a fresh database it
-        raised "no such table";
-      * because all four shared one try, that exception abandoned the rest, and the
-        bare `pass` meant nothing was ever reported.
-
-    Net effect, verified on a live 2.3.10 database: `memories` (441 rows),
-    `conversation_turns` (617) and `observations` (114) carried NO indexes at all,
-    while kg_entities, runtime_events and emotion_events — indexed elsewhere — had
-    theirs. Every recall was `SCAN` + `USE TEMP B-TREE FOR ORDER BY`, several times
-    per turn. Invisible at a few hundred rows and linear from there.
-
-    Each statement now gets its own try so one failure cannot take the others, and
-    failures are logged rather than swallowed.
+    Each statement has its own try, so one failure cannot take the others, and failures are logged.
     """
     indexes = [
         # ORDER BY COALESCE(timestamp, ts) in every recall query
@@ -428,12 +383,10 @@ def _ensure_memory_indexes(conn) -> None:
         ("idx_conversation_turns_ts",
          "CREATE INDEX IF NOT EXISTS idx_conversation_turns_ts "
          "ON conversation_turns(timestamp DESC)"),
-        # get_recent_observations — was scanning the whole table
+        # get_recent_observations
         ("idx_observations_timestamp",
          "CREATE INDEX IF NOT EXISTS idx_observations_timestamp ON observations(timestamp DESC)"),
-        # Every recency read orders by COALESCE(timestamp, ts, 0), and SQLite uses an index for an
-        # ORDER BY only when it is on that same expression: the plain-column indexes above served none
-        # of them (SCAN + TEMP B-TREE on every read, about ten a turn).
+        # Recency reads order by COALESCE(timestamp, ts, 0); SQLite uses an index for that only when it is on the same expression.
         ("idx_conversation_turns_time",
          "CREATE INDEX IF NOT EXISTS idx_conversation_turns_time ON conversation_turns(COALESCE(timestamp, ts, 0))"),
         ("idx_conversation_turns_session_time",
@@ -448,8 +401,6 @@ def _ensure_memory_indexes(conn) -> None:
             conn.execute(ddl)
             created += 1
         except Exception as exc:
-            # A missing table or column is worth knowing about; it is why these
-            # indexes were absent for so long.
             log.debug("[MEMORY] index %s not created: %s", name, exc)
     log.debug("[MEMORY] recall indexes ensured (%d/%d)", created, len(indexes))
 
@@ -463,7 +414,6 @@ def _table_columns(conn, table):
 
 
 def _ensure_contract_schema(conn):
-    # improvements
     conn.execute("""
         CREATE TABLE IF NOT EXISTS improvements (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -496,7 +446,6 @@ def _ensure_contract_schema(conn):
     ]:
         _add_column_if_missing(conn, "improvements", name, decl)
 
-    # failures
     conn.execute("""
         CREATE TABLE IF NOT EXISTS failures (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -547,14 +496,11 @@ def _jsonify_value(v):
         return str(v)
 
 
-# The same thing was written three times under three names (contract, profile, plain).
+# One serializer under the three names callers use.
 _jsonify_contract_value = _jsonify_profile_value = _jsonify_value
 
 
-# Observation retention. The daemon appends one observation per tick forever and they're
-# filtered from every reasoning path, so the only cost is growth. Prune per category so a flood
-# of ticks can't evict a real observation, keeping the newest. Throttled: the first insert per
-# category prunes, then every _OBS_PRUNE_EVERY inserts.
+# Observation retention: prune per category keeping the newest, so a flood of ticks cannot evict a real one; throttled by _OBS_PRUNE_EVERY.
 _OBS_PRUNE_EVERY = 50
 _obs_insert_counts: Dict[str, int] = {}
 
@@ -627,8 +573,7 @@ def _ensure_full_memory_schema(conn):
             importance REAL DEFAULT 0.5
         )
     """)
-    # Existing DBs get missing columns on connection open. Idempotent:
-    # _add_column_if_missing is a no-op if the column already exists.
+    # Existing DBs get missing columns on open (idempotent).
     for n, d in [
         ("content", "TEXT"), ("timestamp", "REAL"), ("source", "TEXT"),
         ("status", "TEXT"), ("weight", "REAL DEFAULT 1.0"), ("confidence", "REAL DEFAULT 1.0"),
@@ -933,8 +878,6 @@ def _ensure_full_memory_schema(conn):
     conn.execute("DROP TABLE IF EXISTS error_tracking")     # the second failure store (see above)
     _ensure_owner_columns(conn)
     _ensure_conversation_search(conn)
-    # The recall indexes were created only by the old init_db schema: a live database
-    # carried none of them and every recency read scanned and sorted the whole table.
     _ensure_memory_indexes(conn)
 
 
@@ -993,18 +936,9 @@ def _is_readonly_error(exc: Exception) -> bool:
 def _repair_readonly_db(p: Path) -> str | None:
     """Try to make *p* writable again. Returns a description of what was fixed.
 
-    A store can become unwritable without the user doing anything wrong:
-
-      * the install (or an earlier run) happened under ``sudo``, leaving
-        root-owned ``-wal`` / ``-shm`` sidecars that a later normal-user launch
-        cannot write — SQLite then reports SQLITE_READONLY on the FIRST write
-        (``PRAGMA journal_mode=WAL``) even though the directory and the database
-        file itself are perfectly writable;
-      * an archive or copy preserved a read-only mode bit on the database file.
-
-    Both are recoverable in place. Sidecars are only removed when they are
-    unwritable AND the main database is intact — a WAL we can still write is
-    never touched, so committed-but-uncheckpointed data is never discarded.
+    Handles root-owned ``-wal`` / ``-shm`` sidecars left by a ``sudo`` run (SQLITE_READONLY on the
+    first write) and a read-only mode bit kept by an archive or copy. Sidecars are removed only when
+    unwritable AND the main database is intact, so committed-but-uncheckpointed data is never lost.
     """
     fixed: list[str] = []
     try:
@@ -1024,9 +958,7 @@ def _repair_readonly_db(p: Path) -> str | None:
     return "; ".join(fixed) or None
 
 
-# Public name: other stores (profile, knowledge graph, news, evidence ledger) open user.sqlite3 with
-# their own connections and would each hit the same unwritable-sidecar condition. init_data repairs
-# every store up front so recovery doesn't depend on which one opens the file first.
+# Public name: init_data repairs every store that opens user.sqlite3 up front, whichever opens it first.
 repair_unwritable_db = _repair_readonly_db
 
 
@@ -1040,19 +972,9 @@ def _owned_by_us(p: Path) -> bool:
 def _open_memory_db(p: Path):
     """Open *p* with WAL where the filesystem supports it, DELETE where it doesn't.
 
-    Two distinct portability hazards are handled here:
-
-    * **WAL-hostile filesystem** (NTFS/exFAT/FAT, network mounts) — ``PRAGMA
-      journal_mode=WAL`` reports SQLITE_READONLY even though the file is writable.
-      ``apply_pragmas`` falls back to a rollback journal, which works everywhere.
-      This is the common cause of "attempt to write a readonly database" for a
-      portable build extracted onto a non-ext4 partition.
-    * **Recoverable read-only file/sidecars** (a root/sudo run left them
-      unwritable) — ``_repair_readonly_db`` clears the mode bit / removes the
-      stale sidecars before the open, then a single retry.
-
-    ``_repair_readonly_db`` is a couple of ``stat`` calls when everything is
-    healthy, which is the overwhelmingly common case.
+    A WAL-hostile filesystem (NTFS/exFAT/FAT, network mounts) reports SQLITE_READONLY for WAL, and
+    ``apply_pragmas`` falls back to a rollback journal. A recoverable read-only file or sidecar is
+    fixed by ``_repair_readonly_db`` before a single retry.
     """
     from eli.core.sqlite_util import apply_pragmas
     _repair_readonly_db(p)
@@ -1070,19 +992,13 @@ def _open_memory_db(p: Path):
             if attempt or not _is_readonly_error(exc):
                 raise
             last = exc
-            # Best-effort repair, then retry unconditionally: opening the
-            # database can itself reset stale sidecars, so a retry is worth a
-            # shot even when there was nothing explicit to fix.
+            # Best-effort repair, then retry anyway: opening can itself reset stale sidecars.
             what = _repair_readonly_db(p) or "no explicit repair needed"
             log.warning("[MEMORY] %s was not writable — %s; retrying", p, what)
     raise last  # unreachable; keeps the contract explicit
 
 
-# The schema each database was last brought up to in this process, by its PRAGMA schema_version: a
-# connection whose database still has that version needs no migration. Every connection used to run
-# the whole migration again (about 190 PRAGMA table_info calls and twenty CREATE ... IF NOT EXISTS),
-# dozens of times a turn. A database replaced underneath (a memory wipe, a restore) or changed by
-# another writer reads another version, and is brought up again.
+# Schema version each database was last brought up to in this process; a connection still at it skips the migration.
 _SCHEMA_SEEN: Dict[str, int] = {}
 _SCHEMA_LOCK = threading.Lock()
 
@@ -1304,20 +1220,9 @@ def _fts_delete(conn, rowid: int, text: str, tags: str) -> None:
 def _fts_rebuild(conn) -> bool:
     """Regenerate memories_fts from the `memories` table.
 
-    Called after a consolidation pass removes rows, to clear index entries that
-    point at rowids which no longer exist. A stale entry makes keyword recall —
-    now half of hybrid retrieval — return a memory that cannot be read back, so
-    the join drops it and the result slot is wasted.
-
-    This rebuilds unconditionally rather than checking for orphans first, because
-    on an external-content FTS5 table there is no way to ask. Any query without a
-    MATCH reads *through* to the content table, so `SELECT rowid FROM memories_fts`
-    and `COUNT(*)` both report the live rows and can never reveal a stale one — a
-    live database with three known orphans (rowids 2, 34 and 36, drift from some
-    removal that predates any delete path existing) reports zero by that route.
-
-    Only reachable from the consolidation tick, which is sampled at 0.1% of
-    responses, so the O(rows) cost is paid rarely.
+    Called after a consolidation pass removes rows, to clear entries that point at missing rowids.
+    It rebuilds unconditionally: on an external-content FTS5 table a query without MATCH reads
+    through to the content table, so orphans cannot be detected.
     """
     try:
         conn.execute("INSERT INTO memories_fts(memories_fts) VALUES('rebuild')")
@@ -1350,10 +1255,7 @@ class Memory(metaclass=_MemoryMeta):
             self.db_type = str(dtype)
         else:
             self.db_type = "agent" if self.db_path.name.lower() == "agent.sqlite3" else "user"
-        # Whether this instance is the canonical default store. The process-global knowledge-graph and
-        # vector singletons are bound to the canonical DB and ignore a custom db_path, so they may only
-        # enrich recall for the canonical instance. Otherwise an isolated one (tests, per-project
-        # workspaces) leaks global content into its recall.
+        # Only the canonical store may use the process-global KG and vector singletons, or an isolated one leaks global content into recall.
         try:
             self._is_canonical = (self.db_path == _path_from_args(db_path=None, db_type=dtype))
         except Exception:
@@ -1367,9 +1269,7 @@ class Memory(metaclass=_MemoryMeta):
     def init_self_improvement_tables(self) -> None:
         self._ensure_tables()
 
-    # -----------------------------
     # connection
-    # -----------------------------
 
     def _get_connection(self):
         return _memory_connection(self)
@@ -1475,8 +1375,7 @@ class Memory(metaclass=_MemoryMeta):
         ).fetchone()
         if not row:
             return None
-        # The sighting is counted and dated in last_seen; the row keeps the date it was first said
-        # (timestamp, event_ts): "I adopted a cat" said again three weeks later was dated three weeks later.
+        # The sighting is counted in last_seen; the row keeps the date it was first said (timestamp, event_ts).
         conn.execute(
             "UPDATE memories SET seen_count = COALESCE(seen_count, 1) + 1, last_seen = ?, "
             "importance = MAX(COALESCE(importance, 0.5), ?), weight = 1.0 WHERE id = ?",
@@ -1508,9 +1407,7 @@ class Memory(metaclass=_MemoryMeta):
         if not t:
             return {"ok": False, "error": "empty_text"}
 
-        # Persistence gate is part of the normal write path, in a test run too: it was skipped in test
-        # mode, so no test could reach the gate the product runs (a test that stores fragments turns
-        # the gate aside itself: tests/conftest.py force_persistence_gate).
+        # The persistence gate is part of the normal write path, in tests too (tests/conftest.py force_persistence_gate).
         if callable(_eli_should_store_memory_text):
             if not _eli_should_store_memory_text(t, role=str(source or "user"), tags=tags):
                 # nothing was stored: every caller reading only ok counted it as kept
@@ -1532,9 +1429,7 @@ class Memory(metaclass=_MemoryMeta):
         if isinstance(tags, str):
             tags = [t.strip() for t in tags.split(",") if t.strip()]
 
-        # Project namespacing: scope durable facts to the active project (if set) so a project
-        # accumulates its own memories. Only plain "memory" facts are tagged, never reflections,
-        # session summaries or continuity (those are global). No active project, no change.
+        # Project namespacing: plain "memory" facts are tagged with the active project, if any; other kinds stay global.
         if kind == "memory":
             try:
                 from eli.runtime.active_project import active_memory_tag
@@ -1546,8 +1441,7 @@ class Memory(metaclass=_MemoryMeta):
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
 
-        # Importance from the evidence for it (eli/memory/salience.importance_of): the user asking for it
-        # to be kept, and what it states about them that ELI did not already hold.
+        # Importance from the evidence for it (salience.importance_of).
         if importance is None:
             importance = self.importance_of(t, source=source, kind=kind, tags=tags, user_id=user_id)["importance"]
 
@@ -1587,9 +1481,7 @@ class Memory(metaclass=_MemoryMeta):
             conn_primary.commit()
         finally:
             conn_primary.close()
-        # Also index in the FAISS vector store. Best effort (the SQL row is the durable record), but
-        # a failed write mustn't be invisible: recall_memory() tries FAISS first, so a silently
-        # unindexed row stays unrecallable by semantic search though store_memory() reports ok.
+        # Also index in FAISS: best effort (the SQL row is the record), but a failed write must be visible, as semantic recall needs it.
         vector_indexed = False
         try:
             from eli.memory.vector_store import get_vector_store
@@ -1609,13 +1501,9 @@ class Memory(metaclass=_MemoryMeta):
                         "user_id": _who,
                     },
                 ))
-                # No save here: each save rewrites the whole index (18 MB at 2,900 memories), and a
-                # 349-PDF read stored 2,399 rows, 24 GB of writes in 50 minutes that stalled the
-                # machine. add() saves in batches; shutdown saves the rest.
+                # No save here: each save rewrites the whole index; add() saves in batches and shutdown saves the rest.
                 if not vector_indexed:
-                    # Ran without raising but declined the write (the embedder returned no vector):
-                    # a real failed write, not "no vector store configured". Feeds the World tab's
-                    # memory_uncertainty bar.
+                    # Declined without raising (no vector): a real failed write, fed to the World tab's memory_uncertainty bar.
                     try:
                         from eli.world.world_event_bus import fire_memory_uncertainty_event
                         fire_memory_uncertainty_event("embedder returned no vector", rowid)
@@ -1749,24 +1637,20 @@ class Memory(metaclass=_MemoryMeta):
             text_expr = "LOWER(COALESCE(text, content, ''))" if "content" in cols else "LOWER(COALESCE(text, ''))"
             time_expr = "COALESCE(timestamp, ts, 0)"
             time_expr_m = "COALESCE(m.timestamp, m.ts, 0)"
-            # when it was first said: a restated memory keeps the date it was first said (last_seen
-            # holds the latest sighting), and every hit carries it (eli/cognition/evidence_format.row_time)
+            # when it was first said: a restated memory keeps it (last_seen holds the latest sighting)
             event_expr = "COALESCE(event_ts, timestamp, ts, 0)" if "event_ts" in cols else time_expr
             event_expr_m = "COALESCE(m.event_ts, m.timestamp, m.ts, 0)" if "event_ts" in cols else time_expr_m
             imp_expr = "COALESCE(importance, 0.5)" if "importance" in cols else "0.5"
             imp_expr_m = "COALESCE(m.importance, 0.5)" if "importance" in cols else "0.5"
 
             # What counts as ELI's own record-keeping is decided in one place, eli/core/self_provenance.py.
-            # It used to be decided in four and each new reader inherited the bug. This fragment was also
-            # written twice here (aliased and not) and had to be kept in step by hand.
             from eli.core.self_provenance import memory_exclusion_sql
             from eli.runtime.memory_provenance import (
                 filter_grounding_hits,
                 verification_filter_sql,
             )
 
-            # Both forms bind the same parameters — same kinds, same sources —
-            # so the aliased list is the one every query below uses.
+            # Both forms bind the same parameters, so the aliased list serves every query below.
             _kind_filter, _kind_params = memory_exclusion_sql(cols, alias="m.")
             _kind_filter_t, _ = memory_exclusion_sql(cols, alias="")
             # the user's own rows only: rides with the exclusion fragment every query below uses
@@ -1781,14 +1665,7 @@ class Memory(metaclass=_MemoryMeta):
                 cols, alias="", verified_only=verified_only,
             )
 
-            # Every channel gathers candidates; one ranking (eli/cognition/reranker.rerank_candidates)
-            # orders them all at the end: relevance first, what is known of each before the question
-            # as its prior, the priors' weight learned from the recall outcomes. Each channel fetches
-            # _OVERFETCH times the limit, as ELI's own records and deleted rows are dropped below.
-            #
-            # Vector channel. With keyword_only=True (the orchestrator's keyword_search) FAISS is
-            # skipped: the orchestrator runs its own semantic_search() and running it here would
-            # duplicate vector hits under an "fts5" label.
+            # Each channel overfetches and one ranking (reranker.rerank_candidates) orders them all; keyword_only skips vectors (the orchestrator runs its own).
             vector_results = []
             _vector_ran = False
             if not keyword_only:
@@ -1810,13 +1687,7 @@ class Memory(metaclass=_MemoryMeta):
                             })
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
-                # The keyword channels filter out ELI's own records and unverified rows in SQL; vector
-                # hits skipped that, and the index still holds 372 telemetry rows embedded before the
-                # storage policy ("Top topics: days, past, memory" was the top recall). Same filters,
-                # one query; rows deleted since they were indexed drop out too. The row is the record: an
-                # index entry whose text is not the row's (the id now belongs to another memory, as after
-                # a reset or a restore) is stale, and its own copy of the text was shown as a memory. The
-                # row also gives the hit its own importance and dates: the similarity is no importance.
+                # Vector hits get the keyword channels' filters in one query; deleted rows and entries whose text is not the row's drop out.
                 _vec_ids = [int(v['id']) for v in vector_results if str(v.get('id')).isdigit()]
                 if _vec_ids:
                     try:
@@ -1843,11 +1714,7 @@ class Memory(metaclass=_MemoryMeta):
                 else:
                     vector_results = []
 
-            # Keyword channel: FTS5 alongside vectors, not as a fallback ("what did I say about fallout"
-            # missed the turns with the word when it only ran on an empty vector result). Content terms
-            # only, matched in the text column (tags are split at "_", so "memory" matched every row
-            # tagged memory_recall). Candidates by how well they match (BM25, FTS5's own rank), never by
-            # importance: the one-word match on an important row came before the row holding every term.
+            # Keyword channel: FTS5 beside vectors, content terms in the text column only, candidates by BM25 rank, never by importance.
             try:
                 from eli.runtime.reflection import TOPIC_STOPWORDS as _STOP
             except Exception:
@@ -1876,8 +1743,7 @@ class Memory(metaclass=_MemoryMeta):
                     log.debug("fts recall failed", exc_info=True)
                     fts_rows = []
 
-            # LIKE fallback when FTS5 found nothing: the phrase, else each term, ordered by how many
-            # of the terms a row holds (the same measure of match), then by when it was said.
+            # LIKE fallback when FTS5 found nothing: by how many of the terms a row holds, then by when it was said.
             like_rows = []
             if not fts_rows:
                 _like_terms = [q.lower()] + [t.lower() for t in _terms if t.lower() != q.lower()]
@@ -1909,21 +1775,14 @@ class Memory(metaclass=_MemoryMeta):
                 for r in (fts_rows or like_rows)
             ]
 
-            # Reciprocal Rank Fusion (eli/cognition/reranker.fuse_ranked_lists): it sums 1/(k+rank) over
-            # the channels that found a hit, so agreement beats one strong showing, by rank because the
-            # scores (L2 vs BM25) aren't comparable. Only the channels that ran are passed: a hit's
-            # agreement is the share of those that found it.
+            # Reciprocal Rank Fusion (reranker.fuse_ranked_lists) over the channels that ran: agreement beats one strong showing.
             _channels = {"keyword": keyword_results}
             if _vector_ran:
                 _channels["vector"] = vector_results
             from eli.cognition.reranker import fuse_ranked_lists
             out: List[Dict] = fuse_ranked_lists(_channels)
             sort_now = time.time()
-            # Spreading activation: from the memories this recall found to the ones linked to them
-            # (ASSOCIATION, strengthen_links). Each linked memory carries its links (_links: source ->
-            # strength); the ranking gives it the relevance of what it is linked to, times the link's
-            # strength (eli/cognition/reranker.rerank_candidates), so a memory that went with this one
-            # into endorsed answers comes with it though it shares no word with the question.
+            # Spreading activation: linked memories come with what this recall found, at the link's strength (reranker.rerank_candidates).
             if ASSOCIATION and not keyword_only:
                 try:
                     _spread = self._linked(conn, [r.get("id") for r in out[:limit * _OVERFETCH]], sort_now, _scope_key)
@@ -1944,16 +1803,12 @@ class Memory(metaclass=_MemoryMeta):
                                         "_channels": [], "_channels_ran": sorted(_channels), "_links": _spread[int(r[0])]})
                 except sqlite3.Error:
                     log.debug("association not spread", exc_info=True)
-            # How readily each comes to mind (eli/memory/policy.py): its faded uses, the curve's own
-            # factors, and its share against the look-alikes in this set. Known for stored rows only.
+            # How readily each comes to mind (policy.py); known for stored rows only.
             _how_readily = self._accessibility(conn, out, cols, sort_now)
             for _row in out:
                 if _row.get("id") in _how_readily:
                     _row["accessibility"] = _how_readily[_row["id"]]
-            # How likely it still holds: a memory whose every fact ELI now holds superseded ("I live in
-            # Fenwick Bay" after "I live in Ashby Green now") still holds only as far as what replaced
-            # it might be wrong (one less the sureness of the claim standing in its place), the
-            # confidence the one ranking takes into its prior (eli/cognition/reranker.prior).
+            # How likely it still holds: a superseded memory holds only as far as its replacement might be wrong (reranker.prior).
             for _mid, _chance in self._superseded_chance(conn, [r.get("id") for r in out]).items():
                 for _row in out:
                     if str(_row.get("id")) == str(_mid):
@@ -1990,11 +1845,7 @@ class Memory(metaclass=_MemoryMeta):
                 _filtered.append(_r)
             out = _filtered
 
-            # The user's semantic facts (eli/runtime/profile_extractor) join the candidates when the
-            # question is about the user themselves, the ones that share a word with it (or, for "who am
-            # I"/"what do you know about me", all of them), each with its confidence as its chance of
-            # being right; the ranking decides where they stand. Any question with "name" or "user" in
-            # it used to put every semantic row first, lowest confidence first, over what it asked for.
+            # The user's semantic facts join the candidates for questions about the user, each with its confidence; the ranking places them.
             _q_low = q.lower()
             _about_user = bool(re.search(r"\b(?:who am i|about me|know me|remember me|my name|my identity)\b", _q_low))
             if _about_user and _has_table(conn, "semantic"):
@@ -2019,10 +1870,7 @@ class Memory(metaclass=_MemoryMeta):
                         })
                 except Exception:
                     log.debug("semantic facts not read", exc_info=True)
-            # Knowledge-graph enrichment. Skipped when keyword_only=True: the orchestrator runs its own
-            # kg_search() and manages KG insertion into hybrid_merge() with its own priority. Injecting here
-            # would put a KG hit in both the keyword and kg buckets, and the orchestrator's dedup
-            # (text[:240]) would silently drop one copy.
+            # KG enrichment, skipped with keyword_only: the orchestrator runs its own kg_search(), and a copy here would be deduped away.
             if not keyword_only and getattr(self, "_is_canonical", True):
                 try:
                     from eli.memory.knowledge_graph import get_knowledge_graph
@@ -2041,15 +1889,11 @@ class Memory(metaclass=_MemoryMeta):
                         })
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
-            # --- Deep history fallback: search conversation_turns when memories sparse ---
-            # This surfaces things the user said that were never extracted as facts.
+            # Deep history fallback: conversation turns, for what the user said that was never extracted as a fact.
             if len(out) < 2 and _has_table(conn, "conversation_turns"):
                 try:
                     _q_low2 = q.lower()
-                    # Key on distinctive content nouns, not the whole question. "what is my dog's name" must
-                    # surface a turn saying "...my dog Biscuit", and a verbatim '%what is my dog's name%' LIKE never
-                    # matches. Drop interrogatives, possessives and generic-memory words so it keys on "dog", and
-                    # de-pluralise so "dogs" finds "dog".
+                    # Key on distinctive content nouns, not the whole question, de-pluralised ("what is my dog's name" -> "dog").
                     _fb_stop = {
                         "what", "whats", "which", "who", "whom", "when", "where",
                         "why", "how", "is", "are", "was", "were", "the", "an",
@@ -2097,8 +1941,7 @@ class Memory(metaclass=_MemoryMeta):
 
             if verified_only:
                 out = filter_grounding_hits(out)
-            # Optional tag filter — callers (e.g. turn_dossier morning_report) may
-            # request memories tagged with specific labels without a separate API.
+            # Optional tag filter (e.g. turn_dossier morning_report).
             if tags:
                 _want = {str(t).strip().lower() for t in tags if str(t).strip()}
                 if _want:
@@ -2117,18 +1960,12 @@ class Memory(metaclass=_MemoryMeta):
 
                     out = [h for h in out if _hit_has_tag(h)]
 
-            # The one ranking, then complementary, not five ways of saying one thing: within the
-            # caller's limit the later places go by rank less likeness to what is already chosen
-            # (scoring.mmr_select).
+            # The one ranking, then MMR within the limit so the later places are complementary (scoring.mmr_select).
             from eli.cognition.reranker import hit_score as _hit_score, rerank_candidates as _rank
             from eli.cognition.scoring import mmr_select as _mmr
             out = _mmr(_rank(q, out, limit=len(out)), limit, score=_hit_score)
 
-            # The recall log: one row per memory this recall returned, when and how many came with it,
-            # written at once (a queue flushed every fiftieth write dropped what it held at shutdown) and
-            # without the question (every question ever asked was kept, and forgetting a memory left
-            # them). Kept for RECALL_LOG_DAYS (the upkeep, prune_recall_log). Retrieval alone never
-            # strengthens a memory: that is record_recall_outcome's, when the answer was endorsed.
+            # The recall log: one row per returned memory, written at once, without the question, kept RECALL_LOG_DAYS; retrieval alone never strengthens a memory.
             try:
                 _rnow = _now_ts()
                 _logged = [int(_h["id"]) for _h in out if str(_h.get("id", "")).isdigit()]
@@ -2189,8 +2026,7 @@ class Memory(metaclass=_MemoryMeta):
             log.debug("[MEMORY] accessibility not read", exc_info=True)
             return {}
         def _seconds(value) -> float:
-            # a timestamp that is not a number (an old row's text date) is unknown, as the recall's
-            # own recency reads it
+            # a non-numeric timestamp (an old row's text date) is unknown, as recall's own recency reads it
             try:
                 return float(value or 0.0)
             except (TypeError, ValueError):
@@ -2234,10 +2070,7 @@ class Memory(metaclass=_MemoryMeta):
                     "session_id": row.get("session_id") or "",
                     "user_id": row.get("user_id") or "",
                 })
-        # Lexical filter and dedup. Drops vector hits with no token overlap to the query unless it
-        # looks like an identity question, then dedups by (id, text[:500]). Also filters all sources
-        # when the query is a pure greeting or generic phrase, so low-relevance hits aren't injected and
-        # don't cause hallucinated memory claims.
+        # Lexical filter and dedup: vector hits need a token overlap unless identity-shaped; greeting-only queries drop all hits.
         _q_lower = str(query or "").lower()
         _q_terms = set(re.findall(r"[a-z0-9]+", _q_lower))
 
@@ -2253,8 +2086,7 @@ class Memory(metaclass=_MemoryMeta):
             "up", "down", "out", "about", "now", "today", "pal", "hey",
         }
         _content_terms = _q_terms - _STOPWORDS
-        # A query is "social/generic" when it has no content terms at all
-        # (pure greetings, chitchat, filler phrases like "how are you today").
+        # A query is "social/generic" when it has no content terms (greetings, chitchat).
         _is_social_query = len(_content_terms) == 0
 
         def _hardening_text_of(hit):
@@ -2288,7 +2120,7 @@ class Memory(metaclass=_MemoryMeta):
             _src = _hardening_source_of(_hit)
             if not _txt:
                 continue
-            # B2: never surface ELI's own recall-narration from any source.
+            # Never surface ELI's own recall-narration from any source.
             if _is_narr(_txt):
                 continue
             if _src == "vector":
@@ -2301,9 +2133,7 @@ class Memory(metaclass=_MemoryMeta):
                 if _overlap == 0 and len(_q_terms) >= 2:
                     continue
             elif _is_social_query and not _hardening_looks_identity_query(_q_lower):
-                # For social/generic queries, drop ALL non-identity hits from
-                # every source (fts, like, conversation_turns, kg) — they have
-                # no meaningful content overlap and risk hallucinated claims.
+                # Social/generic queries drop every non-identity hit from every source.
                 continue
             _filtered.append(_hit)
 
@@ -2323,14 +2153,9 @@ class Memory(metaclass=_MemoryMeta):
     def search_memories(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
         return self.search_memory(query, limit=limit)
 
-    # ------------------------------------------------------------------
     # Decay and consolidation
-    # ------------------------------------------------------------------
 
-    # The forgetting curve's numbers live in eli/memory/policy.py.
-    # Smallest weight change worth a write. `now` advances between calls, so every row's ideal
-    # weight drifts a hair each run; without a floor the UPDATE rewrites the whole table every time
-    # and "rows updated" always equals "rows eligible", hiding whether decay does anything.
+    # Smallest weight change worth a write, so decay does not rewrite every row each run (curve numbers: policy.py).
     DECAY_MIN_DELTA = 0.005
 
     def _active_day_gaps(self, conn, days: int = 180) -> List[float]:
@@ -2791,8 +2616,7 @@ class Memory(metaclass=_MemoryMeta):
 
     # "Most of a memory's content words": more than half of them.
     _FORGET_MOST = 0.5
-    # The graph reads a memory in the same call that stores it, or from the turn that said it moments
-    # before: a relation first learned within this many seconds of the memory was learned from it.
+    # A relation first learned within this many seconds of a memory was learned from it.
     _LEARNED_WITH_SECONDS = 60.0
 
     def forget(self, ids, *, include_turns: bool = True) -> Dict[str, int]:
@@ -2978,9 +2802,7 @@ class Memory(metaclass=_MemoryMeta):
                     conn.execute("DELETE FROM thoughts WHERE id = ?", (rid,))
                     report["thoughts"] += 1
         if has("runtime_events"):
-            # The audit chain commits to each row's words, so they are taken out by the ledger's own
-            # redaction, which the chain records and verify_chain accepts; a row it could not redact
-            # stays, and is reported, not hidden.
+            # The audit chain commits to each row's words, so they go through the ledger's own redaction; an unredactable row stays and is reported.
             from eli.runtime import evidence_ledger as _ledger
             _ledger.ensure_schema(conn)
             # its words or what it was about; a payload (a whole result) only when it holds the memory
@@ -3136,8 +2958,7 @@ class Memory(metaclass=_MemoryMeta):
         finally:
             conn.close()
 
-    # Every reader below is about the turn's user (_claim_subject): never another member's claims,
-    # never ELI's own stances (claims.SUBJECT_ELI).
+    # Every reader below is about the turn's user: never another member's claims, never ELI's stances.
     def claims_current(self):
         from eli.memory import claims as _c
         return self._claims_query(_c.current, self._claim_subject())
@@ -3433,10 +3254,7 @@ class Memory(metaclass=_MemoryMeta):
                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
                      (key, value, time.time()))
 
-    # The bookkeeping tables nothing learns from past the window ELI's learning reads its outcomes over
-    # (eli/cognition/epistemics.DAYS): the recall log, the learning replay buffer (a copy of every
-    # turn and command result) and the corrections log. They grew without end, copies of the user's
-    # words that informed nothing.
+    # Bookkeeping tables nothing learns from past epistemics.DAYS: the recall log, the learning replay buffer and the corrections log.
     _LOGS = (("recall_log", "COALESCE(ts, timestamp, 0)"), ("learning_replay", "COALESCE(ts, timestamp, 0)"),
              ("corrections", "COALESCE(ts, timestamp, 0)"))
 
@@ -3756,12 +3574,9 @@ class Memory(metaclass=_MemoryMeta):
         user_id = user_id or "default-user"
         now = time.time()
 
-        # Dedup flag: set True by _write_to_conn when the turn was already stored within the last 10
-        # seconds. Gates all downstream writes (log_learning_event, record_event, profile_extractor)
-        # so a second concurrent call for the same message produces zero extra rows.
+        # Set when _write_to_conn finds the turn already stored within 10 s; gates every downstream write.
         _was_deduped = [False]
 
-        # Helper to write to a single connection
         def _write_to_conn(conn):
             ccols = _table_columns(conn, "conversations")
             row = conn.execute(
@@ -3795,9 +3610,7 @@ class Memory(metaclass=_MemoryMeta):
                 }
                 _insert_payload(conn, "conversations", payload)
 
-            # Dedup guard: skip insert if identical (session, role, content) was
-            # stored within the last 10 seconds. Prevents double-writes from
-            # re-entrant paths (proactive daemon, secondary mirror, etc.).
+            # Skip an identical (session, role, content) stored within the last 10 seconds (re-entrant paths).
             existing = conn.execute(
                 "SELECT id FROM conversation_turns "
                 "WHERE session_id = ? AND role = ? AND content = ? "
@@ -3820,7 +3633,6 @@ class Memory(metaclass=_MemoryMeta):
             rid = _insert_payload(conn, "conversation_turns", payload)
             return rid
 
-        # Primary
         conn_primary = self._get_connection()
         try:
             rid = _write_to_conn(conn_primary)
@@ -3828,16 +3640,11 @@ class Memory(metaclass=_MemoryMeta):
         finally:
             conn_primary.close()
 
-        # If the primary write was deduped, skip all downstream writes.
-        # A second concurrent call for the same turn has already been handled.
         if _was_deduped[0]:
             return rid
 
 
-        # What the user states about themselves becomes a durable memory, recallable without "remember
-        # this", and its facts become dated claims and graph relations read from that memory (their
-        # source). Only statements: a question, a request, a wish or a hedge is not a fact
-        # (eli/memory/salience.states_about_user). User-authored turns only (identity-grade trust).
+        # What the user states about themselves (salience.states_about_user) becomes a durable memory, with claims and relations read from it.
         if str(role or "").lower() == "user":
             # facts come from the user's own words, never from text they pasted (split_pasted)
             from eli.cognition.correction_patterns import split_pasted
@@ -3847,8 +3654,7 @@ class Memory(metaclass=_MemoryMeta):
             from eli.memory import policy as _turn_policy
             _turn_who = _turn_policy.owner_key(user_id)
             try:
-                # first, so its importance is read against what ELI held before this message, and its
-                # claims carry the memory they came from; said again, the stored row counts the sighting
+                # first, so its importance is read against what ELI held before, and its claims carry the memory they came from
                 if states_about_user(_content_s):
                     self.store_memory(_content_s, tags="conversation,auto_fact", source="conversation",
                                       kind="fact", user_id=_turn_who)
@@ -3859,8 +3665,7 @@ class Memory(metaclass=_MemoryMeta):
                 get_knowledge_graph().extract_from_memory(_content_s, source="user", user_id=_turn_who)
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
-            # A dated claim from every message, not only those kept as memories: "GOT is on in the
-            # background" said in passing was never stored, and ELI answered with a show from a month before.
+            # A dated claim from every message, not only those kept as memories.
             try:
                 self.record_claims_from(_content_s, None, now, user_id=_turn_who)
             except Exception:
@@ -3929,8 +3734,7 @@ class Memory(metaclass=_MemoryMeta):
             log.debug("suppressed exception", exc_info=True)
 
         if str(role or "").lower() == "user":
-            # The learned profile (patterns, semantic facts, the user model) holds one person, the
-            # owner: a member's turn feeding it made the member's life the owner's.
+            # The learned profile holds one person, the owner: a member's turn never feeds it.
             from eli.memory import policy as _profile_policy
             if not _profile_policy.is_member(user_id):
                 try:
@@ -3939,9 +3743,7 @@ class Memory(metaclass=_MemoryMeta):
                 except Exception as e:
                     log.debug(f"[MEMORY] profile extraction failed: {e}")
         else:
-            # Notice when ELI commits to a position so it outlives the conversation. Without this a stance
-            # exists only in the scrollback: ELI could argue a line for an hour and take the opposite
-            # tomorrow without knowing. Detection is narrow and regex-only because it runs on every reply.
+            # Notice when ELI commits to a position so it outlives the conversation; regex-only, as it runs on every reply.
             self._capture_stance(content, session_id, user_id)
 
         return rid
@@ -3964,16 +3766,13 @@ class Memory(metaclass=_MemoryMeta):
                 "SELECT content FROM conversation_turns "
                 " WHERE lower(COALESCE(role,'')) = 'user' "
                 + ("  AND session_id = ? " if session_id else "") +
-                # Order by id, not timestamp: turns written in the same second tie on timestamp and
-                # the winner is arbitrary, so a reply could be keyed to the wrong question. id is
-                # autoincrement and is insertion order.
+                # Order by id, not timestamp: same-second turns tie on timestamp; id is insertion order.
                 " ORDER BY id DESC LIMIT 1",
                 ((session_id,) if session_id else ()),
             ).fetchone()
             if not row or not row[0]:
                 return
-            # A complaint, insult or correction aimed at ELI is not a topic ELI holds a position on:
-            # "it is 2026 you fucking idiot" was recorded as a stance on "2026 idiot".
+            # A complaint, insult or correction aimed at ELI is not a topic ELI holds a position on.
             try:
                 from eli.cognition.self_claims import asks_about_own_behaviour
                 if asks_about_own_behaviour(str(row[0])):
@@ -4193,8 +3992,7 @@ class Memory(metaclass=_MemoryMeta):
         q = str(query or "").strip()
         if not q:
             return []
-        # Extract meaningful keywords from the query instead of using it verbatim
-        # as a LIKE pattern (which almost never matches anything useful).
+        # Match on keywords from the query, not the whole query as a LIKE pattern.
         import re as _re
         _stopwords = {
             "a","an","the","is","are","was","were","be","been","being","have","has",
@@ -4215,9 +4013,7 @@ class Memory(metaclass=_MemoryMeta):
 
         conn = self._get_connection()
         try:
-            # A turn is relevant if ANY keyword is in it (every one with match_all): looked up in the
-            # turns' full-text index (each keyword as a word or the start of one: "drive" finds
-            # "driving"), the whole table's LIKE scan only where the index is missing.
+            # A turn matches if ANY keyword is in it (every one with match_all), via the turns' FTS index, a LIKE scan only without one.
             joiner = " AND " if match_all else " OR "
             params: list = []
             if _has_table(conn, "conversation_turns_fts"):
@@ -4226,10 +4022,7 @@ class Memory(metaclass=_MemoryMeta):
             else:
                 conditions = joiner.join("LOWER(COALESCE(content, '')) LIKE ?" for _ in keywords)
                 params.extend(f"%{kw}%" for kw in keywords)
-            # Keyword recall doesn't return ELI's own past statements by default: one fabrication
-            # otherwise becomes permanent truth. Labelling it in the prompt didn't hold, an instruction
-            # isn't a filter. The sibling search already does `AND role = 'user'`. Assistant turns are
-            # reachable via include_assistant=True and get_recent_conversation.
+            # ELI's own past statements are left out by default so a fabrication never becomes truth; include_assistant=True reaches them.
             sql = (
                 f"SELECT timestamp, session_id, user_id, role, content, ts "
                 f"FROM conversation_turns "
@@ -4241,20 +4034,18 @@ class Memory(metaclass=_MemoryMeta):
                 sql += " AND user_id = ?"
                 params.append(user_id)
             else:
-                # the turn's own user's turns (eli/memory/policy.owner_key): never an API member's
-                # in the owner's search, nor the owner's in a member's
+                # the turn's own user's turns only (policy.owner_key)
                 from eli.memory import policy as _scope_policy
                 _scope, _scope_params = _scope_policy.scope_sql("user_id", _scope_policy.owner_key(None), raw_ids=True)
                 sql += _scope
                 params.extend(_scope_params)
-            # Fetch DESC then reverse so caller gets chronological order,
-            # consistent with get_recent_conversation().
+            # Fetch DESC then reverse, so the caller gets chronological order.
             sql += " ORDER BY COALESCE(timestamp, ts, 0) DESC"
             if limit is not None:
                 sql += " LIMIT ?"
                 params.append(int(limit))
             rows = conn.execute(sql, params).fetchall()
-            rows = list(reversed(rows))  # chronological order
+            rows = list(reversed(rows))
             result = [
                 {
                     "timestamp": r[0] or r[5] or 0,
@@ -4265,17 +4056,13 @@ class Memory(metaclass=_MemoryMeta):
                 }
                 for r in rows
             ]
-            # B2: drop ELI's own cross-session recall-narration ("from a previous
-            # session, we were…") — even rows stored before the B1 store-gate
-            # landed — so the self-amplifying echo can't surface in recall.
+            # Drop ELI's own cross-session recall-narration so the echo cannot surface in recall.
             try:
                 from eli.runtime.persistence_gate import is_recall_narration as _is_narr
                 result = [h for h in result if not _is_narr(h.get("content"))]
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
-            # B2: bias to the ACTIVE session — current-session turns first, so the
-            # live conversation outranks days-old matches (stable; recency order
-            # preserved within each group).
+            # Current-session turns first; recency order kept within each group.
             if session_id:
                 _sid = str(session_id)
                 _cur = [h for h in result if str(h.get("session_id")) == _sid]
@@ -4310,9 +4097,7 @@ class Memory(metaclass=_MemoryMeta):
         finally:
             conn.close()
 
-    # -----------------------------------------------------------------
-    # Recent memories and statistics (added for GUI)
-    # -----------------------------------------------------------------
+    # Recent memories and statistics
 
     def memories_between(self, since: float, until: float, limit: int = 40,
                          verified_only: bool = True, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -4399,20 +4184,15 @@ class Memory(metaclass=_MemoryMeta):
         finally:
             conn.close()
 
-    # -----------------------------------------------------------------
     # Habits
-    # -----------------------------------------------------------------
 
     def log_habit_event(self, event_type, details):
-        """Record one user-requested action. Writes an audit row to `habit_events` and
-        upserts a per-action running tally in `habits` (count + last-used).
+        """Record one user-requested action: an audit row in `habit_events` and a running tally
+        (count + last-used) in `habits`.
 
-        The `habits` table is an *action-usage log* — "what the user has asked ELI to do,
-        and how often" — NOT a list of habits to schedule. Scheduling lives in the separate
-        `habit_rules` table (add_habit_rule); behavioural-habit *detection* reads the recent
-        events that worked (get_detected_habits), not this all-time tally. Surface the raw usage log via
-        get_requested_action_log(). Keep these three distinct so a frequently-invoked
-        action is never silently promoted into an automated schedule."""
+        `habits` is an action-usage log, not a schedule: scheduling lives in `habit_rules`
+        (add_habit_rule), and habit detection reads recent events that worked (get_detected_habits),
+        so a frequently invoked action is never silently promoted into an automated schedule."""
         now = _now_ts()
         details_blob = _jsonify_value(details)
         conn = self._get_connection()
@@ -4455,9 +4235,7 @@ class Memory(metaclass=_MemoryMeta):
                     "user_id": _policy.owner_key(),
                 })
 
-            # Deliberately no `habit_rules` row here. Rules are time-scheduled and only come from the
-            # habit-learning path (eli/planning/habits.py), which clusters real events by time. Promoting
-            # every event made rows with no hour/minute and replayed the vocabulary at midnight.
+            # No `habit_rules` row here: rules are time-scheduled and come only from eli/planning/habits.py.
 
             conn.commit()
             return rid
@@ -4505,10 +4283,7 @@ class Memory(metaclass=_MemoryMeta):
 
     def add_habit_rule(self, name: str, command: str, hour: int, minute: int,
                        days: list = None, enabled: bool = True) -> int:
-        # enabled defaults True for manual adds; auto-detection passes enabled=False so a suggested
-        # habit never activates until the user enables it in the Habits tab. A habit needs a concrete
-        # scheduled time: refuse None/blank so the un-schedulable rows legacy paths made (bogus
-        # "active habits at 00:00") never get written.
+        # Auto-detection passes enabled=False so a suggestion waits for the user; a habit needs a concrete scheduled time.
         if hour is None or minute is None or str(hour) == "" or str(minute) == "":
             raise ValueError("habit rule needs a scheduled hour and minute")
         now = time.time()
@@ -4615,9 +4390,7 @@ class Memory(metaclass=_MemoryMeta):
         finally:
             conn.close()
 
-    # Meta/introspection/system actions that land in the `habits` table because the
-    # user repeatedly *tested* ELI — they are NOT user behavioural habits. Excluded
-    # from get_detected_habits() so the surfaced habits are real (media, apps, etc.).
+    # Meta/introspection/system actions the user ran to test ELI: not behavioural habits, so get_detected_habits() leaves them out.
     _HABIT_NOISE_EXACT = {
         "MODEL_LOAD", "NOOP", "CHAT", "MEMORY_STORE", "MEMORY_RECALL",
         "SET_USER_NAME", "TIME", "DATE", "HABIT_STATUS",
@@ -4633,11 +4406,9 @@ class Memory(metaclass=_MemoryMeta):
         excluding ELI's own meta/introspection/system noise. Distinct from get_habit_rules()
         (scheduled time automations).
 
-        A habit is what the user did and what worked, lately: the uses of each action that did not
-        fail, by this user (the turn's: eli/memory/policy.owner_key), within one of their own memory
-        half-lives (adaptive_half_life: how often they use ELI). It was the all-time tally of every request, failed or not, so a run of failed plays
-        grew "play media x31" to x57 and ELI offered to streamline it. Each habit also says how often
-        it failed in that window ("failed"), so a caller can tell a routine from something broken."""
+        A habit is what the user did and what worked, lately: the non-failed uses of each action by
+        this user (policy.owner_key) within one of their memory half-lives (adaptive_half_life). Each
+        habit also says how often it failed in that window ("failed")."""
         out = []
         try:
             days = self.adaptive_half_life()
@@ -4675,17 +4446,9 @@ class Memory(metaclass=_MemoryMeta):
         return out
 
     def get_requested_action_log(self, min_count: int = 1, limit: int = 20):
-        """The raw `habits` tally framed for what it actually is: a usage log of the
-        actions the USER has asked ELI to perform, most-used first.
-
-        Distinct from the other two habit reads:
-          • get_habit_rules()      → *scheduled* time-automations (the habit_rules table)
-          • get_detected_habits()  → *behavioural* habits (filters out ELI's own meta/
-                                      introspection/system actions as noise)
-        This one keeps EVERYTHING (including introspection/system actions like SELF_REPORT
-        or GUI_RUNTIME_AUDIT) — those are still actions the user genuinely invoked, so they
-        belong in a usage log even though they are not behavioural habits. Returns
-        [{action, count, last_used}], newest activity carried for display/sorting."""
+        """The raw `habits` tally: a usage log of the actions the user asked ELI to perform,
+        most-used first, including introspection/system actions (get_detected_habits leaves them
+        out; get_habit_rules holds the scheduled automations). Returns [{action, count, last_used}]."""
         out = []
         try:
             conn = self._get_connection()
@@ -4843,9 +4606,7 @@ class Memory(metaclass=_MemoryMeta):
                     "enabled": 1,
                 })
 
-            # No habit rule from a use: a rule is a time something runs (eli/planning/habits.detect_habits
-            # through add_habit_rule). This made an enabled rule with no time for every app opened,
-            # and the scheduler, reading the missing time as 00:00, opened it at midnight.
+            # No habit rule from a use: a rule is a time something runs (habits.detect_habits through add_habit_rule).
 
             _insert_payload(conn, "habit_events", {
                 "event_type": "app_cmd",
@@ -4866,10 +4627,7 @@ class Memory(metaclass=_MemoryMeta):
             conn.close()
 
 
-    # Transient, user-input and environment outcomes aren't actionable code bugs. The failures
-    # table feeds self-improvement and the "recurring errors" surface, which exist to find code to
-    # fix. Recording "a job/file/app that doesn't exist", "network is off" or STT garble made noise
-    # like "No background job #999999 (x21)" dominate it.
+    # Transient, user-input and environment outcomes are not code bugs, and the failures table exists to find code to fix.
     _NON_ACTIONABLE_FAILURE_PATTERNS = (
         "no background job #", "no media player", "no player could handle",
         "no players found", "network access is off", "can't search the web",
@@ -4905,8 +4663,6 @@ class Memory(metaclass=_MemoryMeta):
         stayed a pile of single rows no detector ever saw recur."""
         user_input = str(user_input or "").strip()
         error_text = str(error or kwargs.get("error") or "").strip()
-        # Skip non-actionable transient/user errors so they don't pollute the
-        # self-improve / proactive failure surface.
         _low_err = error_text.lower()
         if any(p in _low_err for p in self._NON_ACTIONABLE_FAILURE_PATTERNS):
             return None
@@ -5020,9 +4776,7 @@ class Memory(metaclass=_MemoryMeta):
         if not args and not kwargs:
             raise TypeError("add_observation requires at least one positional argument")
 
-        # Support both positional (category, observation) and kwargs-only
-        # (category=, observation=, source=) calling conventions.
-        # awareness_boot uses kwargs-only; older call sites use positional.
+        # Both positional (category, observation) and keyword-only calling conventions.
         first = _norm_text(args[0]).strip() if args else ""
         second = _norm_text(args[1]).strip() if len(args) > 1 else _norm_text(kwargs.pop("observation", "")).strip()
 
@@ -5150,8 +4904,7 @@ class Memory(metaclass=_MemoryMeta):
         limit = int(limit) if limit else 20
         conn = self._get_connection()
         try:
-            # Fetch the most-recent `limit` rows (DESC), then reverse so the
-            # caller receives them in chronological (oldest-first) order.
+            # Fetch the newest `limit` rows (DESC), then reverse to chronological order.
             sql = "SELECT COALESCE(timestamp, ts, 0), session_id, user_id, role, content FROM conversation_turns"
             where = []
             params = []
@@ -5162,9 +4915,7 @@ class Memory(metaclass=_MemoryMeta):
                 where.append("user_id = ?")
                 params.append(user_id)
             else:
-                # With no user named, the turn's own user's turns (eli/memory/policy.owner_key): an API
-                # member's turns never reach the owner's readers (the anti-repeat guard, the output
-                # governor, follow-ups), nor the owner's a member's.
+                # With no user named, the turn's own user's turns only (policy.owner_key).
                 from eli.memory import policy as _scope_policy
                 _scope, _scope_params = _scope_policy.scope_sql("user_id", _scope_policy.owner_key(None), raw_ids=True)
                 if _scope:
@@ -5179,9 +4930,7 @@ class Memory(metaclass=_MemoryMeta):
             if until:
                 where.append("COALESCE(timestamp, ts, 0) < ?")
                 params.append(float(until))
-            # Exclude fragment-guard NOOP entries — they are internal routing
-            # events that were stored before the NOOP-suppression fix.
-            # Including them in LLM context causes the model to mimic JSON format.
+            # Exclude old fragment-guard NOOP entries: in context the model mimics their JSON.
             for junk in _NOT_A_TURN_LIKE:
                 where.append("content NOT LIKE ?")
                 params.append(junk)
@@ -5192,14 +4941,11 @@ class Memory(metaclass=_MemoryMeta):
                 sql += " LIMIT ?"
                 params.append(int(limit))
             rows = conn.execute(sql, params).fetchall()
-            # Reverse to chronological order for the synthesiser
             rows = list(reversed(rows))
             out = []
             for r in rows:
                 role, content = r[3], r[4]
-                # Defence in depth: never feed internal error/sentinel assistant turns ("GGUF unavailable...",
-                # "[ELI] Model not ready...") into recent-conversation context or the model parrots them.
-                # Mirrors the storage gate so stale pre-gate rows are excluded too.
+                # Never feed internal error/sentinel assistant turns into context (mirrors the storage gate for older rows).
                 if role == "assistant" and (
                     (callable(_eli_should_store_conversation_turn)
                      and not _eli_should_store_conversation_turn("assistant", content or ""))
@@ -5518,8 +5264,7 @@ class Memory(metaclass=_MemoryMeta):
             conn.close()
 
 
-# Persistence-gate + world-model-sync helpers.
-# Lazily import to keep the module loadable when these are missing.
+# Persistence-gate and world-model-sync helpers, imported lazily so the module loads without them.
 try:
     from eli.runtime.persistence_gate import (
         should_store_conversation_turn as _eli_should_store_conversation_turn,
@@ -5531,9 +5276,7 @@ except Exception:
     _eli_should_store_memory_text = None
     _eli_is_internal_report_dump = None
 
-# Explicit FAISS persistence helper. vs.flush() should persist the index but has been unreliable, so
-# this writes faiss.write_index() to the canonical artifacts/vectors/ paths so post-rebuild state
-# survives a restart.
+# Rebuilds the FAISS index from the memories table (VectorStore.rebuild_from_db).
 def rebuild_vector_index_from_search_db() -> Dict[str, Any]:
     """Re-embed every memory the storage policy indexes, through the vector store's own rebuild
     (VectorStore.rebuild_from_db)."""
@@ -5544,6 +5287,3 @@ def rebuild_vector_index_from_search_db() -> Dict[str, Any]:
     result = vs.rebuild_from_db()
     result["skipped"] = max(0, int(result.get("source_count", 0)) - int(result.get("indexed", 0)))
     return result
-
-# Persistence behavior is implemented directly in Memory.store_memory,
-# Memory.add_conversation_turn, and VectorStore.rebuild_from_db.
