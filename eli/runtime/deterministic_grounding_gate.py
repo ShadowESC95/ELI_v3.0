@@ -4,8 +4,7 @@ import json
 import re
 import sqlite3
 
-# Logger for safety-wrapper suppressed-exception reporting (used before the
-# module's main logger exists; must be defined at the top of the file).
+# Logger for the safety wrappers, defined before the module's main logger.
 import logging as _swlog_logging
 _SWLOG = _swlog_logging.getLogger(__name__)
 
@@ -51,8 +50,7 @@ def _runtime_snapshot() -> dict[str, Any]:
 def _is_quick_mode(label: str) -> bool:
     low = str(label or "").lower().strip()
 
-    # Explicit deeper modes must never be treated as quick, even if some stale
-    # helper reports a mixed label.
+    # Explicit deeper modes are never quick, whatever label a stale helper reports.
     deeper_tokens = (
         "self-c",
         "self consistency",
@@ -85,13 +83,11 @@ def _is_quick_mode(label: str) -> bool:
     }
 
 
-# Response surface contract v2: the final authority separating diagnostic evidence from the
-# user-facing answer surface.
+# Response surface contract: separates diagnostic evidence from the user-facing answer.
 
 import os as _eli_os
 import re as _eli_re
 import json as _eli_json
-import sqlite3 as _eli_sqlite3
 from pathlib import Path as _EliPath
 from typing import Any as _EliAny, Mapping as _EliMapping
 
@@ -297,16 +293,8 @@ def _eli_memory_internals_v2() -> str:
 def _inference_runtime_lines() -> str:
     """The live inference parameters, as plain lines of evidence.
 
-    Asked "what is your current context window?", ELI answered "The provided
-    evidence does not specify the current context window size." It was running
-    at n_ctx=12192 and had written that number to runtime_snapshot.json at
-    startup — the evidence bundle for EXPLAIN_COGNITION_RUNTIME simply had no
-    field for it. The action is named for the runtime and described only the
-    architecture: module paths, line numbers and table counts.
-
-    Requested and effective are BOTH reported, because they diverge and the
-    difference is the answer to most questions in this area: on that session the
-    user asked for 99 GPU layers and got 8, which is why replies took minutes.
+    Requested and effective are both reported: they diverge, and the difference is the answer to
+    most questions in this area.
     """
     snap = _runtime_snapshot() or {}
     req = snap.get("requested") or {}
@@ -339,12 +327,7 @@ def _inference_runtime_lines() -> str:
     _moe = bool(snap.get("moe_expert_offload"))
     _kept = snap.get("moe_experts_in_ram_layers")
     if _moe:
-        # Under expert offload, effective n_gpu_layers is deliberately HIGHER than requested
-        # (llama.cpp's "put everything on the GPU" convention) — attention/shared weights for
-        # every layer sit on the GPU, but the mixture-of-experts weights, most of the file, stay
-        # in system RAM and are processed by the CPU. "The rest run on CPU" (the old, dense-model
-        # phrasing) is backwards here: there is no "rest" left off the GPU, and it said nothing
-        # about the RAM/CPU side that actually accounts for the slower reply.
+        # Under expert offload n_gpu_layers is above the ask: every layer's shared weights are on the GPU, the experts in RAM on the CPU.
         _experts_gb = snap.get("moe_experts_gb")
         _resident_gb = snap.get("moe_resident_gb")
         lines.append(
@@ -360,8 +343,7 @@ def _inference_runtime_lines() -> str:
                      f"dominant cost of a slow reply)")
     lines.append(f"- batch: {pick('n_batch')}   threads: {pick('n_threads')}")
     lines.append(f"- load mode: {snap.get('load_mode', 'unknown')}")
-    # the model file's own counts, where each part went and the load plan's notes: why the load is what it
-    # is ("asked ctx=43000 is past the 4096 tokens the model was trained on"), said by truth_report
+    # The model file's own counts, where each part went and the load plan's notes (truth_report).
     try:
         from eli.runtime.truth_report import load_record_lines
         lines += [f"- {x}" for x in load_record_lines(snap) if snap]
@@ -386,9 +368,7 @@ def _eli_cognition_pipeline_v2(focus: str = "", question: str = "") -> str:
     except Exception:
         log.debug("inference runtime block unavailable", exc_info=True)
 
-    # A question about the inference runtime leads with the numbers, then keeps the architecture
-    # description; both are required. Returning only the footprint (v2.4.16) dropped "Cognition
-    # pipeline" / Router from reports the tests and operator rely on.
+    # A runtime question leads with the numbers, then keeps the architecture description; both are required.
     if focus_l == "inference_runtime":
         parts = []
         if runtime_block:
@@ -562,9 +542,7 @@ def _render_v2(action: str, args: _EliMapping[str, _EliAny] | None = None, user_
         return _eli_runtime_audit_v2()
 
     if a == "EXPLAIN_COGNITION_RUNTIME":
-        # The router already decides this ("diagnostic_focus": "inference_runtime"
-        # for a question about the context window / model / GPU) — pass it through
-        # instead of returning the same architecture text for every question.
+        # Pass the router's diagnostic_focus through rather than one architecture text for every question.
         return _eli_cognition_pipeline_v2(str((args or {}).get("diagnostic_focus") or ""))
 
     if a in {"EXPLAIN_MEMORY_RUNTIME", "MEMORY_STATUS", "PERSONAL_MEMORY_DEEP_EXPLAIN"}:
@@ -589,7 +567,7 @@ def _render_v2(action: str, args: _EliMapping[str, _EliAny] | None = None, user_
     )
 
 
-# Personal memory noise filter v3: overrides the v2 sampler/name handling without touching routing.
+# Personal memory noise filter: overrides the sampler and name handling without touching routing.
 
 
 def _eli_known_user_name_v2() -> str:  # type: ignore[override]
@@ -619,8 +597,7 @@ def _eli_known_user_name_v2() -> str:  # type: ignore[override]
     return "the local user"
 
 
-# Personal memory clause-first profile filter v6: fixes v5 over-filtering by extracting valid
-# durable clauses before rejecting mixed/noisy rows. Also reads durable profile files when present.
+# Personal memory profile filter: extracts valid durable clauses before rejecting mixed or noisy rows.
 
 _PERSONAL_MEMORY_HARD_ROW_REJECT_V6 = (
     "runtime truth report:",
@@ -914,11 +891,9 @@ def _eli_sample_memory_texts_v2(limit: int = 80) -> list[str]:  # type: ignore[o
     return clean
 
 
-# Dynamic user profile filter v8: portable profile surface with no shipped/static user profile
-# files. Reads durable facts only from the local installation's own DB/memory.
+# Dynamic user profile filter: durable facts only from this installation's own DB/memory.
 
 import re as _eli_v8_re
-import sqlite3 as _eli_v8_sqlite3
 from pathlib import Path as _EliV8Path
 
 
@@ -1144,9 +1119,7 @@ def _eli_v8_bucket_for_fact(fact: str) -> str:
     return "other stable memory"
 
 
-# The portable user-profile surface. No static profile files, no dev-specific identity
-# shipped in, it rejects prompt/image-gen/event rows, and it only keeps runtime
-# SELF_REPORT for actual runtime-status questions.
+# Portable user-profile surface: no static profile files; runtime SELF_REPORT only for runtime-status questions.
 
 import re as _eli_v9_re
 from typing import Any as _EliV9Any, Mapping as _EliV9Mapping
@@ -1193,23 +1166,13 @@ _ELI_V9_EVENT_REJECT = (
 )
 
 
-def _eli_v9_clean_text(value: object) -> str:
-    text = str(value or "")
-    text = text.replace("\x00", " ")
-    text = _eli_v9_re.sub(r"\s+", " ", text)
-    text = text.strip(" \t\r\n-•")
-    text = _eli_v9_re.sub(r"\.{2,}$", ".", text)
-    text = _eli_v9_re.sub(r"\s+\.", ".", text)
-    return text.strip()
-
-
 def _eli_v9_is_event_noise(text: str) -> bool:
-    low = _eli_v9_clean_text(text).lower()
+    low = _eli_v8_norm(text).lower()
     return any(marker in low for marker in _ELI_V9_EVENT_REJECT)
 
 
 def _eli_v9_extract_durable_fact(text: str) -> str | None:
-    raw = _eli_v9_clean_text(text)
+    raw = _eli_v8_norm(text)
     if not raw:
         return None
 
@@ -1222,7 +1185,7 @@ def _eli_v9_extract_durable_fact(text: str) -> str | None:
     except Exception:
         fact = raw
 
-    fact = _eli_v9_clean_text(fact)
+    fact = _eli_v8_norm(fact)
     if not fact:
         return None
 
@@ -1300,8 +1263,7 @@ def _eli_v9_identity_label() -> tuple[str, str]:
     if names:
         return names[0], "local_memory"
 
-    # Do NOT fall back to the OS username — that is a system account name,
-    # not the user's personal identity. Return empty when nothing is known.
+    # Never the OS username: it is a system account, not the user's identity.
     return "", "no_identity"
 
 
@@ -1419,8 +1381,7 @@ def _render_v9(
 
     return prev(a, args, user_input, mode_label=mode_label)
 
-# Dynamic profile clause extractor v10: recovers durable user-preference clauses from noisy rows
-# without keeping prompt/image/runtime wrappers.
+# Profile clause extractor: recovers durable preference clauses from noisy rows.
 
 import re as _eli_v10_re
 
@@ -1668,14 +1629,7 @@ def _eli_v10_personal_memory_answer(mode_label: str = "") -> str:
     return "\n".join(lines).strip()
 
 
-# Dead code removed: the v10 layer captured _ELI_V10_PREVIOUS_RENDER_ACTION and defined
-# _eli_v14_render_action_legacy but never rebound `render_action` to it (v11 captured v9's), so
-# it was never installed or called. render_action output was byte-identical across all
-# actions/modes after removal, and the live delegation chain is unchanged.
-
-# Hard rules I enforce on the response surface: never leak the user's real name or OS account name
-# into anything user-facing, redact home paths, let quick mode use the instant deterministic
-# surfaces, and push non-quick modes through the normal persona/cognition path.
+# Never leak the user's name or OS account name and redact home paths; quick uses the deterministic surfaces.
 
 import getpass as _eli_v11_getpass
 import re as _eli_v11_re
@@ -1845,14 +1799,10 @@ def _render_v11(prev, action, args=None, user_input="", mode_label=""):
     return _eli_v11_redact_user_identity(prev(a, args, user_input, mode_label=mode_label))
 
 
-# Tightens the layer above. Quick can still use the short deterministic surfaces, but non-quick
-# identity/runtime actions must not go back to the older wrappers, which let the model
-# hallucinate its role, model size, names or paths. User identity is never exposed, home paths
-# are redacted, and anything from a fallback model path is sanitised before it goes out.
+# Non-quick identity/runtime actions never use the older wrappers; identity is never exposed and paths are redacted.
 
 import getpass as _eli_v12_getpass
 import re as _eli_v12_re
-import sqlite3 as _eli_v12_sqlite3
 from pathlib import Path as _EliV12Path
 
 
@@ -1875,9 +1825,7 @@ def _eli_v12_dynamic_identity_tokens() -> list[str]:
     except Exception:
         _SWLOG.debug("suppressed exception", exc_info=True)
 
-    # Extract explicit learned identity facts from local DB rows, then redact them.
-    # This lets each installation protect its own learned user identity without
-    # packaging one developer's identity into source.
+    # Explicit learned identity facts from local DB rows, to be redacted.
     patterns = [
         r"\bpreferred[_ -]?name\s*(?:is|:|=)\s*([A-Z][A-Za-z0-9_. -]{1,48})",
         r"\buser'?s preferred name\s*(?:is|:|=)\s*([A-Z][A-Za-z0-9_. -]{1,48})",
@@ -2071,10 +2019,7 @@ def _render_v12(prev, action: str, args=None, user_input="", mode_label="") -> s
     return _eli_v12_redact(prev(a, args, user_input, mode_label=mode_label))
 
 
-# Fixes a surface issue in the layer above. Quick gets a short deterministic answer; deeper
-# modes get a persona answer built from the exact deterministic runtime evidence. No personal
-# name exposure, no "You are <user> local user" prose, and SELF_REPORT/runtime-identity
-# surfaces aren't handed to the model.
+# Quick gets a short deterministic answer; deeper modes a persona answer built from the deterministic runtime evidence.
 
 import re as _eli_v13_re
 
@@ -2257,10 +2202,7 @@ def _render_v13(prev, action, args=None, user_input="", mode_label="") -> str:
     return _eli_v13_safe_redact(prev(a, args, text, mode_label=mode_label))
 
 
-# Quick-only bypass rules. The direct deterministic bypass is allowed only in quick mode;
-# deeper modes go through CognitiveEngine.process / the persona pipeline. Runtime/identity
-# answers are post-validated so nothing hallucinated slips out, and redaction is path/name-safe
-# without mangling prose. No "<user>" in prose.
+# Direct deterministic bypass only in quick mode; runtime/identity answers are post-validated, redaction is path/name-safe.
 
 import getpass as _eli_v14_getpass
 import re as _eli_v14_re
@@ -2431,15 +2373,6 @@ def _eli_v14_is_quick(mode_label: str) -> bool:
 _eli_v14_runtime_question = _eli_v13_is_runtime_question  # the same function, written out again in a later layer
 
 
-def _eli_v14_identity_question(text: object) -> bool:
-    low = str(text or "").lower()
-    return bool(
-        ("who are you" in low and "who am i" in low)
-        or ("i am not eli" in low and "you are eli" in low)
-        or ("answer the question" in low and "you are eli" in low)
-    )
-
-
 def _eli_v14_quick_runtime_answer() -> str:
     d = _eli_v14_runtime_data()
     c = d["configured"]
@@ -2503,7 +2436,7 @@ def _render_v14(prev, action, args=None, user_input="", mode_label=""):
     a = str(action or "").upper().strip()
     text = str(user_input or "")
 
-    if a == "SELF_REPORT" or _eli_v14_identity_question(text):
+    if a == "SELF_REPORT" or _eli_v13_forced_identity_question(text):
         if _eli_v14_runtime_question(text):
             if _eli_v14_is_quick(str(mode_label or "")):
                 return _eli_v14_quick_runtime_answer()
@@ -2538,10 +2471,7 @@ _ELI_V14_SURFACE_ACTIONS = {
 }
 
 
-# ELI_DETERMINISTIC_GROUNDING_POLICY_ENGINE_V1: render_action is one explicit, ordered pipeline. Each layer takes
-# the renderer below it as its first argument and either answers for itself or delegates and post-processes.
-# Innermost first: the response-surface renderer (which falls back to the original), then the v9 personal-memory
-# layer, v11 identity redaction, v12 runtime evidence, v13 safe redaction and v14 identity/runtime answers.
+# render_action is one ordered pipeline: each layer takes the renderer below it as its first argument.
 def _stack(layer, below):
     def render(action, args=None, user_input="", mode_label=""):
         return layer(below, action, args, user_input, mode_label)
