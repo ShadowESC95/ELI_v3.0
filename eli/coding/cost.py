@@ -1,11 +1,8 @@
 """Cost estimation + the "should this run in the background?" decision.
 
-Heavy coding work (deep search, multi-component DAG builds, simulations,
-optimisation) can take a while. Rather than block, the agent estimates cost and
-backgrounds the task when it's heavy — or when the user explicitly asks for
-foreground/background. This is the deterministic estimator + decision; the
-agent's planner output can also be folded in by the caller for an LLM-informed
-estimate.
+Deterministic estimator: heavy work (deep search, multi-component DAG builds, simulations,
+optimisation) or an explicit user request goes to the background. A caller can fold in the
+planner's output for an LLM-informed estimate.
 """
 
 from __future__ import annotations
@@ -28,9 +25,7 @@ _MULTI_RE = re.compile(
     r"\b(?:pipeline|end[\s-]?to[\s-]?end|multiple\s+|several\s+|"
     r"then\s+\w+\s+(?:that|which)|and\s+then\b)", re.I)
 
-# Open-ended / hard / research-grade tasks: long, many candidates, often
-# unsolvable — should NOT block the UI. (This is what "solve the P vs NP
-# problem" tripped over: no heavy-compute keyword matched, so it ran foreground.)
+# Open-ended / hard / research-grade tasks: long and often unsolvable, so they must not block the UI.
 _OPEN_ENDED_RE = re.compile(
     r"\bp\s*(?:vs\.?|versus)\s*np\b|\bopen\s+problem\b|\bnp[\s-]?(?:complete|hard)\b|"
     r"\b(?:solve|prove|design|architect|build|implement)\b[^.?!]*"
@@ -96,8 +91,6 @@ def should_background(task: str, *, language: str = "python", plan_steps: int = 
     if explicit_background(task):
         return {"background": True, "reason": "user asked to background it", "estimate": estimate_cost(task, language=language, plan_steps=plan_steps).to_dict()}
     est = estimate_cost(task, language=language, plan_steps=plan_steps)
-    # Open-ended / hard / research-grade work is inherently slow (many candidates,
-    # often unsolvable) — always background so it never blocks the UI.
     if _OPEN_ENDED_RE.search(task or ""):
         return {"background": True, "reason": "open-ended/hard task", "estimate": est.to_dict()}
     if est.level == "heavy":

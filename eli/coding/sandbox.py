@@ -1,18 +1,10 @@
 """Bounded, contained execution substrate for ELI's coding agent.
 
-The execution-feedback loop is mandatory in the coding agent, and this module is
-its foundation: run candidate code (or a test) in a separate process with a
-temp working dir, an allowlisted environment, no stdin, a non-interactive
-matplotlib backend, a wall-clock timeout and a CPU rlimit. It NEVER runs code
-in-process.
-
-Model-written code runs automatically (every candidate, every test harness, the
-background self-repair proposer), so it runs contained by default: through
-eli.plugins.subprocess_sandbox (bubblewrap on Linux: no network, read-only root,
-the home directory, /tmp and the user's session sockets masked, only the
-candidate's own temp dir writable). Where no containment is available here the
-result says so (`contained=False`) and capabilities() reports it; nothing claims
-containment it did not apply.
+Runs candidate code (or a test) in a separate process, never in-process: temp working dir,
+allowlisted environment, no stdin, Agg matplotlib backend, wall-clock timeout and CPU rlimit.
+Runs are contained through eli.plugins.subprocess_sandbox (bubblewrap on Linux: no network,
+read-only root, home and /tmp masked); where no containment is available the result says
+`contained=False`.
 
 Every run has one of three outcomes (RunResult.verdict):
 - passed: exited 0.
@@ -45,9 +37,7 @@ log = get_logger(__name__)
 
 _TRACEBACK_MARKER = "Traceback (most recent call last)"
 
-# A frozen ELI is its own interpreter: packaging/pyinstaller/eli_entry.py runs a python command line
-# it is handed (-c, -m, a script) as python. Through -c, the runner runs the script as __main__ with
-# its directory first on sys.path, as `python script.py` does.
+# A frozen ELI runs a python command line it is handed as python (eli_entry.py); -c runs the script as __main__.
 _FROZEN_RUNNER = ("import os, runpy, sys\n"
                   "p = sys.argv[1]\n"
                   "sys.argv = sys.argv[1:]\n"
@@ -72,12 +62,10 @@ _RUNNERS: Dict[str, tuple] = {
     "lua": (".lua", lambda p: ["lua", p]),
 }
 
-# Signals that mean the run was stopped for its budget, not that the code crashed: the CPU rlimit
-# (SIGXCPU) and the kernel's out-of-memory / hard-limit kill (SIGKILL).
+# Budget stops, not crashes: the CPU rlimit (SIGXCPU) and the OOM / hard-limit kill (SIGKILL).
 _BUDGET_SIGNALS = frozenset(int(getattr(signal, n)) for n in ("SIGXCPU", "SIGKILL") if hasattr(signal, n))
 
-# What a candidate's process sees of ELI's environment: enough to start an interpreter and read
-# text in the user's locale. Nothing that reaches a session, an agent or a credential.
+# Only enough environment to start an interpreter and read locale text; nothing that reaches a session or credential.
 _ENV_KEEP = ("PATH", "LANG", "LANGUAGE", "TZ", "TERM", "PYTHONPATH",
              "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT")     # Windows cannot start Python without these
 _ENV_KEEP_PREFIX = ("LC_",)
@@ -278,8 +266,7 @@ def run_code(
     if contained and err.lstrip().startswith(("bwrap:", "unshare:")) and _TRACEBACK_MARKER not in err:
         return RunResult(False, False, proc.returncode, False, out, err, inconclusive=True,
                          note=f"not run: the sandbox could not start it ({tail[:200]})", **base)
-    # A signal death: a negative status, or 128+signal from bubblewrap, which reports its child's
-    # death that way (it is the child's parent inside the sandbox).
+    # Signal death: a negative status, or 128+signal, which is how bubblewrap reports its child's death.
     sig = -proc.returncode if proc.returncode < 0 else None
     if (sig is None and contained and os.path.basename(str(plan["argv"][0])) == "bwrap"
             and proc.returncode > 128 and _TRACEBACK_MARKER not in err):

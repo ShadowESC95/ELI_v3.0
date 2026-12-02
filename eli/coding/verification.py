@@ -204,8 +204,7 @@ def verify_candidate(cand: Candidate, *, tests: Optional[str] = None,
     else:
         cand.syntax_ok = None
 
-    # Gate 2 — execution feedback (mandatory). Tri-state: an inconclusive run (timeout, budget kill,
-    # nothing could start it) is neither a pass nor a crash, and earns no execution credit.
+    # Gate 2 — execution (mandatory). An inconclusive run (timeout, budget kill, no runner) earns no execution credit.
     if require_run:
         res = run_code(cand.code, cand.language, timeout=run_timeout)
         cand.run_result = res
@@ -247,14 +246,11 @@ def _parse_test_result(res: RunResult) -> tuple[int, int]:
 def score_candidate(cand: Candidate) -> float:
     """Aggregate 0..1 score. Weights shift toward whatever evidence exists:
     tests dominate when present; otherwise clean execution dominates."""
-    # Syntactically broken code can never be the "best" candidate — hard-cap it
-    # so a valid-but-untested candidate always beats an un-parseable one (and so
-    # a broken script is never shipped as a deliverable).
+    # Unparseable code is hard-capped so any valid candidate outranks it and it is never shipped.
     if cand.syntax_ok is False:
         return 0.05
     syntax = 1.0 if cand.syntax_ok else 0.5
-    # None = the run showed nothing (inconclusive / not run): half credit, so without tests such a
-    # candidate stays well below a clean exit and can never reach a "solved" target.
+    # Inconclusive (None) gets half credit: below a clean exit, never enough to reach a "solved" target.
     runs = 1.0 if cand.runs_clean else (0.0 if cand.runs_clean is False else 0.5)
     quality = _quality_signals(cand.code)
 
@@ -307,8 +303,7 @@ def _deterministic_smoke_harness() -> str:
     )
 
 
-# Appended to a model-written harness that never reports its own count: it runs every test_*
-# function the harness defines (those that take no arguments) and prints the REAL pass/total.
+# Appended to a harness that never reports its count: runs its no-arg test_* functions and prints the real pass/total.
 _ELI_TEST_RUNNER = (
     "\n\n# --- ELI test runner: the harness did not report a count ---\n"
     "import inspect as _eli_inspect, sys as _eli_sys, traceback as _eli_tb\n"
@@ -357,10 +352,9 @@ def synthesize_tests(task: str, code: str, generate: Optional[GenerateFn] = None
         raw = generate(prompt, system="You are a meticulous test engineer.",
                        max_tokens=max_tokens, temperature=0.1)
         harness = re.sub(r"^```[a-z]*\n?|\n?```$", "", (raw or "").strip(), flags=re.MULTILINE).strip()
-        ast.parse(harness)  # must be valid Python
+        ast.parse(harness)
         if "ELI_TESTS:" not in harness:
-            # Never a constant pass: run the tests it defines and count them, or, when it defines
-            # none that can run here, use the smoke harness instead.
+            # Never a constant pass: count the tests it defines, else use the smoke harness.
             if not _runnable_test_functions(harness):
                 log.debug("[VERIFICATION] harness has no runnable tests and no count; smoke harness used")
                 return _deterministic_smoke_harness()
@@ -374,14 +368,10 @@ def synthesize_tests(task: str, code: str, generate: Optional[GenerateFn] = None
 def critique_candidate(task: str, code: str, generate: Optional[GenerateFn] = None,
                        *, language: str = "python", context: str = "",
                        max_tokens: int = 1200) -> str:
-    """Model self-review (Advancement D): find CONCRETE bugs / missing edge cases / wrong
-    logic that the deterministic gates (syntax/lint/execution/tests) can pass over — code
-    that runs and passes shallow tests but is still wrong (off-by-one, unhandled None/empty/
-    boundary, wrong branch). Returns a short issues string to feed back into one more
-    refinement, or "" when the code looks correct.
+    """Model self-review: find concrete bugs or missed edge cases that pass the deterministic gates.
 
-    Budget is above the no-think threshold so a reasoning model actually reviews; it does
-    NOT nitpick style. Injectable `generate` → testable without a model."""
+    Returns a short issues string for one more refinement, or "" when the code looks correct. The
+    budget sits above the no-think threshold so a reasoning model actually reviews."""
     if generate is None or not (code or "").strip():
         return ""
     prompt = (

@@ -1,32 +1,18 @@
 """In-process restricted execution for code-mode.
 
-Runs a SMALL model-written program *in-process* so it can call ELI's live capabilities
-(`api.*` / `execute(...)`) — which the process-isolated coding sandbox (`sandbox.run_code`)
-deliberately cannot do, because that sandbox is walled off from ELI's live state.
+Runs a small model-written program in-process so it can call ELI's live capabilities
+(`api.*` / `execute(...)`), which the process-isolated `sandbox.run_code` cannot reach.
+Safety is static and namespace based, and gated:
 
-Safety here is therefore STATIC + NAMESPACE based, not process isolation, AND gated:
-
-  1. GATE — only runs when **Full Control** is ON (`is_full_control()`, the GUI toggle).
-     Off (the default) → refuse without executing anything. Running model-written code
-     in-process is a power-user capability and lives behind the same master switch that
-     lifts ELI's other barriers.
-  2. AST WHITELIST — the program may only use a fixed set of node types, may call only
-     `api.*` / `execute(...)` + a curated safe-builtins set, and may NOT import, define
-     classes, touch dunder/underscore attributes, or name a dangerous builtin
-     (eval/exec/open/__import__/getattr/…). Anything else → rejected before execution.
-  3. RESTRICTED NAMESPACE — exec runs with `__builtins__` replaced by the safe set and only
-     `api` + `execute` injected, so even a missed static check fails closed (NameError).
-
-  4. BOUNDED RUN — the program runs under a trace function on its own frames that stops it at a
-     wall-clock deadline (eli.coding.budget.Deadline, which also expires at shutdown), so a loop
-     that never ends cannot keep the turn's thread. Its `print` is a bounded one of its own (the
-     process-wide sys.stdout is never swapped, so other threads' output is not captured), and
-     `wait(seconds)` is the one way to pause, bounded by the same deadline, for polling a job.
-     A call into `api` (or one builtin call such as sum over a huge range) runs to its own end;
+  1. GATE: runs only when Full Control is on (`is_full_control()`); otherwise refuses.
+  2. AST WHITELIST: a fixed set of node types; calls only to `api.*` / `execute(...)` and safe
+     builtins; no imports, classes, dunder/underscore attributes or dangerous builtin names.
+  3. RESTRICTED NAMESPACE: `__builtins__` is the safe set plus `api` and `execute`, so a missed
+     static check fails closed (NameError).
+  4. BOUNDED RUN: a trace function on the program's own frames stops it at a wall-clock deadline
+     (eli.coding.budget.Deadline, which also expires at shutdown). Its `print` is a bounded one of
+     its own, and `wait(seconds)` is the one way to pause. A call into `api` runs to its own end;
      the deadline is checked on the program's next line.
-
-This module is the gate + static validator + runner only; per-call risk classification
-composes the existing `approval_engine` at the call site if desired.
 """
 from __future__ import annotations
 
@@ -44,7 +30,7 @@ _PROGRAM_FILENAME = "<eli-code-mode>"
 class ProgramStopped(Exception):
     """Raised inside a code-mode program that ran past its deadline (or ELI is shutting down)."""
 
-# ── Safe builtins exposed to the program (curated; nothing introspective/dangerous) ──
+# Safe builtins exposed to the program (nothing introspective or dangerous).
 _SAFE_BUILTINS: Dict[str, Any] = {
     k: __builtins__[k] if isinstance(__builtins__, dict) else getattr(__builtins__, k)
     for k in (

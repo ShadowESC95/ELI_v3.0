@@ -1,6 +1,6 @@
 """CodeAgent — the orchestrator that composes ELI's coding capabilities.
 
-solve(task) runs the full frontier-grade loop:
+solve(task) runs the full loop:
 
     plan  →  seed implementation  →  synthesize tests  →
     tree search (beam + UCB refinement, mandatory execution feedback,
@@ -34,11 +34,8 @@ def _broker_generate(prompt: str, *, system: str = "", max_tokens: int = 2000,
                      temperature: float = 0.2) -> str:
     """Default generator backed by ELI's local inference broker (model-agnostic).
 
-    Every call the coding loop makes is one ELI makes for itself, held to a shape (a plan as JSON, code
-    and nothing else, a critique, a test file), so each asks the model to answer without reasoning
-    first (gguf_inference.force_no_think: through the template's own switch where it has one). With
-    reasoning on, a GENERATE_SCRIPT on a thinking model took 13 minutes: the plan came back as "Here's a
-    thinking process: ..." and failed to parse, and three code passes of ~180 s each were thinking."""
+    Every coding call wants a fixed shape (JSON plan, bare code, critique, test file), so each asks the
+    model to answer without reasoning first (gguf_inference.force_no_think)."""
     try:
         from eli.cognition.inference_broker import get_broker
         broker = get_broker()
@@ -112,13 +109,11 @@ class CodeAgent:
               use_dag: Optional[bool] = None,
               deadline: "Deadline | float | None" = None,
               target_file: "str | os.PathLike | None" = None) -> CodeResult:
-        """`run_timeout` is the SANDBOX subprocess timeout for executing candidate
-        code. `deadline` is the wall-clock budget for the whole solve — one shared
-        absolute instant threaded through the DAG, tree search and critique passes.
+        """`run_timeout` is the sandbox subprocess timeout for one candidate run; `deadline` is the
+        wall-clock budget shared by the DAG, tree search and critique passes.
 
-        Solving has no side effects on ELI's source. `target_file`, when the task asks for a
-        new version of one file, makes the result carry the change as a proposal (`patch`,
-        never applied here)."""
+        Solving never writes ELI's source. With `target_file`, the result carries the change as a
+        proposal (`patch`, never applied here)."""
         if not (task or "").strip():
             return CodeResult(False, False, "", language, 0.0, {}, "", {}, None,
                               "empty task")
@@ -135,9 +130,7 @@ class CodeAgent:
                     from eli.coding.patches import propose_file_patch
                     dag_cr.patch = propose_file_patch(target_file, dag_cr.code)
                 return dag_cr   # else fall through to single-shot
-            # A self-repair task rarely composes into a runnable module, so the
-            # fall-through is the common case, not the exception — it must not run
-            # a second full pass on an exhausted budget.
+            # A self-repair task rarely composes, so the fall-through is common and must not run a second pass on an exhausted budget.
             if dag_cr is not None and deadline.expired():
                 return dag_cr
         return self._solve_single(task, language=language, use_tests=use_tests, beam=beam,
@@ -166,8 +159,7 @@ class CodeAgent:
             tests = synthesize_tests(task, dag_res.combined_code, self.generate) if use_tests else ""
             verify_candidate(cand, tests=tests or None, run_timeout=run_timeout)
             if cand.syntax_ok is False:
-                # Composition produced un-parseable code — don't ship it; let the
-                # single-shot path try for one coherent module instead.
+                # Composition did not parse: let the single-shot path try one coherent module.
                 log.debug("[CODE_AGENT] DAG composition failed syntax; falling back to single-shot")
                 return None
             return CodeResult(
@@ -196,18 +188,14 @@ class CodeAgent:
             return CodeResult(False, False, "", language, 0.0, {}, "", {}, None,
                               f"halted at {stage}: {'shutdown' if _shutting_down() else 'deadline'}")
 
-        # 0) Repo context — relevant EXISTING project code (named files' imports + the
-        #    defs of symbols the task names) so the agent writes against real APIs/patterns
-        #    instead of guessing (Advancement C; deterministic, offline, bounded).
+        # 0) Repo context: existing project code the task touches, so the agent writes against real APIs.
         try:
             from eli.coding.repo_context import gather_repo_context
             ctx = gather_repo_context(task)
         except Exception:
             ctx = ""
 
-        # Every model call below is gated on the shared deadline, checked BEFORE
-        # the call — one generation can outlast the whole budget on a local model.
-        # 1) Plan (structured decomposition; reasoning-native budget — see plan_task)
+        # Every model call is gated on the shared deadline, checked before the call. 1) Plan
         if deadline.check("plan"):
             return _aborted("plan")
         plan = plan_task(task, self.generate, language=language, context=ctx)
@@ -233,9 +221,7 @@ class CodeAgent:
         best = result.best
         solved = result.solved
 
-        # 5) Self-critique (Advancement D) — even a gate-passing candidate can carry an
-        #    edge-case bug tests miss. One model review; if it names concrete issues, one
-        #    more refinement, kept only if it scores at least as well. Off via ELI_CODING_CRITIQUE=0.
+        # 5) Self-critique: one model review, and if it names issues one more refinement, kept only if it scores no worse. Off via ELI_CODING_CRITIQUE=0.
         if (best.code.strip() and self.generate is not None
                 and _env_int("ELI_CODING_CRITIQUE", 1)
                 and not deadline.check("critique")):
@@ -257,9 +243,7 @@ class CodeAgent:
         msg = (f"solved (score {best.score:.2f})" if solved
                else f"best effort (score {best.score:.2f}, gate: {best.gate_failed or 'none'})")
 
-        # Solving never writes. When the candidate was written as a new version of a named file,
-        # what it would change there comes back as a proposal; applying it is the owner's call,
-        # through the one gated applier (SelfImprovementEngine.apply_patch_set).
+        # Solving never writes: a new version of a named file comes back as a proposal for SelfImprovementEngine.apply_patch_set.
         patch_result: Optional[Dict[str, Any]] = None
         if target_file is not None and best.code.strip() and language == "python":
             from eli.coding.patches import propose_file_patch
