@@ -1,18 +1,13 @@
 """
-eli/cognition/agent_bus.py
-
 Multi-agent orchestration layer for ELI.
 
 Architecture
 ------------
-Every user request is dispatched through the AgentBus.  The bus determines
-which specialist agents are relevant, runs them concurrently in a thread pool
-(each with a hard timeout so a slow agent never blocks the response), then
-aggregates their evidence into a single DispatchResult that the CognitiveEngine
-uses to build a richer, more confident reply.
-
-Agents are evidence-gatherers and action-executors, not LLM proxies.
-The LLM synthesis step still lives in CognitiveEngine._get_chat_response().
+Every user request is dispatched through the AgentBus. The bus determines which specialist agents
+are relevant, runs them concurrently in a thread pool (each with a hard timeout), then aggregates
+their evidence into a single DispatchResult that the CognitiveEngine uses to build its reply.
+Agents are evidence-gatherers and action-executors, not LLM proxies; the LLM synthesis step lives
+in CognitiveEngine._get_chat_response().
 
 Agent roster (the classes in this file; a per-action profile picks which run — see the profile
 table above _BaseAgent)
@@ -34,26 +29,14 @@ table above _BaseAgent)
   IntrospectionBusAgent, ReflectionAgent, SpecAgent – runtime introspection, reflection, contracts
   CriticAgent          – a reviewer over the others' evidence (profile "critic")
 
-Confidence model
-----------------
-Evidence-driven, with no hardcoded per-agent weights (see _aggregate_confidence). Each contributing
-agent's share is evidence_quality × density × calibration × relevance:
-  - evidence_quality: the agent's self-reported confidence, blended with a tool-result score for
-    tool-typed results (evidence_arbitration).
-  - density: a smooth measure of how much real payload the result carries (_evidence_density).
-  - calibration: a rolling per-(agent, action) multiplier learned from the agent_metrics table.
-  - relevance: gates quality/density on whether the result is actually about the user's message.
-Route certainty contributes _ROUTE_BASE_WEIGHT (0.30) of the total; any one agent is capped at
-_SINGLE_AGENT_CAP (0.30); a dispatch with no grounded evidence is capped at _EMPTY_BUS_CEILING
-(0.65). The final score maps to a word label via eli.core.confidence.confidence_label
-(very low … very high), as the logs show (agg_conf).
+Confidence is evidence-driven, with no per-agent weights (see _aggregate_confidence); the final
+score maps to a word label via eli.core.confidence.confidence_label.
 
 Network
 -------
-Local-first and offline by default. Most agents only touch local SQLite, the local filesystem, or
-subprocess calls to system binaries (playerctl, paplay, …). The web actions above are the exception:
-SystemAgent performs them only when the user has turned the network on, and every outbound request
-passes through the netguard egress ledger (eli.core.netguard).
+Local-first and offline by default. The web actions are the exception: SystemAgent performs them
+only when the user has turned the network on, and every outbound request passes through the
+netguard egress ledger (eli.core.netguard).
 """
 
 from __future__ import annotations
@@ -65,8 +48,7 @@ from pathlib import Path
 import sqlite3 as _sqlite3
 import threading
 
-# Logger for safety-wrapper suppressed-exception reporting (used before the
-# module's main logger exists; must be defined at the top of the file).
+# Logger for suppressed-exception reporting, needed before the module's main logger exists.
 import logging as _swlog_logging
 _SWLOG = _swlog_logging.getLogger(__name__)
 
@@ -74,8 +56,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FuturesTimeout
 from dataclasses import dataclass, field
 
-# Canonical confidence primitives — one owner for the per-agent evidence→confidence policy
-# (was 10 ad-hoc inline formulas).
+# Canonical confidence primitives: one owner for the per-agent evidence→confidence policy.
 from eli.cognition.scoring import STOPWORDS, conf_from_flag, conf_from_count, term_overlap, relevance_gate
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -83,9 +64,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
-# ---------------------------------------------------------------------------
 # Agent dispatch persistence
-# ---------------------------------------------------------------------------
 
 def _persist_dispatch_result(
     action: str,
@@ -438,8 +417,7 @@ def _load_agent_metrics_cached() -> Dict[tuple, Dict[str, float]]:
 
 
 _outcome_cache: Dict[str, Any] = {"loaded_at": 0.0, "rows": []}
-# Memory context under this figure was dropped. A line, not a measure: it holds until the outcomes
-# say whether replies that used memory context under it proved worse (epistemics.worse_below).
+# Memory context under this figure is dropped; the line holds until outcomes say otherwise (epistemics.worse_below).
 _MEMORY_CONTEXT_LINE = 0.50
 
 
@@ -452,8 +430,7 @@ def _memory_context_stands(confidence: float) -> bool:
         return True
     try:
         from eli.cognition.epistemics import ANSWER, gate_open
-        # judged by the replies that kept their memory context, the path this gate decides: under the
-        # line those are the replies it let through, not the ones whose context it dropped
+        # judged by the replies that kept their memory context: under the line, the ones this gate let through
         opened, _how = gate_open(ANSWER, "memory_conf", _MEMORY_CONTEXT_LINE, class_="", where={"memory_ctx": True})
     except (OSError, ValueError, ImportError) as failure:
         log.debug("memory context evidence unavailable: %s", failure)
@@ -547,8 +524,7 @@ def _persist_agent_metrics_for_dispatch(
             now = time.time()
             with _sqlite3.connect(str(db_path), timeout=3.0) as conn:
                 _ensure_agent_metrics_table(conn)
-                # Atomic upsert: all arithmetic happens in SQL so concurrent
-                # writers can't lose increments via read-modify-write races.
+                # Atomic upsert: the arithmetic happens in SQL so concurrent writers cannot lose increments.
                 for agent, self_conf, density, has_ev in snapshots:
                     sample = self_conf * density  # in [0, 1]
                     contrib_inc = 1 if has_ev else 0
@@ -569,8 +545,7 @@ def _persist_agent_metrics_for_dispatch(
                         (
                             agent, action,
                             contrib_inc, sc_inc, d_inc,
-                            # First-insert rolling: start at neutral 0.5 then
-                            # EMA toward this sample.
+                            # first insert: start at neutral 0.5, then EMA toward this sample
                             (1.0 - alpha) * 0.5 + alpha * sample,
                             now,
                             alpha, alpha, sample,
@@ -585,9 +560,7 @@ def _persist_agent_metrics_for_dispatch(
     threading.Thread(target=_write, daemon=True, name="eli-agent-metrics").start()
 
 
-# ---------------------------------------------------------------------------
 # Data structures
-# ---------------------------------------------------------------------------
 
 @dataclass
 class AgentResult:
@@ -642,8 +615,7 @@ class DispatchResult:
                 parts.append("Source code evidence (file:line: content):\n" + "\n".join(snippets))
                 continue
             if r.agent == "habit" and (d.get("summary") or d.get("detected_habits")):
-                # Surface ELI's real detected behaviour (from the proactive `habits`
-                # table) into the chat context, so habit/routine questions are grounded.
+                # Surface ELI's real detected behaviour (proactive `habits` table) so habit/routine questions are grounded.
                 _hb = d.get("summary") or ""
                 if not _hb and d.get("detected_habits"):
                     _hb = "Behavioural patterns noticed: " + ", ".join(
@@ -687,8 +659,7 @@ class DispatchResult:
             elif r.agent == "voice" and d.get("content"):
                 parts.append(f"Voice/TTS status:\n{str(d['content'])[:300]}")
             else:
-                # Spec agents and trusted code agents use the same evidence keys as
-                # built-ins but are not hard-coded by name — inject generically.
+                # Spec agents and trusted code agents use the built-ins' evidence keys: injected generically, not by name.
                 content = d.get("content") or d.get("memory_context")
                 if content and str(content).strip() and not d.get("skipped"):
                     label = str(r.agent).replace("_", " ")
@@ -775,8 +746,7 @@ def _select_agents_for_intent(user_input: str, action: str) -> Optional[Set[str]
         return selected
 
     if action in {"USER_IDENTITY_SUMMARY", "PERSONAL_MEMORY_SUMMARY", "PERSONAL_MEMORY_DEEP_EXPLAIN"}:
-        # Focused identity/profile set — no file_code (code snippets inflate
-        # context without adding value to "who am i" answers).
+        # Focused identity/profile set; no file_code (snippets add nothing to "who am i").
         selected = {"system", "memory", "orchestrator"}
         if any(t in low for t in ("reflection", "patterns", "noticed", "insight")):
             selected.add("reflection")
@@ -845,9 +815,7 @@ def _select_agents_for_intent(user_input: str, action: str) -> Optional[Set[str]
     return None
 
 
-# Agent dependency graph {agent: agents it needs}. Agents run in topological layers and get
-# upstream results via intent["_upstream"]; no dependency means first layer, in parallel.
-# knowledge_graph depends on memory. Cycles are rejected at build time.
+# Agent dependency graph {agent: agents it needs}: topological layers, upstream results in intent["_upstream"]; cycles are rejected.
 _AGENT_DEPENDENCIES: Dict[str, Set[str]] = {
     "knowledge_graph": {"memory"},
     "critic": {"memory", "system", "knowledge_graph", "file_code"},
@@ -867,9 +835,7 @@ def _agent_execution_layers(active_names: List[str]) -> List[List[str]]:
         return [list(active_names)]
 
 
-# ---------------------------------------------------------------------------
 # Individual agents
-# ---------------------------------------------------------------------------
 
 class _BaseAgent:
     name: str = "base"
@@ -881,7 +847,6 @@ class _BaseAgent:
         raise NotImplementedError
 
 
-# ELI_MEMORY_RELEVANCE_GUARD_20260502
 def _eli_memory_should_run(user_input: str, action: str) -> bool:
     low = re.sub(r"\s+", " ", str(user_input or "").lower()).strip(" .,!?:;")
     action = str(action or "CHAT").upper().strip()
@@ -900,9 +865,7 @@ def _eli_memory_should_run(user_input: str, action: str) -> bool:
     }:
         return True
 
-    # Direct commands/news/search/open/media/system actions should not receive
-    # old conversation snippets. That is how stale "Immutable Techniques" garbage
-    # contaminated live commands.
+    # Direct commands/news/search/open/media/system actions get no old conversation snippets.
     if action != "CHAT":
         return False
 
@@ -915,8 +878,7 @@ def _eli_memory_should_run(user_input: str, action: str) -> bool:
     if any(m in low for m in memory_markers):
         return True
 
-    # Accepting an offer is the shortest message and needs the previous turn most, so don't skip
-    # memory for it.
+    # Accepting an offer is the shortest message and needs the previous turn most.
     _continuation = re.fullmatch(
         r"(?:yes|yeah|yeh|yep|yup|sure|ok|okay|k|alright|aight|aye|please|"
         r"go|go on|go ahead|do it|why not|sounds good|tell me|carry on|"
@@ -933,8 +895,7 @@ def _eli_memory_should_run(user_input: str, action: str) -> bool:
     if len(words) < 4:
         return False
 
-    # Standalone knowledge/logic/math/coding questions don't need personal memory; skip it unless
-    # the query has a personal or contextual referent ("about me", "remember when", "as I said").
+    # Standalone knowledge/logic/math/coding questions skip personal memory unless they have a personal referent.
     _personal_referent = re.search(
         r"\b(i|my|mine|i'?m|i'?ve|me|we|our|us|myself|ourselves)\b"
         r"|you (remember|told|said|mentioned|recall|know)|last time|earlier|"
@@ -955,8 +916,7 @@ def _eli_memory_should_run(user_input: str, action: str) -> bool:
     return True
 
 
-# The shared stopwords (eli/cognition/scoring.py) and the words a stored memory is written in that
-# name no topic.
+# The shared stopwords plus the words stored memories are written in that name no topic.
 _MEM_HOP_STOP = STOPWORDS | {
     "there", "these", "those", "yours", "really", "thing", "things",
     "stuff", "something", "anything", "everything", "currently", "actually",
@@ -1052,9 +1012,7 @@ class BusMemoryAgent(_BaseAgent):
 
             from eli.core.cognition_tunables import snapshot as _cog_snapshot
             _tn = _cog_snapshot()  # user-tunable gather limits (GUI: Settings → Cognition)
-            # Per-turn gather multiplier — the confidence-deepening loop
-            # raises this each iteration so a deeper pass gathers MORE evidence
-            # (counts), not just gets more time. 1.0 = unchanged (the common path).
+            # Per-turn gather multiplier: the deepening loop raises it so a deeper pass gathers more evidence (1.0 = unchanged).
             try:
                 _gm = float((intent or {}).get("_gather_mult", 1.0) or 1.0)
             except Exception:
@@ -1105,14 +1063,13 @@ class BusMemoryAgent(_BaseAgent):
                     "⚠ Conflicting memory (prefer the most recent/strongest, do not assert "
                     f"both): {_cl}")
             if recent:
-                # History is oldest-first. Take the newest 20 and drop the trailing user+assistant
-                # pair so the model doesn't repeat the live prompt or its own last reply.
-                turns_to_show = list(recent[-_tn["cog.mem_recent_turns"]:])  # newest N, still chronological
+                # History is oldest-first: keep the newest N and drop the trailing pair so the model repeats neither the live prompt nor its last reply.
+                turns_to_show = list(recent[-_tn["cog.mem_recent_turns"]:])
                 if turns_to_show and turns_to_show[-1].get("role") == "assistant":
                     turns_to_show = turns_to_show[:-1]  # drop model's last reply
                 if turns_to_show and turns_to_show[-1].get("role") == "user":
                     turns_to_show = turns_to_show[:-1]  # drop current live prompt
-                display_turns = turns_to_show  # already chronological — no reverse needed
+                display_turns = turns_to_show
                 lines = []
                 char_count = 0
                 for t in display_turns:
@@ -1122,9 +1079,7 @@ class BusMemoryAgent(_BaseAgent):
                             continue
                     except Exception:
                         _SWLOG.debug("suppressed exception", exc_info=True)
-                    # Cross-session history never includes ELI's own replies: a fabricated one
-                    # becomes authoritative history and gets recycled. Withholding works; labelling
-                    # it did not. Within-session continuity comes from engine.py.
+                    # Cross-session history never includes ELI's own replies (a fabricated one would be recycled); session continuity comes from engine.py.
                     if str(t.get("role") or "").lower() != "user":
                         continue
                     role = "User"
@@ -1143,8 +1098,7 @@ class BusMemoryAgent(_BaseAgent):
                     )
 
             if raw_hits:
-                # the one verified-memory formatter (eli/memory/unified_retrieval), which also assesses
-                # the claims among the rows shown: the orchestrator renders the same block
+                # the one verified-memory formatter (unified_retrieval), which also assesses the claims among the rows shown
                 from eli.memory.unified_retrieval import format_verified_memory_block
                 _verified = format_verified_memory_block(raw_hits, shown=_tn["cog.mem_semantic_shown"])
                 if _verified:
@@ -1161,8 +1115,7 @@ class BusMemoryAgent(_BaseAgent):
                         _SWLOG.debug("suppressed exception", exc_info=True)
                     txt = (h.get("content") or "")[:_tn["cog.mem_conv_chars"]]
                     role = h.get("role", "?")
-                    # Date recalled dialogue like stored memories, so an old sign-off isn't read as
-                    # part of this exchange.
+                    # Date recalled dialogue like stored memories, so an old sign-off is not read as part of this exchange.
                     _raw_ts = h.get("ts") or h.get("timestamp") or 0
                     try:
                         _ts_str = (time.strftime("%Y-%m-%d %H:%M", time.localtime(float(_raw_ts)))
@@ -1224,51 +1177,48 @@ class SystemAgent(_BaseAgent):
     name = "system"
     timeout_s = 8.0
 
-    # Actions this agent handles in the parallel phase. LLM-dependent ones (GENERATE_SCRIPT,
-    # DOC_GENERATE, FIX_FILE, DATA_FABRICATOR) are excluded: they take minutes, would time out here,
-    # and run in the engine after the bus returns.
+    # Actions handled in the parallel phase; LLM-dependent ones take minutes and run in the engine after the bus returns.
     SYSTEM_ACTIONS: Set[str] = {
-        # ── App / OS control ──────────────────────────────────────────────────
+        # App / OS control
         "OPEN_APP", "OPEN_URL", "OPEN_FILE_SYSTEM", "OPEN_BROWSER",
         "OPEN_AUDIO_SETTINGS", "OPEN_SYSTEM_SETTINGS", "OPEN_POWER_SETTINGS",
         "OPEN_COMMUNICATION_HUB", "OPEN_MEDIA_HUB", "OPEN_NETWORK_BROWSER",
         "OPEN_IDE", "OPEN_IN_IDE", "CLOSE_APP", "FOCUS_APP",
-        # ── Window / workspace management ────────────────────────────────────
+        # Window / workspace management
         "TILE_WINDOWS", "MINIMISE_ALL", "RESTORE_WINDOWS",
         "MAXIMISE_WINDOW", "NEXT_WINDOW", "PREVIOUS_WINDOW",
         "SWITCH_WORKSPACE",
-        # ── Media ─────────────────────────────────────────────────────────────
+        # Media
         "STOP_MEDIA", "PAUSE_MEDIA", "PLAY_MEDIA", "NEXT_MEDIA", "PREVIOUS_MEDIA",
         "NOW_PLAYING",
         "MEDIA_CONTROL", "SHUFFLE_MEDIA", "REPEAT_MEDIA",
-        # ── Input / output ────────────────────────────────────────────────────
+        # Input / output
         "VOLUME", "SCREENSHOT", "KEYBOARD", "MOUSE_CONTROL",
         "SET_CLIPBOARD", "GET_CLIPBOARD",
         "SPEAK", "DICTATE", "TRANSCRIBE",
-        # ── File / shell ──────────────────────────────────────────────────────
+        # File / shell
         "RUN_CMD", "SHELL_EXEC", "LIST_DIR", "READ_FILE", "CREATE_FOLDER",
-        # ── Scheduling / timers ───────────────────────────────────────────────
+        # Scheduling / timers
         "SET_ALARM", "SET_TIMER",
         "POMODORO_START", "POMODORO_STOP", "POMODORO_STATUS",
-        # ── Time / date ───────────────────────────────────────────────────────
+        # Time / date
         "TIME", "DATE",
-        # ── Screen intelligence ───────────────────────────────────────────────
+        # Screen intelligence
         "SCREEN_LOCATE", "OCR_IMAGE", "SCREEN_READ_ANALYZE",
-        # ANALYZE_PDF / ANALYZE_CSV / ANALYZE_PDF_FOLDER call the model, so they are deferred to the
-        # engine (LLM_ACTIONS). Running them in both places summarised the same file twice.
+        # ANALYZE_PDF / ANALYZE_CSV / ANALYZE_PDF_FOLDER call the model, so they run in the engine (LLM_ACTIONS), not here.
         "WRITE_NOTE", "NEW_NOTE", "LIST_NOTES", "SEARCH_NOTES",
-        # ── System stats ─────────────────────────────────────────────────────
+        # System stats
         "GPU_STATUS", "CPU_USAGE", "RAM_USAGE", "SYSTEM_STATS", "HARDWARE_PROFILE",
-        # ── Network / web ─────────────────────────────────────────────────────
+        # Network / web
         "WEB_SEARCH", "WEB_FETCH", "GET_WEATHER", "NEWS_FETCH", "MORNING_REPORT",
-        # ── Smart home ───────────────────────────────────────────────────────
+        # Smart home
         "SMART_HOME",
-        # ── Plugin management ─────────────────────────────────────────────────
+        # Plugin management
         "PLUGIN_LIST", "PLUGIN_ENABLE", "PLUGIN_DISABLE",
         "PLUGIN_INSTALL", "PLUGIN_UNINSTALL", "PLUGIN_SEARCH", "PLUGIN_STATUS",
-        # ── Proactive daemon ──────────────────────────────────────────────────
+        # Proactive daemon
         "PROACTIVE_START", "PROACTIVE_STOP", "PROACTIVE_STATUS", "GET_PROPOSALS",
-        # ── Runtime / cognition status (grounded, no LLM) ─────────────────────
+        # Runtime / cognition status (grounded, no LLM)
         "RUNTIME_STATUS", "REASONING_MODE_STATUS", "MEMORY_STATUS", "COGNITION_STATUS",
         "USER_IDENTITY_SUMMARY", "SELF_REPORT", "EXPLAIN_LAST_RESPONSE",
         "SELF_IMPROVEMENT_LOG",
@@ -1282,15 +1232,14 @@ class SystemAgent(_BaseAgent):
         "LIST_CAPABILITIES", "AWARENESS_STATUS", "CODE_CHANGES", "SELF_TEST",
         "PERSONA_LOCK_SET", "PERSONA_LOCK_STATUS", "PERSONA_LOCK_CLEAR",
         "CHECK_CHRONAL_ALIGNMENT",
-        # ── Self-awareness / self-improvement (read-only or DB-only, no GGUF) ─
+        # Self-awareness / self-improvement (read-only or DB-only, no GGUF)
         "SELF_ANALYZE", "SELF_IMPROVE", "SELF_PATCH", "SELF_UPGRADE", "SELF_UPDATE",
         "HABIT_STATUS",
-        # ── Sequencing ───────────────────────────────────────────────────────
+        # Sequencing
         "SEQUENCE",
     }
 
-    # LLM-heavy actions run in the engine after the bus returns, exactly once, never in the parallel
-    # phase (avoids timeouts and double execution).
+    # LLM-heavy actions run once in the engine after the bus returns, never in the parallel phase.
     LLM_ACTIONS: Set[str] = {
         "GENERATE_SCRIPT", "GENERATE_PROJECT", "GENERATE_DOCUMENT",
         "DOC_GENERATE", "CREATE_DOCUMENT", "FIX_FILE", "DATA_FABRICATOR",
@@ -1358,8 +1307,7 @@ class HabitAgent(_BaseAgent):
             from eli.memory import get_memory
             mem = get_memory()
             rules = mem.get_habit_rules(enabled_only=False)
-            # Read the habits the daemon actually detects, not only the (usually empty) habit_rules
-            # table.
+            # Read the habits the daemon actually detects, not only the (usually empty) habit_rules table.
             detected = (mem.get_detected_habits(min_count=3, limit=8)
                         if hasattr(mem, "get_detected_habits") else [])
             events = mem.get_habit_events(event_type="app_launch", days=14)
@@ -1418,9 +1366,7 @@ class SelfImprovementAgent(_BaseAgent):
                 proposals = get_memory().get_pending_proposals(limit=5)
             except Exception:
                 _SWLOG.debug("suppressed exception", exc_info=True)
-            # Also surface the self-repair proposals the background proposer persisted as
-            # goals (coding-agent verified/candidate fixes) — so the agent reports ELI's
-            # real self-improvement agenda, not just an empty capability_proposals table.
+            # Also surface the self-repair proposals the background proposer persisted as goals.
             try:
                 from eli.planning.goal_store import load_goals
                 for g in (load_goals() or []):
@@ -1476,8 +1422,7 @@ class ProactiveAgent(_BaseAgent):
             paths = get_paths()
             pro_dir = Path(paths.artifacts_dir) / "proactive"
             insights: List[str] = []
-            # Lead with the SYNTHESISED insight (background-cached, no per-turn LLM) before
-            # the raw signal files — real reflection, not just raw context dumps.
+            # Lead with the synthesised insight (background-cached) before the raw signal files.
             try:
                 from eli.planning.insight_synthesis import get_cached_insight
                 _syn = get_cached_insight()
@@ -1652,7 +1597,7 @@ class CapabilityAgent(_BaseAgent):
             x in low for x in (
                 "capability", "capabilities", "what can you do", "what can you",
                 "actions", "awareness", "what changed",
-                # broadened (#3): capability QUESTIONS that were being missed.
+                # capability questions
                 "are you able to", "what are you able", "what are you capable",
                 "capable of", "do you support", "what do you do", "your features",
                 "what features", "everything you can", "list of commands",
@@ -1694,7 +1639,7 @@ class VoiceAgent(_BaseAgent):
         low = (user_input or "").lower()
         if not any(x in low for x in ("voice", "speak", "tts", "speech", "mic",
                                        "listen", "stt", "hear", "whisper", "piper",
-                                       # broadened (#3): voice/audio status Qs.
+                                       # voice/audio status questions
                                        "microphone", "wake word", "voice mode",
                                        "are you listening", "talk to you")):
             return AgentResult(agent=self.name, ok=True, confidence=0.0,
@@ -1702,9 +1647,7 @@ class VoiceAgent(_BaseAgent):
         t0 = time.perf_counter()
         try:
             import os
-            # Ask the TTS layer what is loaded instead of reading an env var; reporting
-            # configuration instead of reality made the model say Piper was missing.
-            # (ELI_TTS_ENGINE)
+            # Ask the TTS layer what is loaded rather than reading ELI_TTS_ENGINE: configuration is not what is loaded.
             engine, model, voice = "", "", ""
             backends = {}
             try:
@@ -1721,8 +1664,7 @@ class VoiceAgent(_BaseAgent):
             except Exception:
                 _SWLOG.debug("suppressed exception", exc_info=True)
             if not engine:
-                # Only now fall back to the declared value, and say that is
-                # what it is rather than presenting it as observed.
+                # Only now fall back to the declared value, and say it is declared, not observed.
                 engine = (os.environ.get("ELI_TTS_ENGINE", "").strip().lower()
                           or "none resolved")
             mute   = os.environ.get("ELI_MUTE", "0") == "1"
@@ -1760,9 +1702,7 @@ class VoiceAgent(_BaseAgent):
                                data={}, elapsed_ms=elapsed, error=str(e))
 
 
-# ---------------------------------------------------------------------------
 # Confidence aggregator
-# ---------------------------------------------------------------------------
 
 def _aggregate_confidence(
     intent_conf: float,
@@ -1807,8 +1747,7 @@ def _aggregate_confidence(
         if not r.ok or (r.data or {}).get("skipped"):
             continue
         if r.agent == "orchestrator":
-            # Planner role: produces a plan, not evidence. Excluded from
-            # contribution count and weight (was implicitly 0 before).
+            # Planner role: produces a plan, not evidence, so it is excluded.
             continue
         if not r.has_evidence:
             continue
@@ -1821,8 +1760,7 @@ def _aggregate_confidence(
         if density <= 0.0:
             continue
 
-        # what became of the replies this agent contributed to, when any were settled; until then,
-        # the rolling self-consistency factor
+        # what became of the replies this agent contributed to, once settled; until then the rolling self-consistency factor
         cal = _outcome_factor(r.agent)
         if cal is None:
             cal = _calibration_factor(r.agent, intent_action, calibration_rows)
@@ -1847,8 +1785,7 @@ def _aggregate_confidence(
         given.append((contribution, _provenance_roots(r.data or {}), _representative_text(r.data or {})))
         contributors += 1
 
-    # Shared evidence counted once: three agents that read the same memory, or say the same thing,
-    # are one source, not three (independent_evidence). What is left is the grounding.
+    # Shared evidence counted once: agents that read the same memory or say the same thing are one source (independent_evidence).
     if given:
         dependence = [[_dependence(a[1], b[1], a[2], b[2]) if i != j else 1.0 for j, b in enumerate(given)]
                       for i, a in enumerate(given)]
@@ -1859,8 +1796,7 @@ def _aggregate_confidence(
     else:
         sources = 0.0
 
-    # Corroboration: a bonus only when three or more INDEPENDENT sources agree, scaled with the
-    # signal so three agents with weak evidence don't beat one with strong evidence.
+    # Corroboration bonus only when three or more independent sources agree, scaled with the signal.
     if sources >= 3.0 and grounded_signal > 0.0:
         bonus = min(0.10, grounded_signal * 0.20)
         score += bonus
@@ -1875,9 +1811,7 @@ def _aggregate_confidence(
     return max(0.02, min(0.98, score)), max(0.0, min(0.98, grounding))
 
 
-# ---------------------------------------------------------------------------
-# Orchestrator agent — decides which capabilities to invoke for a task
-# ---------------------------------------------------------------------------
+# Orchestrator agent: decides which capabilities to invoke for a task
 
 _SEQ_SPLIT_RE = re.compile(
     r"\s*(?:,?\s*(?:and\s+then|then|after\s+that|afterwards?|next|followed\s+by)\s+"
@@ -2003,9 +1937,7 @@ class OrchestratorAgent(_BaseAgent):
             if expressive and introspection:
                 needs_planning = True
 
-            # Genuine multi-step decomposition (computed once): a chained request also TRIGGERS
-            # planning even when it matches no keyword group. Cheap for single-clause input
-            # (returns [] before routing). Grounded single-query actions keep their templates.
+            # Genuine multi-step decomposition (computed once): a chained request triggers planning even without a keyword match.
             _steps = [] if action in self.GROUNDED_SYNTHESIS_ACTIONS else _decompose_multistep(user_input)
             if len(_steps) >= 2:
                 needs_planning = True
@@ -2017,8 +1949,7 @@ class OrchestratorAgent(_BaseAgent):
             elapsed = (time.perf_counter() - t0) * 1000
             plan: Dict[str, Any] = {}
 
-            # Multi-step plan FIRST: a real ORDERED plan with per-step action hints +
-            # dependencies, not a static template.
+            # Multi-step plan first: an ordered plan with per-step action hints and dependencies.
             if len(_steps) >= 2:
                 plan = {
                     "type": "multi_step_sequence",
@@ -2100,9 +2031,7 @@ class OrchestratorAgent(_BaseAgent):
                                data={}, elapsed_ms=elapsed, error=str(_orch_err))
 
 
-# ---------------------------------------------------------------------------
 # The bus
-# ---------------------------------------------------------------------------
 
 class AgentBus:
     """
@@ -2119,9 +2048,7 @@ class AgentBus:
     """
 
     def __init__(self, max_workers: int = 0):
-        # Default to one thread per agent so all agents truly run in parallel.
-        # Caller can pass an explicit cap, e.g. AgentBus(max_workers=8) on
-        # memory-constrained machines.
+        # Default one thread per agent so all run in parallel; pass a cap (e.g. max_workers=8) on constrained machines.
         if max_workers > 0:
             _n = max_workers
         else:
@@ -2158,8 +2085,7 @@ class AgentBus:
         elif isinstance(intent, dict):
             intent = {**intent, "_mode_budget_mult": _mode_mult}
 
-        # Tiny-query gate: short filler ("ok", "yes", "thanks") in CHAT gets a minimal agent set
-        # instead of a 14-agent fan-out.
+        # Tiny-query gate: short filler ("ok", "thanks") in CHAT gets a minimal agent set.
         _low_input = (user_input or "").strip().lower()
         _word_count = len(_low_input.split())
         _is_tiny_chat = (
@@ -2172,9 +2098,7 @@ class AgentBus:
                 _low_input,
             ))
         )
-        # Grounding-escalation local tier asks for a broad fan-out so agents the
-        # quick path skipped (file_code, RAG, knowledge_graph, deep memory) get a
-        # chance to ground a low-confidence factual turn.
+        # Grounding escalation's local tier asks for a broad fan-out, so agents the quick path skipped get a chance.
         _force_broad = False
         try:
             _force_broad = bool((intent.get("meta") or {}).get("_force_broad_agents"))
@@ -2199,14 +2123,11 @@ class AgentBus:
         else:
             selected_names = _select_agents_for_intent(user_input, action)
 
-        # Resolve the concrete agent set, then route it through the canonical
-        # typed ExecutionPlan so selection flows through one plan artifact rather
-        # than an ad-hoc set. selected_names is None → broad fan-out (all enabled).
+        # Resolve the agent set, then route it through the canonical typed ExecutionPlan (None → broad fan-out).
         if selected_names is None:
             _profile_names = [a.name for a in _ALL_AGENTS if getattr(a, "_enabled", True)]
         else:
-            # Enabled custom agents always get a slot (built-in selection never names them). They
-            # gate themselves and return confidence 0.0 on no match.
+            # Enabled custom agents always get a slot; they gate themselves and return 0.0 on no match.
             _custom_names = {
                 a.name for a in _ALL_AGENTS
                 if getattr(a, "_custom", False) and getattr(a, "_enabled", True)
@@ -2227,9 +2148,7 @@ class AgentBus:
         except Exception as _plan_err:
             log.debug(f"[AGENTBUS] execution_planner unavailable, using raw selection: {_plan_err}")
 
-        # Defence-in-depth: ensure enabled custom agents survive the execution
-        # planner (which builds its profile from known/built-in agents and could
-        # otherwise drop them). They self-gate, so including them is safe.
+        # Keep enabled custom agents through the execution planner, which builds its profile from built-ins.
         plan_names |= {
             a.name for a in _ALL_AGENTS
             if getattr(a, "_custom", False) and getattr(a, "_enabled", True)
@@ -2241,14 +2160,11 @@ class AgentBus:
         ]
         if (intent or {}).get("_skip_memory_agent"):
             active_agents = [a for a in active_agents if a.name != "memory"]
-        # Run on the dependency DAG, falling back to flat parallel dispatch. With no edges it is a
-        # single layer, identical to the flat fan-out.
+        # Run on the dependency DAG, falling back to flat parallel dispatch.
         results: List[AgentResult] = self._run_agents(
             active_agents, user_input, intent, session_id, user_id)
 
-        # Critic-driven converge loop: when the CriticAgent finds the retrievers contradict each
-        # other, re-dispatch the deepening-capable ones with a wider gather and re-verify, adopting
-        # the deeper pass only if it raised agreement. Bounded; ELI_BUS_CONVERGE=0 disables it.
+        # Critic-driven converge loop: if retrievers contradict, re-dispatch wider and keep it only if agreement rose; ELI_BUS_CONVERGE=0 disables.
         try:
             results = self._maybe_converge(
                 results, active_agents, user_input, intent, session_id, user_id)
@@ -2261,12 +2177,7 @@ class AgentBus:
             if r.agent == "memory" and r.ok:
                 raw_ctx = r.data.get("memory_context", "")
                 if raw_ctx:
-                    # Memory context under an even figure was dropped outright. The line stands until
-                    # the settled replies say otherwise (eli/cognition/epistemics.worse_below): shown that
-                    # replies with memory context at this figure proved as right as those above the
-                    # line, the context is kept; shown they proved worse, it is dropped. The reply's
-                    # assessment records whether memory context was used and at what figure, which is
-                    # what the test reads.
+                    # Memory context under the line is dropped unless settled replies show it proved as right (epistemics.worse_below).
                     memory_context = raw_ctx if _memory_context_stands(float(r.confidence or 0.0)) else ""
                     try:
                         from eli.kernel.request_context import note_turn_fact
@@ -2284,9 +2195,7 @@ class AgentBus:
                     ).strip() if memory_context else kg_ctx
                 break
 
-        # For non-CHAT direct actions, pull the system/plugin result.
-        # Failed results are preserved (not just ok=True) so the engine can
-        # surface the executor's error message instead of silently retrying.
+        # For non-CHAT direct actions, take the system/plugin result, failed ones too, so the engine can show the executor's error.
         action_result: Optional[Dict[str, Any]] = None
         if action in _DIRECT_ACTIONS or action in {"ANALYZE_PDF", "ANALYZE_CSV"}:
             # Prefer ok=True if available, otherwise fall back to first failed.
@@ -2350,7 +2259,7 @@ class AgentBus:
             execution_plan=execution_plan_dict,
         )
 
-    # ── Frontier: critic-driven converge loop ──────────────────────────────
+    # Critic-driven converge loop
     def _maybe_converge(self, results: List[AgentResult], active_agents: List["_BaseAgent"],
                         user_input: str, intent: Dict[str, Any], session_id: str,
                         user_id: str) -> List[AgentResult]:
@@ -2403,7 +2312,7 @@ class AgentBus:
                 break  # the deeper pass didn't help — keep the prior (better) result
         return list(by_name.values())
 
-    # ── Agent execution (DAG-layered, with flat fallback) ───────────────────
+    # Agent execution (DAG-layered, with flat fallback)
     def _run_agents(self, active_agents: List["_BaseAgent"], user_input: str,
                     intent: Dict[str, Any], session_id: str, user_id: str) -> List[AgentResult]:
         use_dag = os.environ.get("ELI_AGENT_DAG", "1").strip().lower() not in ("0", "false", "no", "off")
@@ -2488,17 +2397,13 @@ class AgentBus:
                        intent: Dict[str, Any], session_id: str, user_id: str) -> List[AgentResult]:
         """Run one layer in parallel with per-agent hard timeouts; robust to the
         outer as_completed timeout (stragglers recorded as timeouts)."""
-        # Each agent's timeout for this turn (mode, model tier, the long ceiling for a system action
-        # that runs a full synthesis: _agent_timeout), worked out once per agent.
+        # Each agent's timeout for this turn (_agent_timeout), worked out once per agent.
         timeouts = {id(a): self._agent_timeout(a, intent) for a in layer_agents}
 
         def _eff_to(a) -> float:
             return timeouts[id(a)]
 
-        # Each agent runs in a copy of this turn's context (one copy each: a context cannot be
-        # entered by two threads at once). A pool thread does not inherit it, so what an agent's
-        # action recorded for the turn (what ran, what it listed) never reached the turn: the
-        # audit row and the reply's follow-ups read request_context.turn_facts_var.
+        # Each agent runs in its own copy of this turn's context: a pool thread does not inherit it, and its turn facts must reach the turn.
         futures = {
             self._pool.submit(contextvars.copy_context().run, a.run, user_input, intent, session_id, user_id): a
             for a in layer_agents
@@ -2524,8 +2429,7 @@ class AgentBus:
         for fut, agent in futures.items():
             if agent.name in done:
                 continue
-            # If the outer wait elapses, still collect any agent that finished meanwhile; discarding
-            # it wasted paid-for work. This never waits, so a hung agent still times out.
+            # If the outer wait elapses, still collect agents that finished meanwhile; this never waits, so a hung agent still times out.
             if fut.done():
                 try:
                     results.append(fut.result(timeout=0))
@@ -2629,13 +2533,6 @@ def orchestration_snapshot() -> Dict[str, Any]:
     }
 
 
-# === ELI FILECODE PATH GLOBAL GUARD START ===
-try:
-    Path
-except NameError:
-    from pathlib import Path as Path
-# === ELI FILECODE PATH GLOBAL GUARD END ===
-
 # The shared stopwords and the words a question about code is asked in that name no file or symbol.
 _FILECODE_STOP = STOPWORDS | {
     "file", "files", "code", "this", "that", "function", "functions", "memory",
@@ -2655,8 +2552,7 @@ def _filecode_extract_terms(text: str) -> set:
         terms.add(m.lower())
     for m in re.findall(r"\b(eli(?:\.\w+)+)\b", low):
         terms.add(m.lower())
-    # Match snake_case or real CamelCase (needs an internal capital). Plain capitalised words
-    # ("Sound", "Thanks") were treated as identifiers and sent file_code grepping mid-conversation.
+    # Match snake_case or real CamelCase (an internal capital), not plain capitalised words.
     for m in re.findall(r"\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+|[A-Z][a-z0-9]*[A-Z][a-zA-Z0-9]*)\b", text):
         terms.add(m.lower())
     for m in re.findall(r"[\"'`]([^\"'`]{3,40})[\"'`]", low):
@@ -2757,14 +2653,12 @@ class FileCodeAgent(_BaseAgent):
 
             _eli_root_fc = Path(__file__).resolve().parents[1]  # eli/
             _code_terms = _filecode_extract_terms(user_input)
-            # Plain words that match a REAL eli module stem (e.g. "netguard",
-            # "executor") become filename search terms — without grepping noise.
+            # Plain words naming a real eli module stem (e.g. "netguard") become filename search terms.
             _name_words = {
                 w for w in re.findall(r"[a-z][a-z0-9_]{4,}", low)
                 if w not in _FILECODE_STOP
             }
-            # Adjacent words joined with "_" catch multi-word module names like
-            # "crisis guard" → crisis_guard.py, "knowledge graph" → knowledge_graph.py.
+            # Adjacent words joined with "_" catch multi-word module names ("knowledge graph" → knowledge_graph.py).
             _seq = re.findall(r"[a-z][a-z0-9]+", low)
             _bigrams = {f"{_seq[i]}_{_seq[i + 1]}" for i in range(len(_seq) - 1)}
             _named_files = (_name_words | _bigrams) & _eli_py_stems(_eli_root_fc)
@@ -2794,8 +2688,7 @@ class FileCodeAgent(_BaseAgent):
 
             root = Path(__file__).resolve().parents[1]  # eli/ — files_map paths are relative to eli/
 
-            # Paths use the live eli/ layout; the old brain/ and tools/automation/ paths made the
-            # file_code grep return nothing.
+            # Paths in the live eli/ layout.
             files_map = {
                 "agent_bus":         "cognition/agent_bus.py",
                 "cognitive_engine": "kernel/engine.py",
@@ -2993,8 +2886,7 @@ class FileCodeAgent(_BaseAgent):
             snippets = []
             files_scanned = 0
 
-            # Repo-first for specific file/symbol queries so the named target isn't buried under the
-            # curated map's generic matches. Seed up to 14, then let the map top up.
+            # Repo-first for specific file/symbol queries so the target is not buried under the curated map; seed 14, then the map tops up.
             if _code_terms or _named_files:
                 try:
                     _seed, _seed_files = _filecode_repo_search(
@@ -3079,8 +2971,7 @@ class IntrospectionBusAgent(_BaseAgent):
         low = (user_input or "").lower()
         action = (intent.get("action") or "").upper()
 
-        # Identity/awareness introspection: gather the grounded audit as evidence for the persona to
-        # summarise (cheap, deterministic local reports).
+        # Identity/awareness introspection: gather the grounded audit (cheap local reports) for the persona to summarise.
         _identity = action == "ELI_IDENTITY_AUDIT" or any(x in low for x in (
             "audit your identity", "your identity", "identity audit",
             "who are you really", "are you really", "prove who you are"))
@@ -3177,9 +3068,7 @@ class ReflectionAgent(_BaseAgent):
 
             insights = []
 
-            # Lead with the SYNTHESISED insight (LLM, computed in the background + cached —
-            # no per-turn latency). This is the real reflection; the raw observations below
-            # are kept as supporting evidence.
+            # Lead with the synthesised insight (computed in the background and cached); raw observations follow as support.
             _synth = ""
             try:
                 from eli.planning.insight_synthesis import get_cached_insight
@@ -3194,7 +3083,7 @@ class ReflectionAgent(_BaseAgent):
                 _n_obs = max(0, int(_cog_snapshot().get("cog.mem_observations", 10)))
             except Exception:
                 _n_obs = 10
-            _n_sums = max(1, _n_obs // 2)  # was a fixed 8 observations and 3 summaries
+            _n_sums = max(1, _n_obs // 2)
 
             try:
                 obs = list(mem.get_recent_observations(limit=_n_obs) or []) if _n_obs else []
@@ -3270,9 +3159,7 @@ class KnowledgeGraphAgent(_BaseAgent):
                 return AgentResult(agent=self.name, ok=True, confidence=0.0,
                                    data={"skipped": True})
 
-            # DAG upstream: seed the KG lookup with what the memory agent surfaced
-            # this turn (memory → knowledge_graph edge). Guarded: no upstream ⇒
-            # identical to the legacy user_input-only query.
+            # DAG upstream: seed the KG lookup with what the memory agent surfaced this turn; with no upstream, user_input only.
             _query = user_input
             try:
                 _up = (intent or {}).get("_upstream") or {}
@@ -3298,14 +3185,10 @@ class KnowledgeGraphAgent(_BaseAgent):
             _kg_seeds = max(1, int(_tn.get("cog.kg_entities", 8)) // 2)
             _kg_chains = max(1, int(_tn.get("cog.kg_relations", 8)))
 
-            # Multi-hop reasoning: context_for_prompt is only 1-hop. Traverse the graph
-            # 2 hops out from the top matched entities (kg.related BFS) to surface CONNECTED
-            # relation chains — genuine relational inference, not a flat 1-hop entity dump.
+            # Multi-hop: context_for_prompt is one hop, so walk two hops out from the top entities (kg.related) for relation chains.
             multihop: List[str] = []
             try:
-                # one way of writing a relation for the prompt, dated by when the graph learned it
-                # (knowledge_graph.relation_line, as the one-hop block): undated, a fact from months
-                # ago read as one about now
+                # relations written as the one-hop block writes them, dated by when the graph learned them
                 from eli.memory.knowledge_graph import relation_line as _relation_line
                 _seen_chain: set = set()
                 for _s in (kg.search_entities(_query, limit=_kg_seeds) or []):
@@ -3407,8 +3290,7 @@ class CriticAgent(_BaseAgent):
                         f"mutual agreement (overlap {agreement}); treat with lower "
                         f"confidence and prefer the deterministic/grounded path.")
             else:
-                # Sources can agree with EACH OTHER while both being off-topic — discount
-                # agreement by query match, not just mutual match.
+                # Sources can agree with each other while both are off-topic: discount agreement by query match.
                 relevance = 1.0
                 if _relevance_gate_enabled():
                     long_texts = [t for t in texts if len(t) >= _RELEVANCE_MIN_TEXT_CHARS]
@@ -3431,8 +3313,7 @@ class CriticAgent(_BaseAgent):
                                elapsed_ms=(time.perf_counter() - t0) * 1000)
 
 
-# All agent classes are defined above. _ALL_AGENTS is placed here so that
-# FileCodeAgent and ReflectionAgent exist when the list is evaluated.
+# _ALL_AGENTS sits here so every agent class above exists when it is evaluated.
 _ALL_AGENTS: List[_BaseAgent] = [
     BusMemoryAgent(),
     SystemAgent(),
@@ -3475,21 +3356,15 @@ _apply_runtime_policy_timeouts()
 _DIRECT_ACTIONS: Set[str] = SystemAgent.SYSTEM_ACTIONS | PluginAgent.PLUGIN_ACTIONS
 
 
-# Custom agents load at import from eli/brain/agents/custom/ (wizard) or eli/cognition/custom/, so
-# register_agent() attaches them. What code may load is eli.cognition.agent_trust's to say.
+# Custom agents load at import from eli/brain/agents/custom/ or eli/cognition/custom/; eli.cognition.agent_trust says what code may load.
 
 
 class SpecAgent(_BaseAgent):
-    """An agent defined entirely by an AgentSpec — no code, so nothing to trust.
+    """An agent defined entirely by an AgentSpec: no code, so nothing to trust.
 
-    This is the shape most custom agents should take. A spec is data: an objective,
-    a system prompt, triggers, and success criteria. Running one means calling the
-    local model with that prompt and scoring the answer against the criteria, so
-    there is no arbitrary code to review, hash, or sandbox, and no reason for the
-    trust gate to be involved at all.
-
-    Code agents still exist for the cases a prompt genuinely cannot cover; those go
-    through `eli.cognition.agent_trust`.
+    A spec is data (objective, system prompt, triggers, success criteria); running it calls the local
+    model with that prompt and scores the answer against the criteria. Code agents go through
+    `eli.cognition.agent_trust`.
     """
 
     _custom = True
@@ -3509,8 +3384,7 @@ class SpecAgent(_BaseAgent):
             return AgentResult(agent=self.name, ok=True, confidence=0.0,
                                data={"skipped": True, "reason": "no trigger matched"})
 
-        # Declared capabilities are gated like a plugin's. An agent that never
-        # declared model_access does not silently get to spend the GPU.
+        # Declared capabilities are gated like a plugin's: without model_access, no GPU.
         for cap in (self.spec.permissions or []):
             try:
                 from eli.plugins.permissions import check as _check
@@ -3542,9 +3416,7 @@ class SpecAgent(_BaseAgent):
                                error=f"{type(exc).__name__}: {exc}",
                                elapsed_ms=(time.perf_counter() - t0) * 1000)
 
-        # The spec's own criteria decide whether this counts as evidence. An agent
-        # that fails its own success test contributes nothing rather than polluting
-        # the bus with output nobody checked.
+        # The spec's own criteria decide whether this counts: output failing its success test contributes nothing.
         verdict = self.spec.evaluate(output)
         elapsed = (time.perf_counter() - t0) * 1000
         return AgentResult(
@@ -3561,8 +3433,7 @@ class SpecAgent(_BaseAgent):
         )
 
 
-# Populated by the loaders so the GUI can show WHY an agent did not load, instead
-# of the failure existing only as a debug line nobody reads.
+# Filled by the loaders so the GUI can show why an agent did not load.
 _AGENT_LOAD_REPORT: List[Dict[str, Any]] = []
 
 
@@ -3572,13 +3443,8 @@ def agent_load_report() -> List[Dict[str, Any]]:
 
 
 def _custom_agent_dirs() -> List[Path]:
-    """Where custom agents may live.
-
-    The data dir comes FIRST and is the one anything writes to: the previous list
-    was `eli/cognition/custom` and `eli/brain/agents/custom`, both inside the
-    installation, which is a read-only mount on a packaged build. An agent created
-    through the GUI had nowhere valid to be saved.
-    """
+    """Where custom agents may live. The data dir comes first and is the one anything writes to
+    (the installation may be a read-only mount)."""
     dirs: List[Path] = []
     extra = (os.environ.get("ELI_CUSTOM_AGENTS_DIR", "") or "").strip()
     if extra:
@@ -3609,9 +3475,7 @@ def _load_spec_agents() -> None:
         log.debug(f"[AGENTBUS] agent specs unavailable: {exc}")
         return
 
-    # Drop previously-registered spec agents first. A reload must REPLACE them —
-    # skipping "already registered" would mean an edited spec never takes effect,
-    # which is the same restart-required problem this function exists to remove.
+    # Drop previously registered spec agents first: a reload must replace them, or an edited spec never takes effect.
     for _old in [a for a in _ALL_AGENTS if isinstance(a, SpecAgent)]:
         try:
             _ALL_AGENTS.remove(_old)
@@ -3680,8 +3544,7 @@ def _load_custom_agents() -> None:
                     continue
                 seen.add(py_file.name)
 
-                # Trust is keyed on the resolved path with recorded provenance, not the basename
-                # (two helper.py files used to share one entry).
+                # Trust is keyed on the resolved path with recorded provenance, not the basename.
                 entry = {"kind": "code", "id": py_file.stem, "name": py_file.name,
                          "path": str(py_file), "loaded": False, "reason": ""}
                 if not trust_bypass:
@@ -3699,15 +3562,13 @@ def _load_custom_agents() -> None:
                             f"[AGENTBUS] Custom agent '{py_file.name}' not loaded — "
                             f"{verdict['reason']}")
                         continue
-                # ── Load ────────────────────────────────────────────────────
+                # Load
                 try:
                     _before_ids = {id(a) for a in _ALL_AGENTS}
                     spec = _ilu.spec_from_file_location(py_file.stem, str(py_file))
                     mod = _ilu.module_from_spec(spec)
                     spec.loader.exec_module(mod)
-                    # Tag newly-registered agents as custom so dispatch always
-                    # includes them (they self-gate on triggers); built-in intent
-                    # selection won't name them.
+                    # Tag newly registered agents as custom so dispatch always includes them (they self-gate on triggers).
                     for _na in _ALL_AGENTS:
                         if id(_na) not in _before_ids:
                             try:
