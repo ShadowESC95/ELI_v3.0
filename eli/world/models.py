@@ -34,7 +34,6 @@ LIBRARY_LIST_FRESH = 24 * 3600     # the list of what it has, kept this long
 MODEL_FILE_MAX = 64 * 1024 * 1024  # one file of a model
 MODEL_FILES_MAX = 40               # files one model may be made of
 IMPORT_EXTENSIONS = (".gltf", ".glb")
-SIDE_EXTENSIONS = (".bin", ".png", ".jpg", ".jpeg", ".webp", ".ktx2")
 MANIFEST = "models.json"
 _lock = threading.Lock()
 
@@ -105,7 +104,7 @@ def file_path(ident: str, rel: str) -> Optional[Path]:
     return path if path.is_file() else None
 
 
-# ── a file on this computer ───────────────────────────────────────────────────
+# A file on this computer
 
 def _gltf_sidecars(gltf: Path) -> List[str]:
     """The files a .gltf names beside it (buffers and images with relative uris)."""
@@ -163,7 +162,7 @@ def _plain(name: str) -> str:
     return " ".join(words)[:48]
 
 
-# ── the library ───────────────────────────────────────────────────────────────
+# The library
 
 def _get(url: str, max_bytes: int = MODEL_FILE_MAX) -> bytes:
     from eli.core.netguard import safe_fetch
