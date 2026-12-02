@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from eli.runtime.evidence_ledger import _audit_key, _chain_signature
+from eli.runtime.evidence_ledger import _audit_key, _chain_signature, open_ledger_db
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -33,13 +33,7 @@ def _default_db_path() -> Path:
 
 
 def _connect(db_path: Optional[str | Path] = None) -> sqlite3.Connection:
-    path = Path(db_path).expanduser().resolve() if db_path else _default_db_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=5.0)
-    from eli.core.sqlite_util import apply_pragmas
-    apply_pragmas(conn, db_path=str(path), synchronous="NORMAL")
-    ensure_schema(conn)
-    return conn
+    return open_ledger_db(db_path, _default_db_path, ensure_schema)
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
@@ -67,8 +61,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         )
         """
     )
-    # Additive for chains created before these existed. Old rows keep chain_v NULL
-    # and verify against the original field set; see _signed_fields().
+    # Additive for older chains: old rows keep chain_v NULL and verify against the original fields (_signed_fields()).
     have = {r[1] for r in conn.execute("PRAGMA table_info(orchestrator_audit)")}
     for name, decl in (("source", "TEXT"), ("chain_v", "INTEGER"), ("parent_request_id", "TEXT")):
         if name not in have:
@@ -77,9 +70,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_orch_audit_request ON orchestrator_audit(request_id)")
 
 
-# chain_v 2 signs `source` (user, api:<who>, habit, scheduled_task, followthrough...)
-# and `parent_request_id` (set when a turn ran inside another one), so "a person
-# asked" vs "ELI did this on its own" can't be edited after the fact.
+# chain_v 2 also signs `source` and `parent_request_id`, so who asked cannot be edited after the fact.
 _CHAIN_V = 2
 
 
@@ -139,20 +130,7 @@ def record_turn(
         conn.close()
 
 
-# ── Serialized async writer ──────────────────────────────────────────────────
-# record_turn() itself is synchronous and correctly serializes against OTHER
-# concurrent writers via BEGIN IMMEDIATE (the chain's hash links stay correct
-# no matter which caller's transaction wins the lock race). But a caller that
-# backgrounds each call in its OWN fresh threading.Thread (as engine.py's
-# _record_orchestrator_audit_turn used to) has no ordering guarantee BETWEEN
-# calls: two turns committed close together could have their rows land in
-# whichever order the two independent threads happened to win the SQLite
-# lock, not the order the turns actually happened in. ts still records real
-# wall-clock time either way, so nothing is lost or misattributed, but a
-# reviewer reading the log top-to-bottom could not trust row order for
-# audit/compliance purposes. One persistent worker thread draining one FIFO
-# queue fixes that: enqueue order (fast, no disk I/O) determines write order,
-# not whichever write happens to finish first.
+# One worker thread draining one FIFO queue, so rows are written in the order the turns happened.
 _write_queue: "queue.Queue[Dict[str, Any]]" = queue.Queue()
 _worker_started = False
 _worker_lock = threading.Lock()
@@ -179,9 +157,7 @@ def _ensure_worker() -> None:
         threading.Thread(
             target=_worker_loop, daemon=True, name="eli-orch-audit-writer"
         ).start()
-        # Daemon threads still run during atexit, so this drains the queue
-        # before the interpreter (or the GUI's os._exit, which runs atexit
-        # first) kills the writer with rows still in it.
+        # Daemon threads still run during atexit, so this drains the queue before the writer is killed.
         atexit.register(flush)
         _worker_started = True
 

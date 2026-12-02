@@ -7,7 +7,7 @@ import time
 import hashlib
 import hmac
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 
 def _default_db_path() -> Path:
@@ -53,21 +53,16 @@ def _norm(value: Any, limit: int = 4000) -> str:
 
 
 def _signature(parts: Iterable[Any]) -> str:
-    # Content/dedup fingerprint (NOT the security boundary — that's the chain below).
-    # SHA-256 for consistency with the chain.
+    # Content/dedup fingerprint, not the security boundary (that is the chain below).
     raw = "|".join(_norm(part, 1000) for part in parts)
     return hashlib.sha256(raw.encode("utf-8", "ignore")).hexdigest()
 
 
-# Tamper-evident HMAC-keyed hash chain. Each row's chain_sig covers the previous one, so an
-# edit, deletion or reorder breaks it and verify_chain() catches that. The key lives apart from
-# the DB (config/.audit_hmac_key at 0600, or $ELI_AUDIT_HMAC_KEY), so someone who can write the
-# SQLite file but can't read the key can't forge a chain. Keep it off the DB's backups.
+# HMAC-keyed hash chain: each row's chain_sig covers the previous one; the key lives apart from the DB (config/.audit_hmac_key or $ELI_AUDIT_HMAC_KEY).
 _GENESIS = "ELI-AUDIT-GENESIS"
 _SEP = "\x1f"  # unit separator — can't appear in normalised text/JSON values
 
-# The exact stored columns (in order) that the chain commits to. Anything an auditor
-# cares about — who/what/when/outcome — is here; id and the chain columns are excluded.
+# The stored columns, in order, that the chain commits to; id and the chain columns are excluded.
 _CHAIN_FIELDS = (
     "ts", "event_type", "source", "action", "subject", "content", "payload_json",
     "severity", "outcome", "confidence", "reusable", "session_id", "user_id",
@@ -92,8 +87,7 @@ def _audit_key() -> Optional[bytes]:
             return data.encode("utf-8") if data else None
         import secrets as _secrets
         key = _secrets.token_hex(32)
-        # Born locked (0600) — never world-readable, even for the instant
-        # between create and chmod. See eli.core.secure_io.
+        # Born locked (0600), see eli.core.secure_io.
         from eli.core.secure_io import secure_write_text as _secure_write
         _secure_write(kp, key, mode=0o600)
         return key.encode("utf-8")
@@ -110,14 +104,19 @@ def _chain_signature(prev_sig: str, ordered_values: Iterable[Any], key: Optional
     return hashlib.sha256(raw).hexdigest()
 
 
-def _connect(db_path: Optional[str | Path] = None) -> sqlite3.Connection:
-    path = Path(db_path).expanduser().resolve() if db_path else _default_db_path()
+def open_ledger_db(db_path: Optional[str | Path], default_path: Callable[[], Path],
+                   ensure: Callable[[sqlite3.Connection], None]) -> sqlite3.Connection:
+    path = Path(db_path).expanduser().resolve() if db_path else default_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=5.0)
     from eli.core.sqlite_util import apply_pragmas
     apply_pragmas(conn, db_path=str(path), synchronous="NORMAL")
-    ensure_schema(conn)
+    ensure(conn)
     return conn
+
+
+def _connect(db_path: Optional[str | Path] = None) -> sqlite3.Connection:
+    return open_ledger_db(db_path, _default_db_path, ensure_schema)
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
@@ -165,8 +164,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         ("user_id", "TEXT"),
         ("request_id", "TEXT"),
         ("signature", "TEXT"),
-        # Tamper-evidence: each row commits to the previous row's chain_sig, so any
-        # edit/deletion/reorder breaks the chain (see _chain_signature / verify_chain).
+        # Each row commits to the previous row's chain_sig (see _chain_signature / verify_chain).
         ("prev_sig", "TEXT"),
         ("chain_sig", "TEXT"),
         ("keyed", "INTEGER DEFAULT 0"),
@@ -178,21 +176,15 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_runtime_events_ts ON runtime_events(ts)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_runtime_events_type ON runtime_events(event_type)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_runtime_events_signature ON runtime_events(signature)")
-    # A figure and its outcome are joined by request id (assessment_pairs, open_assessments,
-    # latest_outcome): without this index each join scanned the whole, ever-growing ledger.
+    # A figure and its outcome are joined by request id.
     conn.execute("CREATE INDEX IF NOT EXISTS idx_runtime_events_request ON runtime_events(request_id, event_type, action)")
 
 
-# Dedup window: identical signature written within this many seconds → skip insert.
-# Handles race conditions from concurrent threads and duplicate call paths for the
-# same conversation turn. Set to 0 to disable.
+# Dedup window: an identical signature within this many seconds is skipped; 0 disables.
 _DEDUP_WINDOW_SECONDS: float = 10.0
 
 
-# What an action's result says happened. Only "ok" and "failed" say whether the action works:
-# "started" was handed to a background job (whose own run is recorded), "no_effect" ran and changed
-# nothing, "unknown" carries no verdict. A result without "ok" used to count as a success, so
-# "RAM info unavailable (install psutil)" and a job merely queued were recorded as verified runs.
+# Only "ok" and "failed" say whether an action works; "started", "no_effect" and "unknown" carry no verdict.
 DECIDED_OUTCOMES = ("ok", "failed")
 
 
@@ -230,9 +222,7 @@ def record_event(
 ) -> int:
     now = float(timestamp or time.time())
     payload = dict(payload or {})
-    # user_id and session_id are part of the dedup signature so two different users or sessions
-    # doing the same thing are recorded separately (the audit must attribute each actor), while one
-    # actor's duplicate writes (same turn, racing threads) still collapse.
+    # user_id and session_id are part of the dedup signature, so each actor is recorded.
     sig = _signature([event_type, source, action, subject, content,
                       payload.get("error") or payload.get("path") or "", user_id, session_id])
     # Pre-normalise once; these exact stored values are what the chain commits to.
@@ -250,11 +240,9 @@ def record_event(
     v_request = _norm(request_id, 200)
     conn = _connect(db_path)
     try:
-        # Serialise the read-prev → compute → insert so concurrent writers can't fork
-        # the chain (the audit log is low-rate; an immediate write lock is fine).
+        # Serialise read-prev → compute → insert so concurrent writers can't fork the chain.
         conn.execute("BEGIN IMMEDIATE")
-        # Deduplication: skip if the same signature was inserted within the dedup window.
-        # This prevents duplicate rows from concurrent threads writing the same event.
+        # Skip if the same signature was inserted within the dedup window.
         if _DEDUP_WINDOW_SECONDS > 0:
             existing = conn.execute(
                 "SELECT id FROM runtime_events WHERE signature = ? AND ts >= ? LIMIT 1",
@@ -476,8 +464,7 @@ def verify_chain(db_path: Optional[str | Path] = None) -> Dict[str, Any]:
     finally:
         conn.close()
 
-    # A row whose words were taken out (redact) is vouched for by a later chained redaction row that
-    # names it with its chain_sig; that row is itself checked below like every other.
+    # A redacted row is vouched for by a later chained redaction row naming its chain_sig.
     vouched: Dict[int, tuple] = {}
     for r in rows:
         if r[2] == REDACTION_EVENT and r[17] is not None:
@@ -517,8 +504,7 @@ def verify_chain(db_path: Optional[str | Path] = None) -> Dict[str, Any]:
         if row_keyed and key is None:
             first_break = {"id": rid, "reason": "HMAC key unavailable — cannot verify a keyed row"}
             break
-        # 2) Integrity: recompute this row's chain_sig from its stored fields (+ key if keyed). A
-        # redacted row cannot be recomputed; it stands when a later redaction row vouches for it.
+        # 2) Integrity: recompute chain_sig from the stored fields; a redacted row stands when vouched for.
         ordered = (r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10],
                    r[11], r[12], r[13], r[14], r[15])
         if r[19] is not None:
@@ -744,16 +730,12 @@ def status_evidence(question: str = "", *, db_path: Optional[str | Path] = None)
 
 def action_reliability(action: str, *, days: float = 30.0, half_life_days: float = 7.0,
                        since: Optional[float] = None, db_path: Optional[str | Path] = None) -> Dict[str, Any]:
-    """How reliable an action is here: {"action", "n", "p"}, from the one estimator of whether an action
-    works (eli/runtime/action_outcomes.reliability: its runs checked where their effect shows, a run that
-    changed nothing counted as a failure, recency-weighted and shrunk toward every action's rate). It
-    used to be a second estimate over tool_execution rows that ignored a run with no effect, so the
-    executor predicted success for what the outcome report said usually fails.
+    """How reliable an action is here: {"action", "n", "p"}, from the one estimator of whether an
+    action works (eli/runtime/action_outcomes.reliability).
 
-    `since`, when given, replaces the rolling `days` window with an exact cutoff — e.g.
-    self_improvement's staged-deployment check wants reliability strictly after a patch's
-    adoption time, not blended with whatever history came before it. `half_life_days` is kept for
-    the callers that name it; the weighting is the shared one (epistemics.recency_weight)."""
+    `since`, when given, replaces the rolling `days` window with an exact cutoff (e.g. after a
+    patch's adoption time). `half_life_days` is kept for the callers that name it; the weighting is
+    the shared one (epistemics.recency_weight)."""
     from eli.runtime.action_outcomes import reliability
     return reliability(action, days=days, since=since, db_path=db_path)
 
