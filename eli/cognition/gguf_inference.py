@@ -2592,6 +2592,7 @@ class _CallTiming:
         self.waited = 0.0
         self.before: Optional[tuple] = None
         self.after: Optional[tuple] = None
+        self.released: Optional[float] = None
         self.first: Optional[float] = None
         self.pieces = 0
 
@@ -2620,6 +2621,7 @@ class _CallTiming:
     def given_back(self) -> None:
         """The call is about to give the model back: llama.cpp's counts at its end."""
         self.after = self._counters()
+        self.released = time.perf_counter()
 
     def pieces_of(self, chunks):
         """The stream, passed through, with the time of its first piece and the count of all."""
@@ -2634,9 +2636,20 @@ class _CallTiming:
         after = self.after
         out: Dict[str, Any] = {"prompt_tokens": self.prompt_tokens, "stream": self.stream,
                                "waited_s": round(self.waited, 2)}
+        counted = None
         if self.before is not None and after is not None and after[2] >= self.before[2] \
                 and after[3] >= self.before[3]:
-            p_ms, g_ms, p_n, g_n = (a - b for a, b in zip(after, self.before))
+            counted = tuple(a - b for a, b in zip(after, self.before))
+            held = (self.released or ended) - self.started
+            if (counted[0] + counted[1]) / 1000.0 > held * 1.05 + 0.5:
+                # More time than the call held the model: not this call's alone. The first call after a load
+                # on two cards counted 118 s of reading in a 50 s call, and that record is what the speed
+                # questions and the batch planner read.
+                log.debug("[GGUF][TIMING] llama.cpp counted %.1f s in a call of %.1f s; measured instead",
+                          (counted[0] + counted[1]) / 1000.0, held)
+                counted = None
+        if counted is not None:
+            p_ms, g_ms, p_n, g_n = counted
             # the first token is sampled from the prompt's own pass: written, though never decoded alone
             written = g_n + 1 if (g_n or p_n) else 0
             out.update(timed_by="llama.cpp", prompt_read=int(p_n), prompt_s=round(p_ms / 1000.0, 2),
