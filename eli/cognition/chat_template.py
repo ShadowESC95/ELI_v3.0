@@ -1,22 +1,17 @@
 """A model's own chat format, rendered from the template stored in its GGUF file.
 
-Every GGUF chat model carries the prompt format it was trained on as a Jinja template
-(`tokenizer.chat_template`). Rendering that template is what gives each model its own format,
-whatever its family or age; the family formats in gguf_inference._format_chat are kept only for
-files that carry no template, or one that will not render. Hand-written formats are what sent
-Gemma 4 a Gemma 3 prompt: it answered in its reasoning channel and closed with `</start_of_turn>`.
-
-The template also says how the model marks its reasoning and the end of its turn. Both are found
-by rendering it around sentinel text, so they come from the model as well:
+Every GGUF chat model carries its prompt format as a Jinja template (`tokenizer.chat_template`); the
+family formats in gguf_inference._format_chat are kept only for files with no template, or one that
+will not render. How the model marks its reasoning and the end of its turn is found by rendering the
+template around sentinel text:
 
     reasoning open / close   Gemma 4 `<|channel>thought` / `<channel|>`, Qwen3 `<think>` / `</think>`
     end of turn              Gemma 4 `<turn|>`, ChatML `<|im_end|>`, Llama 3 `<|eot_id|>`
 
-Thinking is switched through the template's own control where it has one: `enable_thinking`, or a
-reasoning effort (Inkling 2 reads `reasoning_effort` from 0 to 0.99 and thinks at 0.9 unless told,
-gpt-oss reads low, medium or high). With thinking off, the prompt also opens the model's answer
-where its template writes the answer apart from the reasoning (Inkling `<|message_model|><|content_text|>`,
-gpt-oss `<|channel|>final<|message|>`), so the reply is the answer.
+Thinking is switched through the template's own control where it has one (`enable_thinking`, or a
+reasoning effort such as Inkling 2's `reasoning_effort` or gpt-oss's low/medium/high). With thinking
+off, the prompt also opens the model's answer where the template writes it apart from the reasoning,
+so the reply is the answer.
 """
 from __future__ import annotations
 
@@ -37,20 +32,16 @@ _SENT_SYSTEM = "⁣ELI-SYSTEM-7f3a⁣"
 _SENT_REASON = "⁣ELI-REASON-7f3a⁣"
 _SENT_ANSWER = "⁣ELI-ANSWER-7f3a⁣"
 
-# The ways a message carries its reasoning in the templates in use (Qwen3, DeepSeek, GLM and
-# Gemma 4 read reasoning_content or reasoning; gpt-oss reads thinking).
+# The keys a message carries its reasoning under in the templates in use.
 _REASONING_KEYS = ("reasoning_content", "reasoning", "thinking")
 
-# The template variables that switch reasoning, in the forms in use: a switch (on or off), or an effort
-# level whose least is the off value (tried in this order where the template checks the value it gets).
+# Template variables that switch reasoning: a switch, or an effort level whose least is the off value (tried in this order).
 _THINK_SWITCHES = ("enable_thinking", "enable_reasoning")
 _THINK_EFFORTS = ("reasoning_effort", "thinking_effort")
 _EFFORT_OFF = (0, "none", "minimal", "low")
 _SENT_EFFORT = "\u2063ELI-EFFORT-7f3a\u2063"
 
-# Reasoning markers of templates that write the reasoning into the reply instead of rendering a
-# field (DeepSeek-R1 and its distills open `<think>` in the prompt itself), and of files with no
-# template. A template's own pair comes first wherever both apply.
+# Reasoning markers for templates that write reasoning into the reply (DeepSeek-R1) and for files with none; a template's own pair comes first.
 DEFAULT_REASONING_MARKERS: Tuple[Tuple[str, str], ...] = (
     ("<think>", "</think>"),
     ("<redacted_thinking>", "</redacted_thinking>"),
@@ -245,9 +236,8 @@ def _messages(system: str, user: str, *, fold: bool, parts: bool = False) -> Lis
 
 def _form_that_keeps_both(source: str, bos: str, eos: str) -> Optional[Tuple[bool, bool]]:
     """(fold the system turn, content as parts): the first way of filling this template that keeps
-    both what the system says and what the person says. A template can refuse a system turn, ignore
-    it without a word (ELI's persona and everything it knows went missing), or want its content as
-    parts. None when no form holds the person's words: then it is no template to speak through."""
+    both what the system says and what the person says (a template can refuse a system turn, drop it
+    silently, or want its content as parts). None when no form holds the person's words."""
     for fold, parts in ((False, False), (True, False), (False, True), (True, True)):
         try:
             text = _render(source, _messages(_SENT_SYSTEM, _SENT_USER, fold=fold, parts=parts), bos=bos, eos=eos,
@@ -346,8 +336,7 @@ def for_model(llm, metadata: Optional[Dict[str, Any]] = None) -> Optional[Templa
         with _lock:
             _cache[key] = tpl
     if tpl is not None and llm is not None and tpl.reasoning:
-        # read from the model's own vocabulary, so not from the cache: the template may first have been read
-        # from a file's metadata alone
+        # read from the model's own vocabulary, not the cache: the template may have come from file metadata alone
         hidden = _markers_hidden(llm, tpl.reasoning[0])
         if hidden != tpl.hidden_markers:
             tpl = Template(**{**tpl.__dict__, "hidden_markers": hidden})
