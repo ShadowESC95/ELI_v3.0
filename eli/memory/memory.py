@@ -914,20 +914,6 @@ def _plugin_may(capability: str, what: str) -> None:
     enforce(capability, what)
 
 
-def _examples_json(v):
-    if v is None:
-        return "[]"
-    if isinstance(v, str):
-        try:
-            json.loads(v)
-            return v
-        except Exception:
-            return json.dumps([v], ensure_ascii=False)
-    try:
-        return json.dumps(list(v), ensure_ascii=False)
-    except Exception:
-        return json.dumps([str(v)], ensure_ascii=False)
-
 def _is_readonly_error(exc: Exception) -> bool:
     """True for the SQLITE_READONLY family ('attempt to write a readonly database')."""
     return isinstance(exc, sqlite3.OperationalError) and "readonly" in str(exc).lower()
@@ -1264,9 +1250,6 @@ class Memory(metaclass=_MemoryMeta):
         conn.close()
 
     def init_db(self) -> None:
-        self._ensure_tables()
-
-    def init_self_improvement_tables(self) -> None:
         self._ensure_tables()
 
     # connection
@@ -3339,7 +3322,7 @@ class Memory(metaclass=_MemoryMeta):
             out.update(facts_before=len(rows), facts_after=len(groups))
             if dry_run or len(groups) == len(rows):
                 return out
-            for label_l, members in groups.items():
+            for members in groups.values():
                 keep = members[0]
                 label = split_evidence(keep[1])[0]
                 quotes = keep[4]
@@ -5099,54 +5082,6 @@ class Memory(metaclass=_MemoryMeta):
                 }
                 for r in rows
             ]
-        finally:
-            conn.close()
-
-    def get_recent_processed_memories(self, limit=20):
-        conn = self._get_connection()
-        try:
-            if not _has_table(conn, "memories"):
-                return []
-            rows = conn.execute(
-                """
-                SELECT
-                    id,
-                    COALESCE(timestamp, ts, id) AS sort_ts,
-                    COALESCE(kind, 'note') AS kind,
-                    COALESCE(text, '') AS text,
-                    COALESCE(tags, '') AS tags,
-                    COALESCE(source, '') AS source
-                FROM memories
-                ORDER BY sort_ts DESC
-                LIMIT ?
-                """,
-                (max(int(limit) * 6, 120),),
-            ).fetchall()
-            out = []
-            for r in rows:
-                text = str(r[3] or "").strip()
-                kind = str(r[2] or "note")
-                tags = _eli_format_tags(r[4])
-                low = text.lower()
-                if not text:
-                    continue
-                if kind.lower() == "chat":
-                    continue
-                if "conversation" in tags.lower():
-                    continue
-                if low.startswith("q:") and "\na:" in low:
-                    continue
-                out.append({
-                    "id": r[0],
-                    "timestamp": r[1],
-                    "kind": kind,
-                    "text": text,
-                    "tags": tags,
-                    "source": str(r[5] or ""),
-                })
-                if len(out) >= int(limit):
-                    break
-            return out
         finally:
             conn.close()
 
