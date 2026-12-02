@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from datetime import datetime, timezone
 from typing import Dict, Optional
 
@@ -146,12 +147,21 @@ _NOT_ACTIVATED = ("this is a licence, not this computer's key: send the seller y
                   "and this computer's activation code (eli --activation-code) for this computer's key")
 
 
-def ask_the_seller(product: str = PLATFORM) -> str:
+def ask_the_seller(product: str = PLATFORM, *, what: str = "") -> str:
     """What to do with a licence that still needs this computer's key: the same in every product.
+    `what` says what was entered instead, when that was not a licence at all (a licence number).
     Nothing is ever sent anywhere; the seller makes the key from the activation code."""
-    return (f"This is the {product_label(product)} licence, not this computer's key. Send the seller your "
-            f"licence number and this computer's activation code:\n  {activation_code()}\nand enter the key you "
-            "get back. It works on this computer, with no internet needed.")
+    lead = what or f"This is the {product_label(product)} licence, not this computer's key."
+    return (f"{lead} Send the seller your licence number and this computer's activation code:\n  "
+            f"{activation_code()}\nand enter the key you get back. It works on this computer, with no internet "
+            "needed.")
+
+
+def is_licence_number(text: str) -> bool:
+    """Whether what was entered is a licence's number or reference ("K-2026-000008"), not a key: one short
+    word of letters, digits and dashes. A key starts ELIV3- and runs to hundreds of characters."""
+    t = str(text or "").strip()
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{2,39}", t)) and not t.upper().startswith("ELIV3")
 
 
 def activate_license_key(key: str, *, force_rebind: bool = False) -> ActivationState:
