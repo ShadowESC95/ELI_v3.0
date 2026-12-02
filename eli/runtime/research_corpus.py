@@ -34,8 +34,7 @@ def _audit_research(action: str, corpus: str, user: str, detail: str = "") -> No
 
 _SUPPORTED = {".pdf", ".txt", ".md", ".markdown", ".rst", ".text"}
 
-# Hard caps on a single ingest so a directory walk can't exhaust CPU/RAM/disk
-# (override via env for power users with large local corpora).
+# Hard caps on a single ingest (env overrides for large local corpora).
 _MAX_FILES = int(os.environ.get("ELI_RESEARCH_MAX_FILES", "2000"))
 _MAX_BYTES = int(os.environ.get("ELI_RESEARCH_MAX_BYTES", str(512 * 1024 * 1024)))  # 512 MB
 
@@ -89,7 +88,7 @@ def _corpus_dir(name: str) -> Path:
     return d
 
 
-# ── Embedding (reuse ELI's already-loaded nomic model) ──────────────────────
+# Embedding (reuse ELI's already-loaded nomic model)
 def _embed(text: str) -> Optional[list]:
     """Through the vector store, which serialises the shared model and never uses it once closed."""
     try:
@@ -109,7 +108,7 @@ def _embed_query(text: str) -> Optional[list]:
     return _embed(text)  # the store's embedder prefixes "search_query: "
 
 
-# ── Text extraction + chunking ──────────────────────────────────────────────
+# Text extraction and chunking
 def _extract_text(path: Path) -> str:
     if path.suffix.lower() == ".pdf":
         try:
@@ -182,7 +181,7 @@ def _gather_files(src: Path, root: Path):
     return files
 
 
-# ── Public API ──────────────────────────────────────────────────────────────
+# Public API
 def _append(corpus: str, vecs: List[list], metas: List[dict], dim: int) -> int:
     """Append vectors + metadata to a corpus index (append-only). Returns total chunks."""
     import numpy as np

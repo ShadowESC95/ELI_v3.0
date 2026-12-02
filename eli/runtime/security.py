@@ -58,21 +58,17 @@ class SecurityManager:
         """Parse allowed commands with normalization"""
         raw = os.environ.get("ELI_ALLOWED_CMDS", "").strip()
         if not raw:
-            # Empty allowlist. NOTE: this is fail-CLOSED, not "no restrictions" —
-            # is_command_allowed() returns False for an empty set unless Full Control
-            # is on. Set ELI_ALLOWED_CMDS=cmd1,cmd2 (or "*") to permit specific commands.
+            # Empty allowlist is fail-closed unless Full Control is on; ELI_ALLOWED_CMDS=cmd1,cmd2 (or "*") permits commands.
             return set()
         
         allowed = set()
         
-        # Split by commas or spaces
         parts = [p.strip() for p in re.split(r'[,\s]+', raw) if p.strip()]
         
         for cmd in parts:
             if cmd == "*":
                 return {"*"}  # Wildcard
             
-            # Normalize paths
             normalized = os.path.normpath(cmd)
             allowed.add(normalized)
             
@@ -119,8 +115,7 @@ class SecurityManager:
     
     def is_command_allowed(self, command: str) -> bool:
         """Check if command is allowed to execute"""
-        # ELI Full Control (the GUI toggle / `full_control` setting) bypasses all
-        # restrictions. Single source of truth — no environment variable.
+        # ELI Full Control (the GUI toggle / `full_control` setting) bypasses all restrictions.
         try:
             from eli.core.full_control import is_full_control
             if is_full_control():
@@ -128,23 +123,18 @@ class SecurityManager:
         except Exception:
             pass
 
-        # Wildcard allows everything
         if "*" in self.allowed_commands:
             return True
 
-        # ELI_ALLOWED_CMDS is unset and Full Control is off — fail-closed.
-        # To allow all commands: enable the ELI Full Control toggle.
-        # To allow specific commands: set ELI_ALLOWED_CMDS=cmd1,cmd2,...
+        # ELI_ALLOWED_CMDS unset and Full Control off: fail-closed.
         if not self.allowed_commands:
             return False
         
-        # Check normalized command
         normalized = os.path.normpath(command)
         return normalized in self.allowed_commands
     
     def is_app_allowed(self, app_name: str) -> bool:
         """Check if application is allowed to open"""
-        # ELI Full Control (toggle / setting) — single source of truth.
         if _sec_full_control():
             return True
         
@@ -180,7 +170,6 @@ class SecurityManager:
         if not command:
             return {"ok": False, "error": "Empty command"}
         
-        # Check if first element is allowed
         if not self.is_command_allowed(command[0]):
             return {
                 "ok": False, 

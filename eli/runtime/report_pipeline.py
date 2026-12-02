@@ -1,25 +1,14 @@
-"""Multi-stage grounded document pipeline (Report-Builder discipline, chat scale).
+"""Multi-stage grounded document pipeline (the Report Builder's discipline at chat scale).
 
-The chat/voice "generate a document about X" path used to be a single one-shot LLM
-call → generic, shallow output. This runs the same *philosophy* as the Labs Report
-Builder — PLAN before drafting, draft section-by-section grounded in gathered
-evidence, then a REVIEW→REVISE pass and a final polish — but at a scale sensible
-for a conversational request (the heavyweight thesis pipeline stays in the Report
-Builder main tab).
-
-Order of operations (the requested "steps to initiate the plan prior to dispatch"):
-  1. PLAN     — produce a section outline grounded in the evidence (the plan).
+  1. PLAN     — produce a section outline grounded in the evidence.
   2. DRAFT    — write each section against the plan + evidence.
   3. REVIEW   — critique the assembled draft against a quality contract, then revise.
   4. POLISH   — light final integration pass.
 
-Confidence-driven retries (the requested "low confidence → additional tiers"):
-  - a degenerate / too-short stage output is retried once with a firmer instruction;
-  - if the gathered evidence is thin, `deepen_cb` is invoked to RE-GATHER with deeper
-    agent tiers (deeper reasoning mode → model evidence-planning + tier-3 code
-    analysis + more channels) before drafting.
+A degenerate or too-short stage output is retried once with a firmer instruction; thin evidence
+invokes `deepen_cb` to re-gather with deeper agent tiers before drafting.
 
-Pure orchestration over an injected `ask` callable — no GUI, no model hardcoding.
+Pure orchestration over an injected `ask` callable.
 Kill switch: ELI_DOC_PIPELINE=0 (caller falls back to single-pass).
 """
 from __future__ import annotations
@@ -151,8 +140,7 @@ def generate_document(
                 log.debug("suppressed exception", exc_info=True)
 
     try:
-        # Confidence-retry tier 0→1: if the gathered evidence is thin, RE-GATHER
-        # with deeper agent tiers before we commit to drafting.
+        # Thin evidence: re-gather with deeper agent tiers before drafting.
         if _evidence_thin(evidence) and deepen_cb is not None:
             _p("evidence thin → re-gathering with deeper agent tiers")
             try:

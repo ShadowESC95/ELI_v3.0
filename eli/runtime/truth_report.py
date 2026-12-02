@@ -48,22 +48,9 @@ def runtime_load_facts(snapshot: Dict[str, Any] | None,
                        settings: Dict[str, Any] | None = None) -> Dict[str, Any]:
     """The requested-vs-loaded comparison, computed once, for every runtime surface.
 
-    Live report (2.4.57): the operator asked ELI why its ctx/batch/GPU-layer
-    numbers looked inconsistent -- the log showed layers requested 7 / loaded 6,
-    and three different ctx figures (the tuner's 12288 and 10240, the operator's
-    12200). ELI answered "my current runtime configuration is consistent and not
-    conflicting". Every fact it was handed was true, but the evidence only listed
-    what LOADED plus a `clamped` flag that no real snapshot writer ever sets
-    (always null), so nothing in it said the loader had been asked for more than
-    it delivered. A model asked "is this consistent?" of evidence that lacks the
-    comparison will say yes.
-
-    So the comparison is derived here, deterministically, from the snapshot's own
-    requested/effective blocks (via the same `runtime_load_gap` GPU_STATUS uses --
-    one rule, not a second opinion), and `consistent` is only True when there is
-    genuinely nothing to report. The tuner's stored recommendation is surfaced
-    too, labelled as what it is: a suggestion kept as a fallback, which by design
-    is NOT what loads when the operator's own values fit.
+    Derived from the snapshot's own requested/effective blocks (the same `runtime_load_gap` GPU_STATUS
+    uses); `consistent` is True only when there is nothing to report. The tuner's stored
+    recommendation is surfaced too, labelled as a fallback suggestion, not what loads.
     """
     snapshot = dict(snapshot or {})
     settings = dict(settings or {})
@@ -390,12 +377,7 @@ def import_health(modules: list[str] | None = None) -> Dict[str, Any]:
 
 def runtime_truth_report(engine: Any = None) -> Dict[str, Any]:
     root = _project_root()
-    # The install tree isn't where a packaged build keeps its data: the code is on a read-only
-    # AppImage mount while settings and the snapshot live under the user's config/data dirs. Reading
-    # them from the project root made this report describe a runtime that doesn't exist (the 2.1.82
-    # self-report failure ce40453 fixed elsewhere).
-    # The settings are the file in force (runtime_settings: ELI_SETTINGS_FILE first), which need not
-    # be the config folder's.
+    # A packaged build keeps settings and the snapshot under the user's config/data dirs; the settings file is the one in force (ELI_SETTINGS_FILE first).
     try:
         from eli.core.paths import get_paths as _gp
         from eli.core.runtime_settings import _settings_file
@@ -484,9 +466,7 @@ def format_runtime_truth(report: Dict[str, Any] | None = None) -> str:
     gpu = report.get("gpu", {})
     git = report.get("git", {})
     imports = report.get("import_health", {})
-    # Effective runtime: what actually loaded. The launcher writes the split into
-    # runtime_snapshot.json and _live_runtime_params after the load that succeeded. If those say
-    # load_mode=CPU while settings asked for 21 GPU layers, that mismatch is the truth.
+    # Effective runtime: what actually loaded, from runtime_snapshot.json and _live_runtime_params.
     snap_eff = snapshot.get("effective") or {}
     snap_req = snapshot.get("requested") or {}
     eff_n_ctx     = snap_eff.get("n_ctx", snapshot.get("n_ctx"))

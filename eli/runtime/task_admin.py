@@ -110,8 +110,7 @@ def reschedule_task(jid: int, when: str, *, request: Optional[str] = None,
         req,
         when_spec=when,
         kind=(kind or meta.get("kind") or None),
-        # Preserve recurrence — the GUI dropped it, silently turning a nightly
-        # job into a one-shot every time it was edited.
+        # Preserve recurrence, so editing a nightly job keeps it nightly.
         recurring=bool(meta.get("recurring")),
     )
     if r.get("ok"):

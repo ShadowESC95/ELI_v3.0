@@ -42,8 +42,7 @@ def _stamped(item: Any, text: str) -> str:
     return f"[{stamp}] {text}" if stamp else text
 
 
-# Turns come from every session of this user, so they are history with times on
-# them, not "this session". Said once, in the header of every block that shows them.
+# Turns come from every session of this user: history with times on them, said once in each block's header.
 _HISTORY_NOTE = ("each line is timestamped. Lines from before today are history: what was "
                  "true then (a song playing, an app open, a plan) is not the current state")
 
@@ -110,10 +109,7 @@ def exchange_budget_chars(user_input: str = "") -> int:
     return max(1200, room - len(str(user_input or "")) - 64)
 
 
-# Actions whose reply is the result of something carried out, not something the model recalled:
-# a news briefing, a search, a file read. Named on ELI's line in the exchange so a follow-up ("go
-# deeper on the sea wall story") and a challenge ("you just told me that") are read against
-# what was fetched — the model called a real Guardian story its own invention.
+# Actions whose reply is a result carried out, named on ELI's line so follow-ups are read against what was fetched.
 def _reply_actions(items: List[Any]) -> Dict[int, str]:
     try:
         from eli.runtime import orchestrator_audit_ledger as oal
@@ -167,9 +163,7 @@ def build_inline_exchange_block(
             continue
         if role == "user":
             label, cap = "You", max_chars_per * 2
-            # Pasted text is someone else's (correction_patterns.split_pasted): shown as the user's,
-            # ELI argued with ChatGPT's critique as if the user had written it, and then sent it back
-            # as its own reply.
+            # Pasted text is someone else's (correction_patterns.split_pasted).
             from eli.cognition.correction_patterns import split_pasted
             own, pasted = split_pasted(content)
             if pasted:
@@ -177,8 +171,7 @@ def build_inline_exchange_block(
         else:
             replies_seen += 1
             label = f"ELI (result of {actions[i]}, not recalled)" if i in actions else "ELI"
-            # whole: ELI's latest reply, a fetched result a few replies back (news, search), or any
-            # reply the user points back at
+            # Whole: ELI's latest reply, a fetched result a few replies back, or any reply the user points back at.
             whole = whole_replies or replies_seen == 1 or (i in actions and replies_seen <= 3)
             cap = reply_cap if whole else max_chars_per
         if len(content) > cap:

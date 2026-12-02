@@ -31,8 +31,7 @@ def format_name_source_audit(text: Any = "") -> str:
 
 
 def _consume_generator(gen: Any) -> str:
-    # The engine's end-of-main-reply marker drives the stream consumer; it is never text. It
-    # reached replies glued to a sentence ("...21 October.__MAIN_REPLY_DONE__").
+    # The engine's end-of-main-reply marker drives the stream consumer and is never text.
     try:
         from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as _done
     except Exception:
@@ -86,11 +85,7 @@ def coerce_user_visible(result: Any, user_input: Any = "", mode: Any = "") -> st
                     _cfg = _blob.get("configured", {}) or {}
                     _gpu = _blob.get("gpu", {}) or {}
                     _live = (_blob.get("gguf", {}) or {}).get("live_override", {}) or {}
-                    # provider/model/gpu aren't top-level here, they live under configured / gguf.live_override /
-                    # gpu. Reading _blob['provider'] returned 'unknown' with a model loaded, so this compact surface
-                    # contradicted the full RUNTIME_STATUS dump seconds apart. Resolve from the right places,
-                    # preferring the live model, falling back to the resolver the full dump uses so the two can't
-                    # disagree.
+                    # provider/model/gpu live under configured / gguf.live_override / gpu; resolved as the full RUNTIME_STATUS dump does.
                     _provider = _live.get("provider") or _cfg.get("provider")
                     _model = (_live.get("model_path") or _live.get("model_name")
                               or _cfg.get("model_path"))

@@ -26,10 +26,7 @@ _RELATIONS = [
     "boss", "manager", "colleague", "coworker", "neighbour", "neighbor", "landlord",
 ]
 _REL_ALT = "|".join(re.escape(r) for r in sorted(_RELATIONS, key=len, reverse=True))
-# A name is letters of any script ([^\W\d_] is a Unicode letter); its first letter is not a small
-# one (a capital, or a letter of a script without case), checked after the match since the patterns
-# run case-insensitively: the first letter had to be A-Z, so "my dog Émile" or "my sister Łucja"
-# gave nothing.
+# A name is letters of any script; its first letter is not a small one (checked after the case-insensitive match).
 _NAME = r"(?P<name>[^\W\d_][^\W\d_'\-]{1,30})"
 
 # "my dog Biscuit" · "my dog is Biscuit" · "my dog's name is Biscuit" · "my dog, Biscuit"

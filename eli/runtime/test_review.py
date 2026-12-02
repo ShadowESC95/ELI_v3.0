@@ -183,9 +183,7 @@ def run_and_review(target: str = "tests/", *, timeout: int = 3600,
         except Exception:
             backup_path = None
 
-    # 2) Run the suite (tools/run_test_report.py writes test_report.md + the junit). The last run's
-    #    junit goes first: left in place, a run that wrote none (it did not start, or nothing was
-    #    collected) was read as the last run's results.
+    # 2) Run the suite; the last run's junit is removed first so a run that wrote none is not read as its results.
     junit = art / "test_report.junit.xml"
     try:
         junit.unlink()
@@ -213,8 +211,7 @@ def run_and_review(target: str = "tests/", *, timeout: int = 3600,
         except Exception:
             error_file = None
 
-    # On failure, delegate concrete analysis to the code examiner (orchestrated,
-    # parallel) so the review already points at real issues — propose-only.
+    # On failure, the code examiner proposes fixes (propose-only).
     fix_analysis = propose_fixes(failures) if failures else {"ok": True, "proposals": []}
 
     options = build_options(totals, failures)
@@ -225,8 +222,7 @@ def run_and_review(target: str = "tests/", *, timeout: int = 3600,
     except Exception:
         report_text = stdout[-2000:]
     _say("done")
-    # Passed only when tests ran, none failed, and the run itself says so (its exit code): a run
-    # with no results, or one that ended on an error before its tests, is not a pass.
+    # Passed only when tests ran, none failed, and the run's exit code says so.
     ran = int(totals.get("total") or 0)
     passed = bool(ran) and not failures and r.returncode == 0
     return {
