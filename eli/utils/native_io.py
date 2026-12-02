@@ -1,20 +1,8 @@
 """Silence stderr written by C extensions, at the file-descriptor level.
 
-Python-level tricks (``contextlib.redirect_stderr``, a logging level, a library's
-own ``verbose=False``) cannot stop this: llama.cpp, PortAudio/ALSA and JACK write
-straight to fd 2 from C, below anything ``sys.stderr`` controls. Only swapping the
-descriptor works.
-
-This is the canonical implementation. Three ad-hoc copies of the same dup2 dance
-predate it — ``mic_resolver._quiet_alsa``, ``audio_stt._suppress_alsa`` and an
-inline block in ``kernel/engine.py``. They are left in place deliberately (each is
-load-bearing on a path with its own tests); new callers should use this one rather
-than adding a fourth, and the existing three can converge here when they are next
-touched.
-
-Scope discipline: this hides a *known, harmless* vendor banner. Never wrap a call
-whose stderr might carry a real diagnosis — that is how a genuine failure becomes
-invisible. Wrap the narrowest possible call, never a whole subsystem.
+llama.cpp, PortAudio/ALSA and JACK write straight to fd 2 from C, below anything ``sys.stderr``
+controls. Wrap only the narrowest call that prints a known, harmless banner, never one whose
+stderr may carry a real diagnosis.
 """
 from __future__ import annotations
 

@@ -28,11 +28,7 @@ RAW_PLATFORM = sys.platform.lower()
 
 
 def _detect_android() -> bool:
-    """Best-effort Android/Termux detection.
-
-    CPython in Termux often reports sys.platform as "linux", so check the
-    Android-specific environment and runtime hooks before treating it as Linux.
-    """
+    """Best-effort Android/Termux detection (CPython in Termux often reports sys.platform as "linux")."""
     if RAW_PLATFORM.startswith("android"):
         return True
     if hasattr(sys, "getandroidapilevel"):
@@ -122,9 +118,7 @@ COMMON_APP_ALIASES = {
     "disk usage": "disk usage",
 }
 
-# Terminal emulators as (executable, argv-separator flags). The rest of the argv is appended, so
-# every entry must take a command as argv, not one string. Order: Debian's alternatives symlink, the
-# big desktops, then the standalone terminals common on Arch or a minimal WM, then xterm.
+# Terminal emulators as (executable, flags before the command); every entry must take the command as argv.
 TERMINAL_CANDIDATES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("x-terminal-emulator", ("-e",)),      # Debian/Ubuntu alternatives symlink
     ("gnome-terminal", ("--",)),
@@ -144,10 +138,7 @@ TERMINAL_CANDIDATES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("xterm", ("-e",)),
 )
 
-# Linux desktops disagree about which apps exist, so one name per role is an Ubuntu/GNOME
-# assumption: x-terminal-emulator is a Debian alternatives symlink, and gnome-*/gedit/eog/
-# rhythmbox are absent on KDE or minimal Arch. Each role is a candidate list resolved against
-# PATH at call time; the first entry is the fallback label when none exist.
+# Each role is a candidate list resolved against PATH at call time; the first entry is the fallback label.
 LINUX_APP_CANDIDATES: dict[str, tuple[str, ...]] = {
     "browser": ("xdg-open",),
     "mail": ("thunderbird", "evolution", "kmail", "geary"),
@@ -164,8 +155,7 @@ LINUX_APP_CANDIDATES: dict[str, tuple[str, ...]] = {
     "camera": ("snapshot", "cheese", "kamoso", "guvcview"),
     "photos": ("loupe", "eog", "gwenview", "ristretto", "shotwell", "feh"),
     "music": ("rhythmbox", "elisa", "audacious", "clementine", "strawberry", "vlc"),
-    # Arch names differ from Debian's: chromium (not chromium-browser),
-    # google-chrome-stable, code-oss (the repo build of VS Code).
+    # Arch names: chromium, google-chrome-stable, code-oss (the repo build of VS Code).
     "chrome": ("google-chrome", "google-chrome-stable", "chrome"),
     "google chrome": ("google-chrome", "google-chrome-stable", "chrome"),
     "chromium": ("chromium", "chromium-browser"),
@@ -198,9 +188,7 @@ LINUX_APP_CANDIDATES: dict[str, tuple[str, ...]] = {
                            "systemsettings5 kcm_bluetooth", "blueman-manager"),
 }
 
-# macOS names are .app bundle names, not PATH executables, and they move between releases: "System
-# Settings" is Ventura (13) and later, "System Preferences" before, and `open -a "System Settings"`
-# fails on older ones. Same for Music/iTunes (Catalina split). Candidates cover both eras.
+# macOS .app names change between releases (System Settings/Preferences, Music/iTunes); candidates cover both.
 MACOS_APP_CANDIDATES: dict[str, tuple[str, ...]] = {
     "browser": ("Safari", "Google Chrome", "Firefox", "Arc", "Brave Browser"),
     "mail": ("Mail", "Microsoft Outlook", "Spark", "Thunderbird"),
@@ -237,9 +225,7 @@ MACOS_APP_CANDIDATES: dict[str, tuple[str, ...]] = {
     "bluetooth settings": ("x-apple.systempreferences:com.apple.preferences.Bluetooth",),
 }
 
-# Windows Terminal (wt.exe) ships with Windows 11 but is absent from a stock
-# Windows 10, so it cannot be the only terminal. Entries ending in ":" are URI
-# protocol handlers (os.startfile), not files on PATH — never probed with which().
+# wt.exe is absent on stock Windows 10; entries ending in ":" are URI handlers (os.startfile), never probed with which().
 WINDOWS_APP_CANDIDATES: dict[str, tuple[str, ...]] = {
     "browser": ("msedge.exe", "chrome.exe", "firefox.exe"),
     "mail": ("outlook.exe", "olk.exe", "ms-mail:"),
@@ -312,8 +298,7 @@ APP_CANDIDATES_BY_PLATFORM: dict[str, dict[str, tuple[str, ...]]] = {
     "bsd": BSD_APP_CANDIDATES,
 }
 
-# Canonical (first-choice) name per role, per platform. app_aliases() resolves the
-# full candidate list against the host when it can actually probe it.
+# Canonical (first-choice) name per role, per platform; app_aliases() resolves the full list on the host.
 APP_ALIASES_BY_PLATFORM = {
     platform: {role: names[0] for role, names in table.items()}
     for platform, table in APP_CANDIDATES_BY_PLATFORM.items()
@@ -420,13 +405,7 @@ def open_role(role: str, *paths: str) -> str | None:
 
 
 def terminal_argv(argv: list[str]) -> list[str] | None:
-    """Wrap ``argv`` so it runs in a visible terminal window, on any OS.
-
-    Returns None when no terminal can be found. Callers must not assume
-    gnome-terminal/x-terminal-emulator (absent on stock Arch and minimal WMs,
-    where kitty/foot/alacritty are the norm) nor wt.exe (absent on stock
-    Windows 10).
-    """
+    """Wrap ``argv`` so it runs in a visible terminal window on any OS; None when no terminal is found."""
     if WINDOWS:
         if shutil.which("wt.exe"):
             return ["wt.exe", *argv]
@@ -437,8 +416,7 @@ def terminal_argv(argv: list[str]) -> list[str] | None:
             return ["cmd.exe", "/k", subprocess.list2cmdline(argv)]
         return None
     if MACOS:
-        # Terminal.app takes a file to run, not an argv, so callers that need a
-        # macOS window should hand terminal_script_argv() a script path instead.
+        # Terminal.app takes a file, not an argv: macOS callers use terminal_script_argv().
         term = first_available(*MACOS_APP_CANDIDATES["terminal"])
         if term and shutil.which(term):  # CLI terminals accept a bare argv
             return [term, *argv]
@@ -450,11 +428,7 @@ def terminal_argv(argv: list[str]) -> list[str] | None:
 
 
 def terminal_script_argv(script_path: str | Path) -> list[str] | None:
-    """Run a shell script in a visible terminal window, on any OS.
-
-    macOS Terminal.app can only be handed a file, which is why this exists
-    alongside terminal_argv().
-    """
+    """Run a shell script in a visible terminal window on any OS (Terminal.app only takes a file)."""
     script_path = str(script_path)
     if MACOS:
         term = first_available(*MACOS_APP_CANDIDATES["terminal"]) or "Terminal"
@@ -465,13 +439,8 @@ def terminal_script_argv(script_path: str | Path) -> list[str] | None:
 
 
 def app_aliases(name: str | None = None) -> dict[str, str]:
-    """Return app aliases for the current or requested platform.
-
-    Each role resolves to the first candidate actually installed, so ELI behaves
-    the same on Arch/KDE as on Ubuntu/GNOME, on Monterey as on Sequoia, and on
-    Windows 10 as on 11. Probing only makes sense for the host, so asking for
-    another platform's table returns its canonical names unresolved.
-    """
+    """App aliases for the current or requested platform: each role resolves to the first installed
+    candidate on the host; another platform's table comes back unresolved."""
     platform = normalize_platform(name)
     aliases = dict(COMMON_APP_ALIASES)
     table = APP_CANDIDATES_BY_PLATFORM.get(platform, {})
@@ -491,10 +460,7 @@ def normalize_app_name(name: str, platform_name: str | None = None) -> str:
     return app_aliases(platform_name).get(raw, raw)
 
 
-# Well-known per-user folders, in the words people use. The single source of truth for "is
-# this phrase a location or an app name?": routing asked in three places with three hand-kept
-# lists, so "open downloads" reached the app launcher and got "downloads is not installed,
-# shall I install it?".
+# Well-known per-user folders: the one source for "is this phrase a location or an app name?".
 USER_DIR_NAMES = ("home", "desktop", "downloads", "documents", "music", "pictures", "videos")
 
 # XDG keys are irregular (DOWNLOAD is singular, DOCUMENTS is plural), so they
@@ -510,12 +476,7 @@ _XDG_KEYS = {
 
 
 def _xdg_user_dir(key: str) -> str:
-    """Localised XDG path for e.g. 'DOWNLOAD', or "" when unset/not Linux.
-
-    Redistribution matters here: a French desktop's downloads folder is
-    ~/Téléchargements, so hardcoding the English name would break the feature
-    for every non-English user.
-    """
+    """Localised XDG path for e.g. 'DOWNLOAD' (a French one is ~/Téléchargements), or "" when unset/not Linux."""
     if WINDOWS or MACOS:
         return ""
     env = os.environ.get(f"XDG_{key}_DIR")
@@ -538,8 +499,7 @@ def _xdg_user_dir(key: str) -> str:
     return ""
 
 
-# Windows' known folders (KNOWNFOLDERID) for the user folders: where Windows has them, which is not
-# %USERPROFILE%\Desktop once OneDrive backs the folder up or the user has moved it.
+# Windows known folders (KNOWNFOLDERID): Desktop moves once OneDrive backs it up or the user moves it.
 _WINDOWS_FOLDER_IDS = {
     "desktop": "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}",
     "documents": "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}",
@@ -635,9 +595,7 @@ def _browser_override_argv(url: str) -> list[str] | None:
     return [exe[0], *parts[1:], url]
 
 
-# Every OS opens a link in the user's default browser (ELI_BROWSER overrides it). A fixed list came
-# first in older builds: Safari on every Mac, Chrome before Firefox on Linux, Chrome/Edge on Windows,
-# whatever the user had chosen. The lists are only the fallback when the OS has no handler.
+# Links open in the default browser (ELI_BROWSER overrides it); the lists are only the fallback when the OS has no handler.
 
 def _macos_open_url(url: str) -> bool:
     override = _browser_override_argv(url)
@@ -941,9 +899,7 @@ def _applescript_text(text: str) -> str:
     return str(text or "").replace("\\", "\\\\").replace('"', '\\"')
 
 
-# A Windows toast from PowerShell, shown under PowerShell's own app id (an id Windows has not
-# registered shows nothing on Windows 10). Title and message arrive in the environment, never in
-# the script text.
+# Windows toast under PowerShell's own app id (an unregistered id shows nothing on Windows 10); text comes in the environment.
 WINDOWS_TOAST_SCRIPT = (
     "$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]\n"
     "$x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent("
@@ -1007,10 +963,7 @@ def notify(title: str, message: str) -> bool:
         return False
 
 
-# PowerShell writes to a pipe in the console's code page (437, 850...), and Python reads a child's
-# output in the ANSI code page (1252...): neither holds most of Unicode, and they differ, so accents
-# came back changed. A command that starts with this writes UTF-8, which its caller then decodes as
-# UTF-8 (encoding="utf-8"), command by command.
+# PowerShell pipes in the console code page; this prefix makes it write UTF-8 for callers decoding with encoding="utf-8".
 POWERSHELL_UTF8 = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); "
 
 
@@ -1051,8 +1004,7 @@ def copy_to_clipboard(text: str) -> bool:
             clip = shutil.which("clip") or shutil.which("clip.exe")
             if not clip:
                 return False
-            # clip.exe reads UTF-16 when the input starts with its byte-order mark; anything else in
-            # the ANSI code page, where accents changed and an emoji could not be sent at all
+            # clip.exe reads UTF-16 only when the input starts with its byte-order mark.
             import codecs
             subprocess.run(
                 [clip], input=codecs.BOM_UTF16_LE + str(text).encode("utf-16-le"), check=True, capture_output=True
@@ -1111,8 +1063,7 @@ def _linux_get_volume() -> int | None:
                 ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"],
                 text=True, stderr=subprocess.DEVNULL,
             )
-            # "Volume: 0.65", a factor (1.0 is 100%) however high: a level above full ("Volume: 1.05")
-            # was taken for a percentage and read as 1%.
+            # "Volume: 0.65" is a factor (1.0 is 100%), also above 1.0.
             m = re.search(r"(\d+(?:\.\d+)?)", out)
             if m:
                 return int(round(float(m.group(1)) * 100))
@@ -1302,8 +1253,7 @@ def adjust_volume(delta: int) -> bool:
     return False
 
 
-# Why Windows' volume could not be reached the last time ELI tried ("" since it could), and whether a
-# package is missing: a volume reply says this rather than "install pycaw" to someone who has it.
+# Why Windows' volume was last unreachable ("" once it is), and whether a package is missing.
 _WINDOWS_AUDIO_PROBLEM = {"reason": "", "missing": False}
 _COM_THREADS = threading.local()
 
@@ -1406,8 +1356,7 @@ def _windows_get_volume() -> int | None:
 def _windows_set_volume(level: int) -> bool:
     volume = _windows_volume_interface()
     if volume is None:
-        # Windows' audio API not reached (volume_problem says why): all the way down with the volume keys,
-        # then up to the level
+        # Windows' audio API not reached: volume keys all the way down, then up to the level.
         lvl = max(0, min(100, int(level)))
         return windows_press_keys(VK["volume_down"], times=50) and (
             lvl < 2 or windows_press_keys(VK["volume_up"], times=lvl // 2))
@@ -1532,14 +1481,9 @@ def _socket_at(path: str) -> bool:
 
 
 def sound_server() -> str:
-    """The desktop sound server that owns this machine's sound cards, or "" when none runs.
-
-    "pipewire" or "pulseaudio" on Linux, found by the socket a client would connect to (the
-    PIPEWIRE_REMOTE / PULSE_SERVER a session names, else the one in XDG_RUNTIME_DIR); a variable
-    that names a socket which is not there is no server. "windows" and "macos": every program's
-    sound goes through the system's mixer there. A raw ALSA device that a running server holds
-    either refuses to open ("Device unavailable") or plays where nothing listens, so playback must
-    go through the server whenever this is not ""."""
+    """The desktop sound server that owns the sound cards ("pipewire", "pulseaudio", "windows",
+    "macos"), or "" when none runs. On Linux it is the socket a client would connect to; whenever
+    this is not "", playback must go through the server (a raw ALSA device it holds refuses to open)."""
     if WINDOWS:
         return "windows"
     if MACOS:
@@ -1615,17 +1559,11 @@ def _wav_player_cmd(player: str, path: Path) -> list[str]:
 
 
 def play_wav_blocking(path: str | Path, *, post_play_tail: float | None = None) -> bool:
-    """Play a WAV file and block until playback completes.
-
-    Unlike ``play_sound`` (fire-and-forget for notifications/alarms), TTS needs
-    synchronous playback so chunk order, STT echo-guard locks, and post-play
-    tails are honoured on every OS.
-    """
+    """Play a WAV file and block until playback completes (TTS needs ordered, synchronous playback)."""
     return bool(play_wav_with_player(path, post_play_tail=post_play_tail))
 
 
-# How soon a stop reaches a player that is playing: within a frame of video, so the voice falls silent
-# as the user sees ELI told to stop.
+# How soon a stop reaches a playing player: one frame of video.
 _PLAYER_STOP_CHECK_S = 1.0 / 30.0
 
 
@@ -1741,9 +1679,7 @@ _XKEY_MAP = {
     "cmdorctrl": "ctrl",
 }
 
-# The modifier an app's own shortcuts use: Command on macOS, Ctrl on Windows and Linux. A caller
-# that means "the shortcut key" names it so ("cmdorctrl+l", Electron's word for it) and key_press
-# presses the platform's own: a shortcut sent as "ctrl+l" did nothing in a Mac app.
+# Command on macOS, Ctrl elsewhere: callers say "cmdorctrl+l" and key_press presses the platform's own.
 PRIMARY_MODIFIER = "cmdorctrl"
 
 # pyautogui's names (pyautogui.KEY_NAMES) for words it does not take as they are: the X keysyms
@@ -1783,13 +1719,8 @@ def key_combo(key: str) -> list[str]:
 
 
 def _native_input_tool() -> "tuple[str, str] | None":
-    """(tool, protocol) for the best native input tool, or None.
-
-    Linux-only. ydotool drives the kernel uinput device so it works under
-    Wayland; xdotool speaks X11. Both are subprocesses, so unlike the
-    pyautogui/Xlib path they leak no display handles or file descriptors --
-    that leak is the source of the ResourceWarnings seen on every keystroke.
-    """
+    """(tool, protocol) for the best native input tool, or None. Linux only: ydotool (uinput, works
+    under Wayland) or xdotool (X11); as subprocesses they leak no display handles."""
     if not LINUX:
         return None
     from eli.system.portable_app_control import display_server   # the one rule for the session type
@@ -1851,18 +1782,8 @@ def windows_press_keys(*vks: int, times: int = 1) -> bool:
 
 def key_press(key: str) -> bool:
     """Press one key, or a combination ("ctrl+l", "cmdorctrl+w": PRIMARY_MODIFIER). Native tools
-    first on Linux, pyautogui elsewhere; False when this OS has no key by a name given (pyautogui
-    presses nothing for a name it does not know and raises nothing, and "ctrl+l" sent to its
-    press() was such a name).
-
-    pyautogui used to be tried FIRST on every platform with no native
-    fallback in this function at all, which meant two things on Linux: every
-    keystroke went through Xlib and leaked a display socket and two file
-    handles (the ResourceWarnings in the session logs), and a Wayland session
-    -- where pyautogui cannot inject input -- had no working path whatsoever.
-    Mirrors the ordering MOUSE_CONTROL already uses, so the two halves of
-    desktop input no longer disagree about which backend to prefer.
-    """
+    first on Linux (pyautogui leaks Xlib handles and cannot type under Wayland), pyautogui elsewhere;
+    False when this OS has no key by a name given (pyautogui silently presses nothing for one)."""
     k = str(key or "").strip()
     parts = _combo_parts(k)
     if not k or not all(parts):
@@ -1923,11 +1844,7 @@ def is_android() -> bool:
     """Return True if running on Android or Termux."""
     return ANDROID
 
-# ── system libraries ─────────────────────────────────────────────────────────
-# Some libraries come from the system and can't be bundled (libGL belongs to the GPU driver).
-# When one is missing: name it and the command that installs it here. rpm and Alpine install
-# by library name. Debian names the package after the library (libGL.so.1 -> libgl1), odd
-# ones listed. Arch names listed.
+# ── System libraries that cannot be bundled (libGL is the GPU driver's): name the package that installs a missing one ──
 _APT_ODD = {
     "libglib-2.0.so.0": "libglib2.0-0", "libgobject-2.0.so.0": "libglib2.0-0", "libgio-2.0.so.0": "libglib2.0-0",
     "libgmodule-2.0.so.0": "libglib2.0-0", "libgthread-2.0.so.0": "libglib2.0-0",

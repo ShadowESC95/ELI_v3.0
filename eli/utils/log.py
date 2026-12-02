@@ -45,7 +45,6 @@ def _configure_root() -> None:
     handler.setFormatter(logging.Formatter(_FMT))
     root.addHandler(handler)
 
-    # Suppress noisy third-party loggers
     for noisy in ("urllib3", "httpx", "httpcore", "PIL", "matplotlib"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
@@ -58,13 +57,7 @@ def get_logger(name: Optional[str] = None) -> logging.Logger:
     return logging.getLogger(name or "eli")
 
 
-# ── ELI's own console, kept where ELI can read it ──────────────────────────────────
-# Everything ELI logged went to the terminal and nowhere else, and print() wrote straight to it, so
-# asked about its terminal ELI had nothing to read. keep_console_log() keeps both in a file of ELI's
-# own (logs/ in its data folder); read_own_log() reads it back. It starts from an entry point once
-# ELI's folders are settled: resolving them when the first logger is made would fix them before a
-# launcher has set them. What a native library writes straight to the process's descriptors (the
-# model runtime's own lines) is not caught here.
+# ── ELI's own console log (started by an entry point once ELI's folders are settled; native fd writes are not caught) ──
 CONSOLE_LOG_NAME = "eli-console.log"
 _LOG_SHARE_OF_FREE_DISK = 1 / 2000   # each log file may use this share of the disk's free space
 _LOG_BACKUPS = 3                     # rotated files kept besides the current one
@@ -193,14 +186,7 @@ def read_own_log(*, tail: Optional[int] = None, contains: str = "", since: Optio
                          if n > 1]}
 
 
-# ── What ends ELI before Python can say anything ────────────────────────────────────────────────
-# A fault in native code (the model runtime, Qt, an audio or speech library) or an abort ends the
-# process at once: nothing reaches the console log, and a windowed app (Windows, a macOS app opened
-# from Finder) has no terminal to show it, so the window just went. keep_crash_record() has
-# faulthandler write every thread's stack to a file of ELI's own as the process goes, keeps what
-# native libraries print when the process has nowhere to print it, and marks the session as running.
-# A clean end clears the mark, so the next start knows the last session ended without closing and
-# what was recorded of it (last_session_end, described by describe_session_end).
+# ── Crash record: faulthandler stacks and native output go to a file; a clean end clears the session mark ──
 CRASH_LOG_NAME = "eli-crash.log"
 NATIVE_LOG_NAME = "eli-native.log"
 SESSION_MARK_NAME = "eli-session.running"
