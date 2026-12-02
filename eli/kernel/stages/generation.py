@@ -262,6 +262,23 @@ def _eli_rapport_prompt_instruction(text: str) -> str:
     )
 
 
+def _without_new_promises(text: str) -> str:
+    """`text` without its sentences that promise to do something (runtime.action_commitment): a wording
+    of what ELI did not do ("nothing ran for that") went on "Let me fix that now. Give me a moment to set
+    that up", the same promise again with nothing behind it."""
+    if not text:
+        return ""
+    try:
+        from eli.runtime.action_commitment import announces_doing, detect_action_commitment
+    except Exception:
+        return text
+    pieces = re.split(r"((?<=[.!?])[ \t]+|\n+)", str(text))
+    kept = [unit + (pieces[i + 1] if i + 1 < len(pieces) else "")
+            for i, unit in ((i, pieces[i]) for i in range(0, len(pieces), 2))
+            if not (unit.strip() and (announces_doing(unit) or detect_action_commitment(unit)))]
+    return re.sub(r"\n{3,}", "\n\n", "".join(kept)).strip()
+
+
 _EVIDENCE_BLOCK_STARTS = ("--- SITUATION BRIEF", "--- CONVERSATION HISTORY")
 _EVIDENCE_BLOCK_ENDS = ("--- END HISTORY ---", "--- END BRIEF ---")
 
@@ -1623,16 +1640,28 @@ class GenerationMixin:
                   + "Reply to them in your own voice, as you would to someone you know, using only what is true "
                     "above, in words of your own: it is written as a fact, not as a line to read out. Add no "
                     "other facts and promise nothing that has not happened.")
-        reply = str(self._get_chat_response(prompt, "", reasoning_mode=reasoning_mode) or "").strip()
+        # A wording of a few facts, not a reply: its room is a few times theirs. With a reply's whole budget
+        # the model wrote a second reply after the first, saying it over and promising again.
+        try:
+            from eli.cognition.context_budget import chars_per_token
+            room = max(1, int(4 * len(f"{what_to_say} {not_this}") / max(1.0, float(chars_per_token()))))
+        except Exception:
+            room = None
+        reply = str(self._get_chat_response(prompt, "", reasoning_mode=reasoning_mode,
+                                            gen_overrides={"max_tokens": room} if room else None) or "").strip()
         # A wording says the facts in other words and brings no new ones: what adds a figure, name or
         # path the facts do not hold is left out (self_claims.only_what_it_was_given).
         try:
-            from eli.cognition.self_claims import only_what_it_was_given
+            from eli.cognition.self_claims import only_what_it_was_given, not_said_yet
         except ImportError:
-            only_what_it_was_given = None
+            only_what_it_was_given = not_said_yet = None
         if only_what_it_was_given is not None:
-            return str(only_what_it_was_given(reply, what_to_say, user_input) or "").strip()
-        return reply if reply and holds_up(reply, what_to_say) else ""
+            reply = str(only_what_it_was_given(reply, what_to_say, user_input) or "").strip()
+        elif not (reply and holds_up(reply, what_to_say)):
+            reply = ""
+        if reply and already_said and not_said_yet is not None:
+            reply = not_said_yet(reply, already_said)
+        return _without_new_promises(reply)
 
     def _what_actually_happened(self) -> str:
         """This turn as the pipeline recorded it, for a reply that has to be said again."""

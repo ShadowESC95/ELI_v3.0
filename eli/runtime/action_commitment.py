@@ -312,6 +312,14 @@ def is_an_offer(clause: str, verb_start: int, verb_end: int) -> bool:
 _QUOTED = re.compile(r'"[^"\n]*"|“[^”\n]*”|«[^»\n]*»')
 
 
+def announces_doing(text: str) -> bool:
+    """Whether `text` says ELI is about to do something, whatever the verb ("let me fix that now", "give me
+    a moment to set that up"); "let me know" asks the person. In what ELI says of a promise it did not
+    keep, any such sentence is one more promise with nothing behind it."""
+    asks = re.sub(r"\blet\s+me\s+know\b", " ", str(text or ""), flags=re.I)
+    return bool(re.search(_COMMIT_LEAD + r"\w", asks, re.I))
+
+
 def detect_action_commitment(text: str) -> Optional[Dict[str, str]]:
     """Return {clause, matched} if `text` promises/fakes an action, else None.
 

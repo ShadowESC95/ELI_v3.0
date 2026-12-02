@@ -701,6 +701,34 @@ def test_a_rewording_brings_no_facts_of_its_own(monkeypatch):
     assert eng._say_in_own_words("did it run?", "Nothing ran for that.") == "Nothing ran for that."
 
 
+def test_saying_a_promise_was_not_kept_neither_repeats_the_reply_nor_promises_again(monkeypatch):
+    """Told to say that nothing ran for "I'll run a controlled test", the model wrote a second reply under
+    the first with a reply's whole budget: what it had said, then "Let me fix that now. Give me a moment
+    to set that up properly", one more promise. It now has a wording's room, and what it says again or
+    promises again is left out."""
+    from eli.cognition import gguf_inference
+    from eli.kernel.engine import CognitiveEngine
+    monkeypatch.setattr(gguf_inference, "is_loaded", lambda: True)
+    asked = {}
+
+    def _chat(prompt, memory="", reasoning_mode=None, gen_overrides=None, **k):
+        asked.update(gen_overrides or {})
+        return ("The ledger has the figures from the last turns. I said I'd run a test, and nothing ran for it. "
+                "Let me fix that now. Give me a moment to set that up properly.")
+    eng = CognitiveEngine.__new__(CognitiveEngine)
+    eng._get_chat_response = _chat
+    fact = "Nothing ran for this, which your reply said you would do: “I'll run a controlled test”."
+    token = rc.turn_facts_var.set({})
+    try:
+        said = eng._say_in_own_words("well then do it?!", fact,
+                                     already_said="The ledger has the figures from the last turns. I'll run a controlled test.")
+    finally:
+        rc.turn_facts_var.reset(token)
+    assert "Let me fix" not in said and "Give me a moment" not in said
+    assert "ledger has the figures" not in said, "what it already said is not said again"
+    assert 0 < asked.get("max_tokens", 0) < 200, "a wording's room, not a reply's"
+
+
 def test_the_record_of_the_period_asked_about_is_part_of_what_happened():
     from eli.kernel import request_context as rc
     from eli.kernel.engine import CognitiveEngine
