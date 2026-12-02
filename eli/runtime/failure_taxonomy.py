@@ -1,36 +1,19 @@
 """Classify a runtime failure by what actually went wrong, and where.
 
-Every improvement proposal was logged as `category="stability", area="runtime"` —
-a constant, whatever had failed. A CUDA out-of-memory, a missing voice file, a
-refused socket and a bad dict key all arrived identically labelled. The
-descriptions were real; the classification carried no information at all.
+  * CATEGORY: what kind of failure, which decides who fixes it and how (a `resource` failure
+    wants a settings change, a `correctness` failure a patch, a `network` failure may want
+    nothing because the operator is offline on purpose).
+  * AREA: which subsystem, from the traceback's own module path where there is one.
 
-That is not cosmetic. `improvements` is what the self-upgrade path reports from
-and what the daemon prioritises over, and with one category there is nothing to
-prioritise BY. "What keeps breaking in audio?" and "show me only the network
-failures" were unanswerable, and a resource exhaustion that needs a settings
-change looked exactly like a logic bug that needs a patch.
-
-Two axes, because they answer different questions:
-
-  * CATEGORY — what kind of failure. Decides who fixes it and how: a `resource`
-    failure wants a settings change, a `correctness` failure wants a patch, a
-    `network` failure may want nothing at all because the operator is offline on
-    purpose.
-  * AREA — which subsystem. Derived from the traceback's own module path where
-    there is one, because that is evidence rather than inference.
-
-Classification is evidence-ordered: the exception TYPE is the strongest signal
-and is checked first, then distinctive message text, and only then keywords. The
-fallback is `stability`/`runtime` — the old constant — but it is now the answer
-when nothing matched, not the answer to everything.
+Evidence-ordered: the exception type first, then distinctive message text, then keywords.
+The fallback, when nothing matched, is `stability`/`runtime`.
 """
 from __future__ import annotations
 
 import re
 from typing import Dict, List, Tuple
 
-# ── categories ────────────────────────────────────────────────────────────────
+# Categories
 RESOURCE = "resource"            # out of memory, VRAM, disk, file handles
 TIMEOUT = "timeout"              # exceeded a deadline
 NETWORK = "network"              # connection refused, DNS, offline by policy
@@ -81,8 +64,7 @@ _BY_EXCEPTION: Dict[str, str] = {
     "DeadlockError": CONCURRENCY,
 }
 
-# Distinctive message text, for the many failures that surface as a bare
-# RuntimeError or OSError and would otherwise fall through to the default.
+# Distinctive message text, for failures that surface as a bare RuntimeError or OSError.
 _BY_MESSAGE: Tuple[Tuple[str, str], ...] = (
     (r"\bcuda\b.*\bout of memory\b|\bout of memory\b|\boom\b|\bvram\b|"
      r"\bcannot allocate\b|\bno space left\b|\bdisk full\b", RESOURCE),
@@ -93,8 +75,7 @@ _BY_MESSAGE: Tuple[Tuple[str, str], ...] = (
      r"\brefused: .*permission\b|\bread-only file system\b", PERMISSION),
     (r"\bno module named\b|\bnot installed\b|\bcommand not found\b|"
      r"\bno such binary\b|\bmissing dependency\b", DEPENDENCY),
-    # what should be there is not: a file, an app, a device, a player, a process to act on ("Spotify
-    # is not running", "no media player matching 'x'", "no running process")
+    # What should be there is not: a file, an app, a device, a player, a process to act on.
     (r"\bno such file\b|\bdoes not exist\b|\bnot found on disk\b|\bnot found\b|\bno such (?:app|window|device|folder|directory)\b|"
      r"\bmodel file missing\b|\bno player could handle\b|"
      r"\b(?:is not|isn't|is no longer)\s+(?:currently\s+)?running\b|\bnot currently running\b|"
@@ -111,8 +92,7 @@ _BY_MESSAGE: Tuple[Tuple[str, str], ...] = (
      r"\btell me where to move the pointer\b|\bcoordinates, or a direction\b", USER_INPUT),
 )
 
-# Subsystem -> area. Matched against the traceback's module path first (evidence),
-# then against the failing action name (inference).
+# Subsystem -> area: the traceback's module path first, then the failing action name.
 _AREA_BY_MODULE: Tuple[Tuple[str, str], ...] = (
     (r"eli/perception|audio_stt|/tts|kokoro|qwen3|whisper", "audio"),
     (r"eli/vision|vision_|qwen.?vl|ocr|screenshot", "vision"),
@@ -145,9 +125,7 @@ _AREA_BY_ACTION: Tuple[Tuple[str, str], ...] = (
 _EXC_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Expired|Timeout))\b")
 _MODULE_RE = re.compile(r'File "([^"]+)"|(\beli[/\\][a-z_/\\]+\.py)')
 
-# A resource or network failure is usually the environment, not a defect in ELI.
-# Proposing a code patch for "the user is offline on purpose" wastes a cycle and
-# fills the improvements table with noise, so severity drives what happens next.
+# A resource or network failure is usually the environment, not a defect in ELI: severity drives what happens next.
 _SEVERITY: Dict[str, str] = {
     INTERFACE: "bug",
     CORRECTNESS: "bug",
@@ -192,8 +170,7 @@ def classify_categories(error: str, command: str = "", top_n: int = 3) -> List[T
     low = err.lower()
     for i, (pattern, cat) in enumerate(_BY_MESSAGE):
         if re.search(pattern, low):
-            # Earlier patterns are more distinctive; always ranks below an
-            # exception-type match (max 0.9 < the 1.0 an exception scores).
+            # Earlier patterns are more distinctive; always below an exception-type match (1.0).
             w = 0.9 - i * 0.01
             scored[cat] = max(scored.get(cat, 0.0), w)
 

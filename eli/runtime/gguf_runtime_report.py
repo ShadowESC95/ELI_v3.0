@@ -190,7 +190,7 @@ def format_gguf_diagnostics_report(
     except Exception:
         log.debug("gguf_inference state unavailable", exc_info=True)
 
-    # Optional explicit model path (e.g. Nemotron the user asked about)
+    # Optional explicit model path the user asked about
     check_paths: List[Path] = []
     if model_path:
         check_paths.append(Path(str(model_path)).expanduser())

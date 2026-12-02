@@ -112,8 +112,7 @@ def bluetooth_status() -> Dict[str, Any]:
     try:
         from eli.runtime import bt_platform as bp
         from eli.runtime.device_drivers import BluetoothDriver
-        # A status snapshot changes nothing: it renamed the PC's Bluetooth adapter (and powered and
-        # unblocked the radio) on every dashboard refresh. Pairing and connecting set the name.
+        # A status snapshot changes nothing; pairing and connecting set the adapter's name.
         rs = bp.radio_status()
         return {
             "available": rs.get("available", False),
@@ -519,17 +518,14 @@ def resolve_audio_sink(query: str) -> Optional[Dict[str, Any]]:
         if q in [str(v).strip().lower() for v in (s.get("voice_names") or [])]:
             return s
 
-    # 3. The query names part of exactly one sink ("kitchen" → "kitchen speaker").
-    #    If several match, the closest (shortest) name wins rather than the first.
+    # 3. The query names part of exactly one sink; with several, the shortest name wins.
     hits = [s for s in sinks if any(q in n for n in _sink_full_names(s))]
     if len(hits) == 1:
         return hits[0]
     if hits:
         return min(hits, key=lambda s: min(len(n) for n in _sink_full_names(s) if q in n))
 
-    # 4. A sink name inside a longer phrase ("play through the amp now"): word boundaries and
-    # longest-wins, so a specific name beats the generic token inside it. No match returns None and
-    # the caller says so, instead of quietly playing through whatever it found first.
+    # 4. A sink name inside a longer phrase: word boundaries, longest wins; no match returns None.
     best, best_len = None, 0
     for s in sinks:
         for n in _sink_full_names(s):
@@ -738,10 +734,7 @@ def set_default_audio(sink: str) -> Dict[str, Any]:
                     mrc, _ = _sh(["pactl", "move-sink-input", parts[0], sink], timeout=6)
                     if mrc == 0:
                         moved += 1
-        # Verify the switch took: set-default-sink can exit 0 while the default is unchanged (stale or
-        # renamed sink id), and reporting "connected" on a bare exit code is how ELI claimed success
-        # while no audio moved. Confirm the running default matches and report how many live streams
-        # moved, so the caller can honestly say "set as default" vs "now playing through".
+        # Verify the switch took (set-default-sink can exit 0 unchanged) and count the streams moved.
         _, defnow = _sh(["pactl", "get-default-sink"], timeout=6)
         default_now = (defnow or "").strip().splitlines()[0].strip() if defnow.strip() else ""
         switched = rc == 0 and (not default_now or default_now == sink)
@@ -771,9 +764,7 @@ def set_default_audio(sink: str) -> Dict[str, Any]:
     if sys.platform == "darwin" and shutil.which("SwitchAudioSource"):
         rc, out = _sh(["SwitchAudioSource", "-s", sink, "-t", "output"], timeout=10)
         return {"ok": rc == 0, "sink": sink, "output": out.strip()[:200], "backend": "switchaudio-osx"}
-    # Windows offers no documented way for an app to change the default output (only Settings does),
-    # and macOS none without SwitchAudioSource: an output that is already the default is said so,
-    # any other is not claimed switched ("cannot_switch": what to do is in the error).
+    # Windows and macOS (without SwitchAudioSource) cannot switch the default output: only an output already the default is said so.
     if resolved and resolved.get("is_default"):
         return {"ok": True, "sink": sink, "default_now": sink, "already_default": True, "streams_moved": 0}
     if sys.platform.startswith("win"):

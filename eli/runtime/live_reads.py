@@ -66,9 +66,7 @@ def live_facts(text: Any) -> str:
         except Exception as e:
             log.debug("media read skipped", exc_info=True)
             out.append(f"The media session on this machine could not be read just now ({e}).")
-    # Asked about its own speed, model, hardware use or load: the loader's report of the load in force and
-    # the model file's own facts. The last turns' timing is in the turn record beside it (self_claims).
-    # Without them, "20 billion active parameters" and "41/48 layers" were the model's guesses.
+    # Asked about its own speed, model, hardware or load: the loader's report and the model file's own facts.
     from eli.cognition.self_claims import asks_about_own_runtime
     if asks_about_own_runtime(said):
         try:

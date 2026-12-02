@@ -8,10 +8,7 @@ import time
 
 from eli.core.paths import get_paths
 
-# One process = one session. The trace file persists across restarts, so "your last response"
-# was answered from whichever run last wrote it (a turn from 15:46 reported at 17:32, a restart
-# later, from a closed session). The PID is the check because it really distinguishes runs and
-# can't be forgotten to update.
+# One process is one session: the PID tells this run's trace from an earlier run's.
 _SESSION_PID = os.getpid()
 
 
@@ -58,5 +55,3 @@ def load_last_trace(*, any_session: bool = False) -> Dict[str, Any]:
         return {}
     return data
 
-
-# Trace payloads may include meta.response_mode from executor/router surfaces.

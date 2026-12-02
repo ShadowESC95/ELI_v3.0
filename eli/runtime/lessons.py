@@ -100,8 +100,7 @@ _ADDED = (("category", "TEXT"), ("scope", "TEXT"), ("baseline_rate", "REAL"), ("
 # One open lever lesson per part: a second change while the first is on trial could never be judged.
 _OPEN_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS idx_lessons_open ON lessons(kind, unit) WHERE state = 'open'"
 
-# Lessons shown for an action about to run, per thread: (ACTION) -> {"direct": [ids], "transfer": [ids]}.
-# A lesson is checked only on a run it was shown for; a run that never saw it says nothing about it.
+# Lessons shown for an action about to run, per thread; a lesson is checked only on a run it was shown for.
 _SHOWN: Dict[tuple, Dict[str, List[int]]] = {}
 _SHOWN_LOCK = threading.Lock()
 # The levers in force, read on the turn path: (kind, unit) -> lever, refreshed after FIT_SECONDS or a change.
@@ -142,7 +141,7 @@ def _verdict(after: Tuple[float, float], before: Tuple[float, float]) -> Optiona
     return compare(after, before)
 
 
-# ── action lessons ────────────────────────────────────────────────────────────────────────────────
+# Action lessons
 
 def propose(applies_to: str, trigger: str, evidence: List[str], proposed_change: str, *,
             hypothesis: str = "", predicted_outcome: str = "", ttl_days: float = DEFAULT_TTL_DAYS,
@@ -502,7 +501,7 @@ def scope_from_history(action: str, *, days: float = 14.0, min_runs: int = 4) ->
     return sorted(k for k in every if sum(k in r for r in ok) / len(ok) <= 0.2)
 
 
-# ── lever lessons: a part of ELI changed, and the change judged ──────────────────────────────────
+# Lever lessons: a part of ELI changed, and the change judged
 
 def _lever_rows(conn: sqlite3.Connection, where: str, args: Tuple[Any, ...] = ()) -> List[Dict[str, Any]]:
     names = ("id", "kind", "unit", "lever", "lever_args", "evidence_z", "before_json", "after_json", "state",
