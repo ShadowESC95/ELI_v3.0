@@ -38,10 +38,9 @@ def _system() -> str:
 
 
 def _run(args: list[str], timeout: float = 8.0, *, encoding: Optional[str] = None) -> subprocess.CompletedProcess:
-    """Run a tool, waiting `timeout` seconds at most. One still running then (a cold PowerShell on a
-    slow machine) is ended and taken as failed, in the log, so what asked goes on to its fallback:
-    the TimeoutExpired went up through open, close and focus and ended them. `encoding`: what the
-    tool writes, when it is not this system's own (a PowerShell made to write UTF-8)."""
+    """Run a tool for `timeout` seconds at most; one still running then is ended and taken as
+    failed, so the caller goes on to its fallback. `encoding`: what the tool writes, when it is
+    not this system's own (a PowerShell made to write UTF-8)."""
     try:
         return subprocess.run(
             args,
@@ -59,23 +58,15 @@ def _run(args: list[str], timeout: float = 8.0, *, encoding: Optional[str] = Non
         return subprocess.CompletedProcess(args, 1, stdout="", stderr=f"did not finish within {timeout:g} s")
 
 
-# Launched children we deliberately don't wait for. Dropping the Popen object while its child
-# is alive gave "ResourceWarning: subprocess <pid> is still running" on every app launch and left
-# the finished child unreaped as a zombie because nobody called wait(). Holding the handle until
-# the process exits fixes both.
+# Launched children we don't wait for, held until they exit so each is reaped.
 _LAUNCHED: list = []
 _LAUNCH_LOCK = threading.Lock()
-# An app launcher is a handful of processes; this cap only bounds a pathological
-# loop, and reaping runs first so a normal session never approaches it.
+# Bounds only a pathological loop; reaping runs first.
 _MAX_TRACKED_LAUNCHES = 64
 
 
 def _reap_launched() -> int:
-    """Drop handles whose child has exited, reaping the zombie in the process.
-
-    poll() collects the exit status, which is the call that lets the kernel
-    release the process-table entry. Returns how many are still running.
-    """
+    """Drop handles whose child has exited (poll() reaps it). Returns how many are still running."""
     with _LAUNCH_LOCK:
         alive = []
         for proc in _LAUNCHED:
@@ -86,8 +77,7 @@ def _reap_launched() -> int:
                 continue          # handle already invalid; drop it
         _LAUNCHED[:] = alive
         if len(_LAUNCHED) > _MAX_TRACKED_LAUNCHES:
-            # Keep the newest; the oldest are long-lived apps (a browser, an
-            # editor) that will be reaped when they exit or when ELI does.
+            # Keep the newest; the oldest are reaped when they exit or when ELI does.
             del _LAUNCHED[:-_MAX_TRACKED_LAUNCHES]
         return len(_LAUNCHED)
 
@@ -110,13 +100,8 @@ def _popen(args: list[str]) -> bool:
 def _osa_quote(name: str) -> str:
     """Escape a string for safe embedding inside a double-quoted AppleScript literal.
 
-    `name` here is ultimately `resolve_app()`'s output — a known installed app's
-    name, or (when nothing matches) the caller's raw query string verbatim. An LLM-
-    routed voice/text command can put arbitrary text in that query; every osascript
-    call in this file that interpolates it must go through this first, or a crafted
-    name containing a `"` can break out of the string and run arbitrary AppleScript
-    (including `do shell script`, i.e. the user's own shell) — command injection, not
-    a theoretical concern once the app name is attacker- or prompt-injection-influenced.
+    Every osascript call here that interpolates an app name must go through this: the name can be
+    the caller's raw query, and a `"` in it would break out and run arbitrary AppleScript.
     """
     return str(name or "").replace("\\", "\\\\").replace('"', '\\"')
 
@@ -279,8 +264,7 @@ def resolve_app(query: str) -> AppCandidate:
     return AppCandidate(name=raw)
 
 
-# Desktop-id and name parts that say who made an app or how it is packaged, not which app it is:
-# "gnome" from org.gnome.Calculator would find gnome-shell running.
+# Desktop-id parts that name a maker or packaging, not the app ("gnome" would find gnome-shell).
 _NOT_THE_APP = frozenset({"desktop", "client", "application", "flatpak", "snap", "gnome", "freedesktop",
                           "github", "mozilla", "google", "microsoft", "apple"})
 
@@ -338,10 +322,7 @@ def _app_running(needles: list[str], *, loose: bool = True) -> bool:
     return False
 
 
-# ── how long an app takes here ───────────────────────────────────────────────────
-# How long each app took on this machine to come up after a launch (its window, or its media-player
-# name on the session bus) and to be gone after it was asked to close, kept per app, so a wait is
-# measured from what this app has done here rather than a hand-set sleep.
+# How long each app took here to come up and to close, so a wait is measured, not a hand-set sleep.
 _WAIT_FACTOR = 2.0       # a wait allows twice the slowest time measured: room for a cold start
 _FIRST_WAIT_S = 30.0     # the bound for the first launch or close ever timed here, until one is measured
 _KEEP_PER_APP = 20       # measurements kept per app and kind: enough to hold its slow ones, and bounded
@@ -405,10 +386,8 @@ def _ready_signal(target: "AppCandidate", needles: list[str]) -> str:
 
 
 def _await_ready(target: "AppCandidate", needles: list[str], was_running: bool) -> dict:
-    """Wait for a launched app to be up, as long as wait_bound says for it. A launch that "worked"
-    can still end at once (Spotify from the AppImage died on the bundle's libraries while ELI said
-    "Opened app: Spotify"), and one that is still starting is not ready for what comes next ("open
-    spotify and play ..." asked a player that was not there yet)."""
+    """Wait for a launched app to be up, as long as wait_bound says for it: a launch that "worked"
+    can still end at once, and one still starting is not ready for what comes next."""
     import time as _time
     key = _timing_key(target)
     start = _time.monotonic()
@@ -672,11 +651,7 @@ def close_app(name: str, force: bool = False) -> dict:
         if by_program is not None:
             return by_program
         if force:
-            # `pkill -f` matches every process's full command line as a regex, so a short target signals
-            # unrelated infrastructure (a "file" target matches `dbus-daemon --session ... --nopidfile` and
-            # ends the login session). The guard dry-runs the pattern and signals only processes verified as
-            # ordinary apps. The old code also treated pkill's "nothing matched" status as success, so a
-            # no-op reported a force-close that never happened.
+            # pkill -f matches full command lines, so the guard dry-runs the pattern and signals verified apps only.
             from eli.system.process_guard import safe_pkill
 
             res = safe_pkill(target.name, full_cmdline=True)
@@ -736,11 +711,10 @@ def _close_front_tab() -> bool:
 
 
 def close_tab(site: str) -> dict:
-    """Close the browser tab showing `site`: its window brought to the front (by the title, which a
-    browser sets to the tab shown), checked to be in front, then the browser's own close-tab key, and
-    reported closed only once no window shows it. Never the browser's window or a signal to the
-    browser: a site is a tab, and closing the window or ending the process took every other tab with
-    it. A tab that is not the one shown in its window cannot be reached by title, and is said so."""
+    """Close the browser tab showing `site`: its window brought to the front by title and checked,
+    then the browser's close-tab key; reported closed only once no window shows it. Never the
+    browser's window or a signal to the browser. A tab that is not the one shown in its window
+    cannot be reached by title, and is said so."""
     site = str(site or "").strip()
     if not site:
         return _result(False, "CLOSE_APP", "No site named to close.")
@@ -794,9 +768,7 @@ def minimize_app(name: str) -> dict:
         return _result(False, "MINIMIZE_APP", "No app name supplied.")
 
     if sysname == "linux":
-        # Found by class as well as title: Spotify's title is the song playing, so a title search
-        # for "spotify" found nothing. Minimised through the window manager (xdotool iconifies it):
-        # wmctrl's "hidden" state is not one a program may set, and GNOME ignores it.
+        # Found by class as well as title (Spotify's title is the song); minimised with xdotool, as GNOME ignores wmctrl's hidden state.
         ids: list = []
         wmctrl = shutil.which("wmctrl")
         if wmctrl:
@@ -854,10 +826,7 @@ def minimize_app(name: str) -> dict:
 def display_server() -> str:
     """"wayland", "x11", or "" when neither can be determined.
 
-    Window control on Linux is not one problem but two. wmctrl and xdotool
-    speak the X11 protocol: under Wayland they see only XWayland clients, so a
-    native Wayland window is invisible to them and every command silently does
-    nothing. Reporting that honestly is worth more than a generic failure.
+    wmctrl and xdotool speak X11: under Wayland they see only XWayland clients.
     """
     if _system() != "linux":
         return ""
@@ -895,9 +864,7 @@ def _wayland_window_advice(what: str) -> str:
     )
 
 
-# Phrases that mean "the window I am looking at", not a window called "it". Shared so the executor
-# branch and the dispatch middleware can't disagree about what counts as a named target (they once
-# did, giving "maximise" two notions of a bare request).
+# Phrases that mean "the window I am looking at"; shared by the executor and the dispatch middleware.
 BARE_WINDOW_TARGETS = frozenset({
     "", "it", "this", "that", "current", "active", "window", "screen",
     "current window", "this window", "that window", "active window",
@@ -907,18 +874,10 @@ BARE_WINDOW_TARGETS = frozenset({
 
 
 def maximize_app(name: str) -> dict:
-    """Maximise a *named* window, on every platform.
+    """Maximise a *named* window, on every platform (mirrors minimize_app).
 
-    This exists because the executor's MAXIMISE_WINDOW branch had no target
-    handling at all: it ran `wmctrl -r :ACTIVE: -b add,maximized_*`
-    unconditionally, so "maximise prime video" maximised whatever window
-    happened to be focused — the router extracted the window name correctly
-    and the executor discarded it. Mirrors minimize_app so the two halves of
-    window control behave the same way.
-
-    Returns ok=False when the named window cannot be found. Callers must NOT
-    fall back to the active window: silently acting on a different window than
-    the one the user named is the defect this function was written to remove.
+    Returns ok=False when the named window cannot be found. Callers must not fall back to the
+    active window.
     """
     target = resolve_app(name)
     sysname = _system()
@@ -933,16 +892,14 @@ def maximize_app(name: str) -> dict:
             for line in cp.stdout.splitlines():
                 if q in line.lower():
                     win_id = line.split(None, 1)[0]
-                    # Raise it before resizing — maximising a window that stays
-                    # behind another one looks like nothing happened.
+                    # Raise it before resizing, or a maximised window behind another looks unchanged.
                     _run([wmctrl, "-i", "-a", win_id])
                     rc = _run([wmctrl, "-i", "-r", win_id, "-b",
                                "add,maximized_vert,maximized_horz"]).returncode
                     if rc == 0:
                         return _result(True, "MAXIMIZE_APP", f"Maximised app/window: {target.name}", resolved=target.__dict__)
 
-        # kdotool mirrors xdotool's CLI but drives KWin, so it reaches native
-        # Wayland windows on KDE. Try whichever of the two is present.
+        # kdotool mirrors xdotool's CLI but reaches native Wayland windows on KDE.
         for tool in [t for t in ("xdotool", *_wayland_window_tools()) if shutil.which(t)]:
             if tool == "wlrctl":
                 if _run([tool, "toplevel", "maximize", target.name]).returncode == 0:
@@ -1031,9 +988,7 @@ def _macos_keystroke(keys: str) -> bool:
     osascript = shutil.which("osascript")
     if not osascript:
         return False
-    # macOS's own keys: ⌘Tab switches apps, ⌃←/⌃→ switch Spaces. Previously this sent ⌥Tab for the
-    # next window, ⌘↑ to maximise (Finder: up a folder) and ⌘D to show the desktop (Finder: duplicate
-    # the selected files); those two are now done without keys (_macos_script).
+    # macOS's own keys: ⌘Tab switches apps, ⌃←/⌃→ switch Spaces; maximise and show-desktop go through _macos_script.
     mapping = {
         "%{TAB}": 'tell application "System Events" to keystroke tab using {command down}',
         "%+{TAB}": 'tell application "System Events" to keystroke tab using {command down, shift down}',
@@ -1087,10 +1042,7 @@ def focus_app(name: str) -> dict:
     if sysname == "linux":
         wmctrl = shutil.which("wmctrl")
         if wmctrl:
-            # -x matches WM_CLASS, which stays e.g. "Spotify" for the life of the
-            # process — plain `wmctrl -a` matches window TITLE, which media
-            # players like Spotify rewrite to the loaded track ("Artist - Song")
-            # the moment anything plays, breaking title-based lookup from then on.
+            # -x matches WM_CLASS, which stays fixed; media players rewrite the title to the playing track.
             if _run([wmctrl, "-x", "-a", target.name]).returncode == 0:
                 return _result(True, "FOCUS_APP", f"Focused {target.name}.", resolved=target.__dict__)
             if _run([wmctrl, "-a", target.name]).returncode == 0:
@@ -1125,14 +1077,10 @@ def focus_app(name: str) -> dict:
 
 
 def active_window_matches(name: str) -> bool:
-    """Confirm the window that actually has input focus right now names `name`.
+    """Confirm the window that has input focus right now names `name`.
 
-    focus_app()'s own return value only means the OS call to raise/activate a
-    window reported success — on some window managers that still doesn't mean
-    the window ended up with real input focus. Anything that is about to send
-    keystrokes blindly (typing a search query, a key combo) must verify this
-    first and refuse to type otherwise — the alternative is keystrokes landing
-    in whatever window the user was last using, invisibly, not a visible error.
+    focus_app() succeeding does not mean the window got input focus; anything about to send
+    keystrokes must check this first and refuse to type otherwise.
     """
     needle = str(name or "").strip().lower()
     if not needle:
@@ -1141,11 +1089,7 @@ def active_window_matches(name: str) -> bool:
     if sysname == "linux":
         xdotool = shutil.which("xdotool")
         if xdotool:
-            # WM_CLASS first — it stays e.g. "Spotify" for the app's whole
-            # lifetime. Window TITLE is a weaker fallback: media players rewrite
-            # it to the loaded track ("Artist - Song") once anything plays, so
-            # title-only matching false-negatives on exactly the apps (media
-            # players) this check exists to verify.
+            # WM_CLASS first; the title is a weaker fallback, as media players rewrite it to the track.
             cp = _run([xdotool, "getactivewindow", "getwindowclassname"])
             if cp.returncode == 0 and needle in cp.stdout.strip().lower():
                 return True
@@ -1179,12 +1123,9 @@ def active_window_matches(name: str) -> bool:
 
 
 def window_exists(name: str) -> bool:
-    """True when a window matching `name` exists at all — not necessarily
-    focused, just mapped. A launched process can run for several seconds
-    (Electron apps especially) before its window actually appears; calling
-    focus_app()/active_window_matches() during that gap finds nothing to
-    focus and looks identical to the app having failed to launch at all.
-    Poll this first so "give it a moment" waits for the right thing.
+    """True when a window matching `name` exists at all (mapped, not necessarily focused).
+
+    A launched app can take seconds before its window appears; poll this before focusing it.
     """
     target = resolve_app(name)
     needle = (target.name or str(name or "")).strip().lower()
