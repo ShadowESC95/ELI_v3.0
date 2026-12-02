@@ -3,10 +3,8 @@ eli/world/spatial_feed.py
 ─────────────────────────
 ELI's world as a body for ELI needs it: the embodiment protocol.
 
-The world state on disk carries everything: every event, action, goal and habit.
-A client that gives ELI a body (ELI VR now; a desktop avatar, glasses or a robot
-later) wants a small message and a few ways to answer. This module is that
-contract, served on the local API server:
+A client that gives ELI a body (ELI VR) wants a small message and a few ways to answer.
+This module is that contract, served on the local API server:
 
     GET  /v1/world/protocol   which versions and capabilities this ELI speaks
     GET  /v1/world/state      one snapshot
@@ -27,20 +25,14 @@ contract, served on the local API server:
     POST /v1/world/mind       choosing one                              (version 2)
     POST /v1/world/played     the body saying how a game ELI set went   (version 2, games)
 
-A body consumes ELI's state; it is never ELI's thinking. The same ELI can have
-several bodies without a second mind.
+A body consumes ELI's state; it is never ELI's thinking. Versions are agreed: a client says
+which it speaks and gets the one both have, or a refusal with the reason; one that says
+nothing is a version 1 client.
 
-Versions are agreed, not assumed. A client says which it speaks; the answer is
-the one both have, or a plain refusal with the reason. A client that says
-nothing is a version 1 client and gets exactly what version 1 always gave.
-
-The feed only reads. It goes to storage directly, not through the autonomy
-engine, so a client polling it never decays a goal or rewrites the state file.
-Everything that changes the world goes through eli/world/building.py and so
-through the world's policy and its ledger.
+The feed only reads, from storage directly, so a client polling it never decays a goal or
+rewrites the state file. Everything that changes the world goes through eli/world/building.py.
 """
-# No `from __future__ import annotations` here: FastAPI resolves a route's
-# annotations in this module's globals, and the route types below are local.
+# No `from __future__ import annotations`: FastAPI resolves route annotations in this module's globals.
 import asyncio
 import hashlib
 import json
@@ -59,19 +51,15 @@ CAPABILITIES = {
     2: ("world-state", "room-events", "scene", "say", "building", "undo", "own-room", "mind", "props", "pictures",
         "models", "games", "thoughts", "books", "evidence", "kept-records"),
 }
-# A client that asks for this keeps the records it was sent: one the same as when it was last sent
-# over this link goes as its id alone (lighten).
+# A client asking for this keeps the records it was sent; an unchanged one goes as its id alone (lighten).
 KEPT_RECORDS = "kept-records"
-# The most one message to a body may take, in bytes, unless its hello says otherwise ("max_message"):
-# what ELI VR's world link takes in (eli_link.gd, inbound_buffer_size: 1 MiB). ELI's books fill what
-# the rest of the message leaves of it (shown.books).
+# The most one message to a body may take, in bytes, unless its hello says otherwise ("max_message").
 MESSAGE_BYTES = 1 << 20
 # Close codes a client can tell apart.
 CLOSE_UNAUTHORISED = 4401
 CLOSE_INCOMPATIBLE = 4406
 
-# How often the WebSocket looks for a change. The state is a file other parts
-# of ELI rewrite on their own schedule; nothing notifies us.
+# The state is a file rewritten elsewhere and nothing notifies us, so the WebSocket polls.
 POLL_SECONDS = 2.0
 
 _AWARENESS = (
@@ -109,7 +97,7 @@ def _server_name() -> str:
         return "ELI v3"
 
 
-# ── versions ─────────────────────────────────────────────────────────────────
+# Versions
 def protocol() -> Dict[str, Any]:
     """What this ELI speaks."""
     return {
@@ -160,17 +148,14 @@ def message_bytes(hello: Optional[Dict[str, Any]] = None) -> int:
     return MESSAGE_BYTES
 
 
-# ── the message ──────────────────────────────────────────────────────────────
+# The message
 def spatial_state(state: Optional[Dict[str, Any]] = None, version: int = FEED_VERSION,
                   budget: Optional[int] = None, *, reader: Optional[str] = None) -> Dict[str, Any]:
-    """The world reduced to what a body draws. Pass a state dict to convert
-    it; with none, the current world is read from storage. A version 2 message is held to `budget`
-    bytes (MESSAGE_BYTES): ELI's books fill what the rest leaves of it. `reader` is whose thoughts it
-    carries (shown.kept's user_id: a member's own and ELI's shared ones; None the owner's), as for
-    /v1/world/thoughts: the message read every caller the owner's. Everything else in it that is
-    made of the owner's records (memories, claims, goals, results, the agenda, the evidence, the
-    books, what happened lately) goes to the owner only: a member got all of it with their own
-    thoughts on top. A member's message has the house, the models and what is theirs."""
+    """The world reduced to what a body draws, from `state` or, with none, from storage.
+
+    A version 2 message is held to `budget` bytes (MESSAGE_BYTES). `reader` is whose thoughts it
+    carries (shown.kept's user_id; None the owner's). Everything else made of the owner's records
+    goes to the owner only: a member's message has the house, the models and what is theirs."""
     if state is None:
         state = _load_world()
     avatar = state.get("avatar") or {}
@@ -249,12 +234,10 @@ def spatial_state(state: Optional[Dict[str, Any]] = None, version: int = FEED_VE
             # ELI's own models, for a body to fetch and draw
             from eli.world import models
             message["models"] = models.listed()
-            # moments of ELI's own waiting to be made into something, and whether ELI is free to:
-            # a body may ask ELI to make something of one while someone is there to see it
+            # Moments of ELI's own waiting to be made into something; a body may ask ELI to make one.
             message["waiting"] = len([u for u in own.get("urges") or [] if isinstance(u, dict)]) if owners else 0
             message["free"] = shown.free()
-            # ELI's thoughts lately, each with why it had it, how sure it was, what it decided and what
-            # became of it, by the room they belong in (eli/cognition/thoughts.py)
+            # ELI's recent thoughts with their reasons and outcomes, by room (eli/cognition/thoughts.py).
             message["thoughts"] = shown.kept(user_id=reader)
             # what ELI's actions did and how often its figures proved right (the Evidence Wall)
             message["evidence"] = shown.evidence() if owners else {}
@@ -280,8 +263,7 @@ def _add_books(message: Dict[str, Any], budget: int) -> None:
         message["objects"].pop()
 
 
-# A screenful of ELI's own log for a body to show where it keeps such things (the Debug Basement's
-# terminals): newest last.
+# A screenful of ELI's own log for a body to show (the Debug Basement's terminals), newest last.
 LOG_LINES = 24
 
 
@@ -323,8 +305,7 @@ def lighten(message: Dict[str, Any], held: Dict[str, str]) -> Dict[str, Any]:
     the same as when it was last sent over this link goes as {"id", "kept": true}, and the client shows
     the one it holds. `held` is what this link has been sent ({id: the record's digest}), brought up to
     this message: a record that changed or is new goes whole, one no longer in the message is forgotten,
-    so one that comes back is sent whole again. ELI's books and what it holds about the user are most
-    of a message and seldom change, and every change anywhere used to send all of them again."""
+    so one that comes back is sent whole again."""
     records = message.get("objects")
     if not isinstance(records, list):
         return message
@@ -370,14 +351,11 @@ def record_client_event(event_type: str, summary: str = "",
 
 def say(text: str, chat: Optional[Callable[[str], str]] = None, *, session_id: str = "",
         remember: Optional[Callable[[str, str], Any]] = None) -> Dict[str, Any]:
-    """One sentence to ELI from inside the world. If it asks for a game, ELI sets one; if it asks
-    for the place to be changed, ELI changes it and says so; otherwise it is an ordinary turn of
-    conversation, with where ELI is in mind (see eli/world/embodiment.py).
+    """One sentence to ELI from inside the world: a game asked for is set, a change to the place is
+    made, otherwise it is an ordinary turn with where ELI is in mind (eli/world/embodiment.py).
 
-    A sentence the game or the building answered is kept as the chat path keeps its turns: what
-    was done (or refused) is an action row in the evidence ledger with this VR session's id, which
-    the period log reads, and the sentence and ELI's answer go to `remember(said, answer)`, the
-    server's own turn store, when it gives one. Only chat used to leave a trace."""
+    What the game or the building did is an action row in the evidence ledger with this VR session's
+    id, and the sentence and answer go to `remember(said, answer)` when the server gives one."""
     from eli.world import composer, embodiment, games
     text = str(text or "").strip()[:_SAY_MAX]
     if not text:
@@ -705,11 +683,7 @@ def build_router(require_read: Callable[..., Any], require_act: Callable[..., An
         except WebSocketDisconnect:
             pass
         finally:
-            # The link is the body's: once it closes, the session it named is over (ELI VR closed by
-            # its window, stopped by its launcher or crashed sends nothing else). Ended on a thread of
-            # its own, not awaited: a handler cancelled as the link closes (a server stopping, a test
-            # client leaving) had the await cancelled too, and the pool dropped the job before any
-            # thread took it, so the session never ended.
+            # Once the link closes the session it named is over; ended on its own thread, as an awaited end was cancelled with the handler.
             if who:
                 from eli.world import embodiment
                 threading.Thread(target=embodiment.end, args=(who["surface"], who["session"], "its world link closed"),

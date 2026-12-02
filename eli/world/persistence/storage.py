@@ -19,15 +19,8 @@ log = get_logger(__name__)
 def _world_dir() -> Path:
     """Return the absolute path to the world state directory.
 
-    Uses get_paths() so the directory resolves correctly regardless of
-    working directory — critical because this module is imported from
-    multiple entry points (GUI, daemon, CLI) that may set cwd differently.
-    Relative Path("artifacts/world") would fail silently when cwd is not
-    the project root, causing load() to create a default state with
-    room="core_room" every time, overriding the persisted room placement.
-
-    Override: ELI_WORLD_DIR — without it a test run writes real autonomy-engine
-    events into the actual eli_world_state.json/events.jsonl/actions.jsonl.
+    Resolved through get_paths(), so it does not depend on the working directory.
+    Override: ELI_WORLD_DIR.
     """
     override = os.environ.get("ELI_WORLD_DIR")
     if override:
@@ -41,15 +34,7 @@ def _world_dir() -> Path:
 
 
 def world_dir() -> Path:
-    """Public accessor for the world state directory.
-
-    Exported so journal/provenance/snapshots resolve the same way instead of
-    each hardcoding a relative ``Path("artifacts/world/...")`` — three of them
-    did, and the docstring on _world_dir above already records why that fails.
-    Resolved at every call, never kept: the world's paths used to be module
-    constants fixed when this module was first imported, so a data folder set
-    afterwards (a test's sandbox, ELI_WORLD_DIR) was never where the world went.
-    """
+    """Public accessor for the world state directory, resolved at every call, never kept."""
     return _world_dir()
 
 
@@ -59,14 +44,10 @@ def state_file() -> Path:
 
 
 _CORRUPT_BACKUP_KEEP = 5
-# Serialises the read-modify-write swap across the GUI turn, the proactive
-# daemon and the world panel timer, which all touch this file concurrently.
+# Serialises the read-modify-write swap; the GUI, the daemon and the panel timer all write this file.
 _SAVE_LOCK = threading.RLock()
 
-# The world fires an action on every autonomy tick and these files are appended forever.
-# Nothing rotated them: actions.jsonl reached 41MB / 80,576 lines and events.jsonl 6.2MB on a
-# normal desktop, and nothing reads them whole (the panel and journal want the recent tail).
-# Corrupt state backups were already pruned here, the logs weren't.
+# These logs grow on every autonomy tick and only their tail is read, so they are trimmed.
 _JSONL_MAX_LINES = int(os.environ.get("ELI_WORLD_LOG_MAX_LINES", "20000"))
 _JSONL_CHECK_EVERY = 250          # stat() cost, not a rewrite, on most appends
 _jsonl_since_check: Dict[str, int] = {}
@@ -75,16 +56,8 @@ _jsonl_since_check: Dict[str, int] = {}
 def _trim_jsonl(path: Path, max_lines: int = 0) -> None:
     """Keep the newest `max_lines` of an append-only log. Never raises.
 
-    Counted rather than size-capped so a trim never splits a JSON line in half,
-    and checked every N appends so the common path stays a dict increment.
-
-    The counter lives in this process only, so "every N appends" alone leaves a
-    hole: a run that appends fewer than N entries never checks at all, and the
-    file grows across restarts untouched. events.jsonl was found at 23,179 lines
-    against a 20,000 cap for exactly that reason while the busier actions.jsonl
-    had been trimmed correctly. So the FIRST append to a path in a given process
-    always checks — one stat at startup — and the amortised counter takes over
-    from there.
+    Counted rather than size-capped so a trim never splits a JSON line. The first append to a path
+    in a process always checks; after that, every N appends.
     """
     limit = max_lines or _JSONL_MAX_LINES
     if limit <= 0:
@@ -132,16 +105,7 @@ def _prune_corrupt_backups(state_path: Path, keep: int = _CORRUPT_BACKUP_KEEP) -
 def _fit(cls, data: Any):
     """Build `cls` from a saved dict, ignoring fields it no longer declares.
 
-    ``AwarenessState(**data)`` raises TypeError the moment the state on disk
-    carries a key the dataclass has since dropped or renamed. load() catches
-    every exception, files the state as ".corrupt_*" and hands back a fresh
-    default world — so a single renamed field silently wipes the user's rooms,
-    objects, goals and habits on upgrade. Two of the five corrupt backups on
-    this machine parse as perfectly valid JSON; they were condemned for exactly
-    this and nothing else.
-
-    Forward-compatibility matters more than strictness here: a world that comes
-    back missing one new attribute beats a world that comes back empty.
+    A renamed or dropped field must not get the whole world filed as corrupt.
     """
     if not isinstance(data, dict):
         return cls()
@@ -152,8 +116,7 @@ def _fit(cls, data: Any):
     try:
         return cls(**{k: v for k, v in data.items() if k in known})
     except TypeError:
-        # A *required* field is missing (schema went the other way). Still
-        # better to lose one record than the whole world.
+        # A required field is missing: better to lose one record than the whole world.
         log.debug("world state: could not rebuild %s from %s", cls.__name__, sorted(data), exc_info=True)
         return None
 
@@ -212,8 +175,7 @@ class EliWorldStorage:
         try:
             raw = self.state_path.read_text(encoding="utf-8")
         except OSError as exc:
-            # A transient read failure is not corruption. Condemning the file
-            # here would destroy a healthy world over a momentary EIO/EBUSY.
+            # A transient read failure (EIO/EBUSY) is not corruption.
             log.warning("world state unreadable; keeping the file", exc_info=True)
             return self._stand_in(f"it could not be read ({type(exc).__name__}: {exc})")
         try:
@@ -226,9 +188,7 @@ class EliWorldStorage:
             try:
                 return _state_from_dict(data)
             except Exception as exc:
-                # The JSON parsed, so the user's data is intact on disk even if
-                # this build cannot map it. Keep the file and start fresh in
-                # memory rather than renaming their world away.
+                # The JSON parsed, so the data on disk is intact: keep the file and start fresh in memory.
                 log.warning("world state parsed but could not be rebuilt; leaving "
                             "the file in place", exc_info=True)
                 return self._stand_in(f"this build could not rebuild it ({type(exc).__name__}: {exc})")
@@ -255,13 +215,7 @@ class EliWorldStorage:
         """Atomically persist the world state. False, with nothing written, for a stand-in world
         (see _stand_in) while the file it stands in for is still there.
 
-        The scratch file is unique per write and the swap is serialised. A
-        single fixed ".tmp" name raced: the GUI turn, the proactive daemon and
-        the world panel all write this file, and every read is a write (see
-        EliWorldAutonomyEngine.load), so two writers would create the same tmp,
-        the first replace() would consume it, and the second raised
-        FileNotFoundError mid-turn — which in turn knocked out the persona
-        handoff's self-status injection.
+        The scratch file is unique per write and the swap is serialised: several writers share this file.
         """
         stands_in = getattr(state, "_stands_in_for", None)
         if stands_in and Path(stands_in[0]).exists():

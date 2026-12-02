@@ -12,14 +12,7 @@ _SOURCE = re.compile(r"^Source: `([^`]*)`\s*$", re.M)
 
 
 def journal_path() -> Path:
-    """Absolute path to the world journal.
-
-    Was a module-level Path("artifacts/world/journal/...") — relative to the
-    CURRENT WORKING DIRECTORY, so the journal landed in a different place
-    depending on where ELI was launched from, and in a packaged build tried to
-    write to /artifacts and failed. storage.world_dir() already resolves this
-    correctly for every install layout.
-    """
+    """Absolute path to the world journal, under storage.world_dir()."""
     from eli.world.persistence.storage import world_dir
     return world_dir() / "journal" / "eli_world_journal.md"
 

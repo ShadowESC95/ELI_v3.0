@@ -3,14 +3,11 @@ eli/world/books.py
 ──────────────────
 ELI's records as books, for the rooms of its house to keep on their shelves.
 
-A body (ELI VR) shelves books in three rooms. The Memory Archive keeps ELI's conversations, the
-summaries of its sessions, the stretches of its log where something it did failed and what it did
-next, its weeks, and the stories it wrote from them (eli/world/stories.py). ELI's own room keeps
-what it likes and dislikes, what it believes and how that changed, the things it made of its own
-accord, how it looks back, its goals with how far they have come, and its diary. The Evidence Wall
-keeps a case file for every lesson it learned. Every word in a book is the record's own; a book
-only gathers a record under a title and cuts it into sections. The few words a book adds of its own
-(its headings, "turns", "failed") are in WORDS.
+A body (ELI VR) shelves books in three rooms: the Memory Archive (conversations, session summaries,
+stretches of the log where something ELI did failed and what it did next, weeks, stories), ELI's own
+room (likes and dislikes, beliefs, things it made, how it looks back, goals, its diary) and the
+Evidence Wall (a case file for every lesson). Every word in a book is the record's own; the few words
+a book adds of its own (its headings, "turns", "failed") are in WORDS.
 
     listed()          every book of the user's, as a header: id, room, of, title, spine, about, from,
                       to, shelf, length (the characters of its text), importance, made_by, and for a
@@ -21,8 +18,7 @@ only gathers a record under a title and cuts it into sections. The few words a b
                       or not this user's
 
 A book's id is book_<of>_<key>: the key is the record's own (a lesson's row, a stance's row), or a
-digest of it where the record's id is not one to send (a session id). Nothing here is cached; the
-world feed reads it as often as it reads the rest of ELI's records (eli/world/shown.py).
+digest of it where the record's id is not one to send (a session id). Nothing here is cached.
 """
 from __future__ import annotations
 
@@ -45,8 +41,7 @@ ROOM_OF = {"conversation": MEMORY_ARCHIVE, "session": MEMORY_ARCHIVE, "log": MEM
 MADE_BY = {MEMORY_ARCHIVE: "memory", OWN_ROOM: "eli", EVIDENCE_WALL: "lessons"}
 # The kinds of ELI's own room, in the order its shelves stand (ELI VR's own_room.gd keeps the same).
 OWN_SHELVES = ("likes", "dislikes", "beliefs", "thoughts", "reflection", "goals", "diary")
-# A book's title, its cover line and its spine are as long as the feed's own names and meanings
-# (building.NAME_MAX, MEANING_MAX) allow; the spine is what a shelf can carry down a book's back.
+# Title, cover and spine lengths follow the feed's own limits (building.NAME_MAX, MEANING_MAX).
 TITLE_MAX, SPINE_MAX = 60, 24
 # The thoughts that are ELI's own doing, kept in its room (a note goes in its diary).
 OWN_THOUGHTS = ("act",)
@@ -61,7 +56,7 @@ WORDS = {"you": "You", "eli": "ELI", "turn": "turn", "failed": "failed", "tried_
          "journal": "the journal entry", "conversation": "the conversation of", "insight": "An insight"}
 
 
-# ── small pieces ─────────────────────────────────────────────────────────────────────────────────
+# Small pieces
 
 def _plain(text: Any) -> str:
     return " ".join(str(text or "").split())
@@ -158,7 +153,7 @@ def _section(heading: Any, when: Any, text: Any) -> Dict[str, Any]:
     return {"heading": _plain(heading), "when": when, "text": "\n".join(line for line in lines if line)}
 
 
-# ── the Memory Archive ───────────────────────────────────────────────────────────────────────────
+# The Memory Archive
 
 def _memory():
     from eli.memory.memory import get_memory
@@ -332,7 +327,7 @@ def _stories() -> List[Dict[str, Any]]:
     return out
 
 
-# ── ELI's own room ───────────────────────────────────────────────────────────────────────────────
+# ELI's own room
 
 def _shelf(of: str) -> str:
     """ELI's own name for one of its shelves, when it has given one (eli/world/stories.shelf_names)."""
@@ -445,7 +440,7 @@ def _diary() -> List[Dict[str, Any]]:
     return out
 
 
-# ── the Evidence Wall ────────────────────────────────────────────────────────────────────────────
+# The Evidence Wall
 
 def _lessons() -> List[Dict[str, Any]]:
     """A case file for every lesson ELI learned (eli/runtime/lessons.py), with its whole record."""
@@ -473,7 +468,7 @@ def _lessons() -> List[Dict[str, Any]]:
     return out
 
 
-# ── the books, together ──────────────────────────────────────────────────────────────────────────
+# The books, together
 
 def _sources() -> List[Tuple[str, Callable[[], List[Dict[str, Any]]]]]:
     """Each source of books, by name; those that share a read (the summaries, the runs) share it."""

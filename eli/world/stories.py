@@ -4,12 +4,9 @@ eli/world/stories.py
 What ELI writes of its own records when nobody needs it: short stories, which of its positions are
 likings, and the names of the shelves in its own room.
 
-When ELI is free (urges.free: a model already in memory, and the owner's mood not asking it to hold
-back), its background loop (urges.act_when_free) lets it write. Every call goes to ELI's own model
-through the inference broker as background work: it waits out the owner's own pace between turns
-(inference_broker.background_defer_window), is stopped by a turn, and a story the turn cut short is
-not kept. Nothing is ever sent off this machine, and nothing here phrases a word of what ELI writes:
-the words are the model's.
+When ELI is free (urges.free), its background loop lets it write. Every call goes to ELI's own model
+through the inference broker as background work: a turn stops it, and a story cut short is not kept.
+Nothing is sent off this machine; the words are the model's.
 
     write_story()       one short story from the newest conversation no story has been drawn from yet:
                         its summary, its turns, ELI's journal and its own doings of that stretch, and
@@ -42,8 +39,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# What an answer of ELI's model must look like for a story to be kept: a title line, how it is told,
-# then the story. Anything else is not kept.
+# A story is kept only in this shape: a title line, how it is told, then the story.
 _TITLE = re.compile(r"^\s*TITLE:\s*(.+?)\s*$", re.I | re.M)
 _TOLD = re.compile(r"^\s*TOLD:\s*(as it happened|fiction)\s*$", re.I | re.M)
 _SENTENCE_END = re.compile(r"[.!?…][\"'”’)\]]*(?=\s|$)")
@@ -62,7 +58,7 @@ def _shelves_path() -> Path:
     return world_dir() / "shelves.json"
 
 
-# ── what is kept ─────────────────────────────────────────────────────────────────────────────────
+# What is kept
 
 def kept() -> List[Dict[str, Any]]:
     """Every story ELI has written, newest first. A file that is not one is left out."""
@@ -116,7 +112,7 @@ def _told() -> set:
             | set(_declined()))
 
 
-# ── the material ─────────────────────────────────────────────────────────────────────────────────
+# The material
 
 def material() -> Optional[Dict[str, Any]]:
     """The newest conversation of the user's no story has been drawn from yet, with ELI's journal and
@@ -194,7 +190,7 @@ def parse_story(answer: str) -> Optional[Dict[str, Any]]:
     return {"title": title.group(1).strip().strip('"'), "fiction": told.group(1).lower() == "fiction", "text": text}
 
 
-# ── the model ────────────────────────────────────────────────────────────────────────────────────
+# The model
 
 def _ask(prompt: str) -> str:
     """ELI's own model, as background work (inference_broker): "" when it is not there, or a turn came."""

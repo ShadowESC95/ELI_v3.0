@@ -10,8 +10,7 @@ from eli.world.agency.autonomy_engine import EliWorldAutonomyEngine
 from eli.world.agency.reflection_bridge import load_persona_text
 from eli.world.core.schemas import AwarenessState, EliWorldState, WorldEvent
 
-# Singleton — EliWorldAutonomyEngine is stateful; creating a new instance on
-# every call discards in-memory caches and re-parses JSON on every event.
+# Singleton: the engine is stateful and caches what it parsed.
 _engine_instance: Optional[EliWorldAutonomyEngine] = None
 _engine_lock = threading.Lock()
 
@@ -44,19 +43,8 @@ def append_event(event_type: str, source: str, summary: str, payload: Optional[D
 
 
 def get_awareness_driven_suggestions() -> List[Dict[str, Any]]:
-    """Read the current AwarenessState and return runtime suggestions for the
-    proactive daemon.
-
-    This closes the world→runtime feedback loop: the autonomy engine updates
-    AwarenessState based on events; this function converts those awareness
-    values into concrete runtime actions the daemon should consider executing.
-
-    Each suggestion is a dict:
-        {"action": str, "reason": str, "priority": float}
-
-    Priority 1.0 = urgent, 0.0 = informational.
-    The daemon decides whether and when to act; this is advisory only.
-    """
+    """Turn the current AwarenessState into advisory suggestions for the proactive daemon:
+    [{"action": str, "reason": str, "priority": float}], 1.0 urgent, 0.0 informational."""
     try:
         state: EliWorldState = _get_engine().load()
         a: AwarenessState = state.awareness
@@ -81,8 +69,7 @@ def get_awareness_driven_suggestions() -> List[Dict[str, Any]]:
             "priority": round(1.0 - a.memory_confidence, 2),
         })
 
-    # High autonomy pressure + sufficient reflection depth → trigger self-improvement
-    # Throttled: at most once per hour to prevent auto-trigger loops
+    # High autonomy pressure and enough reflection depth suggest self-improvement, at most once per hour.
     global _last_self_improve_suggest
     if a.autonomy_pressure > 0.65 and a.reflection_depth > 0.40:
         _now = time.monotonic()
