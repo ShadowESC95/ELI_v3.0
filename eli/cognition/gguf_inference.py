@@ -1445,6 +1445,7 @@ def _load_model_now(request=None):
         "main_gpu": plan.main_gpu,
         "moe_expert_offload": plan.experts_in_ram is not None,
         "moe_experts_in_ram_layers": plan.experts_in_ram,
+        "moe_expert_layers": int(getattr(plan, "expert_layers", 0) or 0),
         "vram_free_mb_at_load": int(sum(d.free_mb for d in plan.devices)) if plan.devices else None,
         "vram_held_by_others": _held,
     }
@@ -1507,10 +1508,31 @@ def _model_template():
     carries none that renders."""
     try:
         from eli.cognition import chat_template
-        return chat_template.for_model(globals().get("_llm"), _gguf_model_metadata())
+        llm = globals().get("_llm")
+        tpl = chat_template.for_model(llm, _gguf_model_metadata())
+        if tpl is not None and tpl.hidden_markers:
+            _show_control_tokens(llm)
+        return tpl
     except Exception:
         _SWLOG.debug("model template unavailable", exc_info=True)
         return None
+
+
+def _show_control_tokens(llm) -> None:
+    """Read this model's replies with its control tokens in them. Its reasoning markers are control
+    tokens (Inkling 2: `<|message_model|><|content_thinking|>` … `<|content_text|>`), which llama-cpp-python
+    leaves out of a reply's text: the reasoning and the answer came back as one run of words, and the
+    reasoning could not be told from the answer. With them in, the reasoning is taken out by its markers
+    (_strip_think_text, _strip_think_stream) and the rest by output cleaning (model_output_tokens)."""
+    if llm is None or getattr(llm, "_eli_shows_control_tokens", False):
+        return
+    plain = llm.detokenize
+
+    def detokenize(tokens, prev_tokens=None, special=False):
+        return plain(tokens, prev_tokens=prev_tokens, special=True)
+
+    llm.detokenize = detokenize
+    llm._eli_shows_control_tokens = True
 
 
 def _prompt_for_call(system: Optional[str], prompt: str, *, structured: bool, max_tokens) -> str:
