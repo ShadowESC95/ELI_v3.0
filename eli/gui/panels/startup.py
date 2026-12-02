@@ -107,6 +107,11 @@ class _PlanPreviewThread(QThread):
             else:
                 text = plan.describe() + "".join(f"\n{note}" for note in plan.notes)
         except Exception as exc:
+            from eli.core.load_plan import PlanningStopped
+            if isinstance(exc, PlanningStopped):
+                # the choices changed while it planned: the preview for the new ones says the plan
+                log.debug("load plan preview given up: %s", exc)
+                return
             log.debug("load plan preview failed", exc_info=True)
             text = f"No plan could be made: {exc}"
         self.finished_result.emit(self._generation, text)

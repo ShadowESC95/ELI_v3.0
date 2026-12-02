@@ -26,6 +26,30 @@ def test_the_preview_is_the_loaders_own_plan():
     assert "unified_fit_config" not in src, "a second fit calculation came back into the window"
 
 
+def test_a_preview_overtaken_by_new_choices_ends_quietly(monkeypatch, caplog):
+    """Typing a batch of 1024 started a plan at every keystroke, and each one given up for the next
+    printed a traceback ("load plan preview failed ... a newer choice is being planned")."""
+    import logging
+    try:
+        from eli.gui.panels.startup import _PlanPreviewThread
+    except Exception as exc:  # Qt bindings are stubbed in the headless test env
+        pytest.skip(f"GUI panels unavailable here: {exc}")
+    from eli.core import load_plan
+    import eli.cognition.model_load_diagnostics as mld
+    monkeypatch.setattr(mld, "cannot_run", lambda p: "")
+
+    def _overtaken(req):
+        raise load_plan.PlanningStopped("a newer choice is being planned")
+    monkeypatch.setattr(load_plan, "plan", _overtaken)
+    thread = _PlanPreviewThread(3, "/models/some.gguf", {})
+    said = []
+    thread.finished_result.connect(lambda gen, text: said.append(text))
+    with caplog.at_level(logging.DEBUG):
+        thread.run()
+    assert said == [], "the newer preview says the plan"
+    assert not any(r.exc_info for r in caplog.records), "no traceback"
+
+
 class _Box:
     def __init__(self, on=True, enabled=True, share=50):
         self._on, self._enabled, self._share = on, enabled, share
