@@ -143,11 +143,8 @@ def _as_gb(value: Any) -> float:
 def _accelerator() -> dict[str, Any]:
     """What this machine can actually train on, named honestly.
 
-    torch reports ROCm through the `torch.cuda` API — a HIP build answers
-    `torch.cuda.is_available()` with True — so the same code path serves NVIDIA and
-    AMD. The vendor is read from the device name so the operator is told which one is
-    in use rather than being shown "CUDA" on a Radeon. Apple (mps) and Intel (xpu)
-    are reported too, and both are honestly marked as unable to run this trainer.
+    A ROCm build answers through `torch.cuda`, so the vendor is read from the device name. Apple
+    (mps) and Intel (xpu) are reported too, marked as unable to run this trainer.
     """
     info = {"kind": "cpu", "vendor": "cpu", "name": "CPU", "free_gb": 0.0,
             "total_gb": 0.0, "trainable": False, "note": ""}
@@ -310,13 +307,10 @@ def _pick_device(requested: str = "auto", *, base_model_path: Any = None,
 
 
 def _format_example(row: dict[str, Any], tokenizer: Any = None) -> str:
-    """Render one row in the base model's OWN prompt format.
+    """Render one row in the base model's own prompt format.
 
-    The literal `<|user|>/<|assistant|>` below is Phi-3's. Training a Qwen or Llama
-    checkpoint on Phi-3 turn markers teaches it tokens its chat template never uses,
-    so the adapter degrades the model instead of tuning it. When the tokenizer
-    carries a chat template — nearly all instruct checkpoints do — that template is
-    the source of truth; the literal stays as the fallback for base models without one.
+    The tokenizer's chat template is the source of truth; the literal Phi-3
+    `<|user|>/<|assistant|>` markers are the fallback for base models without one.
     """
     instruction = str(row.get("instruction", "")).strip()
     response = str(row.get("response", "")).strip()
@@ -386,10 +380,7 @@ def build_training_job(
     else:
         out_path = _resolve_project_path(config.get("output_dir"))
 
-    # Build the dataset from reviewed conversation rows if it hasn't been built yet.
-    # The LoRA is human-gated, so an unbuilt/empty dataset just means "no curated
-    # training data yet", not an error — but without building it the build_job stage
-    # reported "dataset path does not exist" forever (a recurring proactive-log error).
+    # Build the dataset from reviewed rows if it is not built yet; an empty one means no curated data, not an error.
     if dataset_path and not dataset_path.exists():
         try:
             from eli.learning.dataset_builder import build_dataset
@@ -415,12 +406,7 @@ def build_training_job(
     elif base_model_path.suffix.lower() == ".gguf":
         problems.append("base model is GGUF; training requires Hugging Face model directory")
 
-    # Data-readiness (no reviewed rows yet / unreviewed / wrong-target / bad rows) is
-    # the NORMAL resting state of a human-gated LoRA: it must BLOCK training, but it is
-    # NOT a pipeline failure. Track it separately from structural problems so a dry-run
-    # build_job stays green (will_train=False) when there's simply nothing curated yet,
-    # instead of logging a recurring error every proactive tick. (A completely missing
-    # dataset_path is still a config/structural problem and stays below.)
+    # Data not ready (no reviewed rows, wrong target, bad rows) blocks training but is not a pipeline failure.
     data_not_ready: list[str] = []
     if not dataset.get("ok"):
         if not dataset_path:
@@ -533,9 +519,7 @@ def _load_model_config(base_model_path: Path):
 
 
 
-# LoRA target-module names across common causal-LM architectures (phi/llama/qwen/
-# mistral/gptneox/falcon/gpt2). Used to derive target_modules from whatever base is
-# loaded — NEVER hardcode one architecture (model-agnostic).
+# LoRA target-module names across common causal-LM architectures, so target_modules follow the loaded base.
 _LORA_PROJ_LEAVES = {
     "qkv_proj", "q_proj", "k_proj", "v_proj", "o_proj", "out_proj",
     "gate_proj", "up_proj", "down_proj", "wqkv", "w1", "w2", "w3",
@@ -598,9 +582,7 @@ def _training_args_kwargs(cls, raw: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in raw.items() if k in sig.parameters}
 
 
-# ELI_PHI3_NATIVE_TRANSFORMERS_LOAD_V1
-# Phi-3 must load through native transformers code here. The downloaded
-# remote modeling_phi3.py path rejects default RoPE in this environment.
+# Phi-3 loads through native transformers here: the downloaded modeling_phi3.py rejects default RoPE.
 def run_training(job: dict[str, Any], on_event=None) -> dict[str, Any]:
     if not job.get("execute"):
         job["result"] = {"skipped": True, "reason": "dry-run; pass --execute to train"}
@@ -670,9 +652,7 @@ def run_training(job: dict[str, Any], on_event=None) -> dict[str, Any]:
     else:
         model_kwargs["dtype"] = dtype
 
-    # QLoRA — load the frozen base in 4-bit so a card that cannot hold the fp16
-    # weights can still train the adapter. Only the base is quantised; the adapter
-    # itself trains in fp16, so quality is close to a full-precision LoRA.
+    # QLoRA: the frozen base loads in 4-bit so a smaller card can train; the adapter itself trains in fp16.
     if four_bit and selected_device == "cuda":
         try:
             from transformers import BitsAndBytesConfig
@@ -703,8 +683,6 @@ def run_training(job: dict[str, Any], on_event=None) -> dict[str, Any]:
         model.gradient_checkpointing_enable()
 
     adapter_cfg = job.get("adapter_config") or {}
-    # Model-agnostic: derive target modules from the loaded architecture instead of
-    # the previous phi-3-only hardcoded default.
     target_modules = _resolve_target_modules(model, adapter_cfg)
 
     lora_config = LoraConfig(
@@ -747,8 +725,7 @@ def run_training(job: dict[str, Any], on_event=None) -> dict[str, Any]:
         data_collator=DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False),
     )
 
-    # Live progress for the Training tab. A LoRA run is minutes to hours; without
-    # per-step feedback the window is indistinguishable from a hang.
+    # Live per-step progress for the Training tab; a long run otherwise looks like a hang.
     if on_event is not None:
         try:
             from transformers import TrainerCallback

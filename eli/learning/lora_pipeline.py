@@ -1,17 +1,10 @@
-"""LoRA training pipeline — the DAG that chains the standalone learning stages.
-
-The individual mechanisms (preflight, dataset, trainer, eval) were correct but
-orphaned — nothing ran them in order. This is the explicit, ordered pipeline ELI
-(and the GUI / scheduled task) drives:
+"""LoRA training pipeline: the DAG that runs the learning stages in order.
 
     preflight → build job (dataset + base validation) → [train] → eval(inspect)
 
-Dry-run by default (execute=False): runs every gate and reports readiness WITHOUT
-touching the GPU or writing an adapter — safe to call from chat. Real training only
-when execute=True (the overnight `lora` scheduled task / explicit GUI action), and
-even then the trainer's own safety contract still applies (reviewed rows only, GGUF
-never trained, adapter never overwritten). 100% local; model-agnostic target modules
-(see lora_trainer._resolve_target_modules).
+Dry-run by default (execute=False): every gate runs and readiness is reported without touching
+the GPU or writing an adapter. Real training only with execute=True, and the trainer's own safety
+contract still applies (reviewed rows only, GGUF never trained, adapter never overwritten).
 """
 from __future__ import annotations
 
@@ -42,8 +35,7 @@ def run_pipeline(
     stages: List[Dict[str, Any]] = []
 
     def _emit(kind: str, message: str) -> None:
-        # A progress listener must never be able to fail the run it is watching,
-        # but a listener that is throwing is worth knowing about.
+        # A listener must never fail the run it watches; its errors are logged at debug.
         if on_event is not None:
             try:
                 on_event({"type": kind, "message": message})

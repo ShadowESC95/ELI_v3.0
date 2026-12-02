@@ -60,7 +60,6 @@ def normalise_text(text: object) -> str:
     s = PROJECT_ALIAS_PATH_RE.sub("<PROJECT_ROOT>", s)
     s = re.sub(r"/home/[A-Za-z0-9._-]+", "<HOME>", s)
     s = re.sub(r"/Users/[A-Za-z0-9._-]+", "<HOME>", s)
-    # PHASE16C_WINDOWS_HOME_REDACTION
     s = re.sub(r"[A-Za-z]:\\Users\\[^\\\s]+", "<HOME>", s)
     s = re.sub(r"\s+\n", "\n", s)
     s = re.sub(r"\n{4,}", "\n\n\n", s)

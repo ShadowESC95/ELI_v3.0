@@ -78,8 +78,7 @@ def _patch_transformers_cache_compat_v2() -> None:
 
     if not hasattr(DynamicCache, "get_max_length"):
         def _get_max_length(self):
-            # None means unbounded, as a dynamic cache was in Transformers 4. Transformers 5's
-            # max_cache_len raises on a cache with no layers yet.
+            # None means unbounded, as in Transformers 4; Transformers 5's max_cache_len raises on a cache with no layers yet.
             for name in ("max_cache_len", "max_length", "_max_length"):
                 try:
                     value = getattr(self, name, None)
@@ -94,8 +93,7 @@ def _patch_transformers_cache_compat_v2() -> None:
         except Exception:
             pass
 
-    # Phi-3's remote code asks how much of the cache the new tokens can use; Transformers 5 dropped
-    # the method, so evaluating a Phi-3 adapter failed with AttributeError. As Transformers 4 had it.
+    # Phi-3's remote code calls get_usable_length, which Transformers 5 dropped: restore the Transformers 4 method.
     if not hasattr(DynamicCache, "get_usable_length"):
         def _get_usable_length(self, new_seq_length, layer_idx=0):
             previous = self.get_seq_length(layer_idx)
@@ -405,7 +403,7 @@ def run_eval(job: dict[str, Any]) -> dict[str, Any]:
             generation_kwargs: dict[str, Any] = {
                 **inputs,
                 "max_new_tokens": int(job["max_new_tokens"]),
-                "use_cache": False,  # use_cache=False,
+                "use_cache": False,
                 "repetition_penalty": 1.15,
                 "no_repeat_ngram_size": 4,
                 "eos_token_id": tokenizer.eos_token_id,
