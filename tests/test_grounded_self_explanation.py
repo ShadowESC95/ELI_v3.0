@@ -657,6 +657,25 @@ def test_the_account_given_for_a_stopped_song_is_held_to_the_record():
     assert "audit ledger" not in out
 
 
+@pytest.mark.parametrize("happened", [True, False])
+def test_elis_own_account_of_a_reply_it_held_back_is_held_to_what_happened(happened):
+    """A model that wrote out its working twice: ELI said so, and the claim check cut that as a cause the
+    record did not carry, since the record held only earlier turns. What the pipeline did this turn is
+    noted on it, and the check reads it; said when it did not happen, it is still cut."""
+    from eli.cognition import reply_check
+    notice = reply_check.held_back(reply_check.REASONING)
+    facts = {"user_input": "hey pal, how is the head now? how's the new model?", "request_id": "r1",
+             "_record_lines": RECORD, "_record": "\n".join(RECORD)}
+    if happened:
+        facts["held_back"] = notice
+    token = rc.turn_facts_var.set(facts)
+    try:
+        out = "".join(sc.gate_stream([notice]))
+    finally:
+        rc.turn_facts_var.reset(token)
+    assert ("wrote out its working" in out) is happened
+
+
 def test_a_fix_said_to_be_made_so_it_will_not_happen_again_is_dropped_on_any_turn(chat_turn):
     out = sc.drop_invented_self_claims("Fair point. I have isolated the handler from that loop so it won't happen again.")
     assert "isolated" not in out and "Fair point." in out

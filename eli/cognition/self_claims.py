@@ -2058,7 +2058,9 @@ class _Check:
             if not self._record:
                 self._load_record()
             if self._record:
-                term = _unrecorded_internal(s, self._record_and_asked)
+                # what this turn's own pipeline said happened (a reply held back) is part of the record
+                own = str((self._facts or {}).get("held_back") or "").lower()
+                term = _unrecorded_internal(s, f"{self._record_and_asked}\n{own}")
                 if term:
                     return f"gives '{term}' as a cause, which the record does not show"
                 # Held to the record's words: a cause, unless it is ELI's account of the conversation itself
@@ -2066,7 +2068,7 @@ class _Check:
                 # internal state to answer your question" was cut the same day; the reply read as a list).
                 talk = _ABOUT_THE_TALK.search(s) and not _NAMES_A_PART.search(s)
                 if _EXPLAINS.search(s) and not talk:
-                    share = _supported(s, self._record_stems)
+                    share = _supported(s, self._record_stems | _stems(own))
                     if share < _SUPPORT_NEEDED:
                         return f"explains a cause the record does not carry ({share:.0%} of it is there)"
         if self._last_dropped and len(s.split()) <= 30 and _FOLLOWS.search(s):

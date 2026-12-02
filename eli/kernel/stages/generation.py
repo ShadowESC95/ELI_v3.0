@@ -1087,6 +1087,10 @@ class GenerationMixin:
                         response = _cut_short or _reply_check.held_back(
                             _reply_check.REASONING if _reply_check.REASONING in (_wrong, _r_wrong)
                             else _r_wrong)
+                        if not _cut_short:
+                            # on the turn, where the claim check reads what happened: ELI's own account of
+                            # it was cut as a cause the record did not carry
+                            _request_context.note_turn_fact("held_back", response)
                     for token in self._yield_text_chunks(response or "", chunk_size=12):
                         yield token
                     return
