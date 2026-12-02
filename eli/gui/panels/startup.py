@@ -80,8 +80,8 @@ def _dialog_gpus() -> List[Dict[str, Any]]:
 
 class _PlanPreviewThread(QThread):
     """The load plan for the window's current choices, worked out off the window's thread (llama.cpp
-    simulates the load: a second or two)."""
-    finished_result = pyqtSignal(int, str)
+    simulates the load: a second or two). Gives the plan's text and each card's share of the layers."""
+    finished_result = pyqtSignal(int, str, object)
 
     def __init__(self, generation: int, model_path: str, overrides: Dict[str, Any], parent=None, *,
                  superseded=None):
@@ -92,6 +92,7 @@ class _PlanPreviewThread(QThread):
         self._superseded = superseded or (lambda: False)   # the window's choices changed since
 
     def run(self):
+        shares = None
         try:
             from eli.cognition.gguf_inference import load_request
             from eli.cognition.model_load_diagnostics import cannot_run
@@ -106,6 +107,8 @@ class _PlanPreviewThread(QThread):
                 text = "\n".join(plan.notes)
             else:
                 text = plan.describe() + "".join(f"\n{note}" for note in plan.notes)
+                split = [float(x) for x in (plan.tensor_split or [])]
+                shares = [x / sum(split) for x in split] if sum(split) > 0 else None
         except Exception as exc:
             from eli.core.load_plan import PlanningStopped
             if isinstance(exc, PlanningStopped):
@@ -114,7 +117,7 @@ class _PlanPreviewThread(QThread):
                 return
             log.debug("load plan preview failed", exc_info=True)
             text = f"No plan could be made: {exc}"
-        self.finished_result.emit(self._generation, text)
+        self.finished_result.emit(self._generation, text, shares)
 
 
 def _hw_summary_text(ram_pct: int) -> str:
@@ -1285,9 +1288,19 @@ class StartupModelSelectionDialog(QDialog):
                                        superseded=lambda: generation != self._plan_generation),
                     self._on_plan_preview)
 
-    def _on_plan_preview(self, generation: int, text: str) -> None:
-        if generation == self._plan_generation:     # a newer choice has a newer plan coming
-            self.plan_preview_label.setText(text)
+    def _on_plan_preview(self, generation: int, text: str, shares=None) -> None:
+        if generation != self._plan_generation:     # a newer choice has a newer plan coming
+            return
+        self.plan_preview_label.setText(text)
+        # On automatic the share boxes show the split the plan chose. They showed 50 % each whatever it
+        # chose, and the owner took 29 and 12 layers on two cards for a choice of their own.
+        if shares and getattr(self, "gpu_split_combo", None) is not None \
+                and self.gpu_split_combo.currentData() != "manual":
+            for i, (_index, _cb, share) in enumerate(getattr(self, "_gpu_rows", []) or []):
+                if i < len(shares):
+                    share.blockSignals(True)          # a shown figure is no new choice to plan for
+                    share.setValue(max(share.minimum(), int(round(shares[i] * 100))))
+                    share.blockSignals(False)
 
     def _refresh_gpu_pack_controls(self) -> None:
         _show_gpu_pack_state(self, self.gpu_pack_status_label, self.gpu_pack_vulkan_btn,

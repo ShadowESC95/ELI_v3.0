@@ -187,6 +187,14 @@ def test_a_card_with_less_room_carries_fewer_layers(machine):
     p = load_plan.plan(_req())
     assert p.tensor_split[0] < p.tensor_split[1]
     _within_reserve(p, machine)
+    # said, with what each card holds: a 29/12 split of an automatic plan was taken for the user's choice
+    said = next(n for n in p.notes if n.startswith("automatic split"))
+    assert all(f"{int(c)} layers" in said for c in p.tensor_split)
+
+
+def test_a_manual_split_is_not_said_as_an_automatic_one(machine):
+    machine["free"] = [4000.0, 4000.0]
+    assert not any(n.startswith("automatic split") for n in load_plan.plan(_req(tensor_split="1,3")).notes)
 
 
 def test_processor_only_never_touches_a_card(machine):
