@@ -35,15 +35,12 @@ def _ver_tuple(v: str) -> Tuple[int, ...]:
 
 
 def _install_kind() -> str:
-    """How this ELI was installed — decides which upgrade mechanisms can work.
+    """How this ELI was installed, which decides the upgrade mechanisms that can work.
 
-    ``appimage``  running from an AppImage; its runtime exports APPIMAGE as the
-                  absolute path of the .AppImage file. Upgrading means fetching
-                  a new AppImage — there is no git checkout and no pip.
+    ``appimage``  running from an AppImage (APPIMAGE is the .AppImage's path): upgrading fetches a
+                  new AppImage; there is no git checkout and no pip.
     ``frozen``    another PyInstaller bundle (Windows .exe, macOS .app).
-    ``source``    a git/pip checkout — the only case this module was originally
-                  written for, which is why an AppImage install used to run
-                  `git pull` and `pip install` and fail both by construction.
+    ``source``    a git/pip checkout.
     """
     if os.environ.get("APPIMAGE"):
         return "appimage"
@@ -79,8 +76,7 @@ class SelfUpgrader:
 
     def __init__(self):
         self.log: List[str] = []
-        # "upgraded" | "current" | "failed" — read by the SELF_UPGRADE executor
-        # branch so a no-op cannot be reported to the user as a success.
+        # "upgraded" | "current" | "failed": read by the SELF_UPGRADE executor, so a no-op is never reported as success.
         self.upgrade_state: str = "failed"
         self.upgraded: bool = False
 
@@ -90,17 +86,10 @@ class SelfUpgrader:
         self.log.append(entry)
         print(entry)
 
-    # ── Public API (called by executor) ──────────────────────────────────────
+    # ── Public API (called by executor) ──
 
     def upgrade(self, request: str = "") -> str:
-        """Upgrade this install by whatever mechanism its packaging actually supports.
-
-        The step list is chosen from the install kind. An AppImage has no git
-        checkout and no pip, so running `git pull` / `pip install` there only
-        produced two guaranteed failures — and the index rebuilds that followed
-        still succeeded, which let the old summary announce "Upgrade complete.
-        4 / 7 steps succeeded" to a user who was still on the previous build.
-        """
+        """Upgrade this install by the mechanism its packaging supports: the step list is chosen from the install kind."""
         self.log.clear()
         self.upgrade_state = "failed"
         self.upgraded = False
@@ -133,8 +122,7 @@ class SelfUpgrader:
                 ok, detail = fn()
             except Exception as e:
                 ok, detail = False, str(e)
-            # Tri-state: None means "does not apply to this install", which is
-            # not a failure and must not be reported as one.
+            # Tri-state: None means "does not apply to this install", not a failure.
             if ok is None:
                 mark = "—"
             elif ok:
@@ -187,33 +175,11 @@ class SelfUpgrader:
         except Exception as e:
             return f"Patch generation failed: {e}"
 
-    def apply_patch(self, patch_path: str = "") -> str:
-        """Apply a .patch file to the project."""
-        if not patch_path:
-            return "No patch path provided."
-        p = Path(patch_path).expanduser().resolve()
-        if not p.exists():
-            return f"Patch file not found: {p}"
-        r = _run(["git", "apply", "--check", str(p)])
-        if not r["ok"]:
-            return f"Patch check failed:\n{r['stderr']}"
-        r2 = _run(["git", "apply", str(p)])
-        if r2["ok"]:
-            return f"Patch applied successfully: {p.name}"
-        return f"Patch apply failed:\n{r2['stderr']}"
-
-    # ── Private step implementations ──────────────────────────────────────────
+    # ── Private step implementations ──
 
     def _local_version(self) -> str:
-        """The version actually running.
-
-        pyproject.toml is consulted FIRST. Installed dist metadata goes stale the
-        moment the project is bumped without reinstalling — this checkout reports
-        2.1.29 from a months-old egg-info while pyproject says 2.1.48 — and a
-        wrong local version makes the upgrade comparison meaningless. pyproject is
-        bundled into the frozen builds too (ELI.spec ships it as data), so it is
-        the more reliable source in both cases.
-        """
+        """The version actually running: pyproject.toml first (installed dist metadata goes stale, and
+        the frozen builds ship pyproject too)."""
         try:
             text = (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
             m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
@@ -228,19 +194,15 @@ class SelfUpgrader:
             pass
         return "0.0.0"
 
-    # ── AppImage / frozen-build upgrade ──────────────────────────────────────
+    # ── AppImage / frozen-build upgrade ──
 
     def _release_url(self, filename: str, tag: Optional[str] = None) -> str:
         return (f"https://github.com/{_DEFAULT_RELEASE_REPO}/releases/download/"
                 f"{tag or _DEFAULT_RELEASE_TAG}/{filename}")
 
     def _latest_tag(self) -> str:
-        """Newest published release tag by semver, falling back to pinned default.
-
-        GitHub's /releases/latest can lag behind a just-published tag or point at
-        a non-semver asset. Scan recent releases and pick the highest vX.Y.Z so a
-        local build ahead of /latest is not misread as "behind".
-        """
+        """Newest published release tag by semver (GitHub's /releases/latest can lag or point at a
+        non-semver asset), falling back to the pinned default."""
         from eli.core import netguard
 
         def _tag_ver(t: str) -> Tuple[int, ...]:
@@ -291,15 +253,9 @@ class SelfUpgrader:
 
     def _download_verified(self, url: str, dest: Path, expected_sha: str,
                            timeout: int = 900) -> Tuple[bool, str]:
-        """Stream `url` to `dest`, hashing as it goes; keep the file ONLY if the
-        digest matches.
-
-        Everything goes through netguard rather than a `gh release download`
-        subprocess: a subprocess drives libcurl underneath Python's sockets and
-        slips past the process-wide offline failsafe — the same hole that had to
-        be closed once already for web search. This also puts the transfer in
-        the egress ledger.
-        """
+        """Stream `url` to `dest`, hashing as it goes; keep the file ONLY if the digest matches. Through
+        netguard, not a `gh release download` subprocess, so the offline failsafe and the egress ledger
+        see it."""
         from eli.core import netguard
         digest = hashlib.sha256()
         total = 0
@@ -383,9 +339,7 @@ class SelfUpgrader:
 
         try:
             if target.name == current.name:
-                # Stable filename (e.g. plain ELI.AppImage): swap in place. Safe
-                # while running — the live process keeps its old inode — and the
-                # previous build stays recoverable.
+                # Stable filename: swap in place (the running process keeps its old inode) and keep a .bak.
                 backup = current.with_name(current.name + ".bak")
                 backup.unlink(missing_ok=True)
                 os.replace(current, backup)
@@ -393,8 +347,6 @@ class SelfUpgrader:
                 return True, (f"{have} → {want}. Replaced {target.name}; previous build kept as "
                               f"{backup.name}. Restart ELI to run it.")
             # Versioned filename: place the new build alongside and leave the running one alone.
-            # Overwriting a file named ...2.1.46... with 2.1.47 content would be a lie on disk, and
-            # an upgrade must not cost the user their only working ELI.
             os.replace(tmp, target)
             return True, (f"{have} → {want}. Verified and saved {target}. Restart ELI from that "
                           f"file — your {have} build is untouched at {current.name}.")
@@ -428,9 +380,7 @@ class SelfUpgrader:
                  "--pattern", "eli_v2_0-*.whl", "--dir", str(work), "--clobber"],
                 timeout=180,
             )
-            # The release pipeline publishes installers (.AppImage/.exe/.dmg/.zip/.tar.gz), never a
-            # wheel, so this is a permanent structural absence, not a failure of this run. Report it
-            # as not-applicable so it stops showing as a broken step on every upgrade.
+            # Releases publish installers, never a wheel: not applicable rather than a failed step.
             if not dl["ok"]:
                 return None, f"release {tag} publishes no wheel — not applicable to this install."
             wheels = sorted(work.glob("eli_v2_0-*.whl"))
@@ -508,8 +458,7 @@ class SelfUpgrader:
                 f"({result.get('indexed', 0)}/{result.get('source_count', 0)} vectors)."
             )
         except Exception as e:
-            # One rebuild, the vector store's own (VectorStore.rebuild_from_db): the standalone script it
-            # fell back to wrote a format the next start could not load.
+            # One rebuild, the vector store's own (VectorStore.rebuild_from_db).
             return False, str(e)[:120]
 
     def _rebuild_kg(self):

@@ -3,8 +3,7 @@
 Deterministic OS / media / control / status actions must never wait for the
 AgentBus, memory retrieval, persona synthesis, or GGUF — their executor payload is
 authoritative and gets returned verbatim. This module owns the action sets and the
-helpers that force a direct result. Extracted from engine.py (v3 modularisation);
-imported back there so existing references are unchanged.
+helpers that force a direct result.
 """
 from __future__ import annotations
 import logging
@@ -12,9 +11,6 @@ import logging
 from eli.execution.effectors.registry import Declared as _Declared
 
 
-# Deterministic OS/media/control actions must never wait for AgentBus,
-# memory retrieval, persona synthesis, or GGUF. Chat/questions still use
-# the full cognitive path.
 _PHASE45_DIRECT_FAST_ACTIONS = {
     'AMBIENT_VISION',  # deterministic toggle — return the executor's confirmation directly
     'ANALYZE_IMAGE',  # executor OCR/metadata is authoritative — never let the model "describe" an image it can't see
@@ -68,11 +64,7 @@ _PHASE45_DIRECT_FAST_ACTIONS = {
     'VOLUME'
 }
 
-# Every control of the desktop, an input device or a media player is one of these, whether or
-# not it was written into the list above: the catalogue's own grouping says which they are. The
-# list had MINIMISE_APP and not MAXIMISE_WINDOW, FOCUS_APP or SWITCH_WORKSPACE, so those went
-# through the agent bus and a model pass, and a "maximise browser" that had already run was then
-# reclassed as chat for low grounding and answered with nothing.
+# Every desktop, input-device or media-player control counts, by the catalogue's own grouping, whether or not it is listed above.
 _CONTROL_CATEGORIES = ("App & window control", "Input control", "Media")
 
 
@@ -96,25 +88,17 @@ _PHASE45_SILENT_FAST_ACTIONS = frozenset({'NOOP'})
 _DIRECT_FINAL_ACTIONS = _Declared("direct")
 
 
-# Actions whose handler already returns the finished answer: their result is shown as it is, in
-# Quick (shown="quick") or in every reasoning mode (shown="always"), on every path that returns an
-# action result. Declared by each action; the path the agent bus takes kept a shorter list of its own,
-# so a calendar or timer result was handed to the model to reword, and the engine kept a third.
+# Actions whose handler returns the finished answer, shown as it is in Quick (shown="quick") or in every mode (shown="always"); declared by each action.
 _DIRECT_RESULT_ACTIONS = _Declared("shown", "quick", "always")
 
 
-# Shown as they are in every reasoning mode: confirmations with nothing to add (what was put on the
-# calendar, what was set), the grounded reports a model re-narrated wrongly (self-maintenance steps,
-# code-examiner findings, scheduler state), raw content.
+# Shown as they are in every mode: confirmations with nothing to add, grounded reports a model re-narrated wrongly, raw content.
 _ALWAYS_AS_IS = _Declared("shown", "always")
 
 
 def _shown_as_is(action, reasoning_mode=None, result=None) -> bool:
-    """Whether an action's own result is the reply, with no model call to reword it. There
-    were three places that decided this, each with its own list; two of them sent a calendar
-    or timer result through a full generation. A result that says it is evidence for a question
-    asked about it (`explain_in_words`: "why is the GPU at 1%?" after GPU_STATUS) is worded by the
-    model in every mode; shown as it is, the question went unanswered."""
+    """Whether an action's own result is the reply, with no model call to reword it. A result that is
+    evidence for a question asked about it (`explain_in_words`) is worded by the model in every mode."""
     act = str(action or "").upper()
     if isinstance(result, dict) and result.get("explain_in_words"):
         return False
@@ -129,10 +113,7 @@ def _shown_as_is(action, reasoning_mode=None, result=None) -> bool:
         return not reasoning_mode or str(reasoning_mode).lower() == "quick"
 
 
-# Actions that read live state (socket, player, device). They score 0.00 grounding because
-# memory can't ground "what is playing right now", so the low-grounding downgrade would hand
-# them to chat, which invents an answer. Executing them is the fact-check. Matched by naming
-# convention, not a hand-kept list, since that list drifted once.
+# Live-state reads (socket, player, device) score 0.00 grounding, but executing them is the fact-check; matched by naming convention.
 _LIVE_STATE_ACTION_SUFFIXES = ("_STATUS", "_STATS", "_USAGE")
 # Only names the suffix rule cannot catch belong here.
 _LIVE_STATE_ACTIONS = frozenset({

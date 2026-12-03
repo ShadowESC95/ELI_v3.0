@@ -4,8 +4,7 @@ Owns _init_gguf (load/probe the local model), shutdown (idempotent native
 teardown), the background daemons (reflection, habit detection + scheduling,
 self-improvement, proactive listener), and the session-digest generator.
 
-__init__ deliberately stays on CognitiveEngine — it is the class's own
-constructor and builds the state every stage reads; only the lifecycle
+__init__ stays on CognitiveEngine (it builds the state every stage reads); only the lifecycle
 *operations* live here. Composed onto CognitiveEngine as a mixin.
 """
 from __future__ import annotations
@@ -18,17 +17,14 @@ from typing import Dict
 
 from eli.core import runtime_settings
 from eli.kernel.stages._common import _eli_test_mode
-# the engine's own module-level handle; _init_gguf read a name this module never defined
+# the engine's own module-level handle
 from eli.kernel.stages.model_runtime import gguf_inference
 from eli.utils.log import get_logger
 import logging
 
 log = get_logger(__name__)
 
-# Run the destructive teardown once per process. The close steps (memory/vector/GGUF) hit
-# module-level singletons shared by every CognitiveEngine, so a second instance shutting down
-# after the first freed the CUDA handles would double-free and segfault. This flag holds however
-# many instances or atexit hooks fire.
+# Run the destructive teardown once per process: the close steps hit singletons shared by every engine, and a second close double-frees the CUDA handles.
 _ELI_NATIVE_TEARDOWN_DONE = False
 
 
@@ -43,12 +39,8 @@ class LifecycleMixin:
 
     def shutdown(self) -> None:
         """
-        Graceful session shutdown.
-
-        Ordering matters — see numbered steps:
-        0. Stop every model call in flight and start no new one, first. A background call waited out
-           the owner's whole conversation (502 s) and ended only here, then two dozen more calls each
-           came back empty, and the abort was signalled only after the session summary.
+        Graceful session shutdown. Ordering matters:
+        0. Stop every model call in flight and start no new one, first.
         1. Stop the proactive daemon before further state changes.
         2-3. Persist working memory + engagement narrative.
         3.3 Drop what waits for the owner's pause: no model call starts once ELI is closing.
@@ -57,12 +49,10 @@ class LifecycleMixin:
         4-5. Reflection + self-improvement passes (read-only of memory).
         6.  Close the memory store (final WAL checkpoint, SQLite handles).
         7.  Close the vector-store embedder.
-        8.  Explicit gguf_inference.unload_model() — prevents the Llama.__del__
-            segfault on interpreter teardown by releasing the C handle while
-            the Python GIL and llama_cpp module are still healthy.
+        8.  Explicit gguf_inference.unload_model(), releasing the C handle while the GIL and
+            llama_cpp are still healthy (else Llama.__del__ segfaults at teardown).
 
-        Called by GUI closeEvent, atexit, and SIGINT/SIGTERM handlers.
-        Safe to call multiple times (idempotent).
+        Called by GUI closeEvent, atexit, and SIGINT/SIGTERM handlers. Idempotent.
         """
         if getattr(self, "_shutdown_called", False):
             return
@@ -74,9 +64,7 @@ class LifecycleMixin:
 
         log.debug("[COGNITIVE] Shutdown: flushing session state…")
 
-        # 0. Abort every generation in flight at its next token, and refuse new ones (the summary at 3.4
-        # is the one call exempted). The window's close signals this too (closeEvent); a SIGTERM or an
-        # exit handler comes here without it.
+        # 0. Abort every generation in flight at its next token and refuse new ones (3.4's summary is exempted); closeEvent signals this too.
         try:
             from eli.cognition import gguf_inference as _ggi_sd
             _ggi_sd.signal_shutdown()
@@ -84,8 +72,7 @@ class LifecycleMixin:
         except Exception as _sd_err:
             log.debug(f"[COGNITIVE] Shutdown: inference abort signal failed (non-fatal): {_sd_err}")
 
-        # 1. Stop the proactive daemon FIRST so no more writes happen
-        # during the rest of teardown.
+        # 1. Stop the proactive daemon FIRST, so no more writes happen during teardown.
         try:
             daemon = getattr(self, "proactive_daemon", None)
             if daemon is not None and hasattr(daemon, "stop"):
@@ -94,9 +81,7 @@ class LifecycleMixin:
         except Exception as _pd_err:
             log.debug(f"[COGNITIVE] Shutdown: proactive daemon stop failed (non-fatal): {_pd_err}")
 
-        # 2. Flush working memory → persistent store. Every conversation's pins are kept for that
-        # user (persist); only the owner's go into long-term memory, which has no user of its own,
-        # so an API member's pinned facts never become the owner's memories.
+        # 2. Flush working memory: every conversation's pins are kept for its user; only the owner's go into long-term memory.
         try:
             _wm_db = str(getattr(self.memory, "db_path", "") or "")
             for _wm in self._all_working_memories():
@@ -129,11 +114,7 @@ class LifecycleMixin:
         except Exception as _eng_err:
             log.debug(f"[COGNITIVE] Shutdown: engagement flush failed (non-fatal): {_eng_err}")
 
-        # 3.3 What waits for the owner's pause (inference_broker.when_idle: ELI's model reading what the
-        # last message said of the reply before it, the action-trust quiz) is dropped, not run: no model
-        # call starts once ELI is closing. Each was settled at once by the word cues, and that reading
-        # stands. Run here, every one came back empty in a thousandth of a second (the close had already
-        # stopped the model), or, closed without the window, each held the close for a model call.
+        # 3.3 What waits for the owner's pause (inference_broker.when_idle) is dropped, not run: no model call starts once ELI is closing.
         try:
             from eli.cognition.inference_broker import discard_idle_work
             _dropped = discard_idle_work()
@@ -143,13 +124,7 @@ class LifecycleMixin:
         except Exception as _iw_err:
             log.warning(f"[COGNITIVE] Shutdown: the work waiting for the owner's pause was not dropped: {_iw_err}")
 
-        # 3.4 The in-depth LLM end-of-session summary (session_summaries, user_patterns, semantic tier,
-        # memories FTS): the one model call made after the abort (allow_one_call_during_shutdown), and
-        # only when this model's measured speed says it is written within the owner's usual pause, and
-        # stopped at that time. Otherwise the heuristic summary is written now and the note from the
-        # stored turns at a later pause with a model loaded (write_pending_session_summaries): on a slow
-        # load it held the close for 145 s. A model whose window cannot hold the note's prompt and
-        # budget writes none.
+        # 3.4 The in-depth end-of-session summary: the one model call after the abort (allow_one_call_during_shutdown), only when this model's measured speed fits the owner's usual pause; else the heuristic summary now and the note later (write_pending_session_summaries).
         try:
             from eli.runtime.profile_extractor import write_llm_session_summary
             _ss = write_llm_session_summary(
@@ -164,9 +139,7 @@ class LifecycleMixin:
         except Exception as _ss_err:
             log.debug(f"[COGNITIVE] Shutdown: session summary failed (non-fatal): {_ss_err}")
 
-        # Steps 4-8 touch process-global singletons (memory store, vector
-        # embedder, GGUF model). Run them AT MOST ONCE per process — a second
-        # engine instance re-closing the already-freed CUDA handles segfaults.
+        # Steps 4-8 touch process-global singletons: at most once per process.
         global _ELI_NATIVE_TEARDOWN_DONE
         if _ELI_NATIVE_TEARDOWN_DONE:
             log.debug("[COGNITIVE] Shutdown: native teardown already done by another instance; skipping shared steps.")
@@ -181,9 +154,7 @@ class LifecycleMixin:
         except Exception:
             logging.getLogger(__name__).debug("suppressed exception", exc_info=True)
 
-        # 5. Brief self-improvement analysis on exit (if there were failures). Analysis only: generating
-        # fix proposals dispatches the coding agent over a thread pool and blocks on inference, which
-        # hung window close until Ctrl-C. The daemon tick still proposes.
+        # 5. Self-improvement analysis on exit (if there were failures); analysis only, as fix proposals block on inference.
         try:
             from eli.runtime.self_improvement import get_self_improvement
             si = get_self_improvement()
@@ -200,9 +171,7 @@ class LifecycleMixin:
         except Exception as _mem_err:
             log.debug(f"[COGNITIVE] Shutdown: memory close failed (non-fatal): {_mem_err}")
 
-        # 7. Close the vector-store embedder (also a llama_cpp Llama instance, so it needs the same
-        # explicit unload as the main model). Read the module singleton directly — do NOT lazy-init
-        # during shutdown.
+        # 7. Close the vector-store embedder (also a Llama instance), read from the module singleton without lazy-init.
         try:
             from eli.memory import vector_store as _vs_mod
             vs = getattr(_vs_mod, "_store", None)
@@ -213,18 +182,14 @@ class LifecycleMixin:
         except Exception as _emb_err:
             log.debug(f"[COGNITIVE] Shutdown: embedder close failed (non-fatal): {_emb_err}")
 
-        # 7b. Close the resident co-resident vision model (Moondream), if any —
-        # a second resident CUDA context; release it before the text model.
+        # 7b. Release the co-resident vision model's CUDA context before the text model.
         try:
             from eli.perception.vision import unload_resident_fast_model
             unload_resident_fast_model()
         except Exception as _rv_err:
             log.debug(f"[COGNITIVE] Shutdown: resident vision close failed (non-fatal): {_rv_err}")
 
-        # 8. Explicit GGUF unload, to avoid a Llama.__del__ segfault on exit. Suppress native stderr
-        # only around the unload: llama.cpp's destructor prints a benign "CUDA_Host compute buffer size
-        # ... does not match expectation". fd-level redirect because it comes from C, restored in
-        # finally.
+        # 8. Explicit GGUF unload; native stderr is silenced around it only (llama.cpp's destructor prints a benign buffer-size line).
         try:
             import os as _os_sd, sys as _sys_sd
             from eli.cognition.gguf_inference import unload_model
@@ -258,7 +223,6 @@ class LifecycleMixin:
         global gguf_inference
         self._gguf_available = False
         self._gguf_load_error = None
-        # Initialize runtime facts to defaults
         self._model_path = "unknown"
         self._ctx = 0
         self._gpu_layers = 0
@@ -276,10 +240,8 @@ class LifecycleMixin:
             if model is not None:
                 self._gguf_available = True
                 self._gguf_load_error = None
-                # Store runtime facts
                 self._model_path = str(model_path)
                 self._ctx = self._runtime_n_ctx()
-                # GPU layers from settings
                 try:
                     settings = runtime_settings.load_settings()
                     self._gpu_layers = int(settings.get("n_gpu_layers", 0))
@@ -399,9 +361,7 @@ class LifecycleMixin:
                 insights = result.get("insights", [])
                 if insights:
                     log.debug(f"[COGNITIVE] eli-reflection: {len(insights)} insights generated")
-                    # Persisting them here was a double write: run_reflection -> reflect_on_period already stores
-                    # each insight, and this loop stored the same rows again with no duplicate check (135 reflection
-                    # rows on one machine, 34 exact duplicates). reflect_on_period owns it.
+                    # reflect_on_period already stores each insight: not stored again here.
             except Exception as e:
                 log.debug(f"[COGNITIVE] Reflection failed: {e}")
         finally:
@@ -431,7 +391,6 @@ class LifecycleMixin:
                     break
                 time.sleep(1)
             if not acquired:
-                # Fix 7b: log message
                 log.debug("[COGNITIVE] Habit detection deferred")
                 return
             try:

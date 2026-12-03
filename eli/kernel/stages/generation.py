@@ -56,19 +56,13 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# How much of a reply the last-response trace keeps. Enough to quote the message
-# back when asked what it was; short enough that a file rewritten every turn does
-# not grow into the largest thing under artifacts/.
+# How much of a reply the last-response trace keeps: enough to quote it back, small for a file rewritten every turn.
 _TRACE_TEXT_CHARS = 1200
 
 
 def _eli_conversation_semantic_guard(user_text: str) -> str:
-    """
-    Dynamic semantic guard for local-persona conversation.
-    Does not hardcode the user's name or profile.
-    Prevents the model from flipping ELI-directed metaphors into generic
-    medical/legal/encyclopaedic explanations.
-    """
+    """Dynamic semantic guard for local-persona conversation: keeps ELI-directed metaphors from being
+    flipped into generic medical/legal/encyclopaedic explanations (no name or profile hardcoded)."""
     raw = str(user_text or "")
     low = raw.lower()
     notes = []
@@ -141,9 +135,7 @@ def _eli_is_rapport_prompt(text: str) -> bool:
         r"\bstill (?:broken|buggy|glitch(?:y|ing)?|messed up|off|borked|scrambled)\b",
         r"\b(?:lost the plot|gone (?:mad|crazy|insane)|losing it|out of your mind)\b",
         r"\byou (?:fixed|sorted|better) now\b",
-        # Canonical rapport check-ins — the most common "how are you" forms were missing,
-        # so "how are you feeling" fell through to full memory recall and the model recited
-        # stored facts ("you mentioned liking coffee") instead of just answering.
+        # Canonical rapport check-ins: the common "how are you" forms, which otherwise reach full memory recall.
         r"\bhow (?:are|r|'?re) (?:you|ya|u)(?: doing| feeling| going| holding up| keeping)?\b",
         r"\bhow (?:you|ya) (?:doing|feeling|going|holding up)\b",
         r"\bhow(?:'?s| is| are things| are we)? it (?:going|hanging)\b",
@@ -156,8 +148,7 @@ def _eli_is_rapport_prompt(text: str) -> bool:
 
     return any(re.search(pat, q) for pat in rapport_patterns)
 
-# What ELI may do because its own reply said it would: look something up. Anything that changes
-# the calendar, the screen, files or settings waits for the user (see pending_proposal).
+# What ELI may do because its own reply said it would: look something up; changes to the calendar, screen, files or settings wait for the user (pending_proposal).
 # status reports: surfaced only when the reply promised to report (handled where they return)
 _FOLLOWTHROUGH_REPORTS = frozenset((
     "MEMORY_STATUS", "PERSONAL_MEMORY_SUMMARY", "USER_IDENTITY_SUMMARY", "EXPLAIN_MEMORY_RUNTIME",
@@ -195,22 +186,15 @@ def _followthrough_may_run(action: str, user_input: Any, clause: Any) -> bool:
     except Exception:
         return False
     asked = set(_FT_WORD.findall(str(user_input or "").lower())) - _FT_COMMON
-    # The goal after "to find out ..." is not the action: "Let me double-check more recent timestamps to
-    # find out what you've been watching" shared "watching" with the question and ran a timestamp dump.
+    # The goal after "to find out ..." is not the action, so it is stripped first.
     doing = _FT_PURPOSE.sub("", str(clause or "").lower())
     said = set(_FT_WORD.findall(doing)) - _FT_COMMON
     return bool(asked & said)
 
 
 def _ft_summarise_findings(report_text: str, *, max_lines: int = 6) -> str:
-    """The FAILING lines of a status/audit dump, or "" when everything passed.
-
-    A promise to "flag any hiccups" is a promise about problems, not an
-    invitation to paste the whole report -- so PASS lines and healthy probes
-    are dropped and only what actually failed survives. Returns "" when there
-    is nothing to report, which keeps a clean run silent rather than
-    manufacturing reassurance.
-    """
+    """The FAILING lines of a status/audit dump (a promise to "flag any hiccups" is about problems),
+    or "" when everything passed."""
     import re as _sf_re
     body = str(report_text or "")
     if not body.strip():
@@ -284,17 +268,9 @@ _EVIDENCE_BLOCK_ENDS = ("--- END HISTORY ---", "--- END BRIEF ---")
 
 
 def _truncate_system_prompt_preserving_evidence(enhanced_system: str, sys_budget: int) -> str:
-    """Cuts an oversized system prompt down to sys_budget chars.
-
-    A blind head+tail character slice assumes the retrieved memory (the SITUATION
-    BRIEF / CONVERSATION HISTORY blocks _build_enhanced_system writes) sits at the
-    tail. It doesn't — it sits between the persona head and the closing RESPONSE
-    DISCIPLINE rules. On a heavily-retrieved turn a blind slice can cut the head
-    off mid-brief and keep only boilerplate as the "tail", so the model never sees
-    a single retrieved memory and truthfully (from what it was shown) reports none
-    exist. Keep the evidence block whole first; only shrink the persona/rules
-    around it, and only eat into the evidence itself as a last resort.
-    """
+    """Cut an oversized system prompt to sys_budget chars, keeping the retrieved evidence block (between
+    the persona head and the closing rules) whole and shrinking the persona/rules around it first; the
+    evidence itself is cut only as a last resort."""
     if len(enhanced_system) <= sys_budget:
         return enhanced_system
     starts = [i for i in (enhanced_system.find(m) for m in _EVIDENCE_BLOCK_STARTS) if i != -1]
@@ -336,15 +312,10 @@ def _truncate_system_prompt_preserving_evidence(enhanced_system: str, sys_budget
 
 
 def _read_within(scope, open_stream):
-    """The pieces of a stream, each one read inside ``scope()`` (a thread's own flag, such as
+    """The pieces of a stream, each read inside ``scope()`` (a thread's own flag, such as
     gguf_inference.force_no_think) and handed on outside it; ``open_stream()`` is called inside it.
-
-    A scope or a lock held across a yield stays with the thread that asked for the first piece: a
-    web server asks for each piece from any pool thread, and a reader that stops midway never comes
-    back, so the engine's lock stayed held (an owner-bound lock cannot be given back by another
-    thread) and the no-think flag stayed set on that thread for every later call. Here every scope
-    is entered and left within one step, on the thread taking that step. Closing this stream closes
-    the one under it, which stops its decode."""
+    No scope or lock is held across a yield (a web server's next read may come from another thread, or
+    never). Closing this stream closes the one under it, which stops its decode."""
     pieces = None
     try:
         while True:
@@ -365,9 +336,7 @@ def _read_within(scope, open_stream):
 def _stream_char_budget(n_ctx: int, reply_floor: int, cpt: Optional[float] = None) -> int:
     """How many characters of system prompt and prompt a streamed turn can send: the window less the
     reply floor the request needs (and the template slack), at the loaded model's measured characters
-    per token. The line was drawn from the reply budget already derived from this same prompt's
-    length, so the test compared the prompt with itself and cut every prompt whose length was not a
-    multiple of 3."""
+    per token."""
     if cpt is None:
         from eli.cognition.context_budget import chars_per_token
         cpt = chars_per_token()
@@ -409,9 +378,7 @@ class GenerationMixin:
     def _get_chat_response(self, prompt: str, memory_context: str = "",
                            reasoning_mode: Optional[str] = None, gen_overrides: Optional[Dict[str, Any]] = None,
                            situation_brief: str = "") -> str:
-        # CoT/ToT/constitutional/self-consistency all chain several calls through here with
-        # no check between stages, so Stop only landed after every remaining stage had also
-        # run its full generation. One check here covers all of them instead of patching each.
+        # One Stop check here covers every chained stage (CoT/ToT/constitutional/self-consistency).
         try:
             from eli.cognition import gguf_inference as _ggi_cancel
             if _ggi_cancel.is_cancel_requested():
@@ -426,9 +393,7 @@ class GenerationMixin:
         # Broad fallback: scoped extraction may miss inline failures.
         _p_low = str(prompt or "").lower()
         if (
-            # Structured markers only. "filenotfounderror" / "file not found" were dropped: they
-            # match narrative (a commit message, a quoted log) and "grounded_evidence" is present on
-            # every grounded turn, so any error name in the prompt passed the co-occurrence test.
+            # Structured markers only: error names alone match narrative, and grounded_evidence is on every grounded turn.
             ("'ok': false" in _p_low or '"ok": false' in _p_low
              or "ok=false" in _p_low or "successful: 0 | failed:" in _p_low)
             and ("execute result" in _p_low or "agent:system" in _p_low
@@ -438,19 +403,12 @@ class GenerationMixin:
                 prompt, _failed_executor_query_from_prompt(prompt)
             )
 
-        # Verbatim guard for deterministic grounded reports (EXAMINE_CODE / FILE_AUDIT). Re-narrating
-        # made the model confabulate: EXAMINE_CODE snippets became 5 invented "bugs" that were existing
-        # comments, and FILE_AUDIT counts became 5 fabricated buggy files. This turn's own report is
-        # returned verbatim, taken from the action that produced it. The text used to be searched for
-        # in the memory context and the prompt, which hold the recent conversation, so once a report
-        # was among the last replies, unrelated questions were answered with that old report.
+        # Verbatim guard: this turn's own deterministic report (EXAMINE_CODE / FILE_AUDIT) is returned as it is, taken from the action that produced it.
         _own_report = _this_turns_report()
         if _own_report:
             return _own_report
 
-        # FIX_FILE success event: the executor JSON-encodes {event: artifact_generated, fixed: true,
-        # path, filename, backup}. Synthesising it made the model narrate a false refusal ("I cannot
-        # fix the file from here") though the file was written. Surface the real outcome.
+        # FIX_FILE success event (artifact_generated, fixed: true): surface the real outcome rather than let the model narrate a refusal.
         for _ff_src in (situation_brief, memory_context, prompt):
             _ff_txt = str(_ff_src or "")
             if re.search(r'"event"\s*:\s*"artifact_generated"', _ff_txt) and \
@@ -493,12 +451,7 @@ class GenerationMixin:
                 if gguf_inference is None:
                     raise RuntimeError("GGUF module not available")
 
-                # One system prompt for every pass of a turn. The passes of a reasoning mode (Normal's
-                # scratchpad and answer, a tree's branches) carry the same evidence and differ only in
-                # their own message; built per call, the system prompt came out different each time
-                # (the persona was cut to fit each pass's message), so the model read all of it again:
-                # 62 s per pass for 7k tokens on a 35B model. Shared, its state is kept between the
-                # passes (gguf_inference) and each later pass reads only its own message.
+                # One system prompt for every pass of a turn, so its model state is kept between passes (gguf_inference) and each later pass reads only its own message.
                 _turn_key = (str(reasoning_mode or ""), hash(memory_context or ""), hash(situation_brief or ""))
                 _turn_facts_sys = _request_context.turn_facts_var.get()
                 _turn_systems = (_turn_facts_sys.setdefault("_systems", {})
@@ -510,9 +463,7 @@ class GenerationMixin:
                 except Exception:
                     _multi_pass = False
 
-                # Context size guard. For short queries on small windows, trim memory to prevent prompt bloat
-                # and multi-minute first-token latency: persona (~2k chars) + user_input + max_tokens must fit in
-                # n_ctx with room to spare, and memory gets what's left.
+                # Context size guard: persona + user_input + max_tokens must fit n_ctx with room to spare; memory gets what's left.
                 _n_ctx_guard = self._runtime_n_ctx()
                 _max_tok_guard = int(gen.get('max_tokens', 512))
                 _persona_chars = len(_load_persona_text())
@@ -531,7 +482,6 @@ class GenerationMixin:
                     _before = len(_trimmed_mem)
                     _trimmed_mem = _ctx_budget.trim_memory_context(_trimmed_mem, _mem_char_budget)
                     self._note_memory_trim(_before, len(_trimmed_mem))
-                # ─────────────────────────────────────────────────────────────
 
                 if _reused_system:
                     enhanced_system = _turn_systems[_turn_key]
@@ -548,13 +498,9 @@ class GenerationMixin:
                 broker = _get_inference_broker() if _get_inference_broker else None
                 if broker and broker.gguf_ready:
                     log.debug("[COGNITIVE] Using broker path")
-                    # Pre-flight: clamp max_tokens so prompt+output fits n_ctx, using the live loaded model's
-                    # n_ctx, not the configured one (a model may have fallen back to 1024 ctx when VRAM was tight and
-                    # the configured 4096 is a lie). Start from the live ctx, not a default.
+                    # Pre-flight: clamp max_tokens so prompt + output fit the live loaded n_ctx (the configured one can be stale).
                     _n_ctx_pf1 = self._runtime_n_ctx()
-                    # Use the live loaded value, in this order: _live_runtime_params["n_ctx"] (set after a
-                    # successful load), runtime_snapshot.json effective.n_ctx, then llm.n_ctx() (may throw). The
-                    # configured n_ctx is often stale, so never use it as the source.
+                    # Live value order: _live_runtime_params["n_ctx"], runtime_snapshot.json effective.n_ctx, then llm.n_ctx().
                     try:
                         import eli.cognition.gguf_inference as _eli_gguf_mod
                         _lrp = getattr(_eli_gguf_mod, "_live_runtime_params", None) or {}
@@ -577,9 +523,7 @@ class GenerationMixin:
                                     _n_ctx_pf1 = _snap_ctx
                     except Exception:
                         log.debug("suppressed exception", exc_info=True)
-                    # Token estimate uses 3.5 chars/token (Mistral-ish);
-                    # earlier code used 3 which under-estimated and let
-                    # oversized prompts through.
+                    # Token estimate at 3.5 chars/token.
                     _pt_pf1 = max(1, int((len(enhanced_system) + len(prompt)) / 3.5))
                     _avail_pf1 = max(128, _n_ctx_pf1 - _pt_pf1 - 64)
                     _req_pf1 = int(gen["max_tokens"])
@@ -587,13 +531,9 @@ class GenerationMixin:
                     if 0 < _req_pf1 < _safe_max_pf1:
                         log.debug(
     f"[COGNITIVE] Clamping max_tokens {_req_pf1}→{_safe_max_pf1} (est={_pt_pf1}, n_ctx={_n_ctx_pf1})")
-                    # Hard guard: if the prompt itself exceeds n_ctx, truncate
-                    # it before sending — an oversized prompt crashes llama.cpp.
-                    # Use 3.0 chars/token here (conservative) so we under-budget.
+                    # Hard guard: an oversized prompt crashes llama.cpp, so truncate at a conservative 3.0 chars/token.
                     _max_prompt_chars = max(400, int((_n_ctx_pf1 - _safe_max_pf1 - 128) * 3.0))
-                    # Quality ceiling (context-bloat cap): the small local model degenerates into a lone "-" on
-                    # very large prompts long before n_ctx fills (a 39k-char WEB_SEARCH synthesis gave "-G" though it
-                    # fit). Cap to a sane size independent of n_ctx. ELI_SYNTH_MAX_PROMPT_CHARS tunes it (0 disables).
+                    # Quality ceiling: a small model degenerates on very large prompts long before n_ctx fills; ELI_SYNTH_MAX_PROMPT_CHARS tunes it (0 disables).
                     try:
                         from eli.core.cognition_tunables import get_tunable as _cog_get
                         _qenv = os.environ.get("ELI_SYNTH_MAX_PROMPT_CHARS")
@@ -601,9 +541,7 @@ class GenerationMixin:
                         if _qenv is not None:
                             _qcap = int(_qenv or "0")  # explicit env override wins
                         elif _cog_get("cog.synth_cap_auto"):
-                            # Auto-scale to the loaded model: ~45% of the window (chars ~ 3 x
-                            # tokens) x capability tier, never below the fixed cap. For the current
-                            # small model the floor dominates.
+                            # Auto-scale to the loaded model: ~45% of the window x capability tier, never below the fixed cap.
                             try:
                                 from eli.core.model_tier import tier_scale as _ts
                                 _derived = int(_n_ctx_pf1 * 3.0 * 0.45 * _ts())
@@ -616,8 +554,7 @@ class GenerationMixin:
                         _qcap = 20000
                     if _qcap > 0:
                         _max_prompt_chars = min(_max_prompt_chars, _qcap)
-                    # A mode of several passes keeps a quarter for each pass's message from the start, so
-                    # a later, longer message (the scratchpad) never makes the system prompt shrink again.
+                    # A multi-pass mode keeps a quarter for each pass's message from the start, so a later, longer message never shrinks the system prompt again.
                     if not _reused_system and _multi_pass:
                         _sys_room = _max_prompt_chars - _max_prompt_chars // 4
                         if len(enhanced_system) > _sys_room:
@@ -628,14 +565,11 @@ class GenerationMixin:
                         prompt = _fit_exchange(prompt, max(200, _max_prompt_chars - len(enhanced_system)))
                         log.debug(f"[COGNITIVE] Prompt capped to {_max_prompt_chars}chars (the turn's system prompt kept)")
                     elif len(enhanced_system) + len(prompt) > _max_prompt_chars:
-                        # Give the user prompt at least 25% of the budget so the
-                        # actual question is never fully clipped.
+                        # The user prompt gets at least 25% of the budget, so the question is never fully clipped.
                         _prompt_budget = max(200, min(len(prompt), _max_prompt_chars // 4))
                         _sys_budget = max(200, _max_prompt_chars - _prompt_budget)
                         if len(enhanced_system) > _sys_budget:
-                            # The retrieved-memory evidence (SITUATION BRIEF / CONVERSATION HISTORY)
-                            # sits between the persona head and the closing rules, not at the tail —
-                            # keep it whole and shrink the persona/rules around it instead.
+                            # Keep the retrieved evidence whole and shrink the persona/rules around it.
                             enhanced_system = _truncate_system_prompt_preserving_evidence(
                                 enhanced_system, _sys_budget)
                         from eli.runtime.session_continuity import fit_exchange_prompt as _fit_exchange
@@ -646,9 +580,7 @@ class GenerationMixin:
                     if _turn_systems is not None and not _reused_system:
                         _turn_systems[_turn_key] = enhanced_system
 
-                    # Re-fit the answer budget to the prompt actually being sent. The earlier estimate floored at
-                    # 128 and ran before truncation, so a big prompt got cut and the answer stayed capped at 128.
-                    # Truncating frees room, so recompute after it.
+                    # Re-fit the answer budget to the prompt actually sent: truncation frees room.
                     _pt_final = max(1, int((len(enhanced_system) + len(prompt)) / 3.5))
                     _avail_final = max(128, _n_ctx_pf1 - _pt_final - 64)
                     if _avail_final > _safe_max_pf1:
@@ -694,17 +626,14 @@ class GenerationMixin:
                         )
                 if response:
                     return _normalize_assistant_text(prompt, response)
-                # Empty because the user hit Stop, not because a thinking model burned its
-                # budget — don't burn a second full generation finding that out again.
+                # Empty because the user hit Stop: no second generation.
                 try:
                     from eli.cognition import gguf_inference as _ggi_cancel2
                     if _ggi_cancel2.is_cancel_requested():
                         return ""
                 except Exception:
                     pass
-                # Empty after broker's own retry — usually a thinking model that burned
-                # its budget inside a hidden reasoning block. One more pass with think
-                # suppressed; do NOT mark the whole GGUF backend unavailable.
+                # Empty after the broker's own retry (usually hidden reasoning used the budget): one more pass with think suppressed; the backend stays available.
                 log.debug("[COGNITIVE] GGUF empty response — retrying with force_no_think")
                 _retry_tokens = max(256, min(int(locals().get("_safe_max_pf1", 512) or 512), 1024))
                 try:
@@ -774,14 +703,9 @@ class GenerationMixin:
     def _stream_model_response(self, prompt: str, memory_context: str = "",
                                reasoning_mode: Optional[str] = None, gen_overrides: Optional[Dict[str, Any]] = None,
                                situation_brief: str = "") -> Generator[str, None, None]:
-        """
-        TRUE STREAMING: use generate() directly with stream=True.
-        Yields tokens as they are generated — not after full completion.
-        Falls back to broker.infer() only when generate() is unavailable.
-        situation_brief: pre-synthesised context brief from ContextSynthesiser.
-        When provided it replaces the raw memory_context in the system prompt.
-        """
-        # TRUE STREAMING: use generate() directly
+        """TRUE STREAMING: generate() with stream=True, yielding tokens as they are generated; broker.infer()
+        only when generate() is unavailable. situation_brief, when given, replaces the raw memory_context
+        in the system prompt."""
         provider = self._current_provider()
         gen = self._generation_settings()
         if gen_overrides:
@@ -806,10 +730,7 @@ class GenerationMixin:
                 self._gguf_load_error = None
         if self._gguf_available and gguf_inference is not None:
             try:
-                # Context size guard (same logic as the non-streaming path). Use the model's real usable
-                # ceiling (min of loaded n_ctx and n_ctx_train), not the config default: a model trained on less
-                # than the requested ctx must be sized to its trained length or the prompt overflows. Config
-                # value only if no model is loaded.
+                # Context size guard: the model's real usable ceiling (min of loaded n_ctx and n_ctx_train); the config value only with no model loaded.
                 _n_ctx = 0
                 try:
                     if hasattr(gguf_inference, "current_context_limit"):
@@ -834,12 +755,7 @@ class GenerationMixin:
                     _before = len(_trimmed_mem_s)
                     _trimmed_mem_s = _ctx_budget.trim_memory_context(_trimmed_mem_s, _mem_char_budget_s)
                     self._note_memory_trim(_before, len(_trimmed_mem_s))
-                # ──────────────────────────────────────────────────────────
-
-                # Conversational context injection (current session only, last 30 min). (a) Short follow-ups
-                # (<=6 words) get the recent exchange inline. (b) Confusion signals ("what do you mean", "i don't
-                # understand", "huh?", "you're looping") also get a directive to find where the confusion arose
-                # and resolve it, not loop or repeat the last reply.
+                # Conversational context injection (current session, last 30 min): short follow-ups get the recent exchange inline; confusion signals also get a directive to resolve where it arose.
                 _orig_msg = (prompt or "").strip()
                 _low_msg = _orig_msg.lower()
                 _confusion = bool(re.search(
@@ -919,9 +835,7 @@ class GenerationMixin:
                     reasoning_mode=reasoning_mode,
                     situation_brief=situation_brief,
                 )
-                # The turn record (what the pipeline did on recent turns, put in for a question or complaint about
-                # ELI) goes beside the recent exchange, just before the message: in the middle of the system prompt
-                # the overflow trim cut it, and "you just told me a news article" was answered without it.
+                # The turn record goes beside the recent exchange, just before the message (mid-prompt, the overflow trim cut it).
                 try:
                     from eli.kernel.request_context import turn_facts_var as _tfv
                     _rec_rows = list(((_tfv.get() or {}).get("_record_lines")) or [])
@@ -943,18 +857,13 @@ class GenerationMixin:
                 if 0 < _req_s < _safe_max:
                     log.debug(
     f"[COGNITIVE] Stream: clamping {_req_s}→{_safe_max} (est={_pt}, n_ctx={_n_ctx})")
-                # Hard guard: if combined prompt still exceeds n_ctx, truncate
-                # before calling generate() — an oversized prompt causes segfault.
-                # Keep room for the answer too: a prompt just under the limit left 253 tokens
-                # to reply in, and older history is what goes first.
+                # Hard guard: an oversized prompt segfaults generate(); keep room for the answer, and older history goes first.
                 _answer_floor = max(1024, _n_ctx // 8)
                 if _req_s > 0:
                     _answer_floor = min(_answer_floor, _req_s)
                 _max_stream_chars = _stream_char_budget(_n_ctx, _answer_floor)
                 if len(enhanced_system) + len(prompt) > _max_stream_chars:
-                    # Keep persona HEAD + evidence TAIL (same as non-stream path).
-                    # Tail-only truncation was dropping voice/constraints and leaving
-                    # a raw memory dump the model could not finish within max_tokens.
+                    # Keep persona HEAD + evidence TAIL (same as the non-stream path).
                     _prompt_budget = max(200, min(len(prompt), _max_stream_chars // 4))
                     _sys_budget = max(200, _max_stream_chars - _prompt_budget)
                     if len(enhanced_system) > _sys_budget:
@@ -965,9 +874,7 @@ class GenerationMixin:
                     prompt = _fit_exchange(prompt, _prompt_budget)
                     log.debug(
     f"[COGNITIVE] Stream overflow: truncated to fit n_ctx={_n_ctx}")
-                    # Re-fit answer budget against the prompt actually sent (see non-stream
-                    # path: estimate→clamp→truncate pins max_tokens=128 when the pre-cut
-                    # prompt was huge, then truncation frees thousands of tokens).
+                    # Re-fit the answer budget to the prompt actually sent (see the non-stream path).
                     _pt_final = max(1, int((len(enhanced_system) + len(prompt)) / 3.5))
                     _avail_final = max(128, _n_ctx - _pt_final - 64)
                     if _avail_final > _safe_max:
@@ -986,17 +893,9 @@ class GenerationMixin:
                         from contextlib import nullcontext as _nullctx_stream
                     except Exception:
                         from contextlib import nullcontext as _fnt_stream, nullcontext as _nullctx_stream  # type: ignore
-                    # The model call is held one at a time by gguf_inference itself (its decode runs
-                    # on a thread of its own that holds the model lock). The engine's own lock and the
-                    # no-think scope are not held across a yield: each piece is read inside the scope
-                    # and handed on outside it (_read_within), so a reader on another thread, or one
-                    # that stops midway, leaves nothing held on the thread that asked for the first.
+                    # gguf_inference holds the model call one at a time; the engine lock and no-think scope are not held across a yield (_read_within).
                     _stream_think_ctx = _fnt_stream if _is_phatic_stream else _nullctx_stream
-                    # The reply's start is held until it is plainly a reply (eli/cognition/reply_check.py):
-                    # a weak model's unmarked reasoning ("Okay, let's break down what the user is
-                    # asking for..."), a lone "-" and a "Hello," it stopped after were each shown as
-                    # ELI's answer. A start that is none of those is shown at once, and the rest as it
-                    # comes; one that is, is not shown, the model is stopped, and it is asked again.
+                    # The reply's start is held until it is plainly a reply (eli/cognition/reply_check.py); one that is not stops the model and it is asked again.
                     from eli.cognition import reply_check as _reply_check
                     _pieces = _read_within(_stream_think_ctx, lambda: generate(
                         prompt,
@@ -1096,17 +995,14 @@ class GenerationMixin:
                     )
                     _r_wrong = _reply_check.problem(response, _asked)
                     if _r_wrong and _r_wrong != _reply_check.CUT_SHORT:
-                        # Asking again brought no reply either: what came first if it was only cut
-                        # short, else ELI says plainly what happened. Never a blank reply, never the
-                        # model's working.
+                        # Asking again brought no reply either: what came first if it was only cut short, else a plain account; never blank, never the model's working.
                         log.info("[COGNITIVE] Stream: asked again, the reply was %s (%r)", _r_wrong,
                                  str(response or "")[:80])
                         response = _cut_short or _reply_check.held_back(
                             _reply_check.REASONING if _reply_check.REASONING in (_wrong, _r_wrong)
                             else _r_wrong)
                         if not _cut_short:
-                            # on the turn, where the claim check reads what happened: ELI's own account of
-                            # it was cut as a cause the record did not carry
+                            # on the turn, where the claim check reads what happened
                             _request_context.note_turn_fact("held_back", response)
                     for token in self._yield_text_chunks(response or "", chunk_size=12):
                         yield token
@@ -1130,10 +1026,7 @@ class GenerationMixin:
 
             except Exception as e:
                 _emsg = str(e)
-                # A decode stopped by the user's Stop or by shutdown is not a fault: the stream ends
-                # there, with nothing generated again and nothing said about an error. The fallback ran
-                # and then a fixed "something went wrong reaching the local model" was yielded, a wrong
-                # cause that any stream reader other than the desktop (the API, ELI VR) showed.
+                # A decode stopped by Stop or shutdown is not a fault: the stream ends there, with no fallback and no error message.
                 try:
                     _stopped = bool(gguf_inference.is_cancel_requested() or gguf_inference.is_shutting_down())
                 except Exception:
@@ -1145,16 +1038,10 @@ class GenerationMixin:
                 _ctx_overflow = ("context window" in _emsg.lower()
                                  or "requested tokens" in _emsg.lower())
                 _empty = "empty response" in _emsg.lower()
-                # A decode that could not seat its batch ("llama_decode returned 1") near full context is
-                # transient and recoverable (the non-stream retry below clears the cache and decodes fresh),
-                # and one that was aborted ("returned 2": Stop, shutdown) is not a fault of the model at all,
-                # so neither flips _gguf_available, or one turn poisons every later one.
+                # A decode that could not seat its batch ("returned 1") is recoverable and an aborted one ("returned 2") no fault: neither flips _gguf_available.
                 _decode_slot = "llama_decode returned" in _emsg.lower()
                 log.debug(f"[COGNITIVE] GGUF streaming failed: {_emsg}")
-                # A context-window overflow is recoverable and doesn't mean the GGUF backend is dead. Don't
-                # flip _gguf_available (that poisons every later turn) and never show the raw exception as
-                # ELI's reply. Retry once non-streaming; generate() now truncates an over-ctx prompt to the
-                # model's n_ctx_train.
+                # A context overflow is recoverable: never flip _gguf_available or show the raw exception; retry once non-streaming.
                 if not _ctx_overflow and not _empty and not _decode_slot:
                     self._gguf_available = False
                 self._gguf_load_error = _emsg
@@ -1227,8 +1114,7 @@ class GenerationMixin:
 
             overrides = dict(contract.get("generation_overrides") or {})
             if int(base.get("max_tokens", 512)) <= 0:
-                # Preserve unlimited-token pass-through contract where callers
-                # explicitly configured max_tokens <= 0.
+                # Keep unlimited-token pass-through where callers configured max_tokens <= 0.
                 overrides["max_tokens"] = -1
 
             self._last_mode_execution_contract = dict(contract)
@@ -1266,9 +1152,7 @@ class GenerationMixin:
 
     def _finalize_chat_result(self, user_input: str, response: str, trace: Dict[str, Any], score: Optional[float] = None, threshold: Optional[
                               float] = None, clarified: bool = False, evidence_used: bool = False, reasoning_mode: Optional[str] = None) -> Dict[str, Any]:
-        # Recent turns let the governor drop an intent question the user has
-        # already answered. Cheap (8 rows) and fully optional: any failure here
-        # leaves the reply exactly as it was.
+        # Recent turns let the governor drop an intent question already answered (a failure here leaves the reply as it was).
         _gov_hist = None
         try:
             from eli.memory.memory import get_memory as _gm
@@ -1288,9 +1172,7 @@ class GenerationMixin:
             _again = not_said_yet(_again or "", _short["served"])
             if _again:
                 response = f"{_short['served'].strip()}\n\n{_again}".strip()
-        # Anti-echo: never serve ELI's previous reply back to the user. Replies get stored and recalled,
-        # so on a short turn the model latches onto its own last line. repeat_penalty can't see across
-        # turns. Regenerate once with a do-not-repeat instruction; if it still echoes keep the original.
+        # Anti-echo: never serve ELI's previous reply back; regenerate once with a do-not-repeat instruction, else keep the original.
         try:
             _prev_replies = []
             try:
@@ -1330,10 +1212,7 @@ class GenerationMixin:
             _eli_mode_key = _eli_final_mode(reasoning_mode)
         except Exception:
             _eli_mode_key = str(reasoning_mode or "quick").strip().lower() or "quick"
-        # Depth policy: only complete genuinely truncated non-quick responses.
-        # Do not fire a second full inference just because the answer is short —
-        # a concise correct answer is not truncation. A reply that announces what follows and stops
-        # ("Here are the steps:") is visibly cut in every mode, Quick included.
+        # Depth policy: complete only genuinely truncated non-quick replies (short is not truncated); a reply that announces what follows and stops is cut in every mode.
         try:
             if not _is_brief_phatic_prompt(user_input):
                 from eli.cognition import output_governor as _og_cut
@@ -1551,9 +1430,7 @@ class GenerationMixin:
                                        working_memory=None,
                                        reasoning_mode: Optional[str] = None,
                                        raw_direct: bool = False, **kwargs):
-        # FAST PATH: raw_direct bypasses persona/handoff/memory build.
-        # Used by HyDE (retrieval seed generation) where we want a tiny,
-        # quick answer — no system prompt customisation, no context assembly.
+        # FAST PATH: raw_direct (HyDE seed generation) skips the persona, handoff and memory build.
         if raw_direct:
             try:
                 from eli.cognition.gguf_inference import gguf_try_infer
@@ -1640,8 +1517,7 @@ class GenerationMixin:
                   + "Reply to them in your own voice, as you would to someone you know, using only what is true "
                     "above, in words of your own: it is written as a fact, not as a line to read out. Add no "
                     "other facts and promise nothing that has not happened.")
-        # A wording of a few facts, not a reply: its room is a few times theirs. With a reply's whole budget
-        # the model wrote a second reply after the first, saying it over and promising again.
+        # A wording of a few facts, not a reply: its room is a few times theirs.
         try:
             from eli.cognition.context_budget import chars_per_token
             room = max(1, int(4 * len(f"{what_to_say} {not_this}") / max(1.0, float(chars_per_token()))))
@@ -1649,8 +1525,7 @@ class GenerationMixin:
             room = None
         reply = str(self._get_chat_response(prompt, "", reasoning_mode=reasoning_mode,
                                             gen_overrides={"max_tokens": room} if room else None) or "").strip()
-        # A wording says the facts in other words and brings no new ones: what adds a figure, name or
-        # path the facts do not hold is left out (self_claims.only_what_it_was_given).
+        # A wording brings no new facts: what adds a figure, name or path is left out (self_claims.only_what_it_was_given).
         try:
             from eli.cognition.self_claims import only_what_it_was_given, not_said_yet
         except ImportError:
@@ -1712,9 +1587,7 @@ class GenerationMixin:
         response = _normalize_assistant_text(user_input, str(text or "").strip())
         response = _output_governor_normalize(user_input, response)
         if _HAS_GOVERNANCE:
-            # normalize_response is the GGUF-artifact cleaner clean_gguf_artifacts(response,
-            # user_input). The swapped-arg TypeError fallback is gone now that the signature
-            # collision with output_governor.normalize_response(user_input, text) is resolved.
+            # normalize_response is the GGUF-artifact cleaner clean_gguf_artifacts(response, user_input).
             try:
                 response = normalize_response(response, user_input)
             except Exception:
@@ -1796,9 +1669,7 @@ class GenerationMixin:
             memory_context = ""
             situation_brief = ""
 
-        # Private reasoning modes run the real multi-pass algorithms (CoT, ToT, CAI, SC) and buffer
-        # the finished result before yielding chunks; quick mode streams live. Raw private-strategy
-        # chunks must never reach the GUI before the final sanitiser.
+        # Private reasoning modes buffer their multi-pass result before yielding, quick streams live; private-strategy chunks never reach the GUI before the final sanitiser.
         try:
             from eli.cognition.reasoning_modes import (
                 is_private_reasoning_mode as _rm_private,
@@ -1811,8 +1682,7 @@ class GenerationMixin:
                     prompt, memory_context, reasoning_mode=_rm_key,
                 )
                 if gen_overrides:
-                    # Caller-supplied sampling wins — this is how the anti-repeat
-                    # retry raises temperature so attempt 2 is not attempt 1 again.
+                    # Caller-supplied sampling wins (the anti-repeat retry raises temperature this way).
                     _rm_gen_overrides = dict(_rm_gen_overrides or {})
                     _rm_gen_overrides.update(
                         {k: v for k, v in dict(gen_overrides).items() if v is not None})
@@ -1832,16 +1702,14 @@ class GenerationMixin:
                     )
                 except Exception:
                     situation_brief_rm = ""
-                # Expose grounding confidence to the per-mode algorithms
-                # (constitutional grounded-trust override, #3b/Option C).
+                # Expose grounding confidence to the per-mode algorithms (the constitutional grounded-trust override).
                 try:
                     self._current_grounding_confidence = float(
                         getattr(_bus_rm, "grounding_confidence", 0.0) or 0.0
                     )
                 except Exception:
                     self._current_grounding_confidence = 0.0
-                # Route to the real per-mode algorithm; falls back to a single
-                # _get_chat_response call if _run_mode_algorithm returns None.
+                # The real per-mode algorithm; a single _get_chat_response call when _run_mode_algorithm returns None.
                 final = None
                 if self._supports_mode_algorithm(_rm_key):
                     try:
@@ -2076,10 +1944,7 @@ class GenerationMixin:
             return
         self._in_followthrough = True
         try:
-            # When the user's own message goes further into something ELI's last result listed
-            # ("look closer into Hubble"), that is what runs, through the follow-up the listing
-            # declared (runtime.pending_proposal), not ELI's lossy paraphrase of it, which drops the
-            # subject and repeats the whole result.
+            # A message going further into something ELI's last result listed runs the follow-up that listing declared (runtime.pending_proposal), not ELI's paraphrase.
             _query = commit["clause"]
             try:
                 from eli.runtime.pending_proposal import follow_up_on, get_follow_up
@@ -2087,9 +1952,7 @@ class GenerationMixin:
                     _query = user_input
             except Exception:
                 log.debug("[FOLLOWTHROUGH] follow-up probe failed", exc_info=True)
-            # ELI's own sentence is not a command from the user. It is routed by the router's rules
-            # alone, and run only if that is a read ("let me check the news") or something the
-            # user's message asked for. A sentence with no action behind it costs no second generation.
+            # ELI's own sentence is not a user command: routed by the router's rules alone, run only if it is a read or what the user asked for.
             _ft_action = ""
             try:
                 _ft_action = str((route_intent(_query) or {}).get("action") or "").upper()
@@ -2098,9 +1961,7 @@ class GenerationMixin:
             if not _followthrough_may_run(_ft_action, user_input, _query):
                 log.debug(f"[FOLLOWTHROUGH] '{commit.get('matched')}' not run "
                           f"({_ft_action or 'no action'}: not a read, and not what the user asked for)")
-                # The promise is already on screen; it must not stand as if kept ("I am going to check the
-                # current load…", and nothing checked anything). The fact goes to the model to say in
-                # its own words after what it already said; the record's own line is for when it can't.
+                # The promise is on screen and must not stand as if kept: the model says the fact in its own words; the record's line is for when it can't.
                 _clause = str(commit['clause']).strip().rstrip('.')
                 _fact = f"Nothing ran for this, which your reply said you would do: “{_clause}”."
                 _not_done = (self._say_in_own_words(user_input, _fact, already_said=full,
@@ -2120,21 +1981,16 @@ class GenerationMixin:
                 real_txt = str(real.get("content") or real.get("response") or "").strip()
             else:
                 real_act, real_txt = "", str(real or "").strip()
-            # Followthrough is for actions ELI promised to perform for the user (fetch news, play media,
-            # search, open), never for internal status dumps. A casual "I've been checking my memory" must
-            # not auto-run MEMORY_STATUS and bury the user in evidence they didn't ask for.
+            # Followthrough is for actions promised for the user (fetch, play, search, open), never for internal status dumps.
             if (real_txt and real_act not in ("", "CHAT", "UNKNOWN", "NOOP")
                     and real_act not in _FOLLOWTHROUGH_REPORTS):
                 log.debug(f"[FOLLOWTHROUGH] '{commit.get('matched')}' → executed {real_act}")
                 yield "\n\n" + real_txt
                 self._store_followthrough_reply(full, real_txt)
             elif real_act in _FOLLOWTHROUGH_REPORTS:
-                # Suppressing a dump nobody asked for is right. Suppressing one ELI just promised to report
-                # breaks its word (it said "I'll flag any lingering hiccups", found a real defect and dropped
-                # it). If the reply promised to report, surface the findings only, never the full PASS listing.
+                # When the reply promised to report, surface the findings only, never the full PASS listing.
                 _ft_promised = bool(_FT_PROMISED_REPORT.search(
-                    # `full` is the complete streamed reply -- the promise lives
-                    # there, not necessarily in the matched clause alone.
+                    # `full` is the whole streamed reply, where the promise lives.
                     str(commit.get("clause") or "") + " " + str(full or "")))
                 _ft_findings = _ft_summarise_findings(real_txt) if _ft_promised else ""
                 if _ft_findings:
@@ -2153,9 +2009,7 @@ class GenerationMixin:
                      pre_built_memory_context: str = "",
                      pre_built_bus_result: Optional[Any] = None) -> Generator[str, None, None]:
 
-        # Direct OS/audio controls that intentionally return no visible GUI text must
-        # execute before GGUF/stream fallback. Otherwise the no-visible-output guard
-        # mistakes a successful silent action for a broken generation.
+        # Silent OS/audio controls run before the GGUF/stream fallback, or the no-visible-output guard reads their success as a broken generation.
         try:
             _p41_text = str(user_input or "").strip()
             if _p41_text:
@@ -2181,8 +2035,7 @@ class GenerationMixin:
                 if str(_p41_action or "").upper() in _p41_silent_actions:
                     _p41_res = _p41_execute(str(_p41_action).upper(), _p41_args)
                     log.debug(f"[COGNITIVE][PHASE41] silent direct action {_p41_action} executed; suppressing GUI output: {_p41_res}")
-                    # Yield a zero-width space so the GUI generator is non-empty and
-                    # does NOT trigger the stream=False double-call fallback.
+                    # A zero-width space keeps the GUI generator non-empty (no stream=False double call).
                     yield "\u200b"
                     return
         except Exception as _p41_err:
@@ -2204,8 +2057,7 @@ class GenerationMixin:
         prompt = str((args or {}).get("message") or user_input or "").strip()
         started = _time.perf_counter()
         _eli_pipeline_trace = str(__import__("os").environ.get("ELI_PIPELINE_TRACE", "")).strip().lower() in {"1", "true", "yes", "on"}
-        # Read the turn's own id; self._pipeline_req_id is shared across
-        # concurrent turns on this singleton.
+        # The turn's own id: self._pipeline_req_id is shared across concurrent turns.
         _eli_pipeline_req = str(_request_context.request_id_var.get()
                                 or getattr(self, "_pipeline_req_id", "") or "n/a")
 
@@ -2234,8 +2086,7 @@ class GenerationMixin:
                 _p45_result = _phase45_force_direct_result(_p45_action, _p45_raw)
                 _p45_text = str(_p45_result.get("response") or _p45_result.get("content") or "")
                 log.debug(f"[PHASE45] stream direct command {_p45_action} completed in {_time.perf_counter() - _p45_started:.3f}s")
-                # Silent commands still yield a zero-width marker so the GUI does
-                # not think the stream failed and print the "no visible output" error.
+                # Silent commands yield a zero-width marker so the GUI does not report a failed stream.
                 if not _p45_text and _p45_action in _PHASE45_SILENT_FAST_ACTIONS:
                     yield "\u200b"
                     return
@@ -2247,13 +2098,7 @@ class GenerationMixin:
         except Exception as _p45_stream_err:
             log.debug(f"[PHASE45] stream command fastpath failed: {_p45_stream_err}")
 
-        # (SHORT_AMBIGUOUS_INPUT_FASTPATH removed — short/one-word inputs like
-        # "Hi" now reach the model normally instead of being rejected with
-        # "Didn't catch that — say it again?")
-
-        # Reasoning-mode recovery (ELI_REASONING_MODE_RECOVERY_V1): some indirect stream paths omit
-        # the reasoning_mode kwarg. process() stamps the active mode on self; recover it here to
-        # keep the non-Quick contracts in S09 and the fallback guards.
+        # Reasoning-mode recovery: some indirect stream paths omit reasoning_mode, and process() stamps the active mode on self.
         if not reasoning_mode:
             reasoning_mode = getattr(self, "_current_reasoning_mode", None) or None
 
@@ -2295,17 +2140,13 @@ class GenerationMixin:
         if _phatic_stream:
             _rapport_mode = False
 
-        # 1. Memory / evidence context. Reuse process()-built context when present.
-        # Rapport prompts deliberately skip deep memory/HyDE retrieval: casual banter should not be
-        # converted into a corporate status query or safety lecture.
+        # 1. Memory / evidence context, reused from process() when present; rapport prompts skip deep memory/HyDE retrieval.
         if _phatic_stream:
             memory_context = ""
             log.debug("[COGNITIVE] Stream: phatic prompt — skipping memory/evidence context")
             _eli_pipe_stream("context_mode", mode="phatic_skip")
         elif _rapport_mode:
-            # Skip deep memory/HyDE retrieval but inject the user profile so
-            # ELI knows who it's talking to and can respond personally rather
-            # than with generic chatbot filler.
+            # Skip deep retrieval but inject the user profile, so ELI knows who it is talking to.
             memory_context = ""
             try:
                 from eli.kernel.state import get_user_profile_text as _gup
@@ -2317,9 +2158,7 @@ class GenerationMixin:
             log.debug("[COGNITIVE] Stream: rapport prompt — lightweight profile context only")
             _eli_pipe_stream("context_mode", mode="rapport_profile_only")
         elif pre_built_memory_context and not any(p in prompt.lower() for p in (
-            # Force a fresh cross-session fetch for memory/recall queries — the
-            # prebuilt context was built for the *prior* turn without cross-session
-            # and won't contain prior-session content even when needed now.
+            # Memory/recall queries force a fresh cross-session fetch (the prebuilt context was the prior turn's).
             "last conversation", "last chat", "what did i say", "what have i said",
             "pick up where", "left off", "where were we", "what were we working on",
             "previous session", "prior session", "recall", "past conversation",
@@ -2381,8 +2220,7 @@ class GenerationMixin:
                     continue
 
             if situation_brief:
-                # CPU-only / iGPU-without-offload: keep phatic prompts tiny — a 3k+
-                # token eval on CPU-only hosts made short greetings take many minutes.
+                # CPU-only / iGPU without offload: keep phatic prompts tiny.
                 if _phatic_stream:
                     try:
                         from eli.core.hardware_profile import runtime_cpu_only as _cpu_only
@@ -2418,8 +2256,7 @@ class GenerationMixin:
             user_input, situation_brief, recent_turns=context
         )
 
-        # Do not promote raw memory_context into situation_brief.
-        # Raw context is private evidence, not answer text.
+        # Raw memory_context is private evidence, never promoted into situation_brief.
         if not situation_brief:
             situation_brief = ""
 
@@ -2491,7 +2328,7 @@ class GenerationMixin:
                         self._store_assistant_turn(final_text)
                     except Exception as _store_err:
                         log.debug(f"[COGNITIVE] Stream assistant-turn store failed: {_store_err}")
-                    # ── S10: confidence scoring ───────────────────────────────
+                    # ── S10: confidence scoring ──
                     try:
                         _s10_intent_conf = float(
                             (getattr(pre_built_bus_result, "intent_confidence", None)
@@ -2511,17 +2348,13 @@ class GenerationMixin:
                             10, component="stream",
                             detail=(f"confidence response={_s10_score:.2f} agent={_s10_agent_conf:.2f} "
                                     f"({_s10_label}) threshold={_s10_threshold:.2f} [{_s10_pass}]"))
-                        # A low confidence score is a quality signal, not a code bug: no traceback or file for the
-                        # self-heal patcher, and filing it polluted the failure log and made casual low-confidence
-                        # turns look like recurring bugs. Debug-log it, don't file it.
+                        # A low confidence score is a quality signal, not a code bug: debug-logged, not filed.
                         if _s10_score < _s10_threshold:
                             log.debug(f"[COGNITIVE] low stream confidence score={_s10_score:.2f} "
                                       f"(agent={_s10_agent_conf:.2f}, mode={reasoning_mode or 'quick'})")
                     except Exception as _s10_err:
                         log_pipeline_stage(10, component="stream", detail=f"confidence scoring failed: {_s10_err}")
-                # ── Stream meta publish ───────────────────────────────────────
-                # _last_request_meta is not updated by the streaming generator path;
-                # publish it here so the GUI confidence badge reflects this turn.
+                # ── Stream meta publish (the streaming path does not update _last_request_meta) ──
                 try:
                     _s_grounding = float(
                         getattr(pre_built_bus_result, "grounding_confidence", 0.0) or 0.0
@@ -2535,12 +2368,7 @@ class GenerationMixin:
                     _s_label = str(
                         getattr(pre_built_bus_result, "confidence_label", "") or ""
                     ) if pre_built_bus_result else ""
-                    # "confidence" is this turn's own response score (S10, above) — the
-                    # number the GUI badge is meant to show. "aggregated_confidence" is the
-                    # agent-bus telemetry, a different, supplementary number. This used to store
-                    # the agent aggregate in BOTH fields, which is 0.0 for any phatic turn (the
-                    # agent bus is deliberately skipped for those) — the badge read "conf 0.00"
-                    # for a reply S10 had just scored 0.79.
+                    # "confidence" is this turn's own S10 score (what the GUI badge shows); "aggregated_confidence" is the agent-bus telemetry.
                     try:
                         _s_confidence = float(_s10_score)
                     except Exception:
@@ -2563,10 +2391,7 @@ class GenerationMixin:
                         "response_truncated": len(final_text) > _TRACE_TEXT_CHARS,
                         "user_input": str(user_input or "")[:400],
                     }
-                    # Persist it, not just the in-memory badge. This block only set _last_request_meta, so a
-                    # streamed CHAT (every ordinary GUI turn) never wrote last_trace.json, and "What was the last
-                    # message you sent?" answered from whichever run last wrote the file (106 minutes and a restart
-                    # earlier, with full confidence).
+                    # Persisted too (last_trace.json), so "what was the last message you sent?" reads this turn.
                     from eli.runtime.last_trace import save_last_trace as _save_lt
                     _save_lt(dict(self._last_request_meta))
                 except Exception as _smeta_err:

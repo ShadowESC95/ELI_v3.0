@@ -30,19 +30,13 @@ class ReasoningModesMixin:
     def _run_tree_of_thoughts(self, user_input: str, working_context: str,
                               gen_overrides: Dict[str, Any], situation_brief: str,
                               k: Optional[int] = None) -> str:
-        """Branch-and-develop: propose K approaches, score, develop the best.
-
-        K, per-stage max_tokens, and per-stage temperatures come from
-        `mode_presets["tree_of_thoughts"]` written by hardware_profile
-        at first-run / re-tune. Nothing static here.
-        """
+        """Branch-and-develop: propose K approaches, score, develop the best. K and the per-stage
+        max_tokens and temperatures come from `mode_presets["tree_of_thoughts"]` (hardware_profile)."""
         preset = self._mode_profile("tree_of_thoughts")
         k = int(k if k is not None else preset.get("branches", 3))
-        # Tree DEPTH (tier-mapped: small=1 single-level, frontier=4). >1 deepens the tree by
-        # refining the strongest path each level (beam-width-1) before the final develop.
+        # Tree DEPTH is tier-mapped (small=1, frontier=4); >1 refines the strongest path each level before the final develop.
         depth = max(1, int(preset.get("depth", 1) or 1))
-        # Speed-aware cap: a big-but-slow (CPU-offloaded) model gets the size-tier's wider/deeper
-        # tree dialled back toward single-pass so it doesn't spend minutes per extra branch/level.
+        # Speed-aware cap: a big but slow (CPU-offloaded) model gets a narrower, shallower tree.
         try:
             from eli.core.model_tier import speed_passes as _spass
             k, depth = _spass(k), _spass(depth)
@@ -81,9 +75,7 @@ class ReasoningModesMixin:
         log.debug(f"[REASONING][ToT] proposed {k} candidates ({len(candidates)} chars, "
               f"max_tok={max_tok_propose}, temp={temp_propose})")
 
-        # Multi-level tree deepening (depth > 1, capable models only). Beam width 1: keep the strongest
-        # path and expand it into more specific sub-angles a level at a time, so cost is k proposals per
-        # extra level, not k**depth. For the small model depth == 1, so this never runs.
+        # Deepening (depth > 1, capable models only), beam width 1: k proposals per extra level, not k**depth.
         for _level in range(2, depth + 1):
             try:
                 from eli.world.world_event_bus import fire_reasoning_stage_event as _frs
@@ -153,9 +145,7 @@ class ReasoningModesMixin:
         """
         preset = self._mode_profile("self_consistency")
         n = int(n if n is not None else preset.get("samples", 3))
-        # Speed-aware cap: on a big-but-slow (CPU-offloaded) model, dial the size-tier's sample
-        # count back toward 1 so a casual turn doesn't run four 3-minute generations. Never caps
-        # the per-sample LENGTH — only how many samples.
+        # Speed-aware cap: fewer samples on a big but slow model (never a shorter sample).
         try:
             from eli.core.model_tier import speed_passes as _spass
             n = _spass(n)
@@ -190,18 +180,13 @@ class ReasoningModesMixin:
             log.debug(f"[REASONING][SelfConsistency] sample {i+1}/{n} ({len(s)} chars, "
                   f"max_tok={sample_max_tok}, temp={sample_temp:.2f})")
 
-        # One sample (e.g. speed-capped on a slow model) → no consensus to take; return it
-        # directly rather than spending a wasted extra "select" generation on a single answer.
-        # No agreement signal is possible with one sample, so leave it unset.
+        # One sample (speed-capped): no consensus to take and no agreement signal; return it directly.
         self._last_sc_agreement_ratio = None
         self._last_sc_entropy = None
         if len(samples) <= 1:
             return _strip_reasoning_scaffold(samples[0]) if samples else ""
 
-        # True consensus first: if a strict majority of the independent samples converge on the same
-        # answer, return it. Self-consistency means agreement across samples, not picking the most
-        # eloquent one. That's the case for facts, values and short answers; long divergent prose falls
-        # through to consensus synthesis below.
+        # True consensus first: a strict majority of the samples on the same answer is returned (facts, values, short answers).
         _maj = self._self_consistency_majority(samples)
         if _maj is not None:
             log.debug(f"[REASONING][SelfConsistency] majority consensus ({len(_maj)} chars, "
@@ -234,12 +219,9 @@ class ReasoningModesMixin:
             situation_brief=situation_brief,
         )
 
-        # On a Q3 7B the selector often echoes the labelled bundle back instead of choosing ("===
-        # SAMPLE 1 ===\nI'll perform a runtime audit..."). Detect that, fall back deterministically to
-        # the longest non-trivial sample, and strip stray "=== SAMPLE N ===" headers.
+        # A small selector often echoes the labelled bundle instead of choosing: fall back to the longest non-trivial sample and strip "=== SAMPLE N ===" headers.
         import re as _re_sc
-        # Catch BOTH leaked forms the 7B produces: "=== SAMPLE 2 ===" and a bare
-        # "SAMPLE 2:" header prefix.
+        # Both leaked forms: "=== SAMPLE 2 ===" and a bare "SAMPLE 2:" prefix.
         _leak_re = r"(?:===\s*)?\bSAMPLE\s+\d+\s*(?:===|:)"
         _has_leak = bool(_re_sc.search(_leak_re, chosen or ""))
         if _has_leak:
@@ -258,17 +240,9 @@ class ReasoningModesMixin:
 
     def _run_chain_of_thought(self, user_input: str, working_context: str,
                               gen_overrides: Dict[str, Any], situation_brief: str) -> str:
-        """Two-stage private CoT: private scratchpad reasoning → final clean answer.
-
-        Pass 1 (private): generate a structured, exhaustive reasoning chain — never
-        shown to the user; only used as context for stage 2.
-        Pass 2 (final):    condense the private reasoning into a clean, direct answer
-        with no step-narration or preamble.
-
-        Per-stage budgets come from `mode_presets["cot"]` keys
-        `max_tokens_reasoning` / `max_tokens_final` (or fall back to 60%/80% of
-        the total `max_tokens` budget).
-        """
+        """Two-stage private CoT: a private scratchpad reasoning chain (never shown), then a clean,
+        direct answer condensed from it. Per-stage budgets come from `mode_presets["cot"]`
+        (`max_tokens_reasoning` / `max_tokens_final`, else 60%/80% of `max_tokens`)."""
         preset = self._mode_profile("chain_of_thought")
         max_tok_total = int(
             preset.get("max_tokens") or (gen_overrides or {}).get("max_tokens") or 2048
@@ -299,11 +273,7 @@ class ReasoningModesMixin:
         reason_overrides = dict(gen_overrides or {})
         reason_overrides["temperature"] = temp_reason
         reason_overrides["max_tokens"]  = max_tok_reason
-        # Suppress the model's own <think> wrapper on a reasoning model. This stage asks for
-        # numbered-step prose that stage 2 reads, but the model wraps it in <think> and if it hits
-        # max_tokens before closing, _strip_think_text drops everything, so stage 2 gets an empty
-        # scratchpad and re-thinks (170-230s burned per pass). With the closed-think prefill the
-        # reasoning is written as prose. See gguf_inference.force_no_think.
+        # Closed-think prefill (gguf_inference.force_no_think): a <think> wrapper cut off at max_tokens would leave stage 2 an empty scratchpad.
         try:
             from eli.cognition.gguf_inference import force_no_think as _fnt
         except Exception:
@@ -346,8 +316,7 @@ class ReasoningModesMixin:
         final_overrides = dict(gen_overrides or {})
         final_overrides["temperature"] = temp_final
         final_overrides["max_tokens"]  = max_tok_final
-        # Pass 2 already has the scratchpad — it must synthesise, not re-open a
-        # second <think> block that truncates to empty. Same closed-think prefill.
+        # Pass 2 already has the scratchpad: the same closed-think prefill, so it synthesises instead of re-thinking.
         try:
             from eli.cognition.gguf_inference import force_no_think as _fnt2
         except Exception:
@@ -399,10 +368,7 @@ class ReasoningModesMixin:
             _frs("constitutional_ai", 2, 3, "principle_critique")
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # Grounded trust: when the engine already thinks this turn is well grounded, the weak local
-        # critic must not invent factual problems and delete a correct answer (a stored name was once
-        # nuked to "[no memories found]"). A prompt instruction here and a post-filter on the issue
-        # list below.
+        # Grounded trust: on a well-grounded turn the weak local critic must not invent factual problems and delete a correct answer (prompt clause here, post-filter below).
         try:
             _grounding_conf = float(getattr(self, "_current_grounding_confidence", 0.0) or 0.0)
         except Exception:
@@ -436,18 +402,14 @@ class ReasoningModesMixin:
         )
         log.debug(f"[REASONING][Constitutional] critique ({len(critique)} chars, max_tok={max_tok_crit})")
 
-        # S09 pass 3: revise — but only if the critique found CONCRETE issues. This replaces the
-        # gamed P1-P5 PASS/FAIL parse: the 7B is far more reliable producing specific problems
-        # than emitting consistent PASS/FAIL tokens (it used to dupe/contradict them).
+        # S09 pass 3: revise only if the critique found CONCRETE issues (a small model lists problems far more reliably than PASS/FAIL tokens).
         crit_text = str(critique or "").strip()
         # Extract numbered / bulleted concrete issues.
         _issues = [l.strip() for l in crit_text.splitlines()
                    if re.match(r"^\s*(?:\d+[\.\)]|[-•*])\s+\S", l)]
         # Explicit "NO ISSUES" sentinel (and no numbered issues) = the draft is sound.
         _no_issues = bool(re.search(r"\bno\s+issues?\b", crit_text, re.I)) and not _issues
-        # Grounded-trust post-filter: when the turn is well-grounded, drop any issue that is
-        # about factual accuracy / unsupported claims, so the weak critic cannot delete a
-        # grounded answer (belt-and-braces with the prompt clause above).
+        # Grounded-trust post-filter: on a well-grounded turn, drop issues about factual accuracy or unsupported claims.
         if _grounding_conf >= _GROUNDED_TRUST_FLOOR and _issues:
             _kept = [l for l in _issues if not re.search(
                 r"\b(p1|p2|factual|inaccurat|unsupported|not\s+(?:in|supported)|no\s+evidence|"
@@ -520,9 +482,7 @@ class ReasoningModesMixin:
         ):
             bad_final = True
         elif re.search(r"^\s*P[1-5]\s*:?\s*(PASS|FAIL)\b", final_text, re.MULTILINE | re.I):
-            # Critique transcript leaked into revision output — model included P-line
-            # evaluation instead of just writing the revised answer. Reject and use
-            # the initial draft.
+            # Critique lines leaked into the revision: rejected, the initial draft is used.
             log.debug("[REASONING][Constitutional] revision contained P1-P5 critique lines — leaked critique rejected")
             bad_final = True
         if bad_final:
@@ -667,12 +627,9 @@ class ReasoningModesMixin:
         best_answer = ''
         best_score = 0.0
 
-        # Algorithmic-mode dispatch: ToT / Constitutional / Self-Consistency run a multi-stage LLM
-        # pipeline (propose-and-develop, generate-critique-revise, sample-and-select) instead of one
-        # call N times. The pass-loop below is still a confidence safety net if the score is too low.
+        # Algorithmic modes (ToT / Constitutional / Self-Consistency) run their multi-stage pipelines; the pass-loop below stays a confidence safety net.
         _mode_str = str(profile.get('mode') or reasoning_mode or '').strip().lower()
-        # Expose this turn's grounding confidence to the per-mode algorithms
-        # (read by the constitutional grounded-trust override, #3b/Option C).
+        # This turn's grounding confidence, for the constitutional grounded-trust override.
         try:
             self._current_grounding_confidence = float((trace or {}).get('grounding_confidence') or 0.0)
         except Exception:
@@ -690,9 +647,7 @@ class ReasoningModesMixin:
                     user_input, algo_resp, working_context, intent_conf, evidence
                 )
                 if _mode_str == "self_consistency":
-                    # Fold in how much the samples actually agreed — otherwise a
-                    # forced synthesis of contradictory samples scores identically
-                    # to genuine consensus.
+                    # Fold in how much the samples agreed, so a forced synthesis of contradictory samples does not score as consensus.
                     _sc_ratio = getattr(self, "_last_sc_agreement_ratio", None)
                     if _sc_ratio is not None:
                         algo_score = max(0.0, algo_score - (1.0 - _sc_ratio) * 0.35)
@@ -703,8 +658,7 @@ class ReasoningModesMixin:
                 if algo_score >= threshold:
                     return {'response': algo_resp, 'score': algo_score,
                             'threshold': threshold, 'evidence': evidence, 'clarified': False}
-                # Below threshold — seed the pass-loop with the algorithmic
-                # output as best-so-far so retries refine from it.
+                # Below threshold: the algorithmic output seeds the pass-loop as best-so-far.
                 best_answer = algo_resp
                 best_score = algo_score
 
@@ -725,10 +679,7 @@ class ReasoningModesMixin:
     situation_brief=situation_brief)
             elapsed = time.perf_counter() - started
             log.debug(f'[COGNITIVE][TIMING] chat_pass_{pass_no}={elapsed:.3f}s')
-            # Govern here, once, before scoring and before any of the four return paths. The streaming path
-            # is governed at its own choke point, but this loop wasn't and it serves about a third of live
-            # turns. Can't go inside _get_chat_response, it also makes private reasoning. Score the governed
-            # text so confidence describes what the user actually gets.
+            # Govern once here, before scoring and every return path, so the confidence describes what the user gets.
             try:
                 response = govern_output(
                     response,
@@ -815,26 +766,16 @@ class ReasoningModesMixin:
         return {'response': best_answer, 'score': best_score,
             'threshold': threshold, 'evidence': evidence, 'clarified': False}
 
-    # ─────────────────────────────────────────────────────────────────────────
-    # Reasoning-mode algorithms.
-    #
-    # All four private modes run distinct multi-stage GGUF pipelines:
-    #   - chain_of_thought:  private scratchpad reasoning → final clean answer
-    #   - tree_of_thoughts:  propose K candidate approaches → score → develop best
-    #   - constitutional_ai: generate → critique against principles → revise
-    #   - self_consistency:  N samples → LLM picks the most consistent
-    #   - quick:             single call, no overhead (pass-loop only)
-    # All four private modes go through _run_mode_algorithm; quick routes
-    # through the standard pass-loop above. All paths still feed the
-    # confidence-threshold retry as a safety net.
-    # ─────────────────────────────────────────────────────────────────────────
+    # ── Reasoning-mode algorithms ──
+    # chain_of_thought (scratchpad → clean answer), tree_of_thoughts (propose K → score → develop),
+    # constitutional_ai (generate → critique → revise), self_consistency (N samples → consensus) go
+    # through _run_mode_algorithm; quick is the pass-loop above. All feed the confidence-threshold retry.
 
     def _synthesize_answer(self, evidence: str, query: str,
                            reasoning_mode=None,
                            max_tokens_override: Optional[int] = None,
                            action: Optional[str] = None) -> str:
-        # Don't call GGUF when the executor already reported failure — it would
-        # hallucinate success.  Surface a grounded failure message instead.
+        # The executor already reported failure: a grounded failure message, not a generation that would claim success.
         if _failed_executor_is_failed(evidence, action=action or ""):
             return _failed_executor_surface(evidence, query, action=action or "")
 
@@ -857,9 +798,7 @@ class ReasoningModesMixin:
                 return ev[:1200] if ev else "Directory listed."
 
         persona = self.get_persona()
-        # Cap evidence to prevent context overflow. Persona ~2k chars +
-        # instructions ~400 chars + query ~200 chars leaves a budget.
-        # At n_ctx=16384, 3.5 chars/token, ~60% usable = ~34k chars total.
+        # Cap evidence to prevent context overflow (persona, instructions and query take the rest).
         _ev_max_chars = 10000
         if len(ev) > _ev_max_chars:
             ev = ev[-_ev_max_chars:]
@@ -902,10 +841,7 @@ class ReasoningModesMixin:
             _max_tokens = int(max_tokens_override) if (max_tokens_override is not None and max_tokens_override != 0) else -1
             if _nonquick_depth and _max_tokens == -1:
                 _max_tokens = 1800
-            # A grounded factual answer (web/news lookup) is a few sentences, not an essay. In quick mode
-            # max_tokens=-1 means "fill the rest of the context" (~8.8k tokens), which slows the reply and
-            # starves the prompt budget so the system prompt and grounding get truncated. Cap it so the
-            # evidence fits. Non-quick keeps its larger 1800.
+            # A grounded factual answer (web/news) is a few sentences: quick mode's -1 is capped so the evidence fits; non-quick keeps 1800.
             if _max_tokens == -1 and str(action or "").upper() in (_WEB_READS | {"NEWS_FETCH"}):
                 _max_tokens = 700
             _gen_kwargs = _eli_apply_response_kwargs(
@@ -928,14 +864,10 @@ class ReasoningModesMixin:
         return ""
 
     def _self_consistency_majority(self, samples: list) -> Optional[str]:
-        """True self-consistency vote: if a STRICT majority of the independent samples
-        normalise to the same answer, return the fullest original sample in that group;
-        else None (caller falls back to LLM consensus-synthesis). Meaningful for short
-        factual/value answers — long divergent prose rarely exact-matches and returns None.
-
-        Side effect: records the agreement ratio (``self._last_sc_agreement_ratio``,
-        top-answer share of valid samples) so the caller can lower its confidence
-        score when samples disagreed instead of discarding that signal."""
+        """True self-consistency vote: when a STRICT majority of the samples normalise to the same
+        answer, the fullest original sample in that group, else None (the caller synthesises a
+        consensus). Records the agreement ratio (``self._last_sc_agreement_ratio``) for the caller's
+        confidence."""
         import re as _re
         from collections import Counter
 
@@ -956,12 +888,10 @@ class ReasoningModesMixin:
             return None
         top_norm, top_count = counts.most_common(1)[0]
         self._last_sc_agreement_ratio = top_count / len(valid)
-        # a 3-2 split and five different answers both leave the winner with a minority: the
-        # entropy of the vote tells them apart, and goes to the calibration with the share
+        # the entropy of the vote tells a 3-2 split from five different answers, and goes to the calibration with the share
         from eli.cognition.epistemics import entropy as _entropy
         self._last_sc_entropy = _entropy(counts.values())
-        # Strict majority, and the agreed answer is short enough that exact-match is a real
-        # signal (a fact/value), not coincidental overlap of long prose.
+        # Strict majority, and short enough that exact match is a real signal (a fact or value).
         if top_count > len(valid) / 2 and len(top_norm) <= 400:
             winners = [s for s, nm in zip(valid, norms) if nm == top_norm]
             return max(winners, key=lambda s: len(str(s).strip()))

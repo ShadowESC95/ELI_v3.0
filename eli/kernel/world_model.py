@@ -259,10 +259,6 @@ def save_world_model(model: Optional[WorldModel] = None) -> Path:
         return p
 
 
-def world_model_snapshot() -> Dict[str, Any]:
-    return get_world_model().to_dict()
-
-
 def set_preferred_name(name: str, confidence: float = 1.0) -> None:
     name = str(name or "").strip()
     if not name:
@@ -290,30 +286,4 @@ def merge_runtime_snapshot(snapshot: Dict[str, Any]) -> None:
         wm.runtime.last_error = str(snap.get("last_error", wm.runtime.last_error) or wm.runtime.last_error)
         wm.runtime.snapshot = snap
         wm.runtime.updated_at = time.time()
-        save_world_model(wm)
-
-
-def merge_memory_snapshot(snapshot: Dict[str, Any]) -> None:
-    snap = _portable_dict(dict(snapshot or {}))
-    with _LOCK:
-        wm = get_world_model()
-        wm.memory.user_db = _portable_path(str(snap.get("user_db", wm.memory.user_db) or wm.memory.user_db))
-        wm.memory.agent_db = _portable_path(str(snap.get("agent_db", wm.memory.agent_db) or wm.memory.agent_db))
-        wm.memory.memory_db = _portable_path(str(snap.get("memory_db", wm.memory.memory_db) or wm.memory.memory_db))
-        wm.memory.stats = snap
-        wm.memory.updated_at = time.time()
-        save_world_model(wm)
-
-
-def append_observation(kind: str, payload: Dict[str, Any], limit: int = 200) -> None:
-    item = {
-        "kind": str(kind or "").strip(),
-        "payload": dict(payload or {}),
-        "ts": time.time(),
-    }
-    with _LOCK:
-        wm = get_world_model()
-        wm.observations.append(item)
-        if len(wm.observations) > limit:
-            wm.observations = wm.observations[-limit:]
         save_world_model(wm)

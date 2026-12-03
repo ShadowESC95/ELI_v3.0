@@ -1,12 +1,5 @@
-"""Persona + identity text preparation, shared by the engine and its stage
-mixins (prompt_assembly, generation).
-
-These load the persona text and sanitise identity/self-reference context before
-it goes into a prompt. They lived as module-level helpers in engine.py; lifting
-the prompt-assembly and generation stages into their own modules would have
-orphaned them (a mixin file cannot import back from engine without a cycle), so
-they moved here — one source both sides import.
-"""
+"""Persona + identity text preparation, shared by the engine and its stage mixins (prompt_assembly,
+generation): loads the persona text and sanitises identity/self-reference context for a prompt."""
 from __future__ import annotations
 
 import re
@@ -39,20 +32,9 @@ _BAD_ASSISTANT_IDENTITY_DRIFT_SNIPPETS = (
 )
 
 def _load_persona_text() -> str:
-    """
-    Canonical persona loader.
-
-    Source of truth:
-      eli/cognition/persona.txt
-      eli/cognition/persona.auto.txt
-
-    Do not fall back to generic assistant identity unless both canonical
-    files are missing. The old lookup paths caused ELI to ignore its real
-    persona and drift into base-model AI-disclaimer behaviour.
-    """
-    # One source: eli.cognition.persona reads and cleans the base and the overlay (env-override
-    # aware); they are composed as before (base + "\n\n" + overlay). The configured persona
-    # below is only for when both files are missing.
+    """Canonical persona loader: eli/cognition/persona.txt and persona.auto.txt; a generic assistant
+    identity only when both are missing."""
+    # One source: eli.cognition.persona reads and cleans the base and the overlay (base + "\n\n" + overlay).
     try:
         from eli.cognition.persona import read_base_persona as _canon_base, read_auto_persona as _canon_auto
         _cb = (_canon_base() or "").strip()

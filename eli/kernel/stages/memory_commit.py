@@ -53,13 +53,10 @@ class MemoryCommitMixin:
             "requested tokens", "exceed context window", "inference failed",
             "context window", "broker unavailable",
         )
-        # FIX: use 'text' instead of undefined 'response'
         _resp_low = (text or "").lower().strip()
         if any(p in _resp_low for p in _err_patterns) and len(_resp_low) < 300:
             return
-        # Refuse ELI-authored patterns in user_input
-        # These get stored if ELI's response leaked into user_input at any
-        # point
+        # Refuse ELI-authored patterns that leaked into user_input.
         _eli_self_patterns = (
             "i am eli", "i'm eli", "my current reasoning mode",
             "### memory system", "current time (authoritative",
@@ -83,10 +80,7 @@ class MemoryCommitMixin:
                 "i'm here.", "i'm here", "got it.", "got it", "ok.", "ok"
             }:
                 return
-            # ELI talking about itself is not knowledge. Stored as a memory it comes back in a later
-            # session under "Stored knowledge:" and is recited as fact ("I'm standing by, still glitchy..."
-            # answered "morning"). Conversation history already keeps what was said, so only substantive
-            # content earns a memory.
+            # ELI talking about itself is not knowledge: stored, it is recited later as fact; only substantive content earns a memory.
             _t_low = text.lower()
             _self_status = (
                 # first person + a state word ("I'm good", "I am ready")
@@ -95,16 +89,14 @@ class MemoryCommitMixin:
                                r"still here|buggy|broken|fine|okay|ok|good|alright|well|"
                                r"ready|online|operational|functioning|state|status|mood|"
                                r"feeling)\b", _t_low))
-                # …or an unmistakable self-status phrase even without the pronoun
-                # ("Sahns. Still glitchy, still running on the same old code.")
+                # ...or an unmistakable self-status phrase even without the pronoun
                 or re.search(r"\b(still glitch\w*|same old code|standing by|"
                              r"running on the same)\b", _t_low)
             )
             if _self_status:
                 log.debug("[MEMORY] not storing ELI's own self-status remark as knowledge")
                 return
-            # Runtime state is measured live and goes stale; a stored statement of it
-            # (or an invented one) comes back later as fact.
+            # Runtime state is measured live and goes stale; a stored statement of it comes back later as fact.
             if (re.search(r"\b(n_ctx|context (?:length|window|size)|ctx|gpu|vram|layers?|"
                           r"batch|threads?|ram)\b", _t_low)
                     and re.search(r"\d{2,}", _t_low)):
@@ -117,8 +109,7 @@ class MemoryCommitMixin:
             source = "user"
 
         if role == "user":
-            # the user's own words: ChatGPT's pasted "I am making it more precise" was stored as an
-            # identity fact about the user
+            # the user's own words, without text they pasted from elsewhere
             from eli.cognition.correction_patterns import split_pasted
             user_text = split_pasted(text)[0].lower()
             stripped = user_text.strip().rstrip("?!.")
@@ -187,7 +178,7 @@ class MemoryCommitMixin:
                 "technical": 0.68,
             }
 
-            for fact, tag in facts[:8]:  # raised cap: extract more facts per turn
+            for fact, tag in facts[:8]:  # cap on facts extracted per turn
                 try:
                     existing = self.memory.recall_memory(fact[:50], limit=3)
                     already = any(fact[:40].lower() in str(
@@ -221,9 +212,7 @@ class MemoryCommitMixin:
                 except Exception as mem_e:
                     log.debug(f"[MEMORY] store failed: {mem_e}")
         else:
-            # Do NOT store ELI's responses in the FTS5-indexed memories table.
-            # They are already in conversation_turns and would pollute recall
-            # with old/bad answers, causing ELI to repeat or reinforce errors.
+            # ELI's responses stay out of the FTS5 memories table: they are in conversation_turns, and recalled they reinforce old answers.
             pass
 
         # --- Periodic working memory persistence (every 10 turns) ---
@@ -245,17 +234,13 @@ class MemoryCommitMixin:
 
     @staticmethod
     def _in_nested_turn() -> bool:
-        """A turn run inside another (multi-question split, followthrough re-run).
-        Its parent stores the conversation: the user's real message once, and the
-        reply they actually saw. Children storing their own made a sub-question,
-        or ELI's own "fetch the latest news" clause, look like something the user
-        typed."""
+        """A turn run inside another (multi-question split, followthrough re-run): its parent stores the
+        user's real message once and the reply they saw."""
         facts = _request_context.turn_facts_var.get()
         return bool(facts and facts.get("parent_request_id"))
 
     def _store_user_turn(self, text: str) -> None:
-        # ELI's own turn (a habit firing, a scheduled task, an internal helper) is not something the
-        # user said: stored, a scheduled research request read as the owner's own message.
+        # ELI's own turn (a habit, a scheduled task, an internal helper) is not something the user said.
         if not text or self._in_nested_turn() or (_request_context.turn_facts_var.get() or {}).get("autonomous"):
             return
         try:
@@ -274,10 +259,7 @@ class MemoryCommitMixin:
         if not text or self._in_nested_turn():
             return
         _shown = str(text)      # what the user saw; the stored copy below has closers tidied away
-        # A reply that went through the claim check before it was shown is stored as it was shown:
-        # checked again here, with none of its evidence, it lost sentences that stayed on the screen,
-        # so the record and the screen disagreed. A reply that reached the screen by a path without
-        # that check is still governed here, so storage never keeps an unchecked claim.
+        # A reply the claim check passed before it was shown is stored as shown; one that reached the screen without that check is governed here.
         if not (_request_context.turn_facts_var.get() or {}).get("claims_checked"):
             try:
                 text = govern_output(str(text), is_grounded=False)
@@ -288,9 +270,7 @@ class MemoryCommitMixin:
         try:
             from eli.runtime.diagnostic_patterns import should_exclude_turn_from_prompt
             if should_exclude_turn_from_prompt("assistant", text):
-                # Benign and by design: an image/status-loop frame is deliberately not stored in
-                # conversation context. It isn't a failure; logging it as one polluted the failure
-                # log and drove the self-heal loop to "fix" a non-bug. Debug-log only.
+                # By design an image/status-loop frame is not stored: not a failure, debug-logged only.
                 log.debug("[COGNITIVE] skipped storing unsupported assistant image/status frame")
                 return
         except Exception:
@@ -299,16 +279,7 @@ class MemoryCommitMixin:
             self._last_response = str(text)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # Capture any follow-up offer ELI just made ("Want me to update the profile?") so a later
-        # "yes" re-routes and runs it. Lives at the one store chokepoint every reply path uses. It was
-        # gated to WEB_SEARCH only, so conversational offers were never captured and the "yes" was
-        # swallowed as chat.
-        # Everything the reply leaves open is kept (eli.runtime.pending_proposal.read_reply): the
-        # steps it offered, numbered, so "yes" or "do 1-3" carries them out whether a step is an
-        # action or something ELI writes, and the question it ended on, so a short reply is read
-        # as its answer. An action that asked for confirmation itself (forgetting memories) or
-        # for a missing detail keeps its own. What an action's result listed this turn replaces
-        # the open listing; a reply that lists nothing leaves the open one as it is.
+        # Capture what the reply leaves open (eli.runtime.pending_proposal.read_reply): the numbered steps it offered and the question it ended on, so "yes" or "do 1-3" carries them out. An action that asked for its own confirmation keeps it; a listing this turn replaces the open one.
         try:
             from eli.runtime.pending_proposal import (
                 clear_pending_proposal, get_follow_up, listing, read_reply, set_pending_proposal,
@@ -316,9 +287,7 @@ class MemoryCommitMixin:
             _facts = _request_context.turn_facts_var.get() or {}
             _listed = listing(_facts.get("listed"))
             if _reply_is_a_report(self):
-                # A report or a recall list quotes other text; a question in it is not ELI asking
-                # (a recalled "what did I ask you to start yesterday?" was kept as ELI's own
-                # question). What the report listed stays open to pick from.
+                # A report or recall list quotes other text: a question in it is not ELI asking; what it listed stays open to pick from.
                 if _listed:
                     set_pending_proposal("", listed=_listed, from_reply=True)
                 else:
@@ -350,10 +319,7 @@ class MemoryCommitMixin:
         args = intent.get("args", {}) or {}
         ok = bool((result or {}).get("ok", True))
         meta = intent.get("meta", {}) or {}
-        # ELI's own automation (habit firing, scheduled tasks, ...) re-running an action must
-        # not feed habit_events — detect_habits() mines that table for recurring USER routines,
-        # and a self-triggered run would let ELI's automation reinforce itself as if it were
-        # fresh, independent evidence of a pattern.
+        # ELI's own automation must not feed habit_events: detect_habits() mines it for recurring USER routines.
         autonomous = _is_autonomous_source(source)
 
         try:

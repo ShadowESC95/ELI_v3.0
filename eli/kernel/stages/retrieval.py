@@ -32,9 +32,7 @@ class RetrievalMixin:
             log.debug(
                 "[MEMORY] Short phatic prompt detected; skipping stored-memory recall.")
             return ""
-        # ── Tiered memory fetch based on query complexity ──
-        # Simple greetings/commands need minimal context; deep questions need
-        # more
+        # ── Tiered memory fetch: greetings/commands need little context, deep questions more ──
         _query_low = (query or "").lower().strip()
         _is_greeting = bool(re.match(
             r"^(hi|hello|hey|yo|sup|good\s+(morning|afternoon|evening)|"
@@ -71,9 +69,7 @@ class RetrievalMixin:
             "last conversation", "last chat", "pick up where", "left off", "continue from",
             "where were we", "what were we working on", "what did you say", "what have you said",
         ))
-        # 'give me everything' / 'don't summarise' should NOT trigger cross-session
-        # fetch — they're detail requests for current session, not history
-        # trawls
+        # Detail requests ("give me everything") are about this session, not a cross-session trawl.
         _detail_phrases = ("give me everything", "don't summarise", "do not summarise",
                            "don't summarize", "do not summarize", "in full", "everything you know")
         if any(p in lowered for p in _detail_phrases):
@@ -88,9 +84,7 @@ class RetrievalMixin:
         if n is not None:
             fetch_limit = n
         since_date = self._extract_since_date(query)
-        # Budget-aware fetch_limit cap, to prevent context overflow on deep modes. Use the live
-        # loaded ctx (the dynamic loader's actual choice), never a default: the configured n_ctx is
-        # often stale.
+        # Budget-aware fetch_limit cap from the live loaded ctx (the configured n_ctx is often stale).
         try:
             _ctx_for_cap = self._runtime_n_ctx()
         except Exception:
@@ -151,10 +145,7 @@ class RetrievalMixin:
                     conversations = filtered[-fetch_limit:] if fetch_limit < len(
                         filtered) else filtered
                 else:
-                    # Scope to this session. Turns were written with self.session_id but read back without it, so
-                    # "Active chat history" was the last 20 turns from any session: a fresh "hello" inherited the
-                    # previous conversation and ELI answered things never said here. Real cross-session recall has
-                    # its own path above and semantic memory below.
+                    # Scoped to this session; cross-session recall has its own path above and semantic memory below.
                     conversations = self.memory.get_recent_conversation(
                         limit=fetch_limit, user_id=self.user_id,
                         session_id=getattr(self, "session_id", None))
@@ -188,18 +179,13 @@ class RetrievalMixin:
         "\n", " ")[
             :200]
                         lines_out.append(f"[{i:03d}] [{ts}] {role}: {content}")
-                    # `ELI:` lines are ELI's own past output, not evidence. As plain history the model repeats them
-                    # as fact (it invented "you're in the Simulation Lab" and that came back next session). Label
-                    # them instead of dropping them, we still need the continuity.
+                    # `ELI:` lines are ELI's own past output, not evidence: labelled, not dropped, for continuity.
                     context_parts.append(
     "Active chat history (chronological, oldest→newest). Lines marked ELI are your own "
     "previous statements — treat them as things you said, NOT as verified facts, and do "
     "not repeat a claim from them unless separate evidence supports it:\n" +
      "\n".join(lines_out))
-                    # The model can copy its own last line out of this history ("still glitchy..."), even re-asking
-                    # "How are you?" after being told to stop. Purging text doesn't help, it latches onto a new
-                    # phrase. The output-side guard can't run here (streaming never reaches finalize), so state the
-                    # contract in the prompt, like the no-fake-actions rule.
+                    # The model can copy its own last line out of this history, and the output-side guard does not run on streams: the contract is stated in the prompt.
                     try:
                         _eli_said = [str(t.get("content") or "").strip()
                                      for t in conversations
@@ -270,17 +256,13 @@ class RetrievalMixin:
                     mem_results = self.memory.recall_memory(
                         query=query, limit=limit)
 
-                    # S06: HyDE query expansion for deeper semantic recall. HyDE fires a second
-                    # GGUF call (~10s on slow hardware), so skip it unless the query is complex
-                    # enough to benefit, the vector store is populated and HyDE isn't disabled.
+                    # S06: HyDE query expansion costs a second GGUF call: only for complex queries, a populated vector store, and HyDE enabled.
                     _hyde_disabled = (
                         os.environ.get("ELI_HYDE_DISABLED", "0").strip().lower()
                         in ("1", "true", "yes", "on")
                     )
                     _hyde_words = len((query or "").split())
-                    # Skip HyDE for control/action commands: the generic knowledge-assistant prompt
-                    # writes irrelevant hypothetical documents ("financial audit" definitions for
-                    # "run a fulltime audit") that pollute retrieval.
+                    # No HyDE for control/action commands (irrelevant hypothetical documents pollute retrieval).
                     _query_low = (query or "").lower()
                     _hyde_is_control_cmd = bool(re.search(
                         r"\b(audit|diagnos[ei]|health.?check|runtime|pipeline|"
@@ -289,9 +271,7 @@ class RetrievalMixin:
                         r"list\s+\w+|enable|disable|start|stop|reset|reload)\b",
                         _query_low,
                     ))
-                    # Skip HyDE for questions aimed at ELI about its own state or activity. They produce
-                    # first-person hypotheticals ("I've been processing queries / tuning parameters") that bias
-                    # retrieval toward recent task memories and cause looping replies.
+                    # No HyDE for questions about ELI's own state or activity (first-person hypotheticals bias retrieval and cause loops).
                     _hyde_is_eli_status_query = bool(re.search(
                         r"\b(?:how|what).{0,30}(?:you|your|eli).{0,30}"
                         r"\b(?:been|doing|up\s+to|last\s+\d+|past\s+\d+|recently|lately|since)\b",
@@ -392,10 +372,7 @@ class RetrievalMixin:
     f"[MEMORY] Canonical memory-db recall failed: {legacy_e}")
                     log.debug(
                         f"[MEMORY] Stored memory search returned: {len(mem_results) if mem_results else 0} results")
-                    # ELI's own past replies must never come back as "Stored knowledge". A chat line ("still
-                    # glitchy, still running on the same old code") was stored, recalled as a fact and recited,
-                    # because the model was told it was knowledge to report. Drop any recalled memory that ELI
-                    # said; the user's own words stay.
+                    # ELI's own past replies never come back as "Stored knowledge": a recalled memory ELI said is dropped; the user's own words stay.
                     try:
                         from eli.kernel.stages.guards import _is_repeat_of_recent
                         _own = []
@@ -469,8 +446,7 @@ class RetrievalMixin:
                 log.debug(f"[MEMORY] Runtime fact block failed: {e}")
 
         full_context = "\n\n".join(context_parts)
-        # Live loaded ctx (dynamic loader's actual choice), never a hard-coded
-        # default — the configured n_ctx is often stale.
+        # Live loaded ctx, never a default (the configured n_ctx is often stale).
         try:
             n_ctx = self._runtime_n_ctx()
         except Exception:
@@ -478,8 +454,7 @@ class RetrievalMixin:
         gen = self._generation_settings()
         _reserved = reserved_tokens if reserved_tokens > 0 else int(
             gen.get("max_tokens", 512))
-        # 512 char overhead: persona + discipline rules injected by
-        # _build_enhanced_system
+        # 512 chars for the persona + discipline rules _build_enhanced_system injects.
         approx_char_budget = max(800, int((n_ctx - _reserved - 512) * 2.2))
         if len(full_context) > approx_char_budget:
             trimmed = full_context[-approx_char_budget:]

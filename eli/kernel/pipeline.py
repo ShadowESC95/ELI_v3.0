@@ -1,12 +1,7 @@
 import inspect
 from typing import List
 
-# ------------------------------------------------------------
-# Step definitions with actual source locations
-# ------------------------------------------------------------
-
-# Fallback paths use the live `eli/` layout so evidence sent to the model
-# cannot cite stale source locations.
+# Step definitions with source locations; fallback paths use the live `eli/` layout so evidence cannot cite stale locations.
 STEPS = [
     {
         "name": "1. PERCEIVE + INGEST",
@@ -98,7 +93,6 @@ def _get_source_location(module_name: str, func_name: str = None) -> str:
     """Return file path and optional line number for a function/module."""
     try:
         if func_name:
-            # Get the function object
             mod = __import__(module_name, fromlist=[func_name])
             func = getattr(mod, func_name, None)
             # Many "functions" are actually CognitiveEngine methods, invisible to a module-level

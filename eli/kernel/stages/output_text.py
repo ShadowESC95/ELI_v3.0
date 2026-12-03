@@ -1,11 +1,8 @@
-"""Assistant-output text normalisation, shared by the engine and the
-generation stage.
+"""Assistant-output text normalisation, shared by the engine and the generation stage.
 
-Strips model artefacts (special tokens, system-diagnostic lines, reasoning
-scaffold), sanitises identity drift, and applies the identity-memory policy —
-the final clean-up a generated reply gets before it is shown or stored. Kept
-in its own leaf module (imports guards, never engine) so both the engine and
-the generation mixin share one implementation.
+Strips model artefacts (special tokens, system-diagnostic lines, reasoning scaffold), sanitises
+identity drift and applies the identity-memory policy before a reply is shown or stored. A leaf
+module (imports guards, never engine).
 """
 from __future__ import annotations
 
@@ -123,10 +120,7 @@ def _normalize_assistant_text(user_text: str, text: str) -> str:
     # Strip model meta-commentary: "(Note: This response deviates...)" patterns
     t = re.sub(r'\s*\(Note:[^)]{0,300}\)', '', t, flags=re.I).strip()
     t = re.sub(r'\s*\[Note:[^\]]{0,300}\]', '', t, flags=re.I).strip()
-    # Strip leaked internal-state lines the model echoed from its brief ("[Your current
-    # activity: ...]", "[Remembered past topics: ...]", "[ELI INTERNAL STATE]"). Anchored to whole
-    # lines with a known internal label, so real bracketed text ("[MEMORY SEARCH RESULT: ...]", an
-    # array index) is untouched.
+    # Strip leaked internal-state lines echoed from the brief, anchored to whole lines with a known internal label.
     t = re.sub(
         r'(?im)^[ \t]*\[(?:your\s+)?(?:current\s+activity|attention|remembered\s+past\s+topics'
         r'|recalled\s+(?:past\s+)?topics|recalled\s+research|eli\s+internal\s+state'
@@ -141,8 +135,7 @@ def _normalize_assistant_text(user_text: str, text: str) -> str:
         _user_stripped = user_text.strip()
         _user_low = _user_stripped.lower()
 
-        # ── HEAD echo: model starts by repeating the user's message ──
-        # Compare normalised (whitespace-collapsed) versions for robustness
+        # ── HEAD echo: the model starts by repeating the user's message (compared whitespace-collapsed) ──
         _t_norm = re.sub(r'\s+', ' ', t.strip()).lower()
         _u_norm = re.sub(r'\s+', ' ', _user_low)
         if _t_norm.startswith(_u_norm):

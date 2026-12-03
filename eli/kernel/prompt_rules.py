@@ -1,38 +1,16 @@
 #!/usr/bin/env python3
 """Conditional assembly of the system-prompt rule block.
 
-Every guard below was added to close a specific observed failure — misattributing
-ELI's own turns to the user, disowning real recall under push-back, answering the
-wrong profile, stalling instead of answering. All of them are still enforced;
-what changed is *when* they are spent.
+Each guard declares the conditions under which it can plausibly fire, and only those are assembled.
 
-Previously the whole block went into every prompt, so "hey eli" carried the full
-anti-confabulation apparatus. That dilutes the rules that DO apply to the turn
-and crowds evidence out of the context window on grounded turns. Here each guard
-declares the conditions under which it can plausibly fire, and only those are
-assembled.
-
-Three invariants make this safe:
-
-  * The rule text is the previous monolithic block's, but for one opening: NO
-    FALSE SELF-DENIAL began "The mirror of the rule above", and the rule it meant
-    is set off only by questions about how ELI works, so on most turns "above"
-    was INVENTED PREFERENCES. No guard refers to another by place.
-  * The guards nearly every turn of a conversation carries come first, in their
-    old order, and the ones a message sets off after them: two turns' prompts
-    begin alike through the common ones, and the model state kept where they
-    part is given back on the next turn (gguf_inference._resume_from_saved_state).
-    In the old order a self-mechanism question parted from the turn before at
-    the second guard.
-  * Uncertainty includes. If the turn cannot be assessed (no user input, or an
-    unexpected error while matching), ``select_rules`` returns the complete block:
-    exactly the old behaviour. Guards are never dropped by accident, only by a
-    positive decision that they cannot apply.
-  * ``no_social_deflection`` is unconditional (it applies to any substantive
-    reply) and lives in the ordered guard list, after the other common ones.
-
-``_phatic_style_rule`` / ``_opinion_style_rule`` in prompt_assembly already
-worked this way; this extends the same pattern to the expensive guards.
+  * No guard refers to another by place.
+  * The guards nearly every turn of a conversation carries come first and the ones a message sets
+    off after them, so two turns' prompts begin alike and the model state kept where they part is
+    given back on the next turn (gguf_inference._resume_from_saved_state).
+  * Uncertainty includes: if the turn cannot be assessed (no user input, or an unexpected error
+    while matching), ``select_rules`` returns the complete block.
+  * ``no_social_deflection`` is unconditional and lives in the ordered guard list, after the other
+    common ones.
 """
 from __future__ import annotations
 
@@ -63,9 +41,7 @@ NO_SOCIAL_DEFLECTION = "- NO SOCIAL DEFLECTION: Do not end a substantive answer 
 
 DELIVER_SUBSTANCE = '- DELIVER SUBSTANCE, NEVER DEFER: When asked to explain, discuss, elaborate on, or go deeper into a topic, give the ACTUAL content — the concrete facts, the mechanism, the reasoning, the analysis. NEVER substitute a description of HOW you would answer for the answer itself. Sentences like \'let\'s delve deeper into the scientific theories\', \'we can explore various approaches\', \'one promising method is to look at the relevant literature\', \'this will provide a more comprehensive understanding\', or "I\'d be happy to discuss" — used IN PLACE of real content — are forbidden non-answers. If a follow-up says \'elaborate\', \'go deeper\', or \'discuss this more\', ADD new concrete substance, do not restate your willingness to discuss. If you lack grounded detail, give the best substantive answer from your own knowledge and say plainly what is uncertain — never stall or rearrange words.\n'
 
-# The guards a conversation's turns nearly all carry (ELI's own turns in the history, memory in play, the
-# profile's fields, any reply), then the ones a message sets off (pushback, a question about ELI or a profile,
-# a request to go deeper): see the module's notes.
+# The guards a conversation's turns nearly all carry, then the ones a message sets off: see the module's notes.
 _ORDER = ['attribution', 'invented_preferences', 'no_false_self_denial', 'dates', 'past_session_memory',
           'no_social_deflection', 'no_invented_self_mechanism', 'own_mistakes', 'whose_profile', 'deliver_substance']
 
@@ -83,10 +59,7 @@ _TEXT: Dict[str, str] = {
 }
 
 
-# ── Triggers ─────────────────────────────────────────────────────────────────
-# Deliberately broad. A guard costing ~1k characters on a turn that did not need
-# it is a rounding error; a guard missing from the turn that needed it is a
-# regression of a closed bug. When in doubt, these match.
+# ── Triggers: deliberately broad, as a guard missing from a turn that needed it costs far more than one too many ──
 
 _PUSHBACK = re.compile(
     r"\b(?:no you (?:didn'?t|don'?t|never)|you didn'?t|you never|that'?s (?:not|wrong|false)|"
@@ -124,9 +97,7 @@ _SELF_REF = re.compile(
     r"|\b(?:your|you're|youre)\s+(?:own\s+)?(?:internals?|architecture|cognition|"
     r"runtime|reasoning|confidence|calibration|self[- ]model)\b"
     r"|\bhow do you (?:know|do|decide|remember|store)\b"
-    # Word-order-independent phrasings: "what happens under the hood when you
-    # answer", "what's going on inside you". The guard is cheap relative to the
-    # failure it prevents, so these match loosely on purpose.
+    # Word-order-independent phrasings ("what happens under the hood when you answer"), matched loosely on purpose.
     r"|\bunder the hood\b|\binside (?:you|your)\b|\byour inner works?\b"
     r"|\bhow (?:are|were) you (?:built|made|trained|designed)\b",
     re.I,
@@ -150,10 +121,7 @@ _TIME_TALK = re.compile(
     re.I,
 )
 
-# A history blob that actually contains ELI's own turns to misattribute. History lines carry a list mark,
-# a timestamp and a label ("- [today 20:26] assistant: ...", "[2026-12-01 Tue, today] ELI: ...",
-# "[today 20:26] ELI (result of NEWS_BRIEF, not recalled): ..."): read as "ELI:" at the line's start, no
-# stamped line matched, and the guard was left out of every turn once lines were stamped.
+# A history blob that contains ELI's own turns to misattribute; history lines carry a list mark, a timestamp and a label ("- [today 20:26] ELI: ...").
 _HAS_ELI_TURNS = re.compile(
     r"^\s*(?:[-•*]\s*)?(?:\[[^\]\n]{0,80}\]\s*)*(?:ELI|Assistant|AI)\b(?:\s*\([^)\n]{0,80}\))?\s*:", re.M | re.I)
 
@@ -173,13 +141,11 @@ def _triggers(user_input: str, memory_context: str, profile_text: str) -> Dict[s
     has_memory = bool(ctx.strip())
 
     return {
-        # Only meaningful when ELI's own turns are present to misattribute, or the
-        # user is disputing something that was said.
+        # Only meaningful when ELI's own turns are present to misattribute, or the user disputes something said.
         "attribution": has_eli_turns or pushback,
         # Any turn where ELI could reach for a stored or assumed user fact.
         "invented_preferences": has_memory or bool(prof.strip()) or recall or profile_q,
-        # Disowning recall only becomes possible once recall/memory is in play.
-        # Asking how ELI works under the hood — where invented algorithms appear.
+        # Asking how ELI works under the hood: where invented algorithms appear.
         "no_invented_self_mechanism": self_ref or profile_q,
         "no_false_self_denial": pushback or recall or has_memory or self_ref,
         # Being asked why it got something wrong is where invented causes appear.

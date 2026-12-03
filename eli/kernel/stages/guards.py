@@ -7,9 +7,7 @@ Four cohesive groups:
     self-report output;
   * scaffold strip: remove reasoning scaffolding from generated text;
   * anti-repeat: refuse to serve a reply ELI has already given.
-
-Lifted from engine.py so the engine and the reasoning-mode stage share one
-implementation rather than each reaching into the monolith.
+  * anti-repeat: refuse to serve a reply ELI has already given.
 """
 from __future__ import annotations
 
@@ -19,9 +17,7 @@ import re
 from typing import List
 from eli.kernel.stages._common import _clarifier_norm
 
-# Actions whose evidence is a report about the system. Their bundles quote git logs and failure
-# counts by design, so scanning for error words can't tell "failed" from "describing a failure".
-# The caller already knows whether they succeeded.
+# Actions whose evidence is a report about the system (git logs, failure counts by design): error words cannot tell "failed" from "describing a failure".
 _REPORTS_ABOUT_STATE = frozenset({
     "SELF_REPORT", "RUNTIME_STATUS", "RUNTIME_AUDIT", "IMPORT_AUDIT",
     "GUI_RUNTIME_AUDIT", "MEMORY_STATUS", "COGNITION_STATUS", "META_DIAGNOSTIC",
@@ -29,8 +25,7 @@ _REPORTS_ABOUT_STATE = frozenset({
     "EXPLAIN_MEMORY_RUNTIME", "EXPLAIN_COGNITION_RUNTIME", "ROUTING_FAULT_EXPLAIN",
     "PERSONAL_MEMORY_DEEP_EXPLAIN", "PERSONAL_MEMORY_SUMMARY", "EXAMINE_CODE",
     "SELF_REPAIR_PLAYBOOK",
-    # v3 read-and-describe actions. EXPLAIN_LAST_FAILURE's evidence is a failure by definition, so
-    # without this it could never answer.
+    # v3 read-and-describe actions (EXPLAIN_LAST_FAILURE's evidence is a failure by definition).
     "EXPLAIN_LAST_FAILURE", "EXPLAIN_ALL_REASONING_MODES", "AWARENESS_STATUS",
     "CHECK_TARGET_STATUS", "DIAGNOSE_WRAPPERS", "ELI_IDENTITY_AUDIT",
     "FILE_AUDIT", "FRONTIER_STATUS", "GAZE_STATUS", "GET_STATUS", "GPU_STATUS",
@@ -67,10 +62,7 @@ def _failed_executor_is_failed(evidence: str, action: str = "") -> bool:
     if not actionish:
         return False
 
-    # A report about failures is not a failed report. With no action passed we infer "executor
-    # result" from markers, and a self-report is full of them, so one failed dispatch anywhere made
-    # it say "I did not successfully complete". On the inferred path require a marker for a specific
-    # failed result. An explicit action keeps the broader check.
+    # On the inferred path (no action passed), require a marker of a specific failed result: a self-report is full of markers.
     if _inferred:
         _dict_form = bool(
             _re.search(r'["\']ok["\']\s*:\s*false\b', low)
@@ -156,10 +148,7 @@ def _failed_executor_is_failed_block(block: str) -> bool:
             or "ok=false" in low or "ok: false" in low
             or "successful: 0 | failed:" in low or "analyze_pdf failure" in low):
         return True
-    # A bare error name in prose isn't a failure. A self-report quotes commit messages ("stop
-    # printing a FileNotFoundError stack..."), which read as a live error and replaced a good report
-    # with "I did not successfully complete `ACTION`". Require the name next to something that
-    # marks an actual result.
+    # A bare error name in prose (a quoted commit message) is not a failure: it must sit next to a result marker.
     return (("filenotfounderror" in low or "file not found" in low)
             and ("execute result" in low or "traceback" in low))
 
@@ -232,9 +221,7 @@ def _failed_executor_surface(evidence: str, query: str = "", action: str = "") -
     paths = _failed_executor_paths(block, query)
     errors = _failed_executor_errors(block)
 
-    # "ACTION" is the sentinel _failed_executor_action_name() returns when it can't recover a name.
-    # Interpolating it printed "I did not successfully complete `ACTION`", a placeholder presented
-    # as fact. If we can't say what failed, say that.
+    # "ACTION" is the sentinel for a name that could not be recovered: never printed as fact.
     if act == "ANALYZE_PDF":
         lines = ["I did not successfully analyse the PDF request."]
     elif act and act != "ACTION":
@@ -350,10 +337,7 @@ def _strip_reasoning_scaffold(text: str) -> str:
     return t
 
 
-# Anti-repeat: verification, not just instruction. The prompt-level contract ("YOU HAVE ALREADY
-# SAID THE FOLLOWING") is advisory, and an 8B model ignored it four times and served the same
-# paragraph, even after the user said to stop. Asking a model not to repeat itself isn't a
-# control, checking whether it did is.
+# Anti-repeat: verification, not just instruction (the prompt contract alone was ignored).
 _REPEAT_HEAD_CHARS = 200      # buffered before first paint — see the streaming guard
 _REPEAT_RATIO = 0.86          # difflib ratio over normalised text
 _REPEAT_TERM_OVERLAP = 0.82   # share of a whole reply's terms already in an earlier one
@@ -374,18 +358,12 @@ _REPEAT_REQUESTED_RE = re.compile(
 
 
 def _user_asked_for_a_repeat(user_input: str) -> bool:
-    """True when repeating IS the request.
-
-    Without this the anti-repeat guard becomes its own bug: "say that again" would
-    be answered, correctly, with the previous reply — which the guard would then
-    reject as a repeat and regenerate into something the user did not ask for.
-    """
+    """True when repeating IS the request ("say that again"), so the guard does not reject the answer
+    asked for."""
     return bool(_REPEAT_REQUESTED_RE.search(str(user_input or "")))
 
 
-# A greeting is the one case where repeating is right: "Evening" at 23:00 is ELI reading the
-# clock. Greeting turns skip anti-repeat, same as "say that again". Two sessions opening alike
-# costs far less than naming the wrong time of day.
+# A greeting is the one case where repeating is right ("Evening" is ELI reading the clock): greeting turns skip anti-repeat.
 _GREETING_STEMS = (
     "hello", "hi", "hey", "hiya", "howya", "howdy", "yo", "sup",
     "morning", "afternoon", "evening", "night", "nite", "greetings",
@@ -405,12 +383,7 @@ _GREETING_DISQUALIFIER_RE = re.compile(
 
 
 def _is_greeting_turn(user_input: str) -> bool:
-    """True when the user is saying hello.
-
-    Typo-tolerant on purpose: the live failure arrived as "Good aftrnoon, Eli", and
-    a check that only recognised correctly-spelled greetings would not have stood
-    down for the very message that exposed the bug.
-    """
+    """True when the user is saying hello; typo-tolerant ("Good aftrnoon")."""
     norm = _clarifier_norm(user_input)
     if not norm:
         return False
@@ -442,23 +415,9 @@ _ANTI_REPEAT_BLOCK_RE = re.compile(
 
 
 def _deprimed_persona_brief(situation_brief: str) -> str:
-    """Strip the verbatim prior replies from the PERSONA HANDOFF before regenerating.
-
-    Named for its argument on purpose. The first version of this took `prompt` and
-    was a no-op: in stream_chat, `prompt` is the user's own message
-    (``prompt = str((args or {}).get("message") or user_input or "").strip()``),
-    while the anti-repeat contract is injected into `situation_brief`, which
-    reaches the model as ``wm.persona_handoff``. Stripping the user's message
-    removed nothing and prepended an instruction to their words instead. The live
-    log said so plainly — "prior replies stripped from prompt: 26 -> 143 chars",
-    and 26 is the length of "fair point pal, fair point".
-
-    Why strip at all: the contract quotes up to three prior replies verbatim at 220
-    chars each, so the retry handed the model the exact text it must not produce
-    and asked it not to produce it. For a small model that is priming, not
-    prevention. The remedy is subtraction — remove the quotes, keep a constraint
-    that names no content.
-    """
+    """Strip the verbatim prior replies from the PERSONA HANDOFF (`situation_brief`, where the
+    anti-repeat contract is injected) before regenerating: quoting the text the model must not produce
+    primes a small model to produce it. A constraint that names no content is kept."""
     stripped = _ANTI_REPEAT_BLOCK_RE.sub(
         "Do not repeat anything you have already said in this conversation, and do "
         "not re-ask a question the user has already answered.",
@@ -478,31 +437,17 @@ def _repeat_ratio(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, na, nb).ratio()
 
 
-# Anti-echo: ELI must not say the user's own sentence back as its own. The repeat guard compares
-# whole replies and missed a copy of just the first sentence, so this checks the opening sentence
-# on its own. A false positive costs one regeneration, so it leans towards catching the echo.
+# Anti-echo: ELI must not say the user's own sentence back as its own; the opening is checked on its own (a false positive costs one regeneration).
 _ECHO_MIN_SENTENCE_CHARS = 18     # shorter than this, agreement is not plagiarism
 _ECHO_RATIO = 0.80
-# The corpus is the current message plus recent user turns: the echo that prompted this came from a
-# session hours earlier, reintroduced through recalled memory. One opening sentence against ~17
-# short strings is trivial next to the generation it guards.
+# The corpus is the current message plus recent user turns (recalled memory can bring an old one back).
 _ECHO_MAX_SOURCES = 20
-# Reproducing a whole message back is an echo however its first sentence
-# tokenises. Long enough that a short shared phrase ("yeah, fair enough") is
-# not mistaken for one.
+# A whole message reproduced back is an echo however its first sentence tokenises; long enough that a shared phrase is not one.
 _ECHO_MIN_HEAD_CHARS = 40
 
 
 def _first_sentence(text) -> str:
-    """The opening sentence of a reply, for the opener-repeat and echo tests.
-
-    There were TWO module-level definitions of this name (ELI's own
-    RUNTIME_AUDIT flagged it: "_first_sentence also defined at lines [3508,
-    3561]"). Python keeps the last one, so the earlier definition -- the one
-    that used _SENTENCE_SPLIT_RE and therefore understood ellipses and closing
-    quotes -- was dead code, and _opens_by_echoing() silently got the weaker
-    splitter instead. Merged: the better pattern with the safer fallback.
-    """
+    """The opening sentence of a reply, for the opener-repeat and echo tests."""
     body = str(text or "").strip()
     if not body:
         return ""
@@ -517,9 +462,7 @@ def _opens_by_echoing(opening: str, sources) -> bool:
     that's why…") is legitimate and common. Leading with their sentence as your
     own is the failure.
     """
-    # Whole-head test first. Judging only the opening sentence let a short one disable the guard: a
-    # reply that reproduced the user's message verbatim (ratio 1.000) returned False because its
-    # first sentence ("You're not wrong.") was under the 18-character minimum.
+    # Whole-head test first: a short first sentence must not disable the guard.
     _head = _clarifier_norm(opening)
     if len(_head) >= _ECHO_MIN_HEAD_CHARS:
         for src in list(sources or [])[:_ECHO_MAX_SOURCES]:
@@ -550,17 +493,8 @@ _REPEAT_STEM_MIN_CHARS = 12
 
 
 def _opening_stem(text: str) -> str:
-    """The first few words of the opening, before any continuation clause.
-
-    The 2.3.0 fix compared whole first sentences and worked while the tic WAS
-    the whole sentence ("You're not wrong."). The model since learned to append
-    an em-dash clause, and because the clause varies every time, first-sentence
-    similarity drops to ~0.5 against a 0.92 threshold -- so four replies in one
-    session opened "You're not wrong -" and the guard fired on none of them,
-    while reading to the user as exactly the tic it was written to stop.
-
-    Cutting at the first dash/comma leaves the stem, which is what repeats.
-    """
+    """The first few words of the opening, before any continuation clause: the stem is what repeats
+    ("You're not wrong -" with a different clause each time)."""
     raw = _first_sentence(str(text or "")).strip()
     stem_raw = re.split(r"[-\u2013\u2014,;:]", raw, 1)[0].strip() or raw
     stem = _clarifier_norm(stem_raw)
@@ -580,10 +514,7 @@ def _is_repeat_of_recent(candidate: str, prior_replies, *,
     if len(_clarifier_norm(cand)) < 40:
         return False                      # too short to judge; "Okay." is not a repeat
 
-    # A recycled opening sentence is a repeat to the reader even when the rest is new, and the
-    # head-to-head ratio can't see it because the differing remainder drags the score down (seven
-    # replies opened "You're not wrong." and the guard fired on two). Same opening stem is a repeat
-    # however it continues (see _opening_stem). Checked before the whole-sentence test.
+    # A recycled opening stem is a repeat however it continues (see _opening_stem); checked before the whole-sentence test.
     _cand_stem = _opening_stem(cand)
     if len(_cand_stem) >= _REPEAT_STEM_MIN_CHARS and len(_cand_stem.split()) >= 3:
         for prior in list(prior_replies or [])[:_REPEAT_COMPARE_AGAINST]:
@@ -610,10 +541,7 @@ def _is_repeat_of_recent(candidate: str, prior_replies, *,
         if _repeat_ratio(cand[:n], p[:n]) >= ratio:
             return True
 
-    # The same content re-presented: sentences ELI already delivered, reformatted (a paragraph turned
-    # into a list under bold headings) or reordered, open differently and pass every test above. Live:
-    # told the news was not what was asked for, ELI served the same stories again as a bulleted list
-    # under a new opening line. A reply mostly made of sentences already said is a repeat.
+    # The same content re-presented (sentences already delivered, reformatted or reordered) is a repeat too.
     prior_sents = _prior_sentences(prior_replies)
     if prior_sents:
         lines = []
@@ -678,12 +606,8 @@ def _instruction_sentences(*texts) -> set:
 
 
 def _strip_prompt_leak(opening: str, leak: set):
-    """(`opening` without a leading run that recites the instructions, still_inside_it).
-
-    Live on a 35B model: a quick reply began "Friday 02 October 2026, 18:34 IST (evening).
-    Night is 21:00-05:00, morning 05:00-12:00, ... never claim you don't track dates", the
-    clock paragraph of its own prompt, before the answer. Everything up to the last recited
-    sentence goes; regenerating would cost a second full generation."""
+    """(`opening` without a leading run that recites the instructions, still_inside_it): everything up
+    to the last recited sentence goes, rather than a second full generation."""
     if not leak:
         return opening, False
     parts = _split_sentences_with_gaps(str(opening or ""))
@@ -710,19 +634,12 @@ def _stream_holding_back_repeats(stream, recent_replies, *, allow_retry: bool,
                                  salvage: bool = False, echo_sources=None, leak=None):
     """Yield `stream`, withholding the opening until it is cleared as non-repeating.
 
-    Module-level and dependency-free so the guard can be driven directly by tests;
-    a closure inside the streaming method could only ever be tested by
-    re-implementing it, which proves nothing.
+    Module-level so tests can drive it directly. The first `_REPEAT_HEAD_CHARS` are buffered and
+    tested before first paint, then released untouched in the common case.
 
-    Once a chunk is yielded it is on the user's screen, so the check must happen
-    before first paint: the first `_REPEAT_HEAD_CHARS` are buffered, tested, then
-    released untouched in the common case.
-
-    `allow_retry` raises `_RepeatDetected` so the caller can regenerate. `salvage`
-    is for the final attempt, where raising is no longer useful: the recycled
-    opening sentences are dropped and the remainder is served, buffering on until
-    something novel arrives. A reply that is repeat all the way down still gets
-    served whole — an honest duplicate beats an empty turn.
+    `allow_retry` raises `_RepeatDetected` so the caller can regenerate. `salvage` is for the final
+    attempt: the recycled opening sentences are dropped and the remainder served, buffering on until
+    something novel arrives; a reply that is repeat all the way down is served whole.
     """
     head, released, salvaging, leaking = [], False, False, False
     for chunk in stream:
@@ -737,8 +654,7 @@ def _stream_holding_back_repeats(stream, recent_replies, *, allow_retry: bool,
             continue
         opening = "".join(head)
         if leak:
-            # An opening that recites the instructions: hold on until it ends, then serve
-            # what follows.
+            # An opening that recites the instructions: hold on until it ends, then serve what follows.
             _rest, _inside = _strip_prompt_leak(opening, leak)
             if _rest != opening or _inside:
                 leaking = True
@@ -756,8 +672,7 @@ def _stream_holding_back_repeats(stream, recent_replies, *, allow_retry: bool,
         if not salvaging and echo_sources and _opens_by_echoing(opening, echo_sources):
             if allow_retry:
                 raise _RepeatDetected(opening)
-            # No retry left: fall through to the repeat handling below, which
-            # trims the offending opening sentences rather than serving them.
+            # No retry left: the repeat handling below trims the offending opening sentences.
             recent_replies = list(recent_replies or []) + list(echo_sources or [])
         if not salvaging and recent_replies and _is_repeat_of_recent(opening, recent_replies):
             if allow_retry:
@@ -770,9 +685,7 @@ def _stream_holding_back_repeats(stream, recent_replies, *, allow_retry: bool,
         if salvaging:
             novel = _strip_repeated_opening(opening, recent_replies)
             if len(_clarifier_norm(novel)) < _REPEAT_MIN_SENTENCE_CHARS:
-                # Still inside the recycled preamble, or holding a fragment too short to judge: keep
-                # buffering. Releasing on a 3-character tail ("How") would let the rest of an
-                # already-said sentence stream out behind it.
+                # Still inside the recycled preamble, or too short a fragment to judge: keep buffering.
                 continue
             released = True
             yield novel
@@ -787,9 +700,7 @@ def _stream_holding_back_repeats(stream, recent_replies, *, allow_retry: bool,
             if len(_clarifier_norm(_rest)) >= _REPEAT_MIN_SENTENCE_CHARS:
                 opening = _rest
         if opening:
-            # An echoed opening is usually SHORT — "I'm still on loop, season 3
-            # now." never fills the 200-char buffer — so this path, not the one
-            # above, is where the live case is actually caught.
+            # An echoed opening is usually short and never fills the buffer: this is where it is caught.
             _echoed = bool(echo_sources) and _opens_by_echoing(opening, echo_sources)
             if _echoed and not salvaging:
                 recent_replies = list(recent_replies or []) + list(echo_sources or [])
@@ -799,8 +710,7 @@ def _stream_holding_back_repeats(stream, recent_replies, *, allow_retry: bool,
                     raise _RepeatDetected(opening)
                 if salvage or salvaging:
                     novel = _strip_repeated_opening(opening, recent_replies)
-                    # Nothing but repeat, and no more stream to wait for: serve the
-                    # duplicate rather than a fragment or an empty turn.
+                    # Nothing but repeat and no more stream: serve the duplicate rather than a fragment or an empty turn.
                     if len(_clarifier_norm(novel)) >= _REPEAT_MIN_SENTENCE_CHARS:
                         yield novel
                     else:
@@ -809,10 +719,7 @@ def _stream_holding_back_repeats(stream, recent_replies, *, allow_retry: bool,
             yield opening
 
 
-# Anti-repeat: salvage instead of serving the duplicate. On the last attempt the retry repeated
-# the same two sentences and then answered, so serving or discarding the reply were both wrong.
-# Drop the leading sentences that restate a recent reply and serve the novel rest. Only if
-# nothing novel survives does the honest-duplicate rule apply.
+# Anti-repeat salvage: drop the leading sentences that restate a recent reply and serve the novel rest; only if nothing novel survives is the duplicate served.
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…])[\"'’”)\]]*\s+")
 _REPEAT_MIN_SENTENCE_CHARS = 12   # below this a sentence carries no content to match on
 _REPEAT_MIN_REDACT_CHARS = 40     # shorter lines are too generic to redact on a match
@@ -895,14 +802,8 @@ def _strip_repeated_opening(text: str, prior_replies) -> str:
 
 
 def _redact_prior_replies(text: str, prior_replies) -> str:
-    """Remove ELI's own recent replies from a prompt block before regenerating.
-
-    De-priming the persona brief alone was not enough: the same paragraph also
-    reaches the model through the assembled memory context and the handoff's
-    evidence block, so the retry was still shown the exact text it had just been
-    told not to produce. Matching is line-wise and ratio-based, so unrelated
-    evidence on neighbouring lines survives intact.
-    """
+    """Remove ELI's own recent replies from a prompt block before regenerating (the memory context and
+    evidence carry them too); line-wise and ratio-based, so unrelated neighbouring evidence survives."""
     body = str(text or "")
     priors = [str(p or "").strip() for p in list(prior_replies or [])[:_REPEAT_COMPARE_AGAINST]]
     priors = [p for p in priors if len(_clarifier_norm(p)) >= _REPEAT_MIN_REDACT_CHARS]

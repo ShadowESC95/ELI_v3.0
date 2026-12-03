@@ -95,10 +95,8 @@ def set_active_user_id(user_id: str) -> str:
 
 
 def _scoped_user_id(user_id: str | None = None) -> str:
-    """Whose profile a read or write is about: the id given; with none, the user of the turn running
-    in this context when that is an API member (member_user_id); otherwise the active user. A bare
-    call inside a member's turn used to read the active user's name and profile, so the member was
-    told the owner's name as their own."""
+    """Whose profile a read or write is about: the id given; with none, the API member running this
+    turn (member_user_id); otherwise the active user."""
     if str(user_id or "").strip():
         return _safe_user_id(user_id)
     return _safe_user_id(member_user_id() or None)
@@ -188,10 +186,8 @@ def set_user_name(name: str, user_id: str | None = None) -> str:
 
 
 def _clear_settings_copy(key: str) -> None:
-    """The name and the tone are the user's, kept in their own profile alone. settings.json, which
-    every caller shares, held a copy of the active user's (the name written into it here by hand,
-    past the settings lock), and the window read that copy before the profile; a copy left there is
-    cleared, through runtime_settings, the file's one writer, so every reader goes to the profile."""
+    """The name and the tone are the user's, kept in their own profile alone: a copy left in
+    settings.json is cleared through runtime_settings, the file's one writer."""
     try:
         from eli.core.runtime_settings import load_settings_from_disk, save_settings
         if str(load_settings_from_disk().get(key) or "").strip():
@@ -235,9 +231,7 @@ def update_user_profile(update: Dict[str, Any] | None = None, user_id: str | Non
 
 
 def _format_profile_value(key: str, v: Any) -> str:
-    # Temporal framing: these fields are populated from past-session patterns.
-    # Labelling them as recalled context prevents the LLM treating them as
-    # the user's current request or ELI's current ongoing activity.
+    # Past-session fields, labelled as recalled context so the model does not take them as the current request or activity.
     _PAST_SESSION_KEYS = {
         "active_projects": "Recalled past topics (previous sessions — not current request)",
         "research": "Recalled research areas (previous sessions)",
@@ -260,9 +254,7 @@ def get_user_profile_text(user_id: str | None = None) -> str:
     if name:
         lines.append(f"Name: {name}")
 
-    # Explicit tone preference — how the USER wants to be spoken to. Surfaced prominently
-    # (right after the name) as a directive so quantized models honour it; it takes priority
-    # over ELI's auto-inferred tone. Set via set_communication_style() or the GUI.
+    # Explicit tone preference (set_communication_style() or the GUI): right after the name, a directive over ELI's inferred tone.
     style = str(profile.get("communication_style") or "").strip()
     if style:
         lines.append(f"How to speak to {name or 'the user'} (honour this tone): {style}")

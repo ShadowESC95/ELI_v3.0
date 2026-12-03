@@ -1,19 +1,9 @@
 """Model-runtime access seam shared by the engine and the generation stage.
 
-Soft-imports the local inference module (eli.cognition.gguf_inference) and the
-inference-broker factory. Both are optional — a headless or test environment may
-have neither installed/loadable — so every caller gates on
-`gguf_inference is not None` / `_get_inference_broker is not None`.
-
-Bound once at import and never reassigned, so `from ... import gguf_inference` in
-the engine and in the generation mixin both resolve to the same module object;
-there is no divergence to keep in sync. Kept as its own leaf module so the
-generation stage reaches the model without importing back into engine.
-
-If the import fails the ROOT CAUSE is preserved in `gguf_import_error` (and logged
-with a traceback), not discarded — a broken GPU backend (llama-cpp built for a
-CUDA/ROCm/Metal runtime that isn't loadable) surfaces here as an ImportError, and
-the caller needs to know *why* inference is unavailable, not just *that* it is.
+Soft-imports eli.cognition.gguf_inference and the inference-broker factory (either may be missing),
+so callers gate on `gguf_inference is not None` / `_get_inference_broker is not None`. Bound once at
+import, so the engine and the generation mixin share one module object. A failed import keeps its
+root cause in `gguf_import_error`, logged with a traceback.
 """
 from eli.utils.log import get_logger
 

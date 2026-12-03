@@ -39,9 +39,6 @@ class KernelScheduler:
         timer.start()
         return timer
 
-    def call_later(self, delay: float, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Timer:
-        return self.schedule(delay, fn, *args, **kwargs)
-
     def shutdown(self, wait: bool = False, cancel_futures: bool = False) -> None:
         with self._lock:
             for timer in self._timers:
