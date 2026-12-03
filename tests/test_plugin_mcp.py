@@ -377,11 +377,12 @@ def test_a_contained_child_cannot_read_home_write_outside_or_reach_the_network(t
         import socket, sys
         res = []
         try:
-            open({str(home / "secret.txt")!r}).read(); res.append("read-home")
+            if "s3cret" in open({str(home / "secret.txt")!r}).read():
+                res.append("read-home")
         except OSError:
             pass
         try:
-            open({str(tmp_path / "outside.txt")!r}, "w").write("x"); res.append("wrote-outside")
+            open({str(tmp_path / "outside.txt")!r}, "w").write("x")   # judged on the real disk below
         except OSError:
             pass
         open({str(out / "inside.txt")!r}, "w").write("x")
@@ -395,4 +396,6 @@ def test_a_contained_child_cannot_read_home_write_outside_or_reach_the_network(t
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     stdout, stderr = proc.communicate(timeout=60)
     assert stdout.strip() == "contained", (stdout, stderr[-400:])
+    # A write outside the declared folder never reaches the real disk (bubblewrap may give the child a
+    # private /tmp, where it lands instead); the declared folder's does.
     assert (out / "inside.txt").exists() and not (tmp_path / "outside.txt").exists()
