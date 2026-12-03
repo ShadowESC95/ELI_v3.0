@@ -1,45 +1,20 @@
 """Belief revision — what ELI holds, how strongly, and what it takes to change it.
 
-The naive version of this is "the user said something different, so overwrite the
-fact". That is what `_supersede_single_valued` does for its four hardcoded types,
-and it is the mechanism that turns an assistant into a yes-man: it makes ASSERTION
-equal to EVIDENCE, so whoever spoke last is right. An assistant built that way
-cannot disagree with you, which means its agreement is worth nothing.
+A belief carries weight, drawn from how it came to be known and how often it has been borne out, so
+an assertion is not evidence. A new claim is weighed against it, with one of three outcomes:
 
-What this does instead: a belief carries WEIGHT, drawn from how it came to be
-known and how often it has been borne out. A new claim is weighed against it. The
-outcome is one of three, and only one of them is agreement:
+    HOLD      the standing belief is much better supported: ELI keeps its position and says so,
+              with the evidence it stands on.
+    QUESTION  the two are comparable: ELI raises the conflict rather than silently picking a side.
+    CONCEDE   the new claim outweighs the old: ELI updates and records why and when.
 
-    HOLD      the standing belief is much better supported. ELI keeps its
-              position and says so, with the evidence it is standing on.
-    QUESTION  the two are comparable. ELI raises the conflict rather than
-              silently picking a side — this is the honest answer when the
-              evidence genuinely does not settle it.
-    CONCEDE   the new claim outweighs the old. ELI updates, and RECORDS why and
-              when, so it can later say what it used to think and what changed
-              its mind.
+A bare assertion does not beat corroboration (it earns a QUESTION), and conceding is not forgetting:
+the superseded belief is kept with the reason and time of the revision.
 
-Pushing back is not a personality setting here. It falls out of the weights: ELI
-disagrees when the evidence it holds is stronger, and concedes when it is not.
-That is the difference between a colleague and a mirror.
-
-Two properties worth stating because both are easy to get backwards:
-
-  * **A bare assertion does not beat corroboration.** Saying a thing once does not
-    outweigh five independent observations. It earns a QUESTION, not a CONCEDE.
-  * **Conceding is not forgetting.** The superseded belief is kept with the reason
-    and timestamp of the revision. "I used to think X, you corrected me in March"
-    is a thing a colleague can say and a mirror cannot.
-
-This module decides and explains. It does NOT phrase the reply — the verdict and
-its evidence go to the persona layer so ELI says it in its own words. A canned
-"I disagree because..." string would be the same yes-man problem wearing a
-different hat. `voice` is how a verdict gets there: a HOLD or a QUESTION is put on
-the turn's facts (`belief_verdicts`, which the reply's prompt reads, so ELI says it
-is keeping its position or asks which is right) and kept as a "conflict" thought,
-never applied silently. Both stores of what ELI holds about the user apply the one
-verdict: the profile (eli/runtime/profile_extractor) and the claims spine
-(eli/memory/claims.record, which disputes, replaces or holds as the verdict says).
+This module decides and explains; it does not phrase the reply. `voice` puts a HOLD or QUESTION on
+the turn's facts (`belief_verdicts`, which the reply's prompt reads) and keeps it as a "conflict"
+thought, never applied silently. Both stores of what ELI holds about the user apply the one verdict:
+the profile (eli/runtime/profile_extractor) and the claims spine (eli/memory/claims.record).
 """
 from __future__ import annotations
 
@@ -55,8 +30,7 @@ HOLD = "hold"
 QUESTION = "question"
 CONCEDE = "concede"
 
-# Claim weight by source: what the user states about themselves is strongest; ELI's own inference
-# about the user is weakest and never outranks the user.
+# Claim weight by source: the user's own statement is strongest; ELI's inference is weakest and never outranks the user.
 PROVENANCE_WEIGHT: Dict[str, float] = {
     "user_explicit": 1.0,    # "I am a physicist" / "remember that I …"
     "user_passing": 0.65,    # mentioned in passing, not the point of the turn
@@ -66,22 +40,16 @@ PROVENANCE_WEIGHT: Dict[str, float] = {
     "unknown": 0.3,
 }
 
-# Corroboration saturates: the fifth independent observation adds far less than
-# the second. Without this, anything repeated often enough becomes unfalsifiable —
-# which is how ELI's own reflection telemetry came to dominate its recall.
+# Corroboration saturates: the fifth independent observation adds far less than the second.
 CORROBORATION_HALF = 3.0
 
-# Evidence ages. A fact from a year ago that has never come up since is weaker
-# than the same fact from last week, but it does not vanish — it floors at 0.5 of
-# its original weight, because "I was born in Dublin" does not expire.
+# Evidence ages, but floors at 0.5 of its original weight ("I was born in Dublin" does not expire).
 EVIDENCE_HALF_LIFE_DAYS = 240.0
 EVIDENCE_AGE_FLOOR = 0.5
 
-# How much better a challenger must be to change ELI's mind, and how close two claims must be to
-# count as open. The margin has to be reachable: 1.35 was not, so ELI could never change its mind.
+# How much better a challenger must be to change ELI's mind; it has to be reachable.
 CONCEDE_MARGIN = 1.15
-# Tuned against the test ladder. At 0.75 an explicit user correction about their own life scored
-# HOLD; a direct correction must at least open the question.
+# How close two claims must be to count as open: a direct correction must at least open the question.
 QUESTION_BAND = 0.55
 
 
@@ -109,8 +77,7 @@ class Belief:
         now = float(now or time.time())
         prov = PROVENANCE_WEIGHT.get(self.provenance, PROVENANCE_WEIGHT["unknown"])
 
-        # Diminishing but never saturating (1 -> .25, 3 -> .50, 5 -> .63, 9 -> .75), so many
-        # corroborations still outrank few.
+        # Diminishing but never saturating (1 -> .25, 3 -> .50, 5 -> .63, 9 -> .75).
         n = max(0, int(self.corroboration))
         corr = n / (n + CORROBORATION_HALF) if n else 0.0
 

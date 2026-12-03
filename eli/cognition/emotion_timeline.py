@@ -1,16 +1,8 @@
 """Emotion timeline — the durable record of how the USER has been feeling.
 
-`tone_adaptor` decides the emotion ELI *expresses* on the current turn and then
-forgets it: the acoustic read lives in a 12-second process-local slot and the
-semantic read is recomputed from the last utterance. That is enough to be
-*reactive* (shade this reply) and not enough to be *proactive* — with no history
-ELI cannot know the user has been short with it for six turns, cannot tell a
-sudden dip from someone's ordinary register, and cannot say what it did just
-before the mood turned.
-
-This module is that missing memory. Every fused read is appended to
-`emotion_events` in user.sqlite3 together with the utterance that produced it and
-the action ELI took immediately before, which makes three questions answerable:
+`tone_adaptor` reacts to the current turn and forgets it. Here every fused read is appended to
+`emotion_events` in user.sqlite3 with the utterance that produced it and the action ELI took just
+before, so three questions are answerable:
 
   • **What is the trend?**      — sustained states, not single spikes.
   • **Is it unusual for THEM?** — measured against that user's own baseline, so a
@@ -37,24 +29,19 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Tuning: one grumpy sentence is not a mood. These thresholds separate a spike from a state, and are
-# conservative because a wrong "you seem upset" costs more than a missed one.
+# One grumpy sentence is not a mood: conservative, as a wrong "you seem upset" costs more than a missed one.
 SUSTAINED_MIN_READS = 3          # reads of one valence before it counts as a state
 SUSTAINED_WINDOW = 8             # how many recent reads we look back over
 SUSTAINED_WINDOW_HOURS = 6.0     # ...and how far back those reads may be
 BASELINE_DAYS = 30               # how much history defines "normal for this user"
 BASELINE_MIN_READS = 20          # below this we have no credible baseline
 CHECKIN_COOLDOWN_S = 45 * 60.0   # never raise a mood twice inside this window
-MIN_CONFIDENCE = 0.45            # ignore reads we do not really believe
 
-# Valence classes. `tone_adaptor` detects the user's emotion; grouping by valence
-# is what makes "has been negative for a while" answerable without caring whether
-# each individual read was 'angry' or 'irritated'.
+# Valence classes, so "negative for a while" holds whether each read was 'angry' or 'irritated'.
 _NEGATIVE = {"sad", "angry", "irritated", "confused", "frustrated"}
 _POSITIVE = {"happy", "joyful", "ecstatic", "comedic", "playful"}
 _NEUTRAL = {"neutral", "calm", "curious", "professional", "street_smart", "deadpan"}
-# The affect state's sign as an emotion (tone_adaptor's reply table and affect_policy's sets both know
-# these two): a standing negative state is met as irritation is, a positive one as happiness is.
+# The affect state's sign as an emotion tone_adaptor and affect_policy both know.
 STATE_AS_EMOTION = {"negative": "irritated", "positive": "happy"}
 
 
@@ -93,7 +80,7 @@ def valence_of(emotion: str) -> str:
     return "neutral"
 
 
-# ── Storage ───────────────────────────────────────────────────────────────────
+# Storage
 def _db_path() -> Path:
     try:
         from eli.core.paths import user_db_path
@@ -143,9 +130,7 @@ def _ensure(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_emotion_events_user_ts ON emotion_events(user_id, ts)")
 
 
-# Dedupe guard: `_build_enhanced_system` can run more than once for a single user
-# turn (compact vs full system prompt), and a double-written read would inflate
-# every "sustained" count. Keyed on the utterance so a genuine repeat still counts.
+# Dedupe guard: the system prompt can be built more than once per turn; keyed on the utterance so a genuine repeat still counts.
 _last_key: str = ""
 _last_key_ts: float = 0.0
 _DEDUPE_WINDOW_S = 20.0
@@ -216,8 +201,7 @@ def recent(limit: int = 40, user_id: str = "",
             if within_hours:
                 sql += " AND ts >= ?"
                 params.append(time.time() - float(within_hours) * 3600.0)
-            # id breaks ts ties: several reads inside one second must still come
-            # back newest-first or run-length counting silently mis-orders.
+            # id breaks ts ties, so same-second reads still come back newest-first.
             sql += " ORDER BY ts DESC, id DESC LIMIT ?"
             params.append(int(limit))
             return [dict(r) for r in conn.execute(sql, params).fetchall()]
@@ -274,7 +258,7 @@ def baseline(user_id: str = "", days: Optional[int] = None) -> Dict[str, Any]:
         return empty
 
 
-# ── Check-in cooldown ─────────────────────────────────────────────────────────
+# Check-in cooldown
 def _cooldown_path() -> Path:
     try:
         from eli.core.paths import get_paths
@@ -316,7 +300,7 @@ def checkin_allowed(valence: str) -> bool:
     return True
 
 
-# ── The assessment the model reasons over ─────────────────────────────────────
+# The assessment the model reasons over
 def assess(user_id: str = "", session_id: str = "") -> Dict[str, Any]:
     """Measure the user's current emotional state and whether it is worth raising.
 
@@ -351,10 +335,7 @@ def assess(user_id: str = "", session_id: str = "") -> Dict[str, Any]:
     if not rows:
         out["reason"] = "no reads in window"
         return out
-    # The state behind the reads (eli/cognition/affect_state): the reads are observations of a
-    # valence that moves smoothly and fades when nothing is heard, each weighed by how sure its
-    # reader was. A state is one that stands clear of neutral and of its own uncertainty; the
-    # reads one by one, counted, called a spike a state and a sure read no more than an unsure one.
+    # The state behind the reads (affect_state): a state stands clear of neutral and of its own uncertainty.
     from eli.cognition.affect_state import estimate as _affect
     affect = _affect(user_id, rows=rows, now=time.time())
     head_valence = affect.label or "neutral"
