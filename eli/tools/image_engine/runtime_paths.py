@@ -5,14 +5,7 @@ from pathlib import Path
 
 
 def _physical_project_root() -> Path:
-    """
-    Resolve the project root from this file's actual location.
-
-    Expected source layout:
-        <root>/eli/tools/image_engine/runtime_paths.py
-
-    This is the safest default for portable / copied / multi-user installs.
-    """
+    """Resolve the project root from this file's location (<root>/eli/tools/image_engine/runtime_paths.py)."""
     here = Path(__file__).resolve()
 
     for parent in here.parents:
@@ -33,17 +26,11 @@ def project_root() -> Path:
     1. Physical module location.
     2. ELI_PROJECT_ROOT only if it points to the same physical tree.
     3. ELI_PROJECT_ROOT as fallback only when physical detection failed.
-
-    This prevents a copied clean-room install from inheriting another user's
-    stale /home/... project root through the shell environment.
     """
     physical = _physical_project_root()
 
     env_root_raw = os.getenv("ELI_PROJECT_ROOT", "").strip()
-    # Frozen builds: the physical tree is the read-only bundle and
-    # ELI_PROJECT_ROOT is pinned in-process by the bundle's runtime hook
-    # (not inherited from a shell) — trust it, or artifacts land on the
-    # read-only mount.
+    # Frozen builds: trust ELI_PROJECT_ROOT (pinned in-process by the bundle's runtime hook), or artifacts land on the read-only mount.
     import sys as _sys
     if getattr(_sys, "frozen", False) and env_root_raw:
         return Path(env_root_raw).expanduser().resolve()

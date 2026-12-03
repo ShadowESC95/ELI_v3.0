@@ -1,19 +1,10 @@
 #!/usr/bin/env python3
-"""capabilities_doc.py — regenerate blueprints/capabilities_and_actions.md.
+"""capabilities_doc.py: regenerate blueprints/capabilities_and_actions.md.
 
-Companion to capability_updater.py: that refreshes capability_manifest.json; this
-renders the human-readable reference table (every routable action + a
-representative activation phrase + Core/Plugin source) from that manifest plus a
-curated description/phrase map below.
-
-Driven off the manifest (no heavy executor import). Any routable action that is
-NOT yet in the curated map is still emitted (under "New / undocumented") with a
-"(needs activation phrase)" marker and reported in `needs_phrase`, so the doc can
-never silently drift or go stale as actions are added — it just flags what a human
-should write a phrase for. Wire-in: capability_updater calls
-generate_capabilities_doc() after writing the manifest.
-
-Paths are derived relative to this file (repo-root portable; no hardcoded home).
+Renders the reference table (every routable action, an activation phrase, Core/Plugin source) from
+capability_manifest.json plus the curated map below. A routable action not in the map is emitted
+under "New / undocumented" with a "(needs activation phrase)" marker and reported in `needs_phrase`.
+capability_updater calls generate_capabilities_doc() after writing the manifest.
 """
 from __future__ import annotations
 
@@ -57,16 +48,7 @@ def _same_but_for_the_date(path: Path, text: str) -> bool:
         return False
     return _DATE_LINE.sub(r"\1\2", old) == _DATE_LINE.sub(r"\1\2", text)
 
-# action -> (category, description, [phrases]): the catalogue, kept by the action registry
-# (eli/execution/effectors/registry.py, CATALOGUE). An action is described once: here, or where its
-# effector registers it (register(..., about=...)). Each line below also says, in keywords, how the
-# action's result is shown (shown="always": the reply in every reasoning mode, the reports, receipts
-# and raw content a model must not retell; shown="quick": in Quick, and worded in the other modes),
-# whether it is returned straight from the executor (direct), whether the model's guess at an intent
-# may pick it (offered=False: a yes, a no or an internal step), whether only the user's own words
-# may run it (explicit: it renames the user, changes ELI or erases data) and whether an MCP client
-# gets it without the control opt-in (open: it only reads, nothing of the user's). Those lists were
-# kept by hand in six places and are read from these declarations now.
+# action -> (category, description, [phrases]), kept by the action registry (eli/execution/effectors/registry.py), which explains the facet keywords below.
 from eli.execution.effectors import registry as _registry
 
 _C: "OrderedDict[str, Tuple[str, str, List[str]]]" = _registry.CATALOGUE
@@ -90,11 +72,7 @@ def action_words(action: str, *, with_phrases: bool = True) -> str:
 
 
 def catalogue() -> List[dict]:
-    """Structured command catalogue grouped by category — for the web UI / API.
-
-    Built from the same `_C` table that renders the markdown reference, so the
-    on-screen command list can never drift from the documented capability set.
-    """
+    """Structured command catalogue grouped by category, for the web UI / API, built from the same `_C` table as the markdown reference."""
     by_cat: "OrderedDict[str, List[dict]]" = OrderedDict()
     for action, (cat, desc, phrases) in _C.items():
         by_cat.setdefault(cat, []).append(
@@ -102,7 +80,6 @@ def catalogue() -> List[dict]:
     return [{"category": c, "actions": acts} for c, acts in by_cat.items()]
 
 
-# ── Conversation & persona ──────────────────────────────────────────────────
 _add("Conversation & persona", "CHAT", "Open conversation / fallback; persona-bound reply", "anything not matching a command", "“how are you”", "“tell me a story”", offered=False)
 _add("Conversation & persona", "EXPLAIN_LAST_RESPONSE", "Explain why ELI gave its previous answer", "“why did you say that”", "“explain your last response”", shown="quick", direct=True)
 _add("Conversation & persona", "CLEAR_CHAT_HISTORY", "Clear the current chat history", "“clear chat history”", "“start a new chat”", shown="quick", explicit=True)
@@ -114,7 +91,6 @@ _add("Conversation & persona", "SET_COMMUNICATION_STYLE", "Persist how you want 
 _add("Conversation & persona", "HELP", "List what ELI can do", "“help”", "“what commands do you have”", shown="quick", open=True)
 _add("Conversation & persona", "LIST_CAPABILITIES", "Enumerate ELI's capabilities", "“what can you do”", "“list your capabilities”", shown="quick", direct=True, open=True)
 
-# ── App & window control ────────────────────────────────────────────────────
 _add("App & window control", "OPEN_APP", "Launch an application (installs it if missing)", "“open spotify”", "“launch firefox”", shown="quick", direct=True)
 _add("App & window control", "CLOSE_APP", "Close an application", "“close spotify”", "“quit chrome”", shown="quick")
 _add("App & window control", "FOCUS_APP", "Bring an app's window to the front", "“focus firefox”", "“switch to the browser”", shown="quick")
@@ -144,13 +120,11 @@ _add("App & window control", "SMART_HOME", "Control smart-home devices", "“tur
 _add("App & window control", "CONFIRM_PENDING_REMEDIATION", "Approve a pending fix/install offer", "“yes” (to an “install X?” offer)", shown="quick", direct=True, offered=False)
 _add("App & window control", "CANCEL_PENDING_REMEDIATION", "Decline a pending fix/install offer", "“no” (to an “install X?” offer)", shown="quick", direct=True, offered=False)
 
-# ── Input control ───────────────────────────────────────────────────────────
 _add("Input control", "VOLUME", "Adjust, mute or read the system volume", "“volume up”", "“mute”",
      "“set volume to 30”", "“what's the volume?”", shown="quick", direct=True)
 _add("Input control", "KEYBOARD", "Send keystrokes / type text", "“press enter”", "“type hello world”", shown="quick", direct=True)
 _add("Input control", "MOUSE_CONTROL", "Move/click the mouse", "“left click”", "“move the mouse up”", shown="quick", direct=True)
 
-# ── Media ───────────────────────────────────────────────────────────────────
 _add("Media", "PLAY_MEDIA", "Play a track on the named platform", "“play Juicy by Notorious B.I.G. on Spotify”", "“play lo-fi on YouTube”", shown="quick", direct=True)
 _add("Media", "PAUSE_MEDIA", "Pause playback", "“pause”", "“pause the music”", shown="quick", direct=True)
 _add("Media", "STOP_MEDIA", "Stop playback", "“stop the music”", shown="quick", direct=True)
@@ -162,7 +136,6 @@ _add("Media", "SHUFFLE_MEDIA", "Toggle shuffle", "“shuffle”", shown="quick")
 _add("Media", "MEDIA_CONTROL", "Generic transport control (MPRIS)", "“play/pause”", shown="quick", direct=True)
 _add("Media", "SKIP_YOUTUBE_AD", "Skip a YouTube ad when skippable", "“skip the ad”", shown="quick")
 
-# ── Vision & screen ─────────────────────────────────────────────────────────
 _add("Vision & screen", "SCREEN_READ_ANALYZE", "Screenshot → vision model + OCR; answers questions about on-screen content", "“what's on my screen”", "“can you see this”", "“what season is on the screen”", shown="quick", direct=True)
 _add("Vision & screen", "SCREEN_LOCATE", "Find on-screen UI text/element", "“find the submit button on screen”", shown="quick", direct=True)
 _add("Vision & screen", "SCREENSHOT", "Capture a screenshot", "“take a screenshot”", shown="quick", direct=True)
@@ -173,14 +146,12 @@ _add("Vision & screen", "ANALYZE_PDF_FOLDER", "Analyse all PDFs in a folder", "�
 _add("Vision & screen", "ANALYZE_CSV", "Analyse a CSV/spreadsheet", "“analyse data.csv”", shown="quick")
 _add("Vision & screen", "AMBIENT_VISION", "Toggle continuous screen-watching", "“watch my screen”", "“stop watching”", shown="quick")
 
-# ── Gaze (eye-tracking) ─────────────────────────────────────────────────────
 _add("Gaze (eye-tracking)", "GAZE_ENABLE", "Enable webcam gaze control", "“enable gaze control”", shown="quick", explicit=True)
 _add("Gaze (eye-tracking)", "GAZE_DISABLE", "Disable gaze control", "“disable gaze control”", shown="quick", explicit=True)
 _add("Gaze (eye-tracking)", "GAZE_CALIBRATE", "Calibrate gaze tracking", "“calibrate gaze”", shown="quick", explicit=True)
 _add("Gaze (eye-tracking)", "GAZE_STATUS", "Show gaze tracker status", "“gaze status”", shown="quick")
 _add("Gaze (eye-tracking)", "GAZE_CLICK", "Click where the eyes rest", "“open” / “left click” / “hit enter” (while gaze is on)", shown="quick", explicit=True)
 
-# ── Voice ───────────────────────────────────────────────────────────────────
 _add("Voice", "DICTATE", "Start/stop dictation into the active field", "“start dictation”", "“stop dictating”", shown="quick", direct=True)
 _add("Voice", "TRANSCRIBE", "Transcribe an audio file", "“transcribe audio.wav”", shown="quick", direct=True)
 _add("Voice", "SPEAK", "Speak text aloud (TTS)", "“say good morning”", shown="quick", direct=True)
@@ -192,7 +163,6 @@ _add("Conversation & persona", "SET_TONE", "Shade ELI's expressed tone/emotion (
 _add("Conversation & persona", "CLEAR_TONE", "Drop a pinned tone — back to autonomous, situation-adaptive delivery", "“go back to normal”", "“be yourself”", "“drop the tone”", shown="quick", explicit=True)
 _add("Voice", "LISTEN_FOR_COMMAND", "Start listening for a voice command", "“listen” / the wake word “computer”", shown="quick")
 
-# ── Files & notes ───────────────────────────────────────────────────────────
 _add("Files & notes", "CREATE_FILE", "Create a file", "“create a file notes.txt”", shown="quick")
 _add("Files & notes", "CREATE_FOLDER", "Create a folder", "“make a folder called projects”", shown="quick", direct=True)
 _add("Files & notes", "READ_FILE", "Read a file's contents", "“read notes.txt”", shown="quick", direct=True)
@@ -207,7 +177,6 @@ _add("Files & notes", "SEARCH_NOTES", "Search notes", "“search notes for budge
 _add("Files & notes", "GET_CLIPBOARD", "Read the clipboard", "“what's in my clipboard”", shown="quick", direct=True)
 _add("Files & notes", "SET_CLIPBOARD", "Write to the clipboard", "“copy this to the clipboard”", shown="quick", direct=True)
 
-# ── Generation (docs/code) ──────────────────────────────────────────────────
 _add("Generation (docs/code)", "GENERATE_DOCUMENT", "Grounded document via the multi-stage pipeline (evidence → plan/outline → sections → review→revise)", "“generate a document about X”", "“write a report on Y”", shown="quick")
 _add("Generation (docs/code)", "CREATE_DOCUMENT", "Multi-stage grounded document (plan→draft→review); single-pass fallback", "“create a document on X”", shown="quick")
 _add("Generation (docs/code)", "DATA_FABRICATOR", "Generate synthetic/test data", "“fabricate a test dataset for X”", shown="quick")
@@ -221,7 +190,6 @@ _add("Generation (docs/code)", "CANCEL_CODE_FIX", "Decline the offered code fixe
 _add("Generation (docs/code)", "SHOW_DIFF", "Show a code diff", "“show the diff”")
 _add("Generation (docs/code)", "OPEN_IN_IDE", "Open a generated artifact in the IDE", "(post-action; auto after generate)", shown="quick", direct=True)
 
-# ── System status & info ────────────────────────────────────────────────────
 _add("System status & info", "CPU_USAGE", "Current CPU usage", "“cpu usage”", shown="quick", direct=True, open=True)
 _add("System status & info", "RAM_USAGE", "Current memory usage", "“how much ram is free”", shown="quick", direct=True, open=True)
 _add("System status & info", "GPU_STATUS", "GPU/VRAM status", "“gpu status”", shown="quick", direct=True, open=True)
@@ -244,7 +212,6 @@ _add("System status & info", "WEB_FETCH", "Read a linked web page and answer abo
 _add("System status & info", "MESSAGE_TIME_QUERY", "Time-of-a-message query", "“when did I say that”", shown="quick")
 _add("System status & info", "CHECK_CHRONAL_ALIGNMENT", "Playful date/time sanity check", "“check chronal alignment”", offered=False)
 
-# ── Grounded introspection ──────────────────────────────────────────────────
 _add("Grounded introspection", "RUNTIME_STATUS", "Live runtime: model, ctx, GPU layers, batch", "“what are you running on”", "“runtime status — everything”", shown="quick", direct=True, open=True)
 _add("Grounded introspection", "RUNTIME_AUDIT", "Full runtime audit (what's broken/missing)", "“run a full runtime audit”", shown="quick", direct=True)
 _add("Grounded introspection", "IMPORT_AUDIT", "Which imports are failing/missing", "“what imports are failing”", shown="quick", direct=True)
@@ -266,14 +233,9 @@ _add("Grounded introspection", "CODE_CHANGES", "Recent code changes", "“what c
 _add("Grounded introspection", "NAME_SOURCE_AUDIT", "Where ELI's knowledge of your name comes from", "“how do you know my name”", shown="quick", direct=True)
 _add("Grounded introspection", "REASONING_MODE_STATUS", "Current reasoning mode", "“what reasoning mode are you in”", shown="quick", direct=True, open=True)
 _add("Grounded introspection", "EXPLAIN_ALL_REASONING_MODES", "Describe all 5 reasoning modes", "“explain all your reasoning modes”", shown="quick", open=True)
-# The documented phrase must be one that actually reaches SELF_REPORT. A bare
-# "what have you been working on" no longer does, deliberately: it is small talk
-# as often as it is a maintenance question, and answering conversation with a
-# git/runtime evidence dump is the worse failure. Naming updates keeps it
-# unambiguous — the claims suite fails if this phrase stops routing here.
+# The documented phrase must reach SELF_REPORT (the claims suite checks it); a bare "what have you been working on" is small talk.
 _add("Grounded introspection", "SELF_REPORT", "What ELI has recently done/worked on (code, commits, runtime)", "“what updates have you made recently”", shown="quick", direct=True)
 
-# ── Memory & profile ────────────────────────────────────────────────────────
 _add("Memory & profile", "MEMORY_STORE", "Store a durable fact", "“remember that my sister's name is Anna”", shown="quick")
 _add("Memory & profile", "MEMORY_RECALL", "Recall stored facts", "“what do you remember about my car”", shown="quick")
 _add("Memory & profile", "MEMORY_FORGET", "Delete matching memories and everything derived from them, after confirmation", "“forget that my locker is 212”", shown="always", explicit=True)
@@ -283,7 +245,6 @@ _add("Memory & profile", "USER_IDENTITY_SUMMARY", "Who the user is", "“who am 
 _add("Memory & profile", "REFRESH_USER_INFO", "Re-extract the user profile", "“refresh my user info”", shown="quick")
 _add("Memory & profile", "SET_USER_NAME", "Set/correct the user's name", "“my name is Alex”", "“call me Alex”", shown="quick", explicit=True)
 
-# ── Self-maintenance ────────────────────────────────────────────────────────
 _add("Self-maintenance", "SELF_ANALYZE", "Analyse own failures/metrics", "“analyse your failures”", shown="always", direct=True)
 _add("Self-maintenance", "SELF_IMPROVE", "Run a self-improvement patch cycle", "“improve yourself”", shown="always", direct=True)
 _add("Self-maintenance", "SELF_PATCH", "Propose fixes to ELI's own code, applied only on your yes", "“patch yourself”", shown="always", direct=True, explicit=True)
@@ -323,7 +284,6 @@ _add("Voice", "TRAIN_VOICE", "Learn your voice + tone — pitch/energy/rate, hap
 _add("Voice", "STT_DIAGNOSTICS", "Mic/STT/TTS diagnostics (Whisper, wake word, ducking, the voice engine)", "“run voice diagnostics”", "“voice diagnostics”", "“check the microphone”", "“stt diagnostics”", shown="quick")
 _add("Conversation & persona", "MULTI_COMMAND", "Run several chained commands from one utterance, in order", "“close steam and set an alarm for 7am”", "“open spotify then play X”", shown="always")
 
-# ── Tasks, time & planning ──────────────────────────────────────────────────
 _add("Tasks, time & planning", "SCHEDULE_TASK", "Schedule overnight/timed work (code/research/etc.)", "“research X overnight”", "“build Y at 2am”", shown="quick")
 _add("Tasks, time & planning", "SET_ALARM", "Set an alarm", "“set an alarm for 7am”", shown="always", direct=True)
 _add("Tasks, time & planning", "SET_TIMER", "Set a timer", "“set a timer for 10 minutes”", shown="always", direct=True)
@@ -341,14 +301,12 @@ _add("Tasks, time & planning", "DECLINE_HABIT", "Decline a proposed habit", "“
 _add("Tasks, time & planning", "EXECUTE_GOAL", "Execute a stored goal", "“execute goal X”")
 _add("Tasks, time & planning", "RESUME_TASK", "Recover a saved task record and state its real staleness", "“continue the ORBIT project”", "“resume the migration task”", shown="quick")
 
-# ── Proactive ───────────────────────────────────────────────────────────────
 _add("Proactive", "PROACTIVE_START", "Start the proactive daemon", "“start proactive mode”", shown="quick", explicit=True)
 _add("Proactive", "PROACTIVE_STOP", "Stop the proactive daemon", "“stop proactive mode”", shown="quick", explicit=True)
 _add("Proactive", "PROACTIVE_STATUS", "Proactive daemon status", "“proactive status”", shown="quick", direct=True)
 _add("Proactive", "GET_PROPOSALS", "ELI's self-generated proposals/goals from observed signals", "“do you have any proposals for me”", "“what's on your agenda”", shown="quick")
 _add("Proactive", "MORNING_REPORT", "Daily briefing (news/weather/agenda)", "“morning report”", "“give me my briefing”", shown="always", direct=True)
 
-# ── Plugins ─────────────────────────────────────────────────────────────────
 _add("Plugins", "PLUGIN_LIST", "List installed plugins", "“list plugins”", shown="quick", open=True)
 _add("Plugins", "PLUGIN_SEARCH", "Search for plugins", "“search plugins for weather”", shown="quick")
 _add("Plugins", "PLUGIN_INSTALL", "Install a plugin", "“install the X plugin”", shown="quick", explicit=True)
@@ -356,7 +314,6 @@ _add("Plugins", "PLUGIN_UNINSTALL", "Uninstall a plugin", "“uninstall the X pl
 _add("Plugins", "PLUGIN_ENABLE", "Enable a plugin", "“enable the X plugin”", shown="quick", explicit=True)
 _add("Plugins", "PLUGIN_DISABLE", "Disable a plugin", "“disable the X plugin”", shown="quick", explicit=True)
 
-# ── Shell & advanced ────────────────────────────────────────────────────────
 _add("Shell & advanced", "RUN_CMD", "Run a shell command (gated/confirmed)", "“run the command: ls -la”", explicit=True)
 _add("Shell & advanced", "SHELL_EXEC", "Execute shell (gated/confirmed)", "“execute: df -h”", shown="quick", explicit=True)
 _add("Shell & advanced", "SEQUENCE", "Run a multi-step action sequence", "“do X then Y then Z”", shown="always")
@@ -386,8 +343,7 @@ def generate_capabilities_doc(manifest=None, to=None) -> Dict:
     caps, routable, plugin = _load_manifest(manifest)
     all_actions = {c["action"] for c in caps}
 
-    # New routable actions not yet curated → emitted with a placeholder so the doc
-    # stays complete; reported so a human can add a phrase.
+    # Routable actions without a curated phrase get a placeholder and are reported.
     needs_phrase = sorted(a for a in routable if a not in _C)
 
     cats: "OrderedDict[str, list]" = OrderedDict((c, []) for c in _CAT_ORDER)
