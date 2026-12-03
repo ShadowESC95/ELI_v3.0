@@ -1,19 +1,9 @@
 """Stable machine identity for license binding.
 
-v2 fingerprints deliberately exclude two inputs the v1 scheme used:
-
-* ``uuid.getnode()`` — resolves to whichever NIC the runtime happens to pick.
-  A frozen bundle (libuuid via the ``_uuid`` extension) and a source checkout
-  (pure-python fallback) can choose *different* interfaces on the same host, and
-  the answer also moves when Docker/VPN/VM bridges appear or wifi MAC
-  randomisation kicks in. Binding to it produced spurious
-  "this machine is not activated" failures on legitimately licensed machines.
-* ``platform.node()`` — the hostname, which users rename freely.
-
-What remains is the OS-assigned install identity, which survives NIC changes,
-renames and CPU upgrades. ``legacy_machine_fingerprints()`` reproduces the v1
-values so activations created before this change keep working and can be
-migrated in place.
+The fingerprint is the OS-assigned install identity only, which survives NIC changes, renames and
+CPU upgrades: ``uuid.getnode()`` (its NIC differs between a bundle and a checkout and moves with
+VPN/VM bridges or MAC randomisation) and the hostname are left out. ``legacy_machine_fingerprints()``
+reproduces the v1 values so older activations can be migrated in place.
 """
 from __future__ import annotations
 
@@ -87,12 +77,7 @@ def _macos_platform_uuid() -> str:
 
 
 def _persisted_install_id() -> str:
-    """Last-resort identity: a UUID generated once and kept on disk.
-
-    Only reached when the OS exposes no install id (hardened containers, some
-    minimal images). Stored beside the activation state so it shares that
-    directory's lifetime.
-    """
+    """Last-resort identity when the OS exposes none: a UUID generated once and kept beside the activation state."""
     try:
         from eli.licensing.storage import ensure_license_dir
 
@@ -110,8 +95,7 @@ def _persisted_install_id() -> str:
         path.write_text(value + "\n", encoding="utf-8")
         path.chmod(0o600)
     except OSError:
-        # Unwritable: fall back to a value stable for this boot at least, so a
-        # single session behaves consistently even if it cannot be persisted.
+        # Unwritable: a value stable for this boot at least, so one session stays consistent.
         return f"ephemeral-{uuid.getnode():012x}"
     return value
 
@@ -168,7 +152,6 @@ def _nic_nodes() -> list[int]:
                 continue
     except OSError:
         log.debug("could not enumerate /sys/class/net for legacy replay", exc_info=True)
-    # Preserve order, drop duplicates.
     return list(dict.fromkeys(nodes))
 
 

@@ -73,10 +73,7 @@ def clear_activation_state(product: str = PLATFORM) -> bool:
     return False
 
 
-# ── The keys every ELI product shares ────────────────────────────────────────
-# One file per product ("eli.key", "vr.key", ...) in one folder every ELI product reads, so a key
-# entered in any of them (ELI v3, ELI VR, ELI Legal) is there for the rest. The same folder and
-# rules as ELI VR's licence check and the ELI SDK.
+# ── The keys every ELI product shares: one file per product ("eli.key", "vr.key", ...) in one folder they all read ──
 
 def shared_keys_dir() -> Path:
     named = os.environ.get("ELI_KEYS_DIR", "").strip()

@@ -160,9 +160,7 @@ def marker_paths() -> list[Path]:
         log.debug("data dir unavailable for trial marker", exc_info=True)
     if not paths:
         paths.append(Path.home() / ".eli-v3-trial-state.json")
-    # And in fixed places found from the account itself, never from ELI_CONFIG_DIR, ELI_DATA_DIR,
-    # ELI_LICENSE_DIR, $HOME or XDG_*: pointing those somewhere new made an ended trial look
-    # like a first run.
+    # Also in fixed places found from the account itself, never from ELI_*_DIR, $HOME or XDG_*: redirecting those must not reset a trial.
     paths += [folder / _FIXED_NAME for folder in _fixed_marker_dirs()]
     return list(dict.fromkeys(paths))
 
@@ -276,12 +274,10 @@ def trial_state() -> str:
     if expires is None:
         return "expired"
     now = _utc_now()
-    # Clock rolled back behind the start date: treat as tampering, not as extra
-    # runway. Without this, setting the system clock back re-opens the trial.
+    # Clock rolled back behind the start date: tampering, not extra runway.
     if started is not None and now < started - timedelta(hours=24):
         return "expired"
-    # Behind the last time ELI ran: stopped until the clock is right (it cannot add days: the
-    # end is fixed, and once ELI has run past it the trial is revoked for good).
+    # Behind the last time ELI ran: stopped until the clock is right (the end is fixed, so it cannot add days).
     seen = _parse_iso(rec.last_seen) if rec.last_seen else None
     if seen is not None and now < seen - _CLOCK_SLACK:
         return "clock_behind"
@@ -435,8 +431,7 @@ def revoke_trial(*, reason: str = "expired") -> bool:
         rec.revoked_at = _iso(_utc_now())
         save_trial_record(rec)
 
-    # Clear the activation state only when it is the trial's own — never touch a
-    # paid activation that happens to sit alongside a spent trial marker.
+    # Clear the activation state only when it is the trial's own, never a paid one beside a spent marker.
     from eli.licensing.storage import clear_activation_state, load_activation_state
 
     state = load_activation_state()

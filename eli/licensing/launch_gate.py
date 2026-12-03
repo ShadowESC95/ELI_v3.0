@@ -18,10 +18,7 @@ import logging
 import os
 import sys
 
-# The licence store (eli-licensing): what is on sale for ELI v3, with a claim so ELI collects the
-# key itself; support is on the store's pages.
-# Where to buy: the website, opened in the browser when the person asks. ELI itself never goes
-# online for its licence (a key per computer, checked here).
+# Where to buy: the store website, opened in the browser when the person asks; ELI never goes online for its licence.
 STORE_URL = "https://geteli.tech"
 PURCHASE_URL = STORE_URL
 PURCHASE_EMAIL = ""
@@ -132,9 +129,7 @@ def ensure_license_or_exit(*, allow_gui_prompt: bool = True) -> None:
         if status.active or not status.required:
             return
 
-    # ── First run on a retail build: start this install's own trial. A trial
-    #    already running but missing its activation state (wiped config) is
-    #    restored here rather than treated as a lockout. ───────────────────────
+    # ── First run on a retail build: start this install's trial, or restore a running one whose activation state was wiped ──
     if status.trial in {"available", "active"}:
         fresh = status.trial == "available"
         state = ensure_trial_activation()

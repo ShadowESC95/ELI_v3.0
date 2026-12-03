@@ -1,11 +1,7 @@
 """Command-line license flags, shared by every entry point.
 
-``eli/__main__.py`` handles these before its launch gate, but the frozen bundle
-does not go through ``__main__`` at all — ``packaging/pyinstaller/eli_entry.py``
-dispatches straight to the GUI, whose own gate used to fire first. That made
-``--activate-key`` and ``--license-status`` unreachable in exactly the builds
-that need them: the failure message told customers to run a command that could
-only reprint the same message. Both entry points now call in here first.
+The frozen bundle dispatches straight to the GUI (``packaging/pyinstaller/eli_entry.py``), not
+through ``eli/__main__.py``, so both entry points call in here before their launch gate.
 """
 from __future__ import annotations
 

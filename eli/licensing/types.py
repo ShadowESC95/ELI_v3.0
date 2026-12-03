@@ -6,16 +6,10 @@ from typing import Any
 from eli.licensing.products import PLATFORM
 
 
-# Key format versions. A key's format follows from the product it names (see
-# ``key_format_version``): version 1 is an ELI v3 key, readable by every ELI v3 build;
-# version 2 names an official bundle. Builds from before bundle keys existed refuse
-# version 2 outright, which is the point: they ignore the ``product`` field, so a
-# version-1 bundle key would open ELI v3 for anyone who bought only the bundle.
+# Key format versions (see key_format_version): 1 is an ELI v3 key, 2 names an official bundle, which builds that ignore ``product`` refuse.
 LICENSE_VERSION = 1
 PRODUCT_LICENSE_VERSION = 2
-# A key bought to be activated, for any product: it opens nothing until ELI's licence store binds
-# it to one computer (counting the computers against its seats) and returns that computer's own
-# key (version 1 or 2, naming the machine and the activation). Builds from before it refuse it.
+# A key bought to be activated: opens nothing until the licence store binds it to one computer and returns that computer's own key.
 ACTIVATION_LICENSE_VERSION = 3
 SUPPORTED_LICENSE_VERSIONS = frozenset({LICENSE_VERSION, PRODUCT_LICENSE_VERSION,
                                         ACTIVATION_LICENSE_VERSION})
@@ -117,9 +111,7 @@ class ActivationState:
     source: str = "offline"
     product: str = PLATFORM
     major_version: int = LEGACY_MAJOR
-    # The signed key itself, re-verified on every check so that editing this file
-    # cannot change what the licence grants. Empty for trials (their signed marker
-    # decides) and for activations made before keys were kept.
+    # The signed key, re-verified on every check so editing this file changes nothing; empty for trials and for older activations.
     license_key: str = ""
 
     def to_dict(self) -> dict[str, Any]:

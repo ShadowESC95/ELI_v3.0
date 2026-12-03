@@ -74,13 +74,7 @@ def developer_checkout() -> bool:
     return (root / ".git").exists() and not (package_dir() / MANIFEST).is_file()
 
 
-# The switches for working on the licensing itself: ELI_LICENSE_BYPASS (no licence),
-# ELI_LICENSE_PUBLIC_KEY (another key to check licences against), ELI_TRIAL_DAYS (the trial's
-# length) and ELI_MACHINE_ID (another machine). They were read from the environment in any git
-# checkout without a release manifest, and the repository was public: one exported variable ran the
-# paid product with no licence, accepted keys signed by a key of one's own, or gave a trial of any
-# length or a fresh one every time. Now only the tests set them, here (tests/conftest.py); no copy
-# of ELI reads them from anywhere.
+# Switches for working on the licensing itself (ELI_LICENSE_BYPASS, ELI_LICENSE_PUBLIC_KEY, ELI_TRIAL_DAYS, ELI_MACHINE_ID): only the tests set them, here (tests/conftest.py); never read from the environment.
 _OVERRIDES: Dict[str, str] = {}
 
 
@@ -102,12 +96,8 @@ def _machine_is_bound(state: ActivationState, fp: str) -> bool:
 
 
 def _migrate_legacy_binding(state: ActivationState, fp: str) -> bool:
-    """Rewrite a v1 (uuid.getnode-based) binding for this host to the v2 hash.
-
-    Activations created before the fingerprint was stabilised recorded a hash
-    derived from whichever NIC the runtime picked. Recognise those, swap in the
-    stable hash, and report whether anything changed so the caller can persist.
-    """
+    """Rewrite a v1 (uuid.getnode-based) binding for this host to the v2 hash; True when anything
+    changed, so the caller can persist."""
     legacy = set(legacy_machine_fingerprints())
     if not legacy:
         return False
@@ -177,17 +167,10 @@ def activate_license_key(key: str, *, force_rebind: bool = False) -> ActivationS
     existing = load_activation_state(product)
 
     if force_rebind:
-        # Discard all prior bindings, including for the *same* license id. This
-        # is the documented repair when a machine is no longer recognised (e.g.
-        # a binding left behind by a network interface that has since vanished):
-        # without it, a one-seat license would report "seat limit reached" and
-        # the holder would have no way back in.
+        # Discard all prior bindings, the same license id's too: the documented repair when a machine is no longer recognised.
         existing = None
     elif existing and existing.license_id and existing.license_id != payload.license_id:
-        # A purchased key always supersedes this install's trial — requiring
-        # --force there would strand every customer who buys during a trial. An
-        # activation with no key kept cannot be checked, so it holds nothing a key
-        # could take away either.
+        # A purchased key always supersedes this install's trial; an activation with no key kept holds nothing a key could take away.
         from eli.licensing.trial import TRIAL_SOURCE
 
         if existing.source == TRIAL_SOURCE or not existing.license_key:
@@ -214,8 +197,7 @@ def activate_license_key(key: str, *, force_rebind: bool = False) -> ActivationS
     state.license_key = normalized
 
     if not _machine_is_bound(state, fp):
-        # Reuse a pre-stabilisation binding for this same host rather than
-        # spending a second seat on it.
+        # Reuse a pre-stabilisation binding for this same host rather than spending a second seat on it.
         if not _migrate_legacy_binding(state, fp):
             if len(state.machines) >= state.seats:
                 raise ValueError(
@@ -322,8 +304,7 @@ def _ensure_bound_here(state: ActivationState) -> bool:
     fp = machine_fingerprint()
     if _machine_is_bound(state, fp):
         return True
-    # Before rejecting, check whether this is the same host under its old
-    # pre-stabilisation hash; if so, migrate the binding and carry on.
+    # Before rejecting: the same host under its old pre-stabilisation hash is migrated and carries on.
     if not _migrate_legacy_binding(state, fp):
         return False
     state.last_validated_at = _utc_now()
@@ -440,9 +421,7 @@ def validate_activation() -> ActivationStatus:
         state.source = TRIAL_SOURCE
 
     if state.source == TRIAL_SOURCE:
-        # For trials the signed marker decides, not activation.json: that file is
-        # plain JSON a user can edit, so trusting its expires_at would let anyone
-        # extend their own trial indefinitely.
+        # For trials the signed marker decides, not activation.json, which is plain JSON a user can edit.
         ts = trial_state()
         if rec is not None and rec.license_id and rec.license_id != state.license_id:
             ts = "expired"  # state does not belong to this install's trial
@@ -465,11 +444,7 @@ def validate_activation() -> ActivationStatus:
             )
 
     if state.source != TRIAL_SOURCE and not state.license_key:
-        # Nothing in activation.json is signed, so with no key there is nothing to read the
-        # tier, seats or end date from (deleting the key and the end date from a trial's file
-        # made it a permanent licence). A key kept in the shared folder is taken up; otherwise
-        # the key is asked for again. No trial is offered over it, so the launch gate asks for
-        # the key rather than starting one.
+        # Nothing in activation.json is signed: with no key, a key kept in the shared folder is taken up, else the key is asked for again (no trial over it).
         adopted = _adopt_shared_key(PLATFORM)
         if adopted is None or not adopted.license_key:
             return _inactive(required, _NO_KEY_KEPT, state)
