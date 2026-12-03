@@ -1,23 +1,11 @@
-"""MCP client — ELI as a host that gains tools from configured MCP servers.
+"""MCP client: ELI as a host that gains tools from configured MCP servers.
 
-An MCP server is launched as a local subprocess and spoken to over stdio using
-JSON-RPC 2.0. Config lives at ``config/mcp_servers.json`` and uses the same shape the
-rest of the ecosystem uses, so a server the user already runs elsewhere can be pasted
-straight in:
+Servers run as local subprocesses spoken to over stdio with JSON-RPC 2.0. Config is
+``config/mcp_servers.json`` in the usual shape:
 
     {"mcpServers": {"files": {"command": "mcp-server-filesystem", "args": ["/data"]}}}
 
-Design constraints that shaped this:
-
-* **No sockets.** stdio only. Tool use therefore does not touch netguard's network
-  posture, and a remote transport is absent by choice rather than bolted on in a way
-  that would quietly bypass offline-by-default.
-* **Nothing auto-starts.** Servers launch on first use and are reused, so an unused
-  entry in the config costs nothing and a broken one cannot stall boot.
-* **Failure is reported, never smoothed over.** A server that will not start, a tool
-  that errors, a call that times out — each returns its real reason. A tool call that
-  silently returns "done" is the confabulation failure mode with someone else's
-  process attached.
+stdio only (no sockets); servers start on first use and are reused; every failure returns its real reason.
 """
 from __future__ import annotations
 
@@ -40,13 +28,7 @@ _CALL_TIMEOUT_S = 60.0
 
 
 def _start_timeout() -> float:
-    """How long a server gets to start and answer, read fresh from settings.
-
-    Read per start rather than captured at import: the operator changes this in the
-    GUI precisely because a server timed out, and it would be useless if it only
-    took effect after a restart. `eli.plugins.mcp` owns the setting so both halves
-    of MCP agree on it.
-    """
+    """How long a server gets to start and answer, read from settings on each start (eli.plugins.mcp owns it)."""
     try:
         from eli.plugins.mcp import start_timeout
         return start_timeout()
@@ -60,13 +42,7 @@ _LOCK = threading.RLock()
 
 
 def config_path() -> Path:
-    """The one file both MCP halves read.
-
-    Delegates to `eli.plugins.mcp.config_path` so the lifecycle side (which installs
-    and verifies servers) and the runtime side (which calls their tools) can never
-    disagree about where the config lives — including under the ELI_MCP_CONFIG
-    override, which only one of them used to honour.
-    """
+    """The one config file both MCP halves read (eli.plugins.mcp.config_path, honouring ELI_MCP_CONFIG)."""
     try:
         from eli.plugins.mcp import config_path as _lifecycle_path
         return Path(_lifecycle_path())
@@ -108,7 +84,6 @@ class _Session:
         self._id = 0
         self._lock = threading.RLock()
 
-    # -- transport ---------------------------------------------------------
     def _send(self, payload: Dict[str, Any]) -> None:
         assert self.proc and self.proc.stdin
         body = json.dumps(payload, ensure_ascii=False)
@@ -149,7 +124,6 @@ class _Session:
                     return msg
             return {"error": {"message": f"{method} timed out after {timeout:.0f}s"}}
 
-    # -- lifecycle ---------------------------------------------------------
     def start(self) -> bool:
         # Servers install disabled; the live path must honour that, as install_server() promises.
         if not bool(self.spec.get("enabled")):

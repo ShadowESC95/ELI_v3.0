@@ -148,10 +148,7 @@ def spotify_launch_if_needed() -> bool:
     return False
 
 
-# How long a launched Spotify has to come up (register its MPRIS name, or show as running elsewhere).
-# Until a launch has been timed on this machine it gets FIRST_LAUNCH_ALLOWANCE_S, the wait the play
-# paths have always given it; after that LAUNCH_MARGIN times the slowest launch seen here, since the
-# slowest start (a cold disk, a login rush) is the one that comes again.
+# Launch wait: FIRST_LAUNCH_ALLOWANCE_S until a launch is timed here, then LAUNCH_MARGIN times the slowest seen.
 FIRST_LAUNCH_ALLOWANCE_S = 8.0
 LAUNCH_MARGIN = 2.0
 
@@ -218,27 +215,11 @@ def spotify_running() -> bool:
 
 
 def spotify_search_type_and_play(query: str, *, launch: bool = True) -> bool:
-    """Drive Spotify's own search box directly — type into it and play the top
-    hit — instead of scraping open.spotify.com (confirmed to return a JS shell
-    with no server-rendered track data on a real fetch) or blindly opening a
-    search URI with nothing selected for playerctl's play to act on.
+    """Type the query into Spotify's own search box and play the top hit.
 
-    Uses Spotify's documented desktop shortcut (Ctrl+L jumps to search) then
-    Down+Enter to select the first suggestion, the same two keystrokes a
-    person would use. Refuses to type anything unless active_window_matches()
-    independently confirms Spotify actually has input focus — a prior version
-    trusted focus_app()'s own window-raise report, and on a focus race that
-    sent the query straight into whatever window the user was really looking
-    at (ELI's own chat box, in one reported case) instead of Spotify.
-
-    Success is verified against live playerctl metadata
-    (track_query_matches_now_playing), not just spotify_play()'s "something
-    is playing" status — status alone can't tell a resumed stale track from
-    the one just requested. Spotify's search suggestions are also a live,
-    debounced network call: if Down+Enter fires before they've populated it
-    selects nothing, so one retry re-opens search and re-types rather than
-    blindly re-pressing Down+Enter into whatever state that first, unverified
-    attempt left the UI in.
+    Ctrl+L then Down+Enter, typed only once active_window_matches() confirms Spotify has focus. Success is
+    checked against live metadata (track_query_matches_now_playing); one retry re-opens search and re-types,
+    since suggestions load over the network and may not be there yet.
     """
     from eli.system.portable_app_control import (
         active_window_matches, display_server, focus_app, window_exists)
@@ -247,9 +228,7 @@ def spotify_search_type_and_play(query: str, *, launch: bool = True) -> bool:
     if launch and not spotify_launch_if_needed():
         return False
     spotify_wait_running(timeout=8.0)
-    # Process existing isn't window existing yet — Electron apps are slow to map. Under Wayland
-    # the X tools see only XWayland windows: a native Wayland Spotify never appears to them, so
-    # nothing could focus it or confirm focus and the wait would only add delay.
+    # Electron windows map late; under Wayland X tools never see a native Spotify, so a long wait only adds delay.
     _win_deadline = time.monotonic() + (3.0 if display_server() == "wayland" else 12.0)
     while time.monotonic() < _win_deadline and not window_exists("spotify"):
         time.sleep(0.3)
@@ -297,8 +276,7 @@ def spotify_search_autoplays() -> bool:
     return bool(pc.LINUX and shutil.which("dbus-send") and _session_bus_reachable())
 
 
-# A track other than the one there before, seen playing on this many polls in a row, is what the search
-# found: MPRIS reports one track at a time, and a second reading rules out one taken mid-change.
+# A new track seen playing this many polls in a row is the search result (rules out a mid-change reading).
 SEARCH_ANSWER_POLLS = 2
 
 
@@ -310,15 +288,9 @@ def spotify_play_top_search_result(query: str, timeout: float = 10.0, *, launch:
                                    accept=None) -> bool:
     """Have Spotify play its top search result for `query`; True once what was asked for plays.
 
-    Over MPRIS, OpenUri("spotify:search:<query>") makes the desktop client play the top result
-    (the https://open.spotify.com/search/... form only shows the results). No window focus or
-    keystrokes are involved, so it works on Wayland, where nothing can confirm which window has
-    focus, and on X11 alike. Linux only: elsewhere a search URI opens the results without playing.
-
-    `accept(now)` judges the track that plays (spotify_live_track's fields): by default the words of
-    `query` in its title and artist (query_matches_track); an album is judged by the track's album
-    (album_matches), a song by its parts (track_matches). Once another track has started it is the
-    search's answer, and it is turned down then, not waited on for the rest of `timeout`."""
+    Over MPRIS, OpenUri("spotify:search:<query>") plays the top result with no focus or keystrokes (Linux only).
+    `accept(now)` judges the playing track (spotify_live_track's fields), by default with query_matches_track.
+    Once another track has started it is the search's answer, and it is turned down then, not waited on."""
     q = str(query or "").strip()
     if not q or not spotify_search_autoplays():
         return False
@@ -332,8 +304,7 @@ def spotify_play_top_search_result(query: str, timeout: float = 10.0, *, launch:
     deadline = time.monotonic() + timeout
     sent_at, resent, answered = None, False, 0
     while time.monotonic() < deadline:
-        # The client registers on D-Bus a moment after its process starts (sending fails until
-        # then), and a cold start may ignore the first request while its interface loads.
+        # D-Bus registration lags the process start, and a cold start may ignore the first request.
         now = time.monotonic()
         if sent_at is None:
             if spotify_open_uri(f"spotify:search:{q}"):
@@ -420,9 +391,7 @@ def spotify_search(query: str, prefer: str | None = None) -> bool:
     return spotify_open_uri(f"spotify:search:{q}")
 
 
-# A playlist, album or artist is not looked up on open.spotify.com: that is a call to Spotify's web
-# service (ELI uses only what runs on this machine), and its search page is a script with no results in
-# it, so the lookup never found one. Spotify's own search, opened in the app, is what finds them.
+# Playlists, albums and artists are found with Spotify's in-app search, never a web lookup.
 
 
 def spotify_open_liked_songs() -> bool:
@@ -616,9 +585,7 @@ def spotify_wait_running(timeout: float = 8.0) -> bool:
     return False
 
 
-# Words of a request that are not part of a name: articles and joining words, and the words that
-# say what kind of thing is wanted. "songs by veridian and red tamsin" started the right track
-# ("Veridian — North & South (feat. Red tamsin)") and it was refused, "songs" and "and" not being in it.
+# Request words that are not part of a name: articles, joiners and words naming the kind of thing wanted.
 _TRACK_MATCH_STOPWORDS = {
     "the", "a", "an", "by", "of", "feat", "ft", "featuring", "on", "spotify", "and", "with", "from", "some", "any",
     "song", "songs", "track", "tracks", "tune", "tunes", "music", "stuff", "something", "anything",
@@ -628,12 +595,7 @@ _TRACK_MATCH_STOPWORDS = {
 def track_query_matches_now_playing(query: str, player: str = "spotify") -> bool:
     """Compare a requested "play X by Y" query against live playerctl metadata.
 
-    spotify_play()/spotify_is_playing() only confirm *something* is playing —
-    not that it's the track just requested. A resumed stale track (whatever
-    was queued before this request) reports the exact same "Playing" status
-    as a genuinely newly-selected one, so anything claiming success for a
-    specific song must check this, not just the transport status.
-    """
+    Transport status alone cannot tell a resumed stale track from the one just requested."""
     _, artist, track = spotify_live_meta(player)
     return query_matches_track(query, artist, track)
 
@@ -649,11 +611,7 @@ def _match_tokens(text: str) -> set[str]:
 
 def query_matches_track(query: str, artist: str, title: str) -> bool:
     """Most of the words asked for are in the playing track, and some are in its title, unless
-    only the artist was asked for.
-
-    One shared word was enough before, so "trouble orlo" accepted any Orlo track that
-    happened to be loaded.
-    """
+    only the artist was asked for."""
     if not f"{artist}{title}".strip():
         return False
     wanted = _match_tokens(query)
@@ -679,8 +637,7 @@ def _all_words_in(wanted: str, have: str) -> bool:
 
 # What a version adds to a song's title: "(feat. …)", "[Live]", "- Remastered 2011", "- From \"8 Mile\"".
 _VERSION_IN_TITLE = re.compile(r"\s*[(\[][^)\]]*[)\]]|\s+[-–—]\s+.*$")
-# The words that join a name, not the words that say what kind of thing is asked for: a song may be
-# called "Music" or "Songs".
+# Words that join a name, not kind words: a song may be called "Music" or "Songs".
 _NAME_JOINERS = frozenset({"the", "a", "an", "of", "and", "by", "with", "feat", "ft", "featuring"})
 
 
@@ -697,11 +654,8 @@ def _covers(wanted: set[str], have: set[str]) -> bool:
 
 
 def track_matches(title: str, artist: str, now: dict) -> bool:
-    """The playing track is the song asked for by its parts: every word of the title asked for is in its
-    title, its own title (without what a version adds: "(feat. …)", "- Remastered") says nothing more,
-    and the artist, when named, is among its artists. Judged by the parts, a title's word in another of
-    the artist's songs no longer passes ("trouble" by Orlo is not Orlo's "Trouble Again", nor a song whose
-    artist and title between them hold the words)."""
+    """The playing track is the song asked for by its parts: every title word asked for is in its title,
+    its own title (without "(feat. …)", "- Remastered") says nothing more, and a named artist is among its artists."""
     now = now or {}
     got = str(now.get("title") or "")
     wanted, have = _name_words(title), _name_words(got)
@@ -762,8 +716,7 @@ _STATUS_HEAD = {"playing": "▶ Playing", "paused": "⏸ Paused", "stopped": "�
 def spotify_live_track(player: str = "spotify") -> dict[str, str]:
     """What the player says it is doing: {"status" (playing/paused/stopped/...), "artist", "title",
     "album"}, empty values when nothing could be read. MPRIS on Linux, the OS media session on
-    Windows (playerctl_backend chooses), AppleScript for Spotify on macOS. Windows used to be asked
-    through playerctl only, which it does not have, so no Spotify play there was ever confirmed."""
+    Windows (playerctl_backend chooses), AppleScript for Spotify on macOS."""
     empty = {"status": "", "artist": "", "title": "", "album": ""}
     if pc.MACOS:
         ok, out = _macos_osascript(
@@ -805,7 +758,7 @@ def spotify_live_meta(player: str = "spotify") -> tuple[str, str, str]:
     return head, now["artist"], now["title"]
 
 
-# ── shuffle, held off while one thing is asked for ───────────────────────────────
+# Shuffle, held off while one thing is asked for
 
 def spotify_shuffle_state() -> bool | None:
     """Whether Spotify's shuffle is on; None when it cannot be read."""
@@ -836,10 +789,8 @@ def spotify_set_shuffle(on: bool) -> bool:
 
 
 class spotify_shuffle_held_off:
-    """With shuffle on, Spotify starts some other track of what it opened, not the one asked for: the
-    track check rightly refused it and the request failed after half a minute, then played in a
-    second once shuffle was off. So shuffle is off while one particular thing is started, and put
-    back as it was after (the track that started keeps playing). `was_on` says what was found."""
+    """Turn shuffle off while one particular thing is started (shuffle starts another track of what it
+    opened), and put it back after. `was_on` says what was found."""
 
     def __enter__(self):
         self.was_on = spotify_shuffle_state()

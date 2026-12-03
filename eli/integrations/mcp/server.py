@@ -1,24 +1,13 @@
-"""MCP server — ELI's own capabilities exposed to any MCP client.
+"""MCP server: ELI's own actions exposed to any MCP client.
 
 Run it as::
 
     python -m eli.integrations.mcp.server
 
-and point an MCP client at that command. This is the half that makes ELI a platform:
-its action surface becomes callable by anything speaking the protocol, without that
-client needing to know anything about ELI's router, effectors or memory.
-
-Two deliberate restrictions:
-
-* **Actions are exposed, not the engine.** A caller gets the effector surface, which
-  is already gated, rather than a free-text prompt into the assistant.
-* **Only what reads ELI's state and the machine's is open by default.** The clock, the
-  machine's load and ELI's own status (``_OPEN_ACTIONS``) — nothing that changes anything,
-  and nothing that reads the user's files, screen, microphone, clipboard, memories or
-  conversations. Every other action, the composite ones that run others (SEQUENCE,
-  MULTI_COMMAND) included, is withheld unless ``ELI_MCP_ALLOW_CONTROL=1`` or the saved
-  setting allows it. A list of what to withhold missed whatever its prefixes did not name
-  (READ_FILE, PLUGIN_INSTALL, MEMORY_FORGET, and SEQUENCE running any of the rest).
+A caller gets the gated effector surface, not a free-text prompt into the assistant. Only the
+read-only actions in ``_OPEN_ACTIONS`` (the clock, the machine's load, ELI's status) are open by
+default; every other action, SEQUENCE and MULTI_COMMAND included, needs ``ELI_MCP_ALLOW_CONTROL=1``
+or the saved setting.
 """
 from __future__ import annotations
 
@@ -34,22 +23,12 @@ log = get_logger(__name__)
 
 _PROTOCOL_VERSION = "2024-11-05"
 
-# Offered to any MCP client by default. Each one only reads, whatever arguments it is given,
-# and reads nothing of the user's own: the clock, the machine's load, and ELI's status. An
-# action is declared open (open=True, eli/execution/effectors/registry.py) only after its handler
-# has been read for that; anything not declared so needs the control opt-in.
+# Read-only actions any MCP client may call (declared open=True in effectors/registry.py); the rest need the control opt-in.
 _OPEN_ACTIONS = Declared("open")
 
 
 def _allow_control() -> bool:
-    """Env first, then the saved setting.
-
-    The env var stays authoritative so a one-off launch can differ from the default,
-    and an explicit `ELI_MCP_ALLOW_CONTROL=0` still means no. Without it the saved
-    setting decides, because this server usually runs as its own process launched by
-    someone else's MCP client — a GUI toggle that only set an env var in ELI's own
-    interpreter would have had no effect on the process that actually serves.
-    """
+    """Env first (``ELI_MCP_ALLOW_CONTROL=0`` still means no), then the saved setting, which also reaches a server another app launched."""
     env = os.environ.get("ELI_MCP_ALLOW_CONTROL")
     if env is not None and env != "":
         return env.strip().lower() in {"1", "true", "yes", "on"}
@@ -74,8 +53,7 @@ def _exposed_actions() -> List[str]:
 
 
 def _describe(action: str) -> Dict[str, Any]:
-    # What the catalogue says the action does. This looked for a capabilities_doc.ENTRIES that never
-    # existed, so every tool a client saw was described only as "ELI action <name>".
+    # What the catalogue says the action does.
     description = f"ELI action {action}"
     try:
         from eli.execution.effectors.registry import facets_of
@@ -87,8 +65,7 @@ def _describe(action: str) -> Dict[str, Any]:
     return {
         "name": action,
         "description": description,
-        # Args differ per action and are validated downstream by the effector, so the
-        # schema stays open rather than asserting a shape that is not enforced here.
+        # Args are validated by each effector, so the schema stays open.
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": True},
     }
 
@@ -189,20 +166,14 @@ def connection_config(allow_control: bool = False) -> Dict[str, Any]:
 
 
 def main() -> int:
-    """Process entry point. Stdout carries only protocol traffic.
-
-    Importing the executor prints status banners, and native libraries write to the
-    file descriptor directly, so the protocol gets a private duplicate of stdout and
-    fd 1 itself is pointed at stderr for the life of the process.
-    """
+    """Process entry point. Stdout carries only protocol traffic: the protocol gets a duplicate of stdout and fd 1 points at stderr."""
     try:
         protocol_out = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")
         os.dup2(2, 1)
     except OSError:
         protocol_out = sys.stdout
     sys.stdout = sys.stderr
-    # Behind the licence gate like every other way into ELI (the `eli-mcp` script comes here
-    # directly). Never a prompt: the protocol owns stdin, and why is written to stderr.
+    # Licence-gated like every entry; never prompts (the protocol owns stdin), the reason goes to stderr.
     from eli.licensing.launch_gate import launch_allowed
     if not launch_allowed(allow_gui_prompt=False):
         return 1

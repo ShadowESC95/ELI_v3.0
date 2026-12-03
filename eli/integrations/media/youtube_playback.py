@@ -1,7 +1,6 @@
-"""Shared YouTube playback helpers — mpv, yt-dlp clients, browser URLs.
+"""Shared YouTube playback helpers: mpv, yt-dlp clients, browser URLs.
 
-The one copy: effectors/media.py, system_open and media_runtime call these (media.py kept its own
-copies, which had drifted). Works on Linux, macOS, and Windows wherever mpv + yt-dlp are installed.
+Used by effectors/media.py, system_open and media_runtime; works wherever mpv + yt-dlp are installed.
 """
 from __future__ import annotations
 
@@ -50,12 +49,9 @@ def yt_autoplay_enabled() -> bool:
 def yt_player_clients() -> list[str]:
     """yt-dlp YouTube clients to try, in order; "" is whatever yt-dlp picks by itself.
 
-    A googlevideo "HTTP error 403 Forbidden" during playback does not mean the video is unavailable:
-    yt-dlp resolved a stream URL bound to the client that asked for it (seen with c=ANDROID_VR), and
-    ffmpeg inside mpv cannot repeat that request. Another client is tried only after such a refusal
-    (yt_is_client_bound_failure). Which clients work shifts as YouTube changes, so the order is
-    ELI_YT_PLAYER_CLIENTS (comma-separated, "default" for yt-dlp's own) when set. A stale yt-dlp is
-    the other common cause, which no client makes up for; the failure says so."""
+    A googlevideo 403 during playback means the stream URL is bound to the client that resolved it, so
+    another client is tried only after such a refusal (yt_is_client_bound_failure).
+    ELI_YT_PLAYER_CLIENTS (comma-separated, "default" for yt-dlp's own) overrides the order."""
     raw = (os.environ.get("ELI_YT_PLAYER_CLIENTS") or "").strip()
     if raw:
         return [("" if c.strip().lower() == "default" else c.strip())
@@ -90,8 +86,7 @@ def mpv_load_confirmed(sock_path: str) -> bool:
     return mpv_numeric(pos)
 
 
-# The results page is asked for as a browser asks for it (the browser path had this; the mpv path
-# asked as "ELI/1.0", and the two copies of the reader had drifted apart on it).
+# The results page is asked for with a browser's user agent.
 _RESULTS_PAGE_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
 
 

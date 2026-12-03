@@ -26,9 +26,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional
 
 
-# ──────────────────────────────────────────────────────────────
 # Internal HTTP helpers (stdlib-only, no requests dependency)
-# ──────────────────────────────────────────────────────────────
 
 DEFAULT_PORT = 11434
 DEFAULT_HOST = f"http://127.0.0.1:{DEFAULT_PORT}"
@@ -39,12 +37,7 @@ _log = __import__("logging").getLogger("eli.ollama")
 def normalise_host(raw: str) -> str:
     """Turn anything a user (or Ollama itself) might supply into a usable base URL.
 
-    Ollama's own documentation and installers set ``OLLAMA_HOST`` **without a
-    scheme** (``127.0.0.1:11434``, ``0.0.0.0:11434``), and users naturally type
-    ``localhost:11434`` or a bare IP into the host box. urllib rejects all of
-    those with "unknown url type", which silently broke Ollama on every OS for
-    anyone who had followed Ollama's docs. Normalising in ONE place fixes the
-    client, the startup picker, the wizard and the toolbar selector together.
+    OLLAMA_HOST is often set without a scheme, which urllib rejects.
 
         127.0.0.1:11434   -> http://127.0.0.1:11434
         localhost         -> http://localhost:11434
@@ -60,8 +53,7 @@ def normalise_host(raw: str) -> str:
     scheme, _, rest = h.partition("://")
     if not rest:
         return DEFAULT_HOST
-    # Split off any path, then decide whether a port is already present. IPv6
-    # literals are bracketed, so only look for ':' after the closing bracket.
+    # IPv6 literals are bracketed, so look for ':' only after the closing bracket.
     hostport, slash, path = rest.partition("/")
     if hostport.startswith("["):
         has_port = "]:" in hostport
@@ -90,14 +82,7 @@ def _host() -> str:
 
 
 def candidate_hosts(host: Optional[str] = None) -> List[str]:
-    """The base URLs to try, in order.
-
-    ``localhost`` resolves to ``::1`` before ``127.0.0.1`` on many Windows and
-    some Linux setups, while Ollama binds IPv4 by default — the classic symptom
-    being a "connection refused" that looks like Ollama is down when it is
-    running fine. Trying the IPv4 literal as a second candidate removes that
-    whole class of report.
-    """
+    """The base URLs to try, in order: ``localhost`` may resolve to ``::1`` while Ollama binds IPv4, so the IPv4 literal comes second."""
     primary = normalise_host(host) if host else _host()
     out = [primary]
     scheme, _, rest = primary.partition("://")
@@ -114,14 +99,7 @@ _registered_hosts: set = set()
 
 
 def _allow_via_netguard(base: str) -> None:
-    """Let NetGuard reach a non-loopback Ollama.
-
-    ELI is offline-by-default and only loopback is implicitly permitted, so a
-    perfectly ordinary setup — Ollama on a desktop, ELI on a laptop — was blocked
-    with no explanation. An Ollama endpoint the owner configured is a deliberate
-    local service (same reasoning as the MQTT broker), so register it explicitly;
-    the global policy is unchanged for every other host.
-    """
+    """Let NetGuard reach a non-loopback Ollama the owner configured; the policy is unchanged for every other host."""
     if base in _registered_hosts:
         return
     try:
@@ -213,9 +191,7 @@ def _delete(path: str, payload: Dict[str, Any], timeout: int = 30) -> bool:
         return False
 
 
-# ──────────────────────────────────────────────────────────────
 # Public API
-# ──────────────────────────────────────────────────────────────
 
 def is_running() -> bool:
     """Return True if Ollama is reachable."""
@@ -243,16 +219,11 @@ def ollama_chosen() -> bool:
 def ensure_server_running(timeout: float = 8.0, *, user_choice: bool = False) -> bool:
     """Make Ollama reachable if we reasonably can.
 
-    The #1 "Ollama not loading anything" cause is simply that the local server
-    isn't running (Errno 111) even though the ``ollama`` binary is installed — so
-    instead of only telling the user to run ``ollama serve``, start it for them:
-    spawn a detached ``ollama serve`` and wait until it answers. Only for a LOCAL
-    host (never a remote box), once per process, and skippable with
-    ``ELI_OLLAMA_AUTOSTART=0``. Returns True if reachable (already or after start).
+    Spawns a detached ``ollama serve`` and waits until it answers: only for a local host, once per process,
+    skippable with ``ELI_OLLAMA_AUTOSTART=0``. Returns True if reachable (already or after start).
     """
     global _autostart_tried
-    # Ollama is the user's choice, never ELI's: started (and used) only when its provider is selected,
-    # or while the user is choosing it (user_choice: the start-up dialog or the GUI's Ollama picker).
+    # Ollama starts only when its provider is chosen, or while the user is choosing it (user_choice).
     if not (user_choice or ollama_chosen()):
         return False
     if is_running():
@@ -297,11 +268,8 @@ def get_version() -> str:
 
 def list_models(autostart: bool = False) -> List[str]:
     """
-    Return a sorted list of installed Ollama model names.
-    Returns [] if Ollama is not running or no models installed.
-    Safe to call at any time — never raises. Does not start the server unless `autostart`:
-    filling in a model list at start-up started `ollama serve` while the model in use was a GGUF.
-    The server is started when a reply is actually asked of an Ollama model (chat, chat_completion).
+    Return a sorted list of installed Ollama model names; [] if Ollama is not running or none installed.
+    Never raises. Starts the server only with `autostart`.
     """
     if autostart:
         ensure_server_running()
@@ -474,9 +442,7 @@ def delete_model(model: str) -> Dict[str, Any]:
     return {"ok": ok, "model": model}
 
 
-# ──────────────────────────────────────────────────────────────
 # Chat completion (matches GGUF's chat_completion() signature)
-# ──────────────────────────────────────────────────────────────
 
 def chat(
     model: str,
@@ -535,8 +501,7 @@ def chat_completion(
     if not is_running():
         ensure_server_running()   # a reply is being asked of the chosen Ollama model: start it if installed
     if not is_running():
-        # `ollama serve` is Linux advice; Windows/macOS users need their own
-        # instructions, and everyone needs to see WHICH host was actually tried.
+        # Platform-specific advice, naming the host that was tried.
         return (
             f"[Ollama is not reachable at {candidate_hosts()[0]}]\n"
             f"{install_hint()}\n"
@@ -578,9 +543,7 @@ def chat_completion(
         return f"[Unexpected Ollama error: {e}]"
 
 
-# ──────────────────────────────────────────────────────────────
-# Backward-compat: generate() matching GGUF's generate() API
-# ──────────────────────────────────────────────────────────────
+# Backward-compat generate() matching GGUF's generate() API
 
 def generate(
     prompt: str,
