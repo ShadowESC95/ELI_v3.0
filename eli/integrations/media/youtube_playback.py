@@ -16,34 +16,29 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-def yt_mpv_headless() -> bool:
-    """True → audio-only background mpv. Default False → visible video window."""
-    env = (os.environ.get("ELI_YOUTUBE_HEADLESS") or "").strip().lower()
+def _env_or_setting(env_name: str, key: str, default: bool) -> bool:
+    """The env var when it says on or off, else the saved setting, else `default`."""
+    env = (os.environ.get(env_name) or "").strip().lower()
     if env in {"1", "true", "on", "yes"}:
         return True
     if env in {"0", "false", "off", "no"}:
         return False
     try:
         from eli.core.config import get as _cfg_get
-        return bool(_cfg_get("youtube_mpv_headless", False))
+        return bool(_cfg_get(key, default))
     except Exception:
-        return False
+        return default
+
+
+def yt_mpv_headless() -> bool:
+    """True → audio-only background mpv. Default False → visible video window."""
+    return _env_or_setting("ELI_YOUTUBE_HEADLESS", "youtube_mpv_headless", False)
 
 
 def yt_autoplay_enabled() -> bool:
-    """Whether YouTube playback goes on into related tracks (its Mix). On by default: a single track
-    that stopped dead is what was reported. The setting is there for exactly one track, and with it
-    off the results page is not read for a Mix at all."""
-    env = (os.environ.get("ELI_YT_AUTOPLAY") or "").strip().lower()
-    if env in {"0", "false", "off", "no"}:
-        return False
-    if env in {"1", "true", "on", "yes"}:
-        return True
-    try:
-        from eli.core.config import get as _cfg_get
-        return bool(_cfg_get("youtube_autoplay", True))
-    except Exception:
-        return True
+    """Whether YouTube playback goes on into related tracks (its Mix); on by default. Off, the results
+    page is not read for a Mix at all."""
+    return _env_or_setting("ELI_YT_AUTOPLAY", "youtube_autoplay", True)
 
 
 def yt_player_clients() -> list[str]:

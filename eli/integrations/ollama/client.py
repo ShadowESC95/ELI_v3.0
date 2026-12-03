@@ -257,15 +257,6 @@ def ensure_server_running(timeout: float = 8.0, *, user_choice: bool = False) ->
     return is_running()
 
 
-def get_version() -> str:
-    """Return Ollama version string, or 'unavailable'."""
-    try:
-        data = _get("/api/version", timeout=3)
-        return data.get("version", "unknown")
-    except Exception:
-        return "unavailable"
-
-
 def list_models(autostart: bool = False) -> List[str]:
     """
     Return a sorted list of installed Ollama model names; [] if Ollama is not running or none installed.
