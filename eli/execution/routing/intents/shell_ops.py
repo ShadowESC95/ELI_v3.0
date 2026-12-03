@@ -1,13 +1,4 @@
-"""Shell and UNIX command routing, disk usage, habits and plugins.
-
-Recognises real command shapes (grep/ls/cat/du/…) and bare UNIX verbs, so
-they run as commands instead of being chatted about.
-
-Extracted verbatim from ``router_enhanced.route`` (v3 modularisation). This is an
-ordered stage: it returns a route dict when one of its guards matches, or None to
-let the next stage try. Order within the file is the legacy order and is load
-bearing — an earlier guard deliberately shadows later ones.
-"""
+"""Shell and UNIX command routing, disk usage, habits and plugins: real command shapes and bare UNIX verbs run as commands."""
 from __future__ import annotations
 
 import os
@@ -19,9 +10,7 @@ from eli.execution.routing._helpers import (
 
 
 def route_shell_ops(text: str, raw: str, low: str, text_l: str):
-    # ------------------------------------------------------------
     # 14) SHELL EXEC (explicit only)
-    # ------------------------------------------------------------
     shell_prefixes = (
         "execute ",
         "run cmd ",
@@ -49,8 +38,6 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
     if m:
         return _mk("SHELL_EXEC", {"cmd": m.group(
             1)}, 0.93, matched_by="shell.backticks", entities={"cmd": m.group(1)})
-
-    # 14b placeholder — proactive daemon patterns moved before section 13
 
     # 14c) CREATE FOLDER
     m = re.match(
@@ -86,9 +73,7 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
         return _mk("CLOSE_APP", {"name": name}, 0.9,
                    matched_by="system.close_app")
 
-    # ------------------------------------------------------------
     # 15) DEFAULT CHAT
-    # ------------------------------------------------------------
     m = re.match(
         r"^(?:run|execute)\s+(?:the\s+)?(?:shell\s+)?command\s+(.+)$",
         raw,
@@ -116,8 +101,7 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
     m = re.match(r"^(?:list|ls)\s+(.+)$", raw, flags=re.I)
     if m:
         captured = m.group(1).strip()
-        # "list my notes" is about saved notes, not a directory — route to LIST_NOTES
-        # (the old ≤2-word fallback below turned "my notes" into LIST_DIR path='my notes.').
+        # "list my notes" is about saved notes: LIST_NOTES.
         if re.fullmatch(r"(?:my\s+|the\s+)?notes?\.?", captured, re.I):
             return _mk("LIST_NOTES", {}, 0.95, matched_by="notes.list_from_list_verb")
         # Extract only the path-like segment, not natural language
@@ -126,8 +110,7 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
             path_value = path_match.group(1).strip().rstrip(".,;:")
             return _mk("LIST_DIR", {"path": path_value}, 0.98,
                        matched_by="fs.list_dir_bare", entities={"path": path_value})
-        # "list it", "list that folder": what the last command opened or listed. Read as a path, "it"
-        # was looked for as <working directory>/it.
+        # "list it", "list that folder": what the last command opened or listed.
         from eli.execution.routing.command_parser import place_referred_to
         _place = place_referred_to(captured)
         if _place is not None:
@@ -135,15 +118,13 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
                 return None
             return _mk("LIST_DIR", {"path": _place}, 0.92, matched_by="fs.list_dir_referred",
                        entities={"path": _place, "said": captured})
-        # If no path found but it's a single bare token, treat as relative path. Require
-        # ONE token (no spaces) so multi-word prose ("my notes", "the reports") falls
-        # through to CHAT/LLM-resolver instead of being mistaken for a directory name.
+        # A single bare token is a relative path; multi-word prose falls through to CHAT.
         if len(captured.split()) == 1 and not any(w in captured.lower() for w in ("every", "all", "each", "the")):
             return _mk("LIST_DIR", {"path": captured.rstrip(".,;:")}, 0.90,
                        matched_by="fs.list_dir_bare", entities={"path": captured.rstrip(".,;:")})
         # Otherwise it's natural language about listing — fall through to CHAT
 
-    # ── Disk usage queries → SHELL_EXEC ──────────────────────────────────────
+    # Disk usage queries → SHELL_EXEC
     _du_match = re.search(
         r"(?:disk\s+usage|size|how\s+(?:big|large|much\s+space))\s+(?:of\s+|for\s+|in\s+)?([~/][\w/._~-]+)",
         raw, re.I
@@ -163,9 +144,7 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
     if re.match(r"^(?:show\s+)?habits?(?:\s+status)?$",
                 low) or re.match(r"^(?:my\s+)?habits?$", low):
         return _mk("HABIT_STATUS", {}, 0.95, matched_by="habits.status")
-    # "what habits have you detected/noticed", "which habits do you have for me", "any habits you've
-    # spotted" go to grounded HABIT_STATUS (real habit_rules/events) instead of CHAT, which
-    # confabulated a literal template placeholder.
+    # "what habits have you detected" → grounded HABIT_STATUS, not CHAT.
     if re.search(r"\bhabits?\b", low) and re.search(
         r"\b(detect(?:ed)?|notic(?:e|ed)|spot(?:ted)?|observed|"
         r"have you (?:found|seen|got|detected|noticed)|do you have|"
@@ -174,15 +153,9 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
     ):
         return _mk("HABIT_STATUS", {}, 0.95, matched_by="habits.detected_query")
 
-    # ── Coverage patch: additional patterns before fallback ──
-
-    # Power (shutdown/restart/reboot) only as a real command. The bare words turn up in ordinary
-    # talk ("feeling better after a restart?") and a keyword match opened gnome power settings on a
-    # greeting. Needs an imperative frame (verb leads, optionally after please/can-you, or takes
-    # the machine as its object) and never fires on a how-to or state question.
+    # Power (shutdown/restart/reboot) only as a real command in an imperative frame, never a how-to or state question.
     _power_cmd = (
-        # the verb alone, or with a word of time or courtesy: "restart", "reboot now please".
-        # With an object it is that object's command ('restart "North & South"' is a song).
+        # The verb alone or with a word of time or courtesy; with an object it is that object's command.
         re.match(r"^\s*(?:please\s+|can\s+you\s+|could\s+you\s+|pls\s+)?"
                  r"(?:shut\s*down|power\s*off|poweroff|restart|reboot)"
                  r"(?:\s+(?:now|please|pls|it|immediately|right\s+now))*\s*[.!]?\s*$", low)

@@ -1,14 +1,7 @@
 """The sentinel that distinguishes "pass" from "route() returns None".
 
-A stage returning ``None`` means *this stage did not match, try the next one*.
-But a few guards in the original ``route()`` deliberately did ``return None`` to
-end routing outright — the utterance mentions a topic but carries no actionable
-verb, so the caller should treat it as unrouted and let the priority pipeline's
-own fallback handle it (a lower-confidence CHAT than route()'s own fallback).
-
-Those two meanings collapse into each other once the guards live in stages, so
-the deliberate one gets its own value. Returning ``ROUTE_NONE`` makes route()
-return ``None`` immediately, exactly as the inline ``return None`` did.
+A stage returning ``None`` means "try the next one"; ``ROUTE_NONE`` makes route() return ``None``
+at once, leaving the utterance unrouted for the priority pipeline's own fallback.
 """
 from __future__ import annotations
 

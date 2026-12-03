@@ -1,12 +1,4 @@
-"""Power controls, system settings, and direct URL opens.
-
-Everything that reaches for the machine's own surfaces rather than an app.
-
-Extracted verbatim from ``router_enhanced.route`` (v3 modularisation). This is an
-ordered stage: it returns a route dict when one of its guards matches, or None to
-let the next stage try. Order within the file is the legacy order and is load
-bearing — an earlier guard deliberately shadows later ones.
-"""
+"""Power controls, system settings, and direct URL opens."""
 from __future__ import annotations
 
 import re
@@ -17,9 +9,7 @@ from eli.execution.routing._helpers import (
 
 
 def route_system_settings(text: str, raw: str, low: str, text_l: str):
-    # ------------------------------------------------------------
     # 12) SYSTEM SETTINGS / PANELS / ALIASES
-    # ------------------------------------------------------------
     if re.search(
             r"\b(?:initiate|open|launch|access|start)\s+audio\s+(?:interface|settings)\b", raw, re.I):
         return _mk("OPEN_AUDIO_SETTINGS", {}, 1.0,
@@ -37,16 +27,12 @@ def route_system_settings(text: str, raw: str, low: str, text_l: str):
         return _mk("OPEN_SYSTEM_SETTINGS", {}, 0.98,
                    matched_by="system.settings")
 
-    # ------------------------------------------------------------
-    # 12b) PROACTIVE DAEMON — must be before section 13 open/launch/start catch-all
-    # ------------------------------------------------------------
+    # 12b) PROACTIVE DAEMON: before the section 13 open/launch/start catch-all
     if (
         re.search(r"\bproactive\s+(?:daemon\s+)?(?:status|state|running|doing|up\s+to|activity|active|alive)\b", low)
         or re.search(r"\b(?:status|state)\s+of\s+(?:the\s+)?proactive\s+daemon\b", low)
         or re.search(r"\bwhat(?:'s| is)\s+(?:the\s+)?status\s+of\s+(?:the\s+)?proactive\s+daemon\b", low)
-        # "what is the proactive daemon doing (right now)", "what's the proactive
-        # daemon up to" — fell to CHAT and confabulated "performing its normal
-        # background tasks" instead of reporting real pid/running/log state.
+        # "what is the proactive daemon doing" reports real pid/running/log state.
         or re.search(r"\bwhat(?:'s| is)\s+(?:the\s+)?proactive\s+daemon\b", low)
         or re.search(r"\b(?:is|are)\s+(?:the\s+)?proactive\s+(?:daemon|loop)\b.*\b(running|active|on|working|alive)\b", low)
     ):
@@ -61,10 +47,7 @@ def route_system_settings(text: str, raw: str, low: str, text_l: str):
         return _mk("PROACTIVE_STOP", {}, 0.95,
                    matched_by="system.proactive_stop")
 
-    # 13) Open / launch (apps, aliases, websites, paths). A bare domain ("open github.com") is a
-    # URL, not an app. Checked first in its own variable: it used to overwrite the shared `m` before
-    # the open/launch block read it, making the path/folder branch unreachable, so every "open
-    # <path|folder>" became OPEN_APP and "not installed, shall I install it?".
+    # 13) Open / launch (apps, aliases, websites, paths); a bare domain is a URL, matched in its own variable.
     _url_m = re.match(r"^\s*open\s+((?:https?://)?[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:/[^\s]*)?)\s*$", text_l)
     if _url_m:
         _url = _url_m.group(1).strip()

@@ -1,13 +1,4 @@
-"""Notes, timers, file analysis, screen reading, dictation and pointer input.
-
-The capture-and-observe family: anything that records something, reads the
-screen, or drives the mouse/keyboard.
-
-Extracted verbatim from ``router_enhanced.route`` (v3 modularisation). This is an
-ordered stage: it returns a route dict when one of its guards matches, or None to
-let the next stage try. Order within the file is the legacy order and is load
-bearing — an earlier guard deliberately shadows later ones.
-"""
+"""Notes, timers, file analysis, screen reading, dictation and pointer input: anything that records something, reads the screen, or drives the mouse/keyboard."""
 from __future__ import annotations
 
 import os
@@ -22,9 +13,7 @@ from eli.execution.routing._helpers import (
 
 
 
-# Asking WHETHER ELI can see, rather than asking it to look. Subject-first
-# ("you can see ...") and explicit confirmation openers; the modal-first request
-# form ("can you see ...") is deliberately NOT matched so it still triggers a glance.
+# Asking whether ELI can see, subject-first ("you can see ..."); "can you see ..." takes a glance.
 _SCREEN_CAPABILITY_QUESTION_RX = re.compile(
     r"\b(?:just\s+(?:confirming|checking|making\s+sure)|"
     r"(?<!can\s)you\s+can\s+(?:actually\s+|really\s+)?(?:see|read|view)\b|"
@@ -38,7 +27,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
     m = re.match(r"^mkdir\s+(.+)$", raw, re.I)
     if m:
         folder_name = m.group(1).strip()
-        # os already imported at module level
         full_path = os.path.expanduser(
             f"~/{folder_name}") if not folder_name.startswith(
             ("/", "~")) else os.path.expanduser(folder_name)
@@ -60,13 +48,11 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
     # Analyze X.csv / X.pdf (bare, without "summarize")
     m = re.match(r"^(?:analyze|analyse)\s+(.+\.csv)\s*$", raw, re.I)
     if m:
-        # os already imported at module level
         return _mk("ANALYZE_CSV", {"path": os.path.abspath(os.path.expanduser(m.group(1).strip()))},
                    0.95, matched_by="analyze.csv")
 
     m = re.match(r"^(?:analyze|analyse)\s+(.+\.pdf)\s*$", raw, re.I)
     if m:
-        # os already imported at module level
         return _mk("ANALYZE_PDF", {"path": os.path.abspath(os.path.expanduser(m.group(1).strip())),
                                    "instruction": raw},
                    0.95, matched_by="analyze.pdf")
@@ -103,11 +89,11 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
     if re.search(r"\bwhat\s+is\s+the\s+time\b",
                  low) or re.search(r"\bwhat's\s+the\s+time\b", low):
         return _mk("TIME", {}, 1.0, matched_by="system.time")
-    # --- WRITE_NOTE with colon ---
+    # WRITE_NOTE with colon
     if re.match(r"^write note:", low):
         return _mk("WRITE_NOTE", {"text": re.sub(
             r"^write note:\s*", "", raw, flags=re.I).strip()}, 0.97, matched_by="notes.write_colon")
-    # --- SCREENSHOT: final fallback catch ---
+    # SCREENSHOT: final fallback catch
     if re.search(
             r"\b(take|capture)\s+(a\s+)?(screenshot|screen\s*shot|screen\s*capture|screen)\b", raw, re.I):
         region = "area" if re.search(
@@ -131,9 +117,7 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("GENERATE_DOCUMENT", {"topic": topic, "doc_type": doc_type, "format": "md"},
                    0.95, matched_by="doc.generate_typed", entities={"type": doc_type, "topic": topic})
 
-    # ------------------------------------------------------------
-    # OCR — extract text from image file
-    # ------------------------------------------------------------
+    # OCR: extract text from an image file
     m = re.match(
         r"^(?:ocr|read\s+(?:text\s+(?:from|in|on)|image)|extract\s+text\s+(?:from|in))\s+(.+)$",
         raw, re.I)
@@ -142,8 +126,7 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("OCR_IMAGE", {"path": os.path.abspath(os.path.expanduser(path))},
                    0.95, matched_by="ocr.extract", entities={"path": path})
 
-    # AMBIENT_VISION — continuous "watch my screen" toggle (distinct from a
-    # one-shot "what's on my screen"). Check OFF before ON.
+    # AMBIENT_VISION: continuous "watch my screen" toggle; OFF checked before ON.
     if re.search(r"\b(?:stop|quit|disable|turn\s+off|cease)\b.{0,30}\b(?:watch|watching|"
                  r"look(?:ing)?\s+at|ambient\s+vision|keep\s+an\s+eye)\b", raw, re.I) or \
        re.search(r"\b(?:turn\s+off|disable)\s+ambient\s+vision\b", raw, re.I) or \
@@ -185,16 +168,11 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
     if re.search(r"\bscreen\s*(?:read|analyse?|analyze|ocr)\b", raw, re.I):
         return _mk("SCREEN_READ_ANALYZE", {}, 0.93, matched_by="screen.read_ocr")
 
-    # A question about the capability isn't a request to use it. "So, you can see my screen?" and
-    # "just checking you can really see what i see" each fired another SCREEN_READ_ANALYZE
-    # (~20s, new screenshot) and answered neither. The split is syntactic: a request puts the modal
-    # first ("can you see my screen?"), a confirmation puts the subject first. Falling through lets
-    # CHAT answer the yes/no.
+    # A question about the capability is not a request to use it: subject-first confirms (CHAT answers).
     if _SCREEN_CAPABILITY_QUESTION_RX.search(raw):
         return ROUTE_NONE
 
-    # Conversational vision: "what do you see", "can you see this/my screen",
-    # "look at my screen", "what am I looking at", "see what I see".
+    # Conversational vision: "what do you see", "look at my screen", "see what I see".
     if re.search(
             r"\b(?:what\s+do\s+you\s+see|what\s+can\s+you\s+see|can\s+you\s+see\s+"
             r"(?:this|that|my\s+screen|what|the\s+screen)|see\s+what\s+i(?:'m|\s+am)?\s*"
@@ -202,10 +180,7 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
             r"(?:this|what\s+i'?m\s+doing)|see\s+my\s+screen)\b", raw, re.I):
         return _mk("SCREEN_READ_ANALYZE", {}, 0.9, matched_by="screen.vision_conversational")
 
-    # Content questions about what's on screen ("what season is on the screen?", "which app is on
-    # my display?") are visual: take a real glance and answer from pixels. Otherwise they fall to CHAT
-    # and the model guesses (it invented a TV season). The vision model gets a hard "answer only
-    # from what's visible; if you can't tell, say so".
+    # Content questions about the screen take a real glance; the vision model answers only from what is visible.
     if re.search(r"\bon\s+(?:the\s+|my\s+)?(?:screen|display|monitor)\b", raw, re.I) and \
        re.search(r"\b(?:what|which|who|where|when|is|are|how\s+many|name|"
                  r"see|show|can\s+you|do\s+you|tell\s+me)\b", raw, re.I):
@@ -217,9 +192,7 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("SCREEN_READ_ANALYZE", {"prompt": _vp}, 0.87,
                    matched_by="screen.content_question")
 
-    # ------------------------------------------------------------
-    # CONVERT_DOCUMENT — convert between document formats
-    # ------------------------------------------------------------
+    # CONVERT_DOCUMENT: convert between document formats
     m = re.search(
         r"convert\s+(.+?)\s+to\s+(pdf|docx?|html?|markdown|md|txt|tex|latex|lualatex|odt|rtf|epub)",
         raw, re.I)
@@ -245,9 +218,7 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("CONVERT_DOCUMENT", {"source": src_path, "format": "lualatex"},
                    0.90, matched_by="doc.lualatex")
 
-    # ------------------------------------------------------------
-    # DICTATE / TRANSCRIBE — voice dictation and audio transcription
-    # ------------------------------------------------------------
+    # DICTATE / TRANSCRIBE: voice dictation and audio transcription
     if re.search(r"\b(?:start|begin|enable)\s+dictati(?:on|ng)\b", raw, re.I):
         return _mk("DICTATE", {"action": "start"}, 0.97, matched_by="voice.dictate_start")
 
@@ -269,9 +240,7 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
     if re.search(r"\btranscribe\b|^(?:(?:a|the|my)\s+)?transcript[\s.!]*$", raw.strip(), re.I):
         return _mk("TRANSCRIBE", {}, 0.90, matched_by="voice.transcribe_bare")
 
-    # ------------------------------------------------------------
-    # MOUSE_CONTROL — move, click, scroll
-    # ------------------------------------------------------------
+    # MOUSE_CONTROL: move, click, scroll
     m = re.search(
         r"\b(?:mouse\s+)?(?:click|left.click|right.click|double.click)\s+"
         r"(?:at\s+|on\s+)?(?:(\d+)\s*[,x]\s*(\d+))?", raw, re.I)

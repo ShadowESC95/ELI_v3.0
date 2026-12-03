@@ -1,13 +1,4 @@
-"""Document creation, clipboard, weather and calendar lookups.
-
-CREATE_DOCUMENT / DATA_FABRICATOR plus the ambient clipboard, weather and
-calendar guards that sit with them in the legacy order.
-
-Extracted verbatim from ``router_enhanced.route`` (v3 modularisation). This is an
-ordered stage: it returns a route dict when one of its guards matches, or None to
-let the next stage try. Order within the file is the legacy order and is load
-bearing — an earlier guard deliberately shadows later ones.
-"""
+"""Document creation, clipboard, weather and calendar lookups (CREATE_DOCUMENT / DATA_FABRICATOR and the guards beside them)."""
 from __future__ import annotations
 
 import re
@@ -39,11 +30,7 @@ def route_documents(text: str, raw: str, low: str, text_l: str):
         return _mk("DATA_FABRICATOR", {}, 0.98,
                    matched_by="alias.data_fabricator")
 
-    # ------------------------------------------------------------
-    # 11) CLIPBOARD / WEATHER / CALENDAR
-    # ------------------------------------------------------------
-    # Only an instruction about the clipboard. "paste what, i can't paste a VR interaction..." read the
-    # clipboard and put its contents at the top of the reply.
+    # CLIPBOARD / WEATHER / CALENDAR; the clipboard only on an instruction about it.
     m_set = re.match(r"^\s*(?:please\s+)?(?:copy|put)\s+(.+?)\s+(?:to|into|on|onto)\s+(?:the\s+|my\s+)?clipboard\s*[.!]?$"
                      r"|^\s*(?:please\s+)?set\s+(?:the\s+|my\s+)?clipboard\s+to\s+(.+?)\s*[.!]?$", raw, re.I)
     if m_set:
@@ -55,8 +42,7 @@ def route_documents(text: str, raw: str, low: str, text_l: str):
         return _mk("GET_CLIPBOARD", {}, 0.9, matched_by="clipboard.get")
 
     if any(w in low for w in ["weather", "forecast", "temperature"]):
-        # Only route when the sentence is an actual weather *request*, not a
-        # sentence that merely mentions weather as a subject/object/topic.
+        # Only an actual weather request, not a sentence that mentions weather.
         _wx_request = re.search(
             r"\b(?:what(?:'s|s|\s+is|\s+will)?\s+(?:the\s+)?(?:weather|forecast|temperature)|"
             r"how(?:'s|\s+is)\s+(?:the\s+)?weather|"
@@ -78,7 +64,5 @@ def route_documents(text: str, raw: str, low: str, text_l: str):
             return _mk("GET_WEATHER", {"location": location, "_raw_user_text": raw}, 0.95, matched_by="info.weather", entities={
                        "location": location} if location else None)
 
-    # Calendar and reminder requests are routed by router_enhanced._eli_agenda_prepass. The rule
-    # that stood here matched substrings ("my", "what", "schedule" inside "scheduled") in any
-    # sentence that mentioned a meeting or an event.
+    # Calendar and reminder requests are routed by router_enhanced._eli_agenda_prepass.
     return None

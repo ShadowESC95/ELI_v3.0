@@ -1,12 +1,9 @@
 """Ordered intent stages carved out of ``router_enhanced.route``.
 
-Each stage takes (text, raw, low, text_l) and returns a route dict, or None to
-let the next stage try. The two tuples are the legacy evaluation order and must
-not be reordered — an earlier guard deliberately shadows later ones.
-
-They are two tuples rather than one because the code-generation block between
-them is still inline in route(): it computes context (_GENERATION_COMPLAINT and
-friends) that later guards read. When that block moves out, these merge.
+Each stage takes (text, raw, low, text_l) and returns a route dict, or None to let the next stage
+try. The order is load-bearing: an earlier guard deliberately shadows later ones. There are two
+tuples because the code-generation block between them is still inline in route() and computes
+context later guards read.
 """
 from __future__ import annotations
 
@@ -27,9 +24,7 @@ from eli.execution.routing.command_parser import route_command_strict, route_com
 
 # Run before the inline code-generation block.
 INTENT_STAGES_EARLY = (
-    # The command language (routing/command_parser): a sentence read by its form. Its strict pass
-    # takes only commands whose object is an atom (an address, a path, a duration, a time of day,
-    # what the last command was about); everything else waits for the rules.
+    # The command language, strict pass: only commands whose object is an atom.
     ("command_parser", route_command_strict),
     ("world_held", route_world_held),       # a question about the sheet in the user's hand: conversation, from its record
     ("self_report", route_self_report),
@@ -47,8 +42,7 @@ INTENT_STAGES_TAIL = (
     ("world_models", route_world_models),
     ("capture_input", route_capture_input),
     ("session_ops", route_session_ops),
-    # The command language again, for what no rule took: a verb said another way ("fire up",
-    # "jot down", "skip this track"), a duration in words, a literal of the catalogue.
+    # The command language again, for what no rule took.
     ("command_parser_tail", route_command_tail),
 )
 

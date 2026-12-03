@@ -4,11 +4,7 @@ from __future__ import annotations
 import re
 
 
-# "What have you been doing?" is two different questions wearing the same words.
-# Asked after "what updates have you made to the code", it is the maintenance
-# question this grounded contract exists for. Asked in the middle of a chat, it is
-# small talk — and answering it with a git/runtime evidence dump is a worse failure
-# than the invented maintenance activity the contract was built to prevent.
+# "What have you been doing?" after a question about code updates is the maintenance question; mid-chat it is small talk.
 _BARE_ACTIVITY_PHRASES = (
     "what have you been doing",
     "what have you been processing",
@@ -21,9 +17,7 @@ _BARE_ACTIVITY_PHRASES = (
 _DEV_UPDATE_SUBJECT_RE = re.compile(
     r"\b(code|codebase|repo|repositor\w*|git|commit\w*|version|build|patch\w*|"
     r"capabilit\w*|module|tests?\b|upgrade\w*|"
-    # "checks"/"checked"/"updates" as maintenance nouns — NOT "checking in/up"
-    # (Jess Iris Xe live: "just checking in on you. what have you been doing
-    # the past week?" matched check(?:ing)? and forced a packaged SELF_REPORT dump).
+    # "checks"/"updates" as maintenance nouns, not "checking in/up".
     r"checks?\b|checked\b|updates?\b|updated\b|"
     r"maintenance|deploy\w*|repair\w*|refactor\w*|"
     r"fix(?:es|ed|ing)?|"
@@ -115,8 +109,7 @@ def _eli_memory_runtime_route_lock_should_trigger(text):
         r")\b",
         low,
     ):
-        # Personal profile questions should stay personal-memory unless the
-        # user explicitly asks architecture/schema/files/functions.
+        # Personal profile questions stay personal-memory unless architecture/schema/files/functions are asked.
         asks_profile = _re.search(
             r"\b(what do you know about me|what do you remember about me|"
             r"my preferences|my profile|who am i|what is my name)\b",
