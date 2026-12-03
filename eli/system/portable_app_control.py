@@ -768,7 +768,7 @@ def minimize_app(name: str) -> dict:
         return _result(False, "MINIMIZE_APP", "No app name supplied.")
 
     if sysname == "linux":
-        # Found by class as well as title (Spotify's title is the song); minimised with xdotool, as GNOME ignores wmctrl's hidden state.
+        # Found by class as well as title (Spotify's title is the song); xdotool minimises, as GNOME ignores wmctrl's hidden.
         ids: list = []
         wmctrl = shutil.which("wmctrl")
         if wmctrl:
@@ -1277,26 +1277,24 @@ def maximise_active_window() -> dict:
     return _linux_only("MAXIMISE_WINDOW", "Maximise the active window")
 
 
-def next_window() -> dict:
+def _cycle_windows(action: str, xdotool_keys: str, send_keys: str, said: str, label: str) -> dict:
     sysname = _system()
-    if sysname == "linux" and _xdotool_key("alt+Tab"):
-        return _result(True, "NEXT_WINDOW", "Switched to next window.")
-    if sysname == "windows" and _windows_send_keys("%{TAB}"):
-        return _result(True, "NEXT_WINDOW", "Switched to next window.")
-    if sysname == "darwin" and _macos_keystroke("%{TAB}"):
-        return _result(True, "NEXT_WINDOW", "Switched to next window.")
-    return _linux_only("NEXT_WINDOW", "Cycle windows")
+    if sysname == "linux" and _xdotool_key(xdotool_keys):
+        return _result(True, action, said)
+    if sysname == "windows" and _windows_send_keys(send_keys):
+        return _result(True, action, said)
+    if sysname == "darwin" and _macos_keystroke(send_keys):
+        return _result(True, action, said)
+    return _linux_only(action, label)
+
+
+def next_window() -> dict:
+    return _cycle_windows("NEXT_WINDOW", "alt+Tab", "%{TAB}", "Switched to next window.", "Cycle windows")
 
 
 def previous_window() -> dict:
-    sysname = _system()
-    if sysname == "linux" and _xdotool_key("alt+shift+Tab"):
-        return _result(True, "PREVIOUS_WINDOW", "Switched to previous window.")
-    if sysname == "windows" and _windows_send_keys("%+{TAB}"):
-        return _result(True, "PREVIOUS_WINDOW", "Switched to previous window.")
-    if sysname == "darwin" and _macos_keystroke("%+{TAB}"):
-        return _result(True, "PREVIOUS_WINDOW", "Switched to previous window.")
-    return _linux_only("PREVIOUS_WINDOW", "Cycle windows backward")
+    return _cycle_windows("PREVIOUS_WINDOW", "alt+shift+Tab", "%+{TAB}", "Switched to previous window.",
+                          "Cycle windows backward")
 
 
 def switch_workspace(direction: str = "right") -> dict:

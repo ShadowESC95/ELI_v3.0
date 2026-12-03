@@ -9,28 +9,23 @@ from eli.runtime.approval_engine import evaluate_record
 from eli.planning.proposal_models import ProposalRecord
 
 
-def queue_path() -> Path:
-    override = os.environ.get("ELI_PROPOSAL_QUEUE_PATH", "").strip()
+def _queue_file(env: str, name: str) -> Path:
+    override = os.environ.get(env, "").strip()
     if override:
         p = Path(override).expanduser().resolve()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        return p
-    from eli.core.paths import proactive_dir
-    p = proactive_dir() / "proposal_queue.jsonl"
+    else:
+        from eli.core.paths import proactive_dir
+        p = proactive_dir() / name
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
+
+
+def queue_path() -> Path:
+    return _queue_file("ELI_PROPOSAL_QUEUE_PATH", "proposal_queue.jsonl")
 
 
 def archive_path() -> Path:
-    override = os.environ.get("ELI_PROPOSAL_ARCHIVE_PATH", "").strip()
-    if override:
-        p = Path(override).expanduser().resolve()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        return p
-    from eli.core.paths import proactive_dir
-    p = proactive_dir() / "proposal_queue.archive.jsonl"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    return p
+    return _queue_file("ELI_PROPOSAL_ARCHIVE_PATH", "proposal_queue.archive.jsonl")
 
 
 def append_record(record: ProposalRecord) -> ProposalRecord:
