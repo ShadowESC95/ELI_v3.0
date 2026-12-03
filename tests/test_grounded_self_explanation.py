@@ -817,6 +817,23 @@ def test_a_rewording_that_loses_a_list_item_loses_its_number_too():
     assert sc.only_what_it_was_given(steps, "Nothing ran. Open the file, save it.") == steps, "a list number is no figure"
 
 
+def test_code_quoted_from_elis_own_files_is_held_to_the_files():
+    """Asked where the GPU split was set, a reply gave "core/hardware_profile.py, Line 143: `gpu_split =
+    self.config.get('gpu_layers', 26)`" and "runtime/llm_engine.py, Line 78": neither the line nor the second
+    file existed. A true line stays, and a file that is not ELI's is not ELI's to check."""
+    from pathlib import Path
+    import eli
+    real = next(line.strip() for line in (Path(eli.__file__).parent / "core" / "load_plan.py")
+                .read_text(encoding="utf-8").splitlines() if line.strip().startswith("def plan("))
+    reply = ("`core/hardware_profile.py`:\nLine 143: `gpu_split = self.config.get('gpu_layers', 26)`\n\n"
+             "`runtime/llm_engine.py`:\nLine 78: `n_gpu_layers = int(os.environ.get('ELI_GPU_LAYERS', '26'))`\n\n"
+             f"The plan is made in `core/load_plan.py`, line 1200: `{real}`\n"
+             "In llama.cpp's `examples/server/server.py`, line 3 says `import json`.")
+    out = _gated(reply, said="give me the file names and lines")
+    assert "gpu_split = self.config" not in out and "llm_engine" not in out and "ELI_GPU_LAYERS" not in out
+    assert real in out and "import json" in out
+
+
 def test_the_end_of_the_reply_passes_the_check_on_its_own():
     """The engine marks the end of the visible reply with a chunk of its own. The check held it with the
     last sentence, and "...the token stream.__MAIN_REPLY_DONE__" reached the reply and the saved trace."""
