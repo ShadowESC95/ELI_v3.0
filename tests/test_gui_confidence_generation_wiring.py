@@ -324,3 +324,23 @@ def test_generate_script_never_saves_a_model_failure_as_a_script(monkeypatch, tm
                                                     "_no_background": True})
     assert out["ok"] is False and out["error"] == "model_not_loaded"
     assert not list((tmp_path / "artifacts").rglob("*.sh"))
+
+
+@pytest.mark.parametrize("labs_open", [True, False])
+def test_a_generated_script_opens_in_the_labs_ide_or_as_text(tmp_path, labs_open):
+    """Generated scripts went to a main IDE whose tab was never built: every one failed to open with
+    "no attribute 'code_editor'". They open in the Labs IDE, ELI's code editor, else as text."""
+    try:
+        from eli.gui.main_window._mixins.chrome_io import ChromeIoMixin
+    except Exception as exc:  # Qt bindings are stubbed in the headless test env
+        pytest.skip(f"GUI unavailable here: {exc}")
+    from types import SimpleNamespace
+    script = tmp_path / "areas.sh"
+    script.write_text("echo hi\n", encoding="utf-8")
+    opened, said = [], []
+    fake = SimpleNamespace(_load_path_into_labs_sim_ide=lambda p: labs_open and not opened.append(("labs", p)),
+                           open_text_file=lambda p: opened.append(("text", p)),
+                           status_signal=SimpleNamespace(emit=said.append))
+    ChromeIoMixin._open_generated_artifact_from_result(fake, {"action": "GENERATE_SCRIPT", "script_path": str(script)})
+    assert opened == [("labs" if labs_open else "text", script)]
+    assert not any("Failed" in s for s in said)

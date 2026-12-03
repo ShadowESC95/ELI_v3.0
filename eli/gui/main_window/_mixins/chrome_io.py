@@ -1668,22 +1668,6 @@ class ChromeIoMixin:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-    def _load_path_into_main_ide(self, path: Path) -> bool:
-        try:
-            content = path.read_text(encoding='utf-8', errors='replace')
-            if QSCI_AVAILABLE:
-                self.code_editor.setText(content)
-            else:
-                self.code_editor.setPlainText(content)
-            self.current_file_path = str(path)
-            self.current_file_label.setText(f"File: {path.name}")
-            self._focus_tab_widget(getattr(self, "_ide_widget", None))
-            self.status_signal.emit(f"Opened in IDE: {path.name}")
-            return True
-        except Exception as e:
-            self.status_signal.emit(f"Failed to open generated script in IDE: {e}")
-            return False
-
     def _load_path_into_labs_sim_ide(self, path: Path) -> bool:
         try:
             labs = getattr(self, "_labs_widget", None)
@@ -1748,17 +1732,21 @@ class ChromeIoMixin:
             return
 
         suffix = path.suffix.lower()
-        wants_labs = bool(result.get("open_in_labs"))
         is_script_action = action in {
             "GENERATE_SCRIPT", "CREATE_SCRIPT", "WRITE_SCRIPT",
             "GENERATE_CODE", "WRITE_CODE", "FIX_FILE",
         }
 
-        # Every generated script goes to the IDE tab — no extension whitelist.
+        # A generated script opens in the Labs IDE, ELI's code editor, else as text. It went to a main IDE
+        # whose tab was never built, and every one failed to open ("no attribute 'code_editor'").
         if is_script_action:
-            if wants_labs and suffix == ".py" and self._load_path_into_labs_sim_ide(path):
+            if self._load_path_into_labs_sim_ide(path):
                 return
-            self._load_path_into_main_ide(path)
+            try:
+                self.open_text_file(path)
+                self.status_signal.emit(f"Opened generated script: {path.name}")
+            except Exception as e:
+                self.status_signal.emit(f"Failed to open generated script: {e}")
             return
 
         if suffix in {".md", ".txt", ".log"}:
@@ -1776,88 +1764,6 @@ class ChromeIoMixin:
             except Exception as e:
                 self.status_signal.emit(f"Failed to open generated PDF: {e}")
             return
-
-    def ide_new_file(self):
-        if QSCI_AVAILABLE:
-            self.code_editor.clear()
-        else:
-            self.code_editor.clear()
-        self.current_file_path = None
-        self.current_file_label.setText("New file (unsaved)")
-
-    def ide_open_file(self):
-        file_path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Open File",
-            str(Path.home()),
-            "Python Files (*.py);;All Files (*)"
-        )
-        if file_path:
-            try:
-                with open(file_path, 'r', encoding='utf-8') as f:
-                    content = f.read()
-                if QSCI_AVAILABLE:
-                    self.code_editor.setText(content)
-                else:
-                    self.code_editor.setPlainText(content)
-                self.current_file_path = file_path
-                self.current_file_label.setText(f"File: {Path(file_path).name}")
-            except Exception as e:
-                QMessageBox.critical(self, "Error", f"Failed to open file: {str(e)}")
-
-    def ide_save_file(self):
-        if not self.current_file_path:
-            self.ide_save_as()
-            return
-        try:
-            if QSCI_AVAILABLE:
-                content = self.code_editor.text()
-            else:
-                content = self.code_editor.toPlainText()
-            with open(self.current_file_path, 'w', encoding='utf-8') as f:
-                f.write(content)
-            self.status_signal.emit(f"Saved: {Path(self.current_file_path).name}")
-        except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to save file: {str(e)}")
-
-    def ide_save_as(self):
-        file_path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Save As",
-            str(Path.home()),
-            "Python Files (*.py);;All Files (*)"
-        )
-        if file_path:
-            self.current_file_path = file_path
-            self.ide_save_file()
-            self.current_file_label.setText(f"File: {Path(file_path).name}")
-
-    def ide_run_code(self):
-        if not self.current_file_path:
-            QMessageBox.warning(self, "No File", "Please save the file first.")
-            return
-        self.console_output.clear()
-        self.console_output.append(f"Running: {Path(self.current_file_path).name}\n")
-        def run_worker():
-            try:
-                result = subprocess.run(
-                    [sys.executable, self.current_file_path],
-                    capture_output=True,
-                    text=True,
-                    timeout=30
-                )
-                output = result.stdout + result.stderr
-                self.console_output.append(output)
-                if result.returncode == 0:
-                    self.console_output.append("\n✅ Execution completed successfully")
-                else:
-                    self.console_output.append(f"\n❌ Execution failed with code {result.returncode}")
-            except subprocess.TimeoutExpired:
-                self.console_output.append("\n⏱️  Execution timeout (30s)")
-            except Exception as e:
-                self.console_output.append(f"\n❌ Error: {str(e)}")
-        thread = threading.Thread(target=run_worker, daemon=True)
-        thread.start()
 
     def open_text_file(self, path: Path):
         if self._load_into_labs_file_chat(path):
@@ -1939,27 +1845,18 @@ class ChromeIoMixin:
         self.browse_directory(str(project_root))
 
     def on_file_double_click(self, index):
-        path = self.file_model.filePath(index)
-        path_obj = Path(path)
-        if path_obj.is_file():
-            if path_obj.suffix == '.py':
-                self.tabs.setCurrentIndex(3)
-                try:
-                    content = path_obj.read_text(encoding='utf-8')
-                    if QSCI_AVAILABLE:
-                        self.code_editor.setText(content)
-                    else:
-                        self.code_editor.setPlainText(content)
-                    self.current_file_path = str(path_obj)
-                    self.current_file_label.setText(f"File: {path_obj.name}")
-                except Exception as e:
-                    QMessageBox.critical(self, "Error", f"Failed to open: {str(e)}")
-            elif path_obj.suffix in ['.txt', '.md', '.pdf', '.log']:
-                self.tabs.setCurrentIndex(4)
-                if path_obj.suffix == '.pdf':
-                    self.open_pdf(path_obj)
-                else:
-                    self.open_text_file(path_obj)
+        path_obj = Path(self.file_model.filePath(index))
+        if not path_obj.is_file():
+            return
+        # Each opener brings its own tab forward. A fixed tab number took the file to whatever tab sat there, and
+        # a .py went to an IDE editor that was never built ("no attribute 'code_editor'").
+        if path_obj.suffix == '.py':
+            if not self._load_path_into_labs_sim_ide(path_obj):
+                self.open_text_file(path_obj)
+        elif path_obj.suffix == '.pdf':
+            self.open_pdf(path_obj)
+        elif path_obj.suffix in ['.txt', '.md', '.log']:
+            self.open_text_file(path_obj)
 
     def show_about(self):
         QMessageBox.about(
