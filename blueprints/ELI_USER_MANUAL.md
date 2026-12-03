@@ -1241,6 +1241,11 @@ Logged via `pipeline_trace.py`; enable with `ELI_PIPELINE_TRACE=1`.
 12. **S12 LEARNING_STATE_UPDATE** — `learning_coordinator.finalize_turn()`: store the
     assistant turn, publish meta, and run `_learn_from_result()`.
 
+Every pipeline log line, the orchestrator's trace keys (`S06_hyde`, `S06_retrieval`, `S07_rerank`,
+`S09_generation`, …) and each reasoning mode's steps (`S03_intent_route`, `S09_private_scratchpad_reasoning`,
+…) carry these numbers: the retrieval orchestrator's own steps run inside S02–S11, and a pass of a reasoning
+mode is a pass within S09. `tests/test_cognition_architecture_upgrades.py` fails on any other stage label.
+
 ### A.5 — The two end-of-path guarantees
 Every path, no matter which, ends at:
 - **Output governor** — normalises and cleans the reply (strips artefacts, enforces formatting).

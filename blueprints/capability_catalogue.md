@@ -335,7 +335,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 |---|---|---|
 | `agent_bus.py` | 3731 | 15 specialist agents on a dependency DAG (topological layers) + calibrated weight-free confidence aggregation + per-action agent selection. |
 | `orchestrator.py` | 1452 | Gradient 12-stage pipeline (all CHAT modes): planner → `retrieve_for_turn()` → `dispatch_specialists()` → heuristic rerank → context assembly. Composes the specialist bus; no longer Quick-only bypass. |
-| `learning_coordinator.py` | 104 | Stage 12 `finalize_turn()` — store assistant turn, publish meta, `_learn_from_result()`. |
+| `learning_coordinator.py` | 104 | S12 `finalize_turn()` — store assistant turn, publish meta, `_learn_from_result()`. |
 | `hyde.py` | 36 | Hypothetical-document-embedding query expansion. |
 | `reranker.py` | 248 | Candidate reranking (token overlap, source priority, and how readily a memory comes to mind when the recall worked it out). |
 | `introspection_agent.py` | 120 | Wraps introspection for the bus (pipeline/memory/runtime/audit). |
@@ -899,7 +899,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `stages/generation.py` | 2693 | Model generation: chat response, streaming, finalisation. |
 | `stages/guards.py` | 920 | Output and evidence guards shared by the engine and its stages. |
 | `stages/lifecycle.py` | 480 | Process lifecycle: model init, shutdown, background loops. |
-| `stages/memory_commit.py` | 431 | Stage 12: learning and state commit. |
+| `stages/memory_commit.py` | 431 | S12: learning and state commit. |
 | `stages/model_runtime.py` | 36 | Model-runtime access shared by the engine and the generation stage. |
 | `stages/output_text.py` | 197 | Assistant-output text normalisation. |
 | `stages/persona_text.py` | 202 | Persona and identity text preparation. |

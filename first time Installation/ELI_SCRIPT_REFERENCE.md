@@ -636,14 +636,14 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 
 ### `coding/` (12 modules)
 
-- `coding/__init__.py` — ELI coding agent — frontier-grade code generation, analysis & repair.
+- `coding/__init__.py` — ELI coding agent: code generation, analysis and repair.
 - `coding/agent.py` — CodeAgent — the orchestrator that composes ELI's coding capabilities.
 - `coding/bug_memory.py` — Semantic bug classification + long-term memory of bugs and fixes.
 - `coding/code_mode.py` — Code-mode — the model writes a small program against ELI's own capabilities.
 - `coding/cost.py` — Cost estimation + the "should this run in the background?" decision.
 - `coding/plan_graph.py` — Subtask DAG for the coding engine — structured decomposition with dependencies.
 - `coding/planner.py` — Structured decomposition — planner / implementer separation.
-- `coding/repo_context.py` — Repo-context retrieval for the coding agent (Advancement C).
+- `coding/repo_context.py` — Repo-context retrieval for the coding agent.
 - `coding/restricted_exec.py` — In-process restricted execution for code-mode.
 - `coding/sandbox.py` — Bounded, isolated execution substrate for ELI's coding agent.
 - `coding/search.py` — Tree/beam search over candidate solutions with UCB-style exploration.
@@ -663,7 +663,7 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `cognition/correction_patterns.py` — Shared patterns for user correction / dispute turns.
 - `cognition/emotion_palette.py` — Emotion / tone palette — the shared taxonomy ELI expresses through.
 - `cognition/emotion_timeline.py` — Emotion timeline — the durable record of how the USER has been feeling.
-- `cognition/engagement_tracker.py` — eli/cognition/engagement_tracker.py
+- `cognition/engagement_tracker.py` — Engagement / salience tracker — topic-depth awareness.
 - `cognition/expression_state.py` — Live avatar/expression state — the thin bridge that lets ELI's face react in
 - `cognition/gguf_inference.py` — GGUF inference for ELI — model-agnostic.
 - `cognition/grounded_status.py` — Module in the ELI v2 runtime.
@@ -679,7 +679,7 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `cognition/persona.py` — Canonical persona authority for ELI.
 - `cognition/persona_hygiene.py` — brain.awareness.persona_hygiene
 - `cognition/persona_status.py` — Module in the ELI v2 runtime.
-- `cognition/persona_updater.py` — brain.awareness.persona_updater
+- `cognition/persona_updater.py` — Runs the persona auto-overlay update at boot and after reflection cycles.
 - `cognition/persona_values.py` — Module in the ELI v2 runtime.
 - `cognition/reasoning_modes.py` — Module in the ELI v2 runtime.
 - `cognition/reranker.py` — Merge several ranked candidate lists by RANK, not by score.
@@ -689,11 +689,11 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `cognition/stance_capture.py` — Notice when ELI has taken a position, so it survives the conversation.
 - `cognition/stance_store.py` — Persistence for beliefs — ELI's own positions, and the record of revisions.
 - `cognition/tone_adaptor.py` — Tone adaptor — decides the emotion ELI *expresses* and feeds every output channel.
-- `cognition/tone_analyzer.py` — eli/cognition/tone_analyzer.py
+- `cognition/tone_analyzer.py` — Lightweight tone/communication-style analyzer.
 - `cognition/turn_dossier.py` — Turn dossier — single assembly point for awareness, memory, and cognition context.
 - `cognition/user_claim_validator.py` — Post-generation validation of user-attribution claims in CHAT output.
 - `cognition/user_info_builder.py` — Module in the ELI v2 runtime.
-- `cognition/working_memory.py` — eli/cognition/working_memory.py
+- `cognition/working_memory.py` — Session-level Working Memory for ELI.
 
 ### `contracts/` (3 modules)
 
@@ -715,20 +715,20 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `core/first_run.py` — Module in the ELI v2 runtime.
 - `core/first_run_wizard.py` — Module in the ELI v2 runtime.
 - `core/full_control.py` — ELI Full Control — a single master override that lifts ELI's safety barriers.
-- `core/grounding.py` — eli/core/grounding.py
-- `core/hardware_profile.py` — eli.core.hardware_profile — auto-detect optimal runtime configuration.
-- `core/init_data.py` — First-run data initialiser — build ELI's FULL database architecture up front.
+- `core/grounding.py` — Single source of truth for grounded-query detection: does a query need evidence from source
+- `core/hardware_profile.py` — eli.core.hardware_profile — runtime tuning from this machine's free VRAM, RAM and CPU.
+- `core/init_data.py` — First-run data initialiser: build every table of every store up front, with no personal rows.
 - `core/legacy_paths.py` — Module in the ELI v2 runtime.
 - `core/llama_cpu_compat.py` — CPU compatibility for llama-cpp-python — parity with GPU probe/fallback policy.
 - `core/load_probe.py` — Verify a set of load parameters actually works, without dying if it doesn't.
 - `core/memory_reset.py` — ELI memory / identity factory-reset — reusable core.
-- `core/model_download.py` — Curated GGUF model download helper.
+- `core/model_download.py` — Curated GGUF model download helper: an install-time menu only, not part of the inference path
 - `core/model_tier.py` — Model-capability tier — the single signal that lets ELI's cognition budgets
-- `core/netguard.py` — Central network gating for ELI.
+- `core/netguard.py` — Central network gating for ELI (offline by default: eli.core.config.network_allowed).
 - `core/paths.py` — ELI Path Resolution — Single Source of Truth
 - `core/portable_paths.py` — Resolve the ELI project root dynamically on any user's machine.
 - `core/runtime_settings.py` — Module in the ELI v2 runtime.
-- `core/secure_io.py` — Race-free writing of files that must never be world-readable.
+- `core/secure_io.py` — Race-free writing of files that must never be world-readable (the audit HMAC key, the API token
 - `core/self_provenance.py` — Is this row ELI's own bookkeeping, or evidence about the user?
 - `core/sqlite_util.py` — Shared SQLite pragmas — WAL with a portable-safe fallback.
 - `core/startup_hardware_optimizer.py` — Module in the ELI v2 runtime.
@@ -739,7 +739,7 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 
 - `execution/__init__.py` — Module in the ELI v2 runtime.
 - `execution/app_aliases.py` — Speech-damage layer for app names, on top of the cross-platform resolver.
-- `execution/effectors/system_helpers.py` — Cross-platform system helpers shared by executor and effectors (v3).
+- `execution/effectors/system_helpers.py` — Cross-platform system helpers shared by executor and effectors.
 - `execution/execution_intent_packets.py` — Module in the ELI v2 runtime.
 - `execution/execution_planner.py` — Build the canonical typed execution plan for a routed turn.
 - `execution/executor_enhanced.py` — Module in the ELI v2 runtime.
@@ -752,7 +752,7 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `execution/route_contracts.py` — Static template vs dynamic/evolving understanding of the user.
 - `execution/router_enhanced.py` — Prevent broad memory-runtime regexes from hijacking codebase audits.
 - `execution/router_plugin_intents.py` — Plugin-related intent patterns for router_enhanced.py.
-- `execution/shell_gate.py` — Centralised shell-command safety gate.
+- `execution/shell_gate.py` — Centralised shell-command safety gate, in a small protected module (``self_improvement.apply_code_patch``
 - `execution/tool_execution_authority.py` — Module in the ELI v2 runtime.
 
 ### `gui/` (27 modules)
@@ -778,7 +778,7 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `gui/tabs/experimental_tab.py` — Safe GUI surface for repo-root experimental prototypes.
 - `gui/tabs/marketplace_tab.py` — Settings ▸ Plugins ▸ Marketplace — browse, scan, install, and revoke.
 - `gui/tabs/tasks_tab.py` — ELI v3.0 — Tasks tab.
-- `gui/tabs/training_tab.py` — ELI v3.0 — Labs ▸ Training. The GUI half of the LoRA pipeline.
+- `gui/tabs/training_tab.py` — ELI v3.0 — Labs ▸ Training. The GUI half of the LoRA pipeline (`eli/learning/`: preflight, safety
 - `gui/widgets/__init__.py` — ELI v3.0 package marker.
 - `gui/widgets/eli_face.py` — ELI's animated face — a procedural 2D face that shows the tone_adaptor's emotion.
 - `gui/widgets/ollama_model_selector.py` — Ollama model selector widget for ELI GUI.
@@ -792,14 +792,14 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `integrations/local_gguf/inference.py` — Compatibility shim: canonical GGUF inference lives in eli.cognition.gguf_inference.
 - `integrations/local_gguf/paths.py` — Module in the ELI v2 runtime.
 - `integrations/mcp/__init__.py` — Model Context Protocol integration.
-- `integrations/mcp/client.py` — MCP client — ELI as a host that gains tools from configured MCP servers.
-- `integrations/mcp/server.py` — MCP server — ELI's own capabilities exposed to any MCP client.
+- `integrations/mcp/client.py` — MCP client: ELI as a host that gains tools from configured MCP servers.
+- `integrations/mcp/server.py` — MCP server: ELI's own actions exposed to any MCP client.
 - `integrations/media/__init__.py` — Cross-platform media integrations (Spotify, mpv IPC, YouTube, capabilities).
 - `integrations/media/capabilities.py` — Runtime media capability probe — what works on THIS machine/OS.
 - `integrations/media/cross_platform.py` — Cross-platform Spotify control and mpv IPC.
 - `integrations/media/media_deps.py` — Discover media CLI tools — bundled install root, then system PATH.
 - `integrations/media/spotify_intent.py` — Parse user phrasing into Spotify playback intents (no Web API).
-- `integrations/media/youtube_playback.py` — Shared YouTube playback helpers — mpv, yt-dlp clients, browser URLs.
+- `integrations/media/youtube_playback.py` — Shared YouTube playback helpers: mpv, yt-dlp clients, browser URLs.
 - `integrations/mpris/__init__.py` — ELI v3.0 package marker.
 - `integrations/mpris/playerctl_backend.py` — MPRIS2 / playerctl media control backend for ELI.
 - `integrations/ollama/__init__.py` — ELI v3.0 package marker.
@@ -830,8 +830,8 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `learning/lora_trainer.py` — Module in the ELI v2 runtime.
 - `learning/lora_trainer_guard.py` — Module in the ELI v2 runtime.
 - `learning/merge_reviewed_datasets.py` — Module in the ELI v2 runtime.
-- `learning/review_queue.py` — The human review gate that had no way to be passed.
-- `learning/target_registry.py` — User-declared LoRA training targets — the registry that replaces the Phi-3 lock.
+- `learning/review_queue.py` — The human review queue behind the Training tab.
+- `learning/target_registry.py` — User-declared LoRA training targets.
 - `learning/training_preflight.py` — Module in the ELI v2 runtime.
 
 ### `memory/` (15 modules)
@@ -864,25 +864,25 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `perception/analyze_csv.py` — Module in the ELI v2 runtime.
 - `perception/analyze_image.py` — ELI image analysis helper.
 - `perception/analyze_mesh.py` — ELI mesh analysis helper.
-- `perception/analyze_pdfs.py` — eli_tools.analyze_pdfs
-- `perception/audio_stt.py` — ELI Audio STT — safer, dependency-aware version.
+- `perception/analyze_pdfs.py` — eli.perception.analyze_pdfs: a dependency-light PDF analysis helper.
+- `perception/audio_stt.py` — ELI Audio STT.
 - `perception/desktop_capabilities.py` — Cross-OS desktop control capability probe — one place for per-platform truth.
 - `perception/eli_listen.py` — Module in the ELI v2 runtime.
 - `perception/extract_equations.py` — Module in the ELI v2 runtime.
 - `perception/gaze_engine.py` — eli/perception/gaze_engine.py
 - `perception/local_whisper_stt.py` — Module in the ELI v2 runtime.
 - `perception/log_rotation.py` — Conversation log rotation for ELI.
-- `perception/mic_resolver.py` — ELI microphone resolver — pick a capture device that actually delivers audio,
-- `perception/os_controller.py` — Cross-platform OS controller for ELI.
+- `perception/mic_resolver.py` — ELI microphone resolver: pick a capture device that actually delivers audio, on any machine, with a
+- `perception/os_controller.py` — Cross-platform OS controller for ELI: native tools on Linux desktops, and platform-aware screenshot,
 - `perception/screen_analysis.py` — Local screen analysis — depth modes, memory recall, research context.
 - `perception/screen_locator.py` — Screenshot-to-element locator for ELI.
 - `perception/tts_router.py` — tts_router.py — TTS router for ELI.
 - `perception/tts_xtts.py` — The cloned-voice registry (Qwen3-TTS speaks the clones).
 - `perception/ui_ground.py` — Optional UI grounding backends — 100% local by default.
 - `perception/ui_tree.py` — Accessibility-tree UI targeting (Linux / AT-SPI).
-- `perception/vision.py` — ELI local vision — true image understanding via a local GGUF vision-language
+- `perception/vision.py` — ELI local vision — image understanding via a local GGUF vision-language model, run through
 - `perception/voice_fx.py` — Character-voice effects layer.
-- `perception/voice_profile.py` — Voice profile + prosody — the foundation for tone/emotion detection.
+- `perception/voice_profile.py` — Voice profile + prosody: HOW the user said something (pitch, energy, rate, intonation), the base
 - `perception/voice_worker.py` — Module in the ELI v2 runtime.
 - `perception/voice_worker_streaming.py` — Stream-aware voice worker for ELI.
 - `perception/wakeword.py` — Self-trained, fully-local wake-word detector (openWakeWord features + a custom head).
@@ -927,7 +927,7 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `plugins/integrity.py` — Integrity and publisher identity for community plugins.
 - `plugins/manager.py` — ELI Plugin Manager
 - `plugins/manifest.py` — Plugin manifests: what a plugin says it is, checked against what it does.
-- `plugins/marketplace.py` — ELI's plugin marketplace client — federated, community-hosted, consent-gated.
+- `plugins/marketplace.py` — ELI's plugin marketplace client: federated, community-hosted, consent-gated.
 - `plugins/mcp.py` — MCP servers: one config ELI owns, and an install that proves it works.
 - `plugins/media/__init__.py` — ELI v3.0 package marker.
 - `plugins/media/plugin.py` — Media control plugin for ELI.
@@ -938,8 +938,8 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `plugins/pomodoro/plugin.py` — Module in the ELI v2 runtime.
 - `plugins/registry/__init__.py` — ELI v3.0 package marker.
 - `plugins/sandbox.py` — Runtime capability enforcement for loaded plugins.
-- `plugins/security_scan.py` — Multi-engine malware scanner for community plugins.
-- `plugins/subprocess_sandbox.py` — Containment for child processes — the gap netguard structurally cannot cover.
+- `plugins/security_scan.py` — Multi-engine malware scanner for community plugins, run on upload and again on the operator's machine.
+- `plugins/subprocess_sandbox.py` — Containment for child processes (MCP servers), which netguard cannot reach.
 - `plugins/system_stats/__init__.py` — ELI v3.0 package marker.
 - `plugins/system_stats/plugin.py` — Module in the ELI v2 runtime.
 - `plugins/tts/__init__.py` — ELI v3.0 package marker.
@@ -954,23 +954,23 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 ### `runtime/` (101 modules)
 
 - `runtime/__init__.py` — Module in the ELI v2 runtime.
-- `runtime/action_commitment.py` — Detect when ELI's reply COMMITS to performing an action.
+- `runtime/action_commitment.py` — Detect when ELI's reply commits to performing an action.
 - `runtime/active_project.py` — Active project signal.
 - `runtime/api_users.py` — API users + roles (admin / member RBAC) for the web server.
 - `runtime/approval_engine.py` — Module in the ELI v2 runtime.
 - `runtime/auth.py` — Module in the ELI v2 runtime.
-- `runtime/authority_gate.py` — authority_gate — intentional stub.
+- `runtime/authority_gate.py` — authority_gate: an intentional pass-through. Every check() returns allowed=True; action gating
 - `runtime/authority_state.py` — Compatibility placeholder kept import-safe during v2.0 migration.
 - `runtime/autopilot_debugger.py` — Autopilot debugger — one loop that turns a failure into a plan.
-- `runtime/awareness_boot.py` — brain.awareness.boot
+- `runtime/awareness_boot.py` — Runs all awareness subsystems on startup and returns an AwarenessState the cognitive engine
 - `runtime/background_deepening.py` — Stage 3b — background deepening.
 - `runtime/background_tasks.py` — In-process background task manager (multi-threaded).
-- `runtime/ble_light.py` — BLE light control — the GATT writes ELI never had.
+- `runtime/ble_light.py` — BLE light control by GATT writes: a BLE bulb is switched by a vendor payload written to a
 - `runtime/bt_platform.py` — Cross-platform Bluetooth radio detection, recovery, and classic discovery.
-- `runtime/capability_sync.py` — brain.awareness.capability_sync
-- `runtime/code_examiner.py` — Code examiner — examine user-named files (or a default sweep) for errors in
+- `runtime/capability_sync.py` — Discovers all capabilities from live code via AST parsing (no import side-effects), diffs
+- `runtime/code_examiner.py` — Code examiner: examine user-named files (or a default sweep) for errors in three
 - `runtime/code_monitor.py` — brain.awareness.code_monitor
-- `runtime/codebase_graph.py` — Codebase self-graph — ELI's live, grounded model of how its OWN code connects.
+- `runtime/codebase_graph.py` — Codebase self-graph: ELI's live model of how its own code connects.
 - `runtime/command_splitter.py` — Split one utterance that chains MULTIPLE imperative commands into its parts.
 - `runtime/control_contracts.py` — Module in the ELI v2 runtime.
 - `runtime/conversation_thread.py` — Conversation thread awareness — topic carryover, proactive grounding, web queries.
@@ -979,13 +979,13 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `runtime/deterministic_introspection.py` — Module in the ELI v2 runtime.
 - `runtime/device_drivers.py` — Pluggable LOCAL-control drivers for ELI's device server — control devices that don't
 - `runtime/device_names.py` — User-chosen device names — stable keys for voice control across hardware/OS.
-- `runtime/device_server.py` — ELI's own device server — original, MQTT-first. No Home Assistant.
+- `runtime/device_server.py` — ELI's own device server: MQTT-first, no Home Assistant.
 - `runtime/diagnostic_patterns.py` — Module in the ELI v2 runtime.
 - `runtime/eli_identity_audit.py` — Module in the ELI v2 runtime.
-- `runtime/eval_review.py` — Eval + LLM-judge board, in the shape Labs ▸ Test & Review already renders.
+- `runtime/eval_review.py` — Eval + LLM-judge board, in the shape Labs ▸ Test & Review already renders: `run_eval.run_board()`
 - `runtime/evidence_arbitration.py` — Module in the ELI v2 runtime.
 - `runtime/evidence_ledger.py` — Module in the ELI v2 runtime.
-- `runtime/evidence_planner.py` — Evidence planner + gatherer — the DAG/plan principle for generative & grounded tasks.
+- `runtime/evidence_planner.py` — Evidence planner and gatherer for generative and grounded tasks.
 - `runtime/evidence_store.py` — Module in the ELI v2 runtime.
 - `runtime/experimental_inventory.py` — Return a safe local inventory of repo-root experimental projects.
 - `runtime/failure_taxonomy.py` — Classify a runtime failure by what actually went wrong, and where.
@@ -1023,7 +1023,7 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `runtime/reflection.py` — Reflection engine — analyses memories, conversations, and patterns to extract insights.
 - `runtime/relational_facts.py` — Extract relational facts the user mentions in passing.
 - `runtime/repair_playbook.py` — ELI repair playbook — decision guide for self-maintenance, code examine, and upgrades.
-- `runtime/report_pipeline.py` — Multi-stage grounded document pipeline (Report-Builder discipline, chat scale).
+- `runtime/report_pipeline.py` — Multi-stage grounded document pipeline (the Report Builder's discipline at chat scale).
 - `runtime/research_corpus.py` — Local research corpus workspaces.
 - `runtime/response_contracts.py` — Module in the ELI v2 runtime.
 - `runtime/response_packets.py` — Module in the ELI v2 runtime.
@@ -1032,7 +1032,7 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `runtime/runtime_policy.py` — Canonical, environment-honouring root — not this module's own location.
 - `runtime/scheduled_tasks.py` — Scheduled / overnight advanced tasks.
 - `runtime/security.py` — ELI Full Control (the GUI toggle / `full_control` setting) — single source
-- `runtime/self_facts.py` — Verified facts about ELI's own construction, assembled from live sources.
+- `runtime/self_facts.py` — Verified facts about ELI's own construction, read from the running system.
 - `runtime/self_improvement.py` — Module in the ELI v2 runtime.
 - `runtime/self_maintenance.py` — Unified self-maintenance orchestration for ELI.
 - `runtime/self_maintenance_config.py` — Shared constants for ELI self-maintenance (analysis windows, cluster gates).
@@ -1044,12 +1044,12 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `runtime/stage_packet_store.py` — Module in the ELI v2 runtime.
 - `runtime/stage_packets.py` — Module in the ELI v2 runtime.
 - `runtime/state_providers.py` — State providers — the hook that lets components expose save/restore state to a
-- `runtime/test_generator.py` — ELI-assisted behavioural test generation (Phase 4).
+- `runtime/test_generator.py` — ELI-assisted behavioural test generation.
 - `runtime/test_review.py` — Full test/project run → review workflow.
 - `runtime/tool_result_models.py` — Module in the ELI v2 runtime.
 - `runtime/tool_result_store.py` — Module in the ELI v2 runtime.
 - `runtime/truth_report.py` — Module in the ELI v2 runtime.
-- `runtime/user_model.py` — Continuous User Model — ELI's living, semantic, auto-updating model of the user.
+- `runtime/user_model.py` — Continuous User Model: ELI's living, auto-updating model of the user.
 - `runtime/user_visible_response_surface.py` — Module in the ELI v2 runtime.
 - `runtime/visible_output.py` — Central visible-output contract for ELI.
 - `runtime/visible_text.py` — Convert CognitiveEngine/process outputs into GUI-safe visible text.
@@ -1078,10 +1078,10 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 ### `tools/` (29 modules)
 
 - `tools/__init__.py` — Module in the ELI v2 runtime.
-- `tools/api.py` — eli.api — a small, curated callable surface over ELI's action executor.
+- `tools/api.py` — eli.api: a small, curated callable surface over ELI's action executor.
 - `tools/automation/__init__.py` — Module in the ELI v2 runtime.
 - `tools/image_engine/__init__.py` — GUI bridge and nested runtime exports for the local image engine.
-- `tools/image_engine/fetch_model.py` — Fetch a diffusers image model's weights into the local models dir.
+- `tools/image_engine/fetch_model.py` — Fetch a diffusers image model's weights into the local models dir (a user-run network action):
 - `tools/image_engine/gui_bridge.py` — Module in the ELI v2 runtime.
 - `tools/image_engine/image_engine/__init__.py` — ELI-native image generation, plotting, and visual memory engine.
 - `tools/image_engine/image_engine/__main__.py` — Module in the ELI v2 runtime.
@@ -1099,13 +1099,13 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `tools/media/__init__.py` — Module in the ELI v2 runtime.
 - `tools/mic_diag.py` — ELI Microphone Diagnostic
 - `tools/news/__init__.py` — Module in the ELI v2 runtime.
-- `tools/news/news_fetcher.py` — ELI Web Learning Module — News & Current Events Fetcher
+- `tools/news/news_fetcher.py` — News & current events fetcher (stdlib urllib, no API keys).
 - `tools/news/news_synthesis.py` — News synthesis cadence
 - `tools/registry/__init__.py` — Module in the ELI v2 runtime.
 - `tools/registry/capabilities.py` — Capabilities management for ELI.
-- `tools/registry/capabilities_doc.py` — capabilities_doc.py — regenerate blueprints/capabilities_and_actions.md.
+- `tools/registry/capabilities_doc.py` — capabilities_doc.py: regenerate blueprints/capabilities_and_actions.md.
 - `tools/registry/capability_registry.py` — Module in the ELI v2 runtime.
-- `tools/registry/capability_updater.py` — capability_updater.py
+- `tools/registry/capability_updater.py` — capability_updater.py: regenerates capability_manifest.json; the GUI/self-upgrade entry point.
 
 ### `utils/` (4 modules)
 

@@ -1,7 +1,7 @@
 # Blueprint — ELI ASCII Diagrams
 
 > **Updated for 3.0.128.** CHAT uses a gradient orchestrator for all modes; retrieval
-> is unified in `eli/memory/retrieval.py`; Stage 12 = learning/state commit.
+> is unified in `eli/memory/retrieval.py`; S12 = learning/state commit.
 
 Visual companion to `architecture.md`. Three views: the full request pipeline,
 the memory subsystem, and the gating stack. All grounded in the real modules

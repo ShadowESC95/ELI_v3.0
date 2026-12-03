@@ -28,11 +28,17 @@ is hardware-adaptive. Files in `eli/cognition/` and `eli/core/`.
 - **Graceful GPU-layer fallback**: if context allocation fails at the requested
   layer count, it retries with fewer layers / without flash-attention rather than
   crashing — keeps the model + n_ctx and degrades GPU offload instead.
-- **Chat templating is family-aware**: `_is_mistral_model` / `_is_chatml_model`
-  / `_is_llama_model` sniff the filename to pick the right prompt format. This is
-  *adaptation* to whatever model you load (like the ctx table), not a hardcoded
-  model — but it is filename-based, so an unrecognised naming scheme falls back
-  to a default template.
+- **Each model is prompted in its own format** (`cognition/chat_template.py`): the Jinja template in
+  the GGUF file is rendered, and the family formats (`_format_chat`) are kept only for a file with no
+  template that renders. Rendering around sentinel text finds the template's reasoning markers and end
+  of turn, and its thinking control: `enable_thinking` where it reads it, else an effort level
+  (`reasoning_effort`: Inkling 2 takes 0 to 0.99 and thinks at 0.9 unless told; gpt-oss prints low,
+  medium or high), set to its least when a call should not reason. With thinking off the prompt also
+  opens the answer where the template writes it apart from the reasoning (Inkling
+  `<|message_model|><|content_text|>`, gpt-oss `<|channel|>final<|message|>`). Reasoning markers made of
+  control tokens, which a reply read plainly leaves out, are kept in the reply text
+  (`gguf_inference._show_control_tokens`) so the reasoning is taken out by its markers; an end of turn
+  that also closes the reasoning (Inkling's `<|end_message|>`) is no stop marker.
 - **Serialization**: all calls hold `_LLM_CALL_LOCK` (a native RLock from
   `runtime/native_locks`) — llama_cpp is not safe under concurrent calls; this is
   also what vision hot-swap and the ambient daemon coordinate on.

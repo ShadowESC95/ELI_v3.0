@@ -234,7 +234,7 @@ Execution (`AgentBus.dispatch`):
 | Orchestrator returns None or raises | falls back to **AgentBus.dispatch()** directly |
 | Phatic or ultra-short filler (engine heuristic) | may use a lean bus profile inside the orchestrator |
 
-Stage 12 side effects (store the turn, publish meta, `_learn_from_result`) run through
+S12 side effects (store the turn, publish meta, `_learn_from_result`) run through
 `learning_coordinator.finalize_turn()`, one entry point for every CHAT exit.
 Exits that never reach it (the orchestrator stream, middleware answers) are completed by
 `engine._finalize_turn_backstop`, which runs once when a top-level turn ends normally and does

@@ -1154,3 +1154,58 @@ in only for questions about how ELI works: on most turns "above" was another rul
 rule is in whenever ELI's turns are; no rule refers to another by where it sits. The rules most
 turns carry come before the ones a message sets off, so two turns' prompts begin alike through them.
 
+---
+
+## Inkling 2 Mini answered with its reasoning, three times, and then gave up
+
+**Cause:** its template thinks at an effort of 0.9 unless told otherwise, and ELI only knew the
+`enable_thinking` switch; its reasoning markers are control tokens that a reply read plainly leaves out,
+so the reasoning and the answer arrived as one run of words.
+**Fix (v3.0.184):** a template's effort level is its thinking switch, a reply that should not reason opens
+in the model's answer channel, and control-token markers stay in the reply so the reasoning is taken out
+(`inference_and_hardware.md`, "Each model is prompted in its own format").
+
+---
+
+## A reply carried "__MAIN_REPLY_DONE__", said things twice, or left "1. 2." behind
+
+**Cause:** the claim check held the engine's end-of-reply mark with the last sentence; saying that a
+promise was not kept wrote a second reply with a reply's whole budget, repeating itself and promising
+again; a rewording split "1." off as a sentence of its own and kept it when its item was dropped.
+**Fix (v3.0.184):** the mark passes the check on its own; the wording of an unkept promise has a few times
+the fact's room, and what it said already or promises again is left out; rewordings are split as the live
+check splits them, so an item goes with its number and a lead-in with no items left goes too.
+
+---
+
+## "You chose a 29/12 split" when the split was on automatic
+
+**Cause:** the start-up window's share boxes showed 50 % each on automatic, whatever the plan chose.
+**Fix (v3.0.184):** on automatic the boxes show the split the plan chose, and the plan notes how it filled
+each card ("automatic split, each card filled to its free memory: …") and why the first layers weigh less
+when their experts are in RAM.
+
+---
+
+## ELI quoted lines of its own code that do not exist
+
+**Cause:** asked where the GPU split was set, a reply gave "core/hardware_profile.py, Line 143" and a file
+runtime/llm_engine.py; the claim check held paths to the disk but never quoted code to the file.
+**Fix (v3.0.184):** a file of ELI's own code named in a reply, and code quoted from it with a line, are held
+to the code (`self_claims._against_the_source`); a file that is not ELI's is not ELI's to check.
+
+---
+
+## A licence number entered as a key: "license key format is invalid"
+
+**Fix (v3.0.184):** a licence number is told apart from a key, and the answer says so and gives this
+computer's activation code to send for the key (`licensing.activation.is_licence_number`).
+
+---
+
+## A generated script never opened
+
+**Cause:** generated scripts, and .py files double-clicked in Files, went to a main IDE whose tab was never
+built: "no attribute 'code_editor'".
+**Fix (v3.0.184):** they open in the Labs IDE, else as text.
+

@@ -1,6 +1,6 @@
 # ELI Learning — LoRA Self-Training Pipeline
 
-> **Updated for 3.0.128.** Stage 12 learning hooks for chat turns are centralized in
+> **Updated for 3.0.128.** S12 learning hooks for chat turns are centralized in
 > `eli/cognition/learning_coordinator.py` (`finalize_turn()`).
 
 `eli/learning/` — 4.2k LOC, 14 files. ELI's self-improvement-via-fine-tuning

@@ -141,7 +141,7 @@ calibrated**: contribution = evidence_quality × payload-density × a *learned*
 per-(agent,action) calibration from the `agent_metrics` table; single-agent
 contributions capped. Per-action agent selection narrows the set.
 
-**Orchestrator.** 12 stages: HyDE expansion → parallel FAISS (vector) + FTS5
+**Orchestrator.** Its steps run inside the pipeline's S03–S11 (logged by those stage numbers): HyDE expansion → parallel FAISS (vector) + FTS5
 (keyword) + KG multi-hop BFS + conversation + document RAG → hybrid merge →
 heuristic rerank (lexical × recency × importance — `reranker.py` is explicitly a
 dependency-free reranker, NOT yet a neural cross-encoder; that's the designed
