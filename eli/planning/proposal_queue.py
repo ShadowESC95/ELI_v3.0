@@ -41,7 +41,7 @@ def append_governed_proposal(
     source: str = "unknown",
     priority: int = 50,
     cwd: Optional[str] = None,
-    action_class: str = "observe-only",
+    action_class: str = "",
     emitter: str = "unknown",
     requested_by: str = "system",
     user_confirmed: bool = False,

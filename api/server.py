@@ -5230,6 +5230,7 @@ def _approval_policy() -> dict:
             "action_classes": sorted(ap.ACTION_CLASSES),
             "auto_approve": sorted(ap.AUTO_APPROVE),
             "manual_approve": sorted(ap.MANUAL_APPROVE),
+            "unclassified": "manual approval, Full Control included",
             "emitter_policy": {k: sorted(v) for k, v in ap.EMITTER_POLICY.items()},
             "full_control": _full_control_on(),
         }

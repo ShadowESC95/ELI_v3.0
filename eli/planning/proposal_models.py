@@ -16,7 +16,7 @@ class ProposalRecord:
     proposal_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     cwd: Optional[str] = None
 
-    action_class: str = "observe-only"
+    action_class: str = ""             # none given: the approval engine treats it as unclassified
     emitter: str = "unknown"
     requested_by: str = "system"
 
@@ -38,7 +38,7 @@ class ProposalRecord:
             created_at=float(obj.get("created_at") or time.time()),
             proposal_id=str(obj.get("proposal_id") or uuid.uuid4().hex),
             cwd=obj.get("cwd"),
-            action_class=str(obj.get("action_class") or "observe-only"),
+            action_class=str(obj.get("action_class") or ""),
             emitter=str(obj.get("emitter") or "unknown"),
             requested_by=str(obj.get("requested_by") or "system"),
             approval_state=str(obj.get("approval_state") or "pending"),

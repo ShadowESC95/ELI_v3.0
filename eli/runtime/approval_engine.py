@@ -27,11 +27,15 @@ EMITTER_POLICY: Dict[str, List[str]] = {
 
 AUTO_APPROVE = {"observe-only", "memory-write"}
 MANUAL_APPROVE = {"local-file-write", "shell-exec", "self-modification", "external-network"}
+# A class ELI cannot name: it cannot say what the action would do, so only the user's yes runs it.
+UNKNOWN_CLASS = "unknown"
 
 
 def normalize_action_class(value: str) -> str:
+    """The class as ELI knows it, else UNKNOWN_CLASS: a class it cannot name was taken for observe-only and
+    auto-approved."""
     v = (value or "").strip().lower()
-    return v if v in ACTION_CLASSES else "observe-only"
+    return v if v in ACTION_CLASSES else UNKNOWN_CLASS
 
 
 def normalize_emitter(value: str) -> str:
@@ -49,8 +53,23 @@ def can_emitter_propose(emitter: str, action_class: str) -> Tuple[bool, str]:
 
 
 def evaluate_record(record: ProposalRecord, user_confirmed: bool = False, approver: str = "user") -> ProposalRecord:
+    given = str(record.action_class or "").strip()
     record.action_class = normalize_action_class(record.action_class)
     record.emitter = normalize_emitter(record.emitter)
+
+    # Unclassified: the user's yes, whatever else is on (Full Control lifts the barriers for classes ELI knows).
+    if record.action_class == UNKNOWN_CLASS:
+        named = f" '{given}'" if given else ""
+        if user_confirmed:
+            record.approval_state = "approved"
+            record.requires_confirmation = False
+            record.approved_by = approver
+            record.policy_reason = f"manually approved: unclassified action{named}"
+        else:
+            record.approval_state = "pending_confirmation"
+            record.requires_confirmation = True
+            record.policy_reason = f"manual approval required: ELI cannot classify this action{named}"
+        return record
 
     # ELI Full Control lifts the approval barrier — every proposal is auto-approved.
     try:

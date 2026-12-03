@@ -9,8 +9,8 @@ from eli.runtime import approval_engine as ae
 def test_normalize_action_class():
     assert ae.normalize_action_class("shell-exec") == "shell-exec"
     assert ae.normalize_action_class("SHELL-EXEC") == "shell-exec"
-    assert ae.normalize_action_class("nonsense") == "observe-only"   # safe default
-    assert ae.normalize_action_class("") == "observe-only"
+    assert ae.normalize_action_class("nonsense") == ae.UNKNOWN_CLASS
+    assert ae.normalize_action_class("") == ae.UNKNOWN_CLASS
 
 
 def test_normalize_emitter():
@@ -51,3 +51,19 @@ def test_every_class_is_auto_or_needs_the_users_yes(monkeypatch):
         assert (waiting.approval_state, waiting.requires_confirmation) == ("pending_confirmation", True)
         agreed = ae.evaluate_record(ProposalRecord.from_dict(dict(base)), user_confirmed=True)
         assert (agreed.approval_state, agreed.requires_confirmation) == ("approved", False)
+
+
+def test_an_unclassified_action_waits_for_the_user_even_under_full_control(monkeypatch):
+    """A class ELI could not name, or none at all, became observe-only and was approved by itself."""
+    from eli.planning.proposal_models import ProposalRecord
+    from eli.planning.proposal_queue import append_governed_proposal  # noqa: F401  (its default is unclassified too)
+
+    for full in (False, True):
+        monkeypatch.setattr("eli.core.full_control.is_full_control", lambda full=full: full)
+        for given in ("format-the-disk", "", None):
+            rec = ae.evaluate_record(ProposalRecord.from_dict({"emitter": "proactive", "action_class": given}))
+            assert (rec.approval_state, rec.requires_confirmation) == ("pending_confirmation", True), (full, given)
+            assert rec.action_class == ae.UNKNOWN_CLASS and "cannot classify" in rec.policy_reason
+        yes = ae.evaluate_record(ProposalRecord(kind="k", payload={}, emitter="proactive"), user_confirmed=True)
+        assert yes.approval_state == "approved" and "unclassified" in yes.policy_reason
+
