@@ -14,8 +14,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Phatic turns stay light on purpose ("hi" shouldn't pull a biography). Full turns
-# read the tier-scaled tunables; they were a fixed 12/8/12/4.
+# Phatic turns stay light ("hi" should not pull a biography); full turns read the tier-scaled tunables.
 _PHATIC_SEMANTIC_LIMIT = 4
 _PHATIC_CONV_LIMIT = 4
 
@@ -208,10 +207,7 @@ def assemble_turn_dossier(
         reasoning_mode=str(reasoning_mode or "quick"),
     )
     phatic = dossier.query_class == "PHATIC"
-    # Whose turn this is. The user's own records (name, profile, user model) are read as theirs:
-    # read with no id they were the active user's whoever was talking, so an API member was shown
-    # the owner's name as "verified". `who` is the id the turn's rows are stored under (its
-    # conversation, its emotion reads); `scope` is whose records those are (None: the owner's).
+    # Whose turn this is: `who` keys the turn's own rows; `scope` is whose records those are (None: the owner's).
     who = str(user_id or getattr(engine, "user_id", "") or "")
     try:
         from eli.kernel.state import member_user_id
@@ -233,8 +229,7 @@ def assemble_turn_dossier(
             dossier.provenance.append("kernel.state")
         if profile:
             if not asks_about_stored_personal_context(dossier.query):
-                # Keep name/style; drop recalled projects/research so unrelated
-                # turns do not get Saturday travel plans injected as "profile".
+                # Keep name/style; drop recalled projects/research so unrelated turns get no stale plans as "profile".
                 profile = strip_recalled_projects_from_profile_text(profile)
             if profile:
                 dossier.user_brief = f"[USER PROFILE — structured snapshot]\n{profile[:1200]}"
@@ -250,8 +245,7 @@ def assemble_turn_dossier(
         )
         brief = (get_user_brief(user_id=scope) or "").strip()
         if brief and not asks_about_stored_personal_context(dossier.query):
-            # Unrelated turns must not see "Currently focused on: collect Sam…"
-            # — that is what made ELI volunteer stale travel plans mid-argument.
+            # Unrelated turns must not see "Currently focused on: ..." lines.
             brief = strip_focus_lines_from_brief(brief)
         if brief:
             dossier.user_brief = (
@@ -276,8 +270,7 @@ def assemble_turn_dossier(
         dossier.machine_block = machine
         dossier.provenance.append("machine_runtime")
 
-    # Files and folders the user names by path are looked at on the disk before the model is
-    # asked, so it answers from what is there instead of asking the user to run `ls`.
+    # Files and folders named by path are looked at on disk first, so ELI answers from what is there.
     mem = getattr(engine, "memory", None)
     if dossier.query and not phatic:
         try:

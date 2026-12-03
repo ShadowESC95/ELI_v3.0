@@ -1,29 +1,13 @@
 """Say why a GGUF would not load — for ANY model, not a known list of them.
 
-Loading `Qwen3.8-27B-Uncensored-Q4_K_M.gguf` reported this to the user:
+Two faults hide the reason: llama-cpp-python's ``LlamaModel.__del__`` calls ``close()``, which reads
+``self.sampler``, never assigned when ``__init__`` fails partway, so a second, unrelated exception
+lands after the real one; and ``Llama(..., verbose=False)`` silences llama.cpp's own log, the one
+line that says what is wrong.
 
-    AttributeError: 'LlamaModel' object has no attribute 'sampler'
-
-which is not the reason and mentions a component that was never involved. The
-actual reason, visible only in llama.cpp's own log, was:
-
-    llama_model_load: error loading model: missing tensor 'blk.64.ssm_conv1d.weight'
-
-Two independent faults produced that:
-
-1. llama-cpp-python's ``LlamaModel.__del__`` calls ``close()``, which reads
-   ``self.sampler``. When ``__init__`` raises partway — exactly what a failed
-   load does — that attribute was never assigned, so the destructor raises a
-   second, unrelated exception that lands *after* the real one and reads like
-   a sampler problem.
-2. ELI constructs ``Llama(..., verbose=False)``, which silences llama.cpp
-   entirely. The one line that says what is wrong is discarded before anyone
-   can read it.
-
-Nothing here is model-specific. It reads the architecture out of the GGUF
-header, captures llama.cpp's log through the official callback, and turns
-whatever llama.cpp said into a sentence with a remedy. A model this file has
-never heard of gets the same treatment.
+Nothing here is model-specific: it reads the architecture out of the GGUF header, captures
+llama.cpp's log through the official callback, and turns what llama.cpp said into a sentence with a
+remedy.
 """
 from __future__ import annotations
 
@@ -46,9 +30,7 @@ log = get_logger(__name__)
 _HARDENED = False
 _hard_lock = threading.Lock()
 
-# ctypes callbacks must outlive the C side's use of them: llama.cpp keeps the raw function
-# pointer, and once Python frees it the next log line segfaults. Both callbacks are module-level
-# and permanent (building one inline crashed the first inference after a load).
+# ctypes callbacks must outlive C's use of them (llama.cpp keeps the raw pointer): both are module-level and permanent.
 _LOG_SINK_LOCK = threading.Lock()
 _LOG_CAPTURE_CB = None          # our capturing callback (installed while capturing)
 _LOG_NULL_CB = None             # the no-op we restore to (never garbage collected)
@@ -289,15 +271,9 @@ def gguf_architecture(path) -> Optional[str]:
 def capture_llama_log():
     """Collect llama.cpp's log lines regardless of ``verbose``.
 
-    llama.cpp writes through its own C log callback, so redirecting Python's
-    stderr does not see it and ``verbose=False`` throws it away. Installing a
-    callback for the duration of the load is the only way to keep the one line
-    that explains a failure.
-
-    The callbacks are created once at module level and kept forever. A ctypes
-    callback handed to C must never be garbage collected while C can still call
-    it -- doing so is a use-after-free that segfaults the process. Only the
-    BUFFER is swapped per call; the function pointers C sees never change.
+    llama.cpp logs through its own C callback, which Python's stderr redirection never sees. The
+    callbacks are created once at module level and kept forever (a freed ctypes callback segfaults);
+    only the buffer is swapped per call.
     """
     global _LOG_CAPTURE_CB, _LOG_NULL_CB
 
@@ -314,9 +290,7 @@ def capture_llama_log():
             if proto is not None and setter is not None:
                 if _LOG_CAPTURE_CB is None:
                     def _cb(level, text, user_data):        # noqa: ARG001
-                        # Runs inside llama.cpp's C callback. Logging from here could re-enter the
-                        # callback being installed, so the failure goes into the buffer itself, not
-                        # through `log`.
+                        # Runs inside llama.cpp's C callback: logging here could re-enter it, so failures go into the buffer.
                         try:
                             s = (text.decode("utf-8", "replace")
                                  if isinstance(text, bytes) else str(text))
@@ -380,29 +354,18 @@ def kv_cache_refused(log_lines) -> bool:
                                                         "not compatible", "disabled"))
 
 
-# What llama.cpp says when a file describes the model in a way this build cannot read: settings
-# stored in a newer form (Nemotron 3.5 keeps one expert count per layer; 0.3.35 expects one number)
-# or under keys it does not know. Properties of the file and the runtime: retrying cannot help.
+# A file describing the model in a way this build cannot read (a newer settings form, unknown keys): retrying cannot help.
 _NEWER_THAN_RUNTIME = ("error loading model hyperparameters", "error loading model vocabulary",
                        "has wrong type", "has wrong array type", "key not found in model", "exceeds max")
-# What it says when the file's tensors are not the set this build expects for the architecture: a
-# tensor missing ("check_tensor_dims: tensor 'blk.0.ssm_beta.weight' not found", from a file made by
-# a newer llama.cpp for an architecture this one knows in an older form), or of another shape.
+# The file's tensors are not the set this build expects for the architecture (missing, or another shape).
 _TENSOR_SET_DIFFERS = ("missing tensor", "check_tensor_dims", "has wrong shape", "wrong number of tensors")
 
 
 def is_retryable_load_failure(log_lines) -> bool:
     """Whether retrying with different ctx/layers/batch could ever succeed.
 
-    The adaptive ladder tried thirteen combinations against a model whose
-    tensor set this build cannot read, failing identically every time and
-    emitting a spurious sampler traceback on each one. Only resource failures
-    change with the settings; a missing tensor, an unknown architecture and a
-    corrupt file are properties of the file and the build, and no amount of
-    reducing the context will alter them.
-
-    Unknown failures are treated as retryable, so an unrecognised transient
-    still gets its retries -- the ladder only stops when we are sure.
+    Only resource failures change with the settings; a missing tensor, an unknown architecture and a
+    corrupt file are properties of the file and the build. Unknown failures count as retryable.
     """
     text = "\n".join(str(l) for l in (log_lines or [])).lower()
     if not text:
@@ -416,9 +379,7 @@ def is_retryable_load_failure(log_lines) -> bool:
     return True
 
 
-# A model too new for the runtime usually means "upgrade llama-cpp-python". In a frozen build it's
-# more specific: the GPU pack shadows a newer bundled runtime that would read the model, so the
-# remedy is a switch, not an install. Say that.
+# A model too new for the runtime: in a frozen build the GPU pack shadows a newer bundled runtime, so the remedy is a switch.
 MIN_MODERN_ARCH_VERSION = (0, 3, 30)
 
 
@@ -550,9 +511,7 @@ def _active_llama_is_gpu_pack() -> "tuple[bool, str]":
         import importlib.metadata as _md
         ver = _md.version("llama-cpp-python")
     except Exception:
-        # Not fatal: a GPU pack is a plain directory on sys.path and may carry
-        # no installed-distribution metadata at all, which is exactly why the
-        # dist-info path regex below exists as the fallback.
+        # Not fatal: a GPU pack is a plain sys.path directory that may have no distribution metadata (hence the dist-info fallback).
         log.debug("llama-cpp-python version not readable from metadata", exc_info=True)
     if not ver:
         import re as _re

@@ -11,16 +11,13 @@ from __future__ import annotations
 import re
 from typing import Iterable, Optional, Set, Tuple
 
-# Leading list marks, numbering, date/source tags and speaker labels differ between the
-# builders ("- [today 19:40] user: x", "[2026-10-03 Sat, today] User: x", "03. [fts5 | ...] x").
+# Leading list marks, numbering, date/source tags and speaker labels differ between the builders.
 _PREFIX = re.compile(
     r"^\s*(?:[-•*]\s*)?(?:\d{1,3}\.\s*)?(?:\[[^\]]{0,120}\]\s*)*"
     r"(?:(?:user|you|eli|assistant)\s*(?:said)?\s*:\s*)?", re.I)
 _MIN_CHARS = 24
 _KEY_CHARS = 48
-# A document passage ("[policy.pdf | p. 3, part 26 of 35] ..."). Passages overlap and pages share
-# running headers, so two can open with the same words and still be different text: the passage
-# that answered the question was dropped as a copy of the one before it.
+# A document passage: passages overlap and share running headers, so two can open alike and still differ.
 _PASSAGE = re.compile(r"^\s*\[[^\]]*\bpart \d+ of \d+\]")
 
 
@@ -54,8 +51,7 @@ def dedupe(text: str, seen: Optional[Set[str]] = None) -> Tuple[str, Set[str]]:
     lines all went goes with them. Returns the text and the updated set."""
     seen = set() if seen is None else seen
     out = []
-    # Titles waiting for a kept line: [line, lost_a_line]. A blank line ends the section, and a
-    # title that lost lines and kept none is dropped with it.
+    # Titles waiting for a kept line: [line, lost_a_line]; a title that lost lines and kept none is dropped.
     pending: list = []
 
     def flush(keep_lost: bool) -> None:

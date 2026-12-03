@@ -1,16 +1,10 @@
-"""The human review gate that had no way to be passed.
+"""The human review queue behind the Training tab.
 
-The trainer's contract is that a row trains only if a person approved it and scoped
-it to a target (`lora_trainer_guard._validate_dataset_rows`). That contract was
-enforced but unreachable: `dataset_builder` writes every candidate tagged
-`needs_review`, and nothing in the product could ever retag one `reviewed`. Live
-state before this module existed: 615 candidate rows, 0 trainable.
-
-This is the queue behind the Training tab. Assisted triage does the obvious
-rejections up front — `is_bad_response` already knew what a broken reply looks
-like — so the operator reads the rows that actually need judgement instead of all
-of them. Approval still happens one row at a time, by a person. Nothing here can
-mark a row reviewed on its own.
+A row trains only if a person approved it and scoped it to a target
+(`lora_trainer_guard._validate_dataset_rows`); `dataset_builder` writes every candidate as
+`needs_review`. Assisted triage rejects the obviously broken rows up front (`is_bad_response`),
+so the operator reads only the rows that need judgement. Approval happens one row at a time, by
+a person; nothing here marks a row reviewed on its own.
 """
 from __future__ import annotations
 
@@ -107,7 +101,6 @@ class ReviewQueue:
                 "edited": False,
             })
 
-    # ── construction ──────────────────────────────────────────────────────────
     @classmethod
     def for_target(cls, target: str, *, candidate_path: Optional[Path] = None) -> "ReviewQueue":
         """Load candidates, resuming any decisions already saved for this target."""
@@ -142,7 +135,6 @@ class ReviewQueue:
             if row_pair_key(item) in approved:
                 item["decision"] = DECISION_APPROVED
 
-    # ── inspection ────────────────────────────────────────────────────────────
     def rows(self, *, verdict: Optional[str] = None, decision: Optional[str] = None) -> list[dict[str, Any]]:
         out = self.items
         if verdict:
@@ -168,7 +160,6 @@ class ReviewQueue:
         s["to_review"] = s["pending"]
         return s
 
-    # ── mutation ──────────────────────────────────────────────────────────────
     def set_decision(self, index: int, decision: str) -> bool:
         if decision not in (DECISION_APPROVED, DECISION_REJECTED, DECISION_PENDING):
             raise ValueError(f"unknown decision: {decision!r}")
@@ -214,7 +205,6 @@ class ReviewQueue:
              if x["verdict"] == VERDICT_OK and x["decision"] == DECISION_PENDING],
             DECISION_APPROVED)
 
-    # ── output ────────────────────────────────────────────────────────────────
     def to_trainable_rows(self) -> list[dict[str, Any]]:
         """Approved rows, tagged `reviewed` and scoped to this target — the exact shape
         `lora_trainer_guard._validate_dataset_rows` demands."""

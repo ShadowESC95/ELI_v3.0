@@ -40,8 +40,7 @@ def split_verified_evidence_packet(text: str) -> Tuple[str, str]:
 def _normalize_hit(hit: Dict[str, Any], *, default_source: str) -> Dict[str, Any]:
     text = (hit.get("text") or hit.get("content") or "").strip()
     src = str(hit.get("_source") or default_source or "fts").lower()
-    # as the one ranking left it (eli/cognition/reranker.hit_score): the stored weight only decides
-    # what is kept
+    # as the one ranking left it (reranker.hit_score): the stored weight only decides what is kept
     from eli.cognition.reranker import hit_score
     score = hit_score(hit)
     return {
@@ -86,9 +85,7 @@ def orchestrator_retrieve(
         return int(retrieval_plan.get(key) or _tn.get(tunable, fallback))
 
     kw_limit = _plan("keyword_limit", "cog.orch_keyword_limit", 32)
-    # 0 here (fast mode) does not mean "no semantic search": recall_memory runs the
-    # vector search either way, and sequential_retrieve keeps those hits when the
-    # turn's evidence comes back thin. So 0 falls back to the normal width.
+    # 0 (fast mode) is not "no semantic search": the vector search runs either way, so 0 falls back to the normal width.
     sem_limit = _plan("semantic_limit", "cog.orch_semantic_limit", 32)
     merge_limit = max(kw_limit, sem_limit, 8)
     verified_only = not is_explicit_memory_audit_query(user_input)
@@ -130,8 +127,7 @@ def orchestrator_retrieve(
             elif need_semantic:
                 semantic_hits.append(norm)
 
-    # A period's turns go to the period log (format_period_log), whole and in order. Mixed in
-    # here they were cut to the semantic limit and, in quick mode, thrown away with it.
+    # A period's turns go to the period log whole and in order, not cut to the semantic limit here.
     for h in ([] if tr.window_stats else tr.conv_hits):
         text = (h.get("content") or h.get("text") or "").strip()
         if not text:
@@ -209,8 +205,7 @@ def format_verified_memory_block(
     )
 
 
-# "ONLY from these rows" made the model deny the period log sitting right below it: Thursday's
-# plays were in the prompt and the answer was "no record of any Spotify activity on Thursday".
+# It names the period log too, or the model denies what the log right below it shows.
 VERIFIED_SCOPE_NOTE = ("ground user-specific claims only in these rows and in any dated period log "
                        "of what was said and done")
 
@@ -225,9 +220,7 @@ def _terms(text: str) -> set:
     return {w[:5] for w in _re.findall(r"[a-z0-9]{3,}", str(text or "").lower()) if w not in _STOP}
 
 
-# What a question is about, by the actions that answer it. A question about music is answered
-# by the media rows; listed first and on their own, a small model stops skipping one of five
-# plays in a fifty-line log.
+# What a question is about, by the actions that answer it; listed first and on their own, a small model stops skipping rows.
 _FAMILIES = (
     (r"\b(?:songs?|music|tracks?|albums?|artists?|playlists?|listen\w*|play(?:ed|ing)?|spotify|youtube)\b",
      lambda a: "MEDIA" in a or a == "NOW_PLAYING"),
@@ -355,15 +348,11 @@ def _bundle_work(since: float, until: float) -> List[Tuple[float, str, bool, str
 
 
 def format_period_log(tr: TurnRetrievalResult, query: str = "", *, max_chars: int = 6000) -> str:
-    """The period a question asks about, in order: what the user said and where (eli/world/surfaces:
-    "You (in VR): ..."), what ELI ran, and who came into ELI's rooms (the world layer's presence
-    records, retrieval.presence_between). A VR evening read as plain "You:" lines and its arrival
-    was never in it, so ELI said nothing had happened that day.
-
-    ELI's own prose replies are left out on purpose (a made-up reply would turn into history);
-    each action line is the executor's own report, e.g. "Paused — spotify (Mirelo — Daybreak)".
-    The actions the question is about come first; when the rest doesn't fit, each day keeps an
-    equal share and the header says what was left out."""
+    """The period a question asks about, in order: what the user said and where ("You (in VR): ..."),
+    what ELI ran (each line the executor's own report), and who came into ELI's rooms
+    (retrieval.presence_between). ELI's own prose replies are left out (a made-up reply would turn
+    into history). The actions the question is about come first; when the rest doesn't fit, each
+    day keeps an equal share and the header says what was left out."""
     stats = getattr(tr, "window_stats", None) or {}
     if not stats:
         return ""
@@ -377,8 +366,7 @@ def format_period_log(tr: TurnRetrievalResult, query: str = "", *, max_chars: in
         if txt and ts:
             place = where(t.get("session_id"))
             rows.append((float(ts), f"You{f' ({place})' if place else ''}: {txt[:200]}", False, "", None))
-    # Who came into ELI's rooms: the presence record of sessions (arrivals, rooms, departures) where it
-    # holds the period; before that record existed, the presence notes kept among the memories.
+    # Who came into ELI's rooms: the presence record where it covers the period, else the presence notes among the memories.
     vr = _vr_sessions(float(stats["since"]), float(stats["until"]))
     rows.extend((*r, None) for r in vr)
     if not vr:
@@ -417,8 +405,7 @@ def format_period_log(tr: TurnRetrievalResult, query: str = "", *, max_chars: in
     if used + sum(len(lines[i]) + 1 for i in others) <= max_chars:
         keep.update(others)
     else:
-        # Each day gets an equal share of what is left, so a three-day question isn't answered
-        # from the last afternoon alone; within a day, what matches the question, then actions.
+        # Each day gets an equal share of what is left; within a day, what matches the question, then actions.
         want = _terms(query)
         score = {i: len(want & _terms(rows[i][1])) + (1.0 if rows[i][2] else 0.0) for i in others}
         by_day: Dict[str, List[int]] = {}

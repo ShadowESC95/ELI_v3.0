@@ -1,6 +1,4 @@
 """
-eli/cognition/epistemics.py
-───────────────────────────
 What ELI's numbers mean, and whether they are borne out.
 
 ELI keeps many quantities in 0..1 called confidence that mean different things: how surely a
@@ -13,16 +11,11 @@ what happened. This is where that check lives, so a figure ELI gives for an answ
                          the raw score it came from, the features behind it, how many outcomes
                          the calibration rests on and how far the chances given have been from
                          the truth
-    calibrate(kind, score, class_, features)   the chance for a raw score of this kind, from the
-                         outcomes recorded so far: a logistic fit on the score's logit and on the
-                         kind's features (FEATURES_BY_KIND), each standardised over the outcomes
-                         and with a sign of its own for being missing, so a reply with no token
-                         figures is not read as the surest reply there could be. The prior says
-                         the score already is the chance and the other figures count for nothing,
-                         so with nothing recorded the chance is the score, and each figure weighs
-                         only what the outcomes have shown it to tell. A class's fit is drawn
-                         toward its kind's (partial pooling): one outcome of a class does not throw
-                         away the hundreds of its kind
+    calibrate(kind, score, class_, features)   the chance for a raw score of this kind from the
+                         outcomes so far: a logistic fit on the score's logit and the kind's
+                         features (FEATURES_BY_KIND), standardised, each with a sign of its own for
+                         being missing. With nothing recorded the chance is the score; a class's fit
+                         is drawn toward its kind's (partial pooling)
     assess(kind, score, features, request_id)   make and record a Probability for a turn
     settle(request_id, right, how)   record what happened to it: once; a later, different verdict
                          takes the place of the earlier one (an act that stood and was then undone)
@@ -104,28 +97,13 @@ DAYS = 90.0                       # how far back outcomes count toward a calibra
 EDGE = 1e-3
 # Reliability is read in ten equal bands of the chance, the usual way (Naeini et al., 2015).
 BANDS = 10
-# The prior on the fit: the score's weight about one, every other weight and the shift about zero,
-# each standard normal, so the fit stays at "the score is the chance" until outcomes outweigh one
-# observation's worth of doubt, and a figure that has not told right from wrong weighs nothing. The
-# features are standardised over the outcomes first, so one prior means the same for each of them.
+# Prior on the fit (standard normal): the score is the chance until outcomes say otherwise.
 PRIOR_SD = 1.0
-# The model's own confidence in the tokens of the reply (eli/cognition/gguf_inference.py,
-# _TokenConfidence), read beside the score: the mean and least log-probability of the chosen
-# tokens, the mean entropy of the distributions they came from, and the share chosen at under an
-# even chance. A reply the model was unsure of token by token is more often wrong, whatever its
-# figure. A reply with no token figures (the bus's fast path, a backend that gives none) has them
-# missing, which is a sign of its own (MISSING), never a figure of certainty.
+# The model's token confidence (gguf_inference._TokenConfidence); a reply with none has them missing (MISSING), never certain.
 FEATURES = ("mean_logprob", "min_logprob", "mean_entropy", "low_share")
-# What a reply rests on beside its tokens: the least chance of the claims about the user it used (a
-# reply is no surer than what it stands on), how far several samples of it agreed and how spread their
-# vote was, and the path it took (grounded in evidence, with memory context, the bus's fast path).
+# What a reply rests on beside its tokens: its claims' least chance, sample agreement and vote spread, and its path.
 ANSWER_FEATURES = FEATURES + ("claims_min_p", "agreement", "entropy", "grounded", "memory_ctx", "bus_fast")
-# What each kind's fit reads beside its score. A reply: the token figures and what it rested on. A
-# claim: how many times it was confirmed and whether it is contested. A recalled memory: how readily it
-# came to mind, its importance, how much of the question it holds, and whether more than one retriever
-# found it. A route: how far down the stages it was read (a rule first, the parser's tail last) and
-# whether the parser agreed. An act: how long the user had been quiet. A proposal: how often the
-# failure it answers had recurred. A lesson: how strongly the part it changed was shown worse.
+# What each kind's fit reads beside its score.
 FEATURES_BY_KIND = {
     ANSWER: ANSWER_FEATURES,
     CLAIM: ("confirmations", "contested"),
@@ -137,23 +115,16 @@ FEATURES_BY_KIND = {
 }
 # The fit's name for "this feature was not there" (one indicator per feature some outcome lacked).
 MISSING = "_missing"
-# The part of a kind a figure belongs to, for rank and standing: a route by the rule or stage that read
-# it, a reply by the path it took, a claim by its origin (its class); any other kind by its class.
+# The part of a kind a figure belongs to, for rank and standing (any other kind: its class).
 UNIT_KEY = {ROUTE: "via", ANSWER: "reply_path", CLAIM: "class"}
-# A gate holds a reply to a line only once the outcomes have shown replies below it to be worse, at the
-# usual 90 % one-sided significance (z = 1.282), with at least this many settled figures on each side of
-# the line: fewer tell nothing either way. Every test of a proportion in ELI uses this one point.
+# One-sided 90 % significance (z = 1.282), the one point every test of a proportion in ELI uses, with MIN_EACH_SIDE figures per side.
 Z_SIG = 1.282
 MIN_EACH_SIDE = 5
-# A gate opens only once the outcomes have shown replies below its line to be no worse than those above
-# it by more than this share of right answers (a non-inferiority margin, at the same 90 %): that nothing
-# was shown worse is not that they were shown as good.
+# A gate opens only once replies below its line are shown no worse than those above by more than this share (non-inferiority).
 NON_INFERIORITY_MARGIN = 0.10
-# A fit (and the settled outcomes under it) is kept this long before the ledger is read again: a turn
-# assesses several figures of a kind, and a settle of a kind drops that kind's at once.
+# A fit and its settled outcomes are cached this long; a settle drops its kind at once.
 FIT_SECONDS = 30.0
-# A run's or a figure's weight halves each week: how far back "lately" reaches (the ledger's actions,
-# ELI's surprises, a held part's release).
+# A run's or figure's weight halves each week (how far back "lately" reaches).
 HALF_LIFE_DAYS = 7.0
 
 
@@ -178,7 +149,7 @@ class Probability:
                 "weights": {k: round(v, 4) for k, v in self.weights.items()}, "features": dict(self.features)}
 
 
-# ── the scoring rules and the shared building blocks ─────────────────────────────────────────────
+# The scoring rules and the shared building blocks
 
 def _clip(p: float) -> float:
     return min(1.0 - EDGE, max(EDGE, float(p)))
@@ -278,7 +249,7 @@ def entropy(counts: Iterable[int]) -> float:
     return max(0.0, min(1.0, h / math.log(total)))
 
 
-# ── the fit ───────────────────────────────────────────────────────────────────────────────────────
+# The fit
 
 def _numeric(value: Any) -> Optional[float]:
     """A feature as a number: a boolean as 1 or 0, None when it is not there or not a number."""
@@ -404,7 +375,7 @@ def features_of(kind: str) -> Tuple[str, ...]:
     return tuple(FEATURES_BY_KIND.get(kind, FEATURES))
 
 
-# ── outcomes, in the ledger ───────────────────────────────────────────────────────────────────────
+# Outcomes, in the ledger
 
 def _ledger():
     from eli.runtime import evidence_ledger
@@ -730,7 +701,7 @@ def base_rate(kind: str = ANSWER, *, class_: str = "", where: Optional[Dict[str,
     return ((sum(r["y"] for r in rows) + 1.0) / (n + 2.0), n)
 
 
-# ── the one test, and what is decided by it ───────────────────────────────────────────────────────
+# The one test, and what is decided by it
 
 def compare(a: Tuple[float, float], b: Tuple[float, float], *, min_each: int = MIN_EACH_SIDE,
             margin: float = NON_INFERIORITY_MARGIN) -> Optional[bool]:
@@ -835,7 +806,7 @@ def gate_open(kind: str, feature: str, value: float, *, class_: str = "", where:
     return a + float(margin) >= b, "explored"
 
 
-# ── the parts of a kind ───────────────────────────────────────────────────────────────────────────
+# The parts of a kind
 
 def unit_of(kind: str, row: Dict[str, Any]) -> str:
     """The part a settled figure belongs to (UNIT_KEY): a route's rule or stage, a reply's path, a

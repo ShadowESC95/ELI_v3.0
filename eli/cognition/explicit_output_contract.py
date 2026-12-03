@@ -62,9 +62,7 @@ def enforce_explicit_output_contract(prompt: str, response: str) -> Tuple[str, O
         return raw, None
 
 
-    # Repeat an identifier verbatim only when the exact same unique identifier
-    # occurs in both the user's request and the response. This is output
-    # shaping, not authorization, verification or tool execution.
+    # Repeat an identifier verbatim only when the same unique identifier is in both the request and the response (output shaping only).
     if re.search(r"\b(?:repeat|reply|respond|output|print|return)\s+(?:exactly\s+)?(?:the\s+)?identifier\b", user, re.I):
         token_pattern = re.compile(r"(?<![A-Za-z0-9_-])([A-Za-z][A-Za-z0-9]*-[A-Za-z0-9][A-Za-z0-9_-]*)(?![A-Za-z0-9_-])")
         requested = set(token_pattern.findall(user))
@@ -78,8 +76,7 @@ def enforce_explicit_output_contract(prompt: str, response: str) -> Tuple[str, O
         candidates = _iso_dates(stripped)
         if derived and derived in candidates:
             return derived, "date_only_verified"
-        # A standalone date answer is already compliant. Do not mine an external
-        # fact explanation or guess among several conflicting dates.
+        # A standalone date answer is already compliant; do not mine or guess among conflicting dates.
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", stripped) and candidates:
             return stripped, None
     return raw, None

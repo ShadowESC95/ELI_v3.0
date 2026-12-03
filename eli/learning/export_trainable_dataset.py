@@ -49,8 +49,7 @@ def _row_targets(row: dict[str, Any]) -> set[str]:
 def _target_allowed_for_row(row: dict[str, Any], target: str) -> bool:
     targets = _row_targets(row)
 
-    # Reviewed legacy rows without explicit targets are NOT allowed.
-    # This prevents accidental training against generic conversation rows.
+    # Reviewed legacy rows without explicit targets are not allowed.
     if not targets:
         return False
 

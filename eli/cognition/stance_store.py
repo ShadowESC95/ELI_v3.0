@@ -1,23 +1,13 @@
 """Persistence for beliefs — ELI's own positions, and the record of revisions.
 
-`eli.cognition.belief` decides; this remembers. Two things live here, and the
-second is the one that makes the first worth having.
+`eli.cognition.belief` decides; this remembers.
 
-**Stances.** What ELI holds, as distinct from what it knows about the user. In a
-live transcript ELI argued one position on machine consciousness for four hours,
-was cornered, and conceded — a genuinely good exchange. But all of it happened
-inside a single context window. Reopen the subject tomorrow and there is nothing
-to reopen: no record that a position was ever held, argued, or abandoned, so ELI
-could contradict itself the next morning with equal confidence and never know.
-A stance that does not survive the session that formed it is a mood.
+**Stances.** What ELI holds, as distinct from what it knows about the user, kept beyond the session
+that formed it, so ELI can reopen a subject and never contradict itself unknowingly.
 
-**Revisions.** An append-only record of what was superseded and why.
-`_supersede_single_valued` DELETES the row it replaces, deliberately — several
-consumers read those tables and a 'superseded' column each would have to honour
-is a filter waiting to be forgotten. That reasoning is sound, but it means the
-previous value vanishes without trace. Recording the revision separately keeps
-the consumers simple AND lets ELI say "I had you as a physicist until you
-corrected me in March" — which is the only way a wrong revision is ever noticed.
+**Revisions.** An append-only record of what was superseded and why. `_supersede_single_valued`
+deletes the row it replaces (so its consumers need no 'superseded' filter); recording the revision
+separately lets ELI still say what it held before and when it was corrected.
 """
 from __future__ import annotations
 
@@ -74,11 +64,9 @@ def ensure_tables(cur: sqlite3.Cursor) -> None:
     for stmt in (
         "ALTER TABLE user_patterns ADD COLUMN corroboration INTEGER DEFAULT 1",
         "ALTER TABLE user_patterns ADD COLUMN provenance TEXT DEFAULT 'user_passing'",
-        # Links a stance to its entry in memory_claims (eli.memory.claims) — one
-        # fact, one revision history, one provenance graph, extended to stances.
+        # Links a stance to its memory_claims entry: one fact, one revision history, one provenance graph.
         "ALTER TABLE eli_stances ADD COLUMN claim_id INTEGER",
-        # Whether the position is a liking (1), a disliking (-1) or neither (0), as ELI's own model
-        # judged it (eli/world/stories.py, in idle time); NULL until it has been judged.
+        # A liking (1), a disliking (-1) or neither (0), as ELI's model judged it (world/stories.py); NULL until judged.
         "ALTER TABLE eli_stances ADD COLUMN valence INTEGER",
     ):
         try:
@@ -112,19 +100,16 @@ def _link_stance_to_claim(cur: sqlite3.Cursor, topic_n: str, position: str,
         log.debug("could not link stance to a claim", exc_info=True)
 
 
-# ── ELI's own stances ─────────────────────────────────────────────────────────
+# ELI's own stances
 
 def _norm(topic: str) -> str:
     return re.sub(r"\s+", " ", str(topic or "").strip().lower())[:200]
 
 
-# How much of the smaller topic must be shared for two turns to count as the same subject. Exact
-# equality doesn't survive rewording, and a stance nobody can find again doesn't exist.
+# How much of the smaller topic two turns must share to be the same subject (exact equality does not survive rewording).
 TOPIC_MATCH = 0.6
 
-# Positions are longer and more specific than topics, so the bar is higher, but it can't be
-# equality: ELI restates a position in new words each time, so exact matching meant reinforcement
-# never fired and corroboration stayed at 1 however long a line was defended.
+# Positions are longer and more specific, so the bar is higher, but not equality: ELI restates a position in new words.
 POSITION_MATCH = 0.75
 
 
@@ -133,8 +118,7 @@ def _same_position(a: str, b: str) -> bool:
     na, nb = _norm(a), _norm(b)
     if na == nb:
         return True
-    # Negation is not a rewording: "I am conscious" and "I am not conscious"
-    # share nearly every word and are opposites.
+    # Negation is not a rewording: "I am conscious" and "I am not conscious" are opposites.
     neg = re.compile(r"\b(?:not|never|no|cannot|can't|don't|isn't|aren't)\b")
     if bool(neg.search(na)) != bool(neg.search(nb)):
         return False
@@ -222,8 +206,7 @@ def record_stance(cur: sqlite3.Cursor, topic: str, position: str,
     if not topic_n or not position:
         return False
     now = float(now or time.time())
-    # Reuse the key an earlier turn on this subject established, so a reworded
-    # follow-up reinforces the stance instead of starting a rival one.
+    # Reuse an earlier turn's key on this subject so a reworded follow-up reinforces the stance.
     topic_n = _find_topic(cur, topic_n) or topic_n
     existing = cur.execute(
         "SELECT id, position, corroboration FROM eli_stances "
@@ -240,8 +223,7 @@ def record_stance(cur: sqlite3.Cursor, topic: str, position: str,
         _link_stance_to_claim(cur, topic_n, position, provenance, now)
         return True
     if existing:
-        # A different position on a topic already held is a revision, not a new
-        # stance. Callers should go through revise_stance so it is weighed.
+        # A different position on a held topic is a revision: callers go through revise_stance so it is weighed.
         return False
     cur.execute(
         "INSERT INTO eli_stances (topic, position, provenance, corroboration, "
@@ -334,7 +316,7 @@ def compact_revisions(cur: sqlite3.Cursor) -> int:
     return cur.rowcount
 
 
-# ── the revision record ───────────────────────────────────────────────────────
+# The revision record
 
 def record_revision(cur: sqlite3.Cursor, kind: str, topic: str, old_value: str,
                     new_value: str, reason: str = "",

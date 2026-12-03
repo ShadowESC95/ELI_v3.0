@@ -1,23 +1,10 @@
 """
 GGUF inference for ELI — model-agnostic.
 
-Detects the loaded model's family from its filename and applies the correct chat
-template (Mistral/Mixtral [INST], Llama-3 headers, Qwen/ChatML, etc.). No model
-name, size, or path is assumed; everything resolves from config/env.
-
-(no hardcoded paths, no forced parameter lowering):
-- KV-cache quantization comes from the settings `cache_type_k` / `cache_type_v`: empty is fp16,
-  anything quantized loads as q8_0 (eli.core.gguf_sizes.effective_cache_type). It holds nearly
-  twice the context of fp16 in the same memory.
-
-- Adds optional runtime knobs (env) without changing your defaults:
-    ELI_GGUF_THREADS
-    ELI_GGUF_USE_MMAP
-    ELI_GGUF_USE_MLOCK
-    ELI_GGUF_VERBOSE
-
-- Adds compatibility fallback: if llama-cpp-python doesn't accept the extra kwargs,
-  it retries without them (keeping your model + n_ctx unchanged).
+Formats prompts in the loaded model's own chat template, or its family's format when it has none;
+no model name, size or path is assumed, everything resolves from config/env. KV-cache quantization
+comes from the settings `cache_type_k` / `cache_type_v` (eli.core.gguf_sizes.effective_cache_type).
+Optional env knobs: ELI_GGUF_THREADS, ELI_GGUF_USE_MMAP, ELI_GGUF_USE_MLOCK, ELI_GGUF_VERBOSE.
 """
 
 from __future__ import annotations
@@ -70,8 +57,7 @@ import threading
 import time
 import zlib
 
-# Logger for safety-wrapper suppressed-exception reporting (used before the
-# module's main logger exists; must be defined at the top of the file).
+# Logger for suppressed-exception reporting, needed before the module's main logger exists.
 import logging as _swlog_logging
 _SWLOG = _swlog_logging.getLogger(__name__)
 
@@ -118,8 +104,7 @@ def _as_int(value, fallback):
         return int(fallback)
 
 
-# Set when llama.cpp refused a quantized KV cache in this process (no flash attention on this
-# backend or build): from then on the default cache is asked for and fitted for.
+# Set when llama.cpp refused a quantized KV cache here (no flash attention): the default cache is used from then on.
 _kv_cache_refused = False
 
 
@@ -150,18 +135,15 @@ def _requested_ctx(settings: Dict[str, Any], model_path) -> int:
 
 _last_error: Optional[str] = None
 _last_params: Dict[str, Any] = {}
-# ELI_GGUF_MODEL_PATH values already reported missing: said once each, not on every one of the
-# thousand lookups a session makes.
+# ELI_GGUF_MODEL_PATH values already reported missing: said once each.
 _MISSING_ENV_PATHS_SAID: set = set()
 
 
 def loaded_model_path() -> Optional[Path]:
     """The file the model loaded in this process was built from; None when none is loaded.
 
-    The answer to every "which model is this" question. The configured path can name a file that
-    is not there (a value cut down to another install's folder) while the model that answers is
-    loaded from where the user keeps it: asked by the configured path, ELI had "no model" all
-    session with a model loaded."""
+    The answer to every "which model is this" question: the configured path can name a file that is
+    not there while the loaded model came from elsewhere."""
     llm = globals().get("_llm")
     if llm is None:
         return None
@@ -177,8 +159,7 @@ def loaded_model_path() -> Optional[Path]:
 def get_model_path() -> Optional[Path]:
     from eli.core.paths import resolve_runtime_path
 
-    # Strongest override: explicit file path. If explicitly set and missing, no other model is
-    # chosen in its place; the model already loaded here is still the model loaded.
+    # Strongest override: an explicit file path; if it is missing, no other model is chosen in its place.
     from eli.core.gguf_sizes import first_part
     env_path = os.environ.get("ELI_GGUF_MODEL_PATH")
     env_path = str(first_part(env_path)) if env_path else env_path
@@ -232,9 +213,7 @@ def get_model_path() -> Optional[Path]:
         if p.exists():
             return p
 
-    # Last resort: the model this process is already running. The GUI hands it over via
-    # gguf_inference._llm, not the settings keys, so lookups came back empty mid-answer. Explicit
-    # config still wins. globals().get because _live_runtime_params only exists after a load.
+    # Last resort: the model this process already runs (the GUI hands it over via _llm, not the settings); explicit config still wins.
     for _src in (globals().get("_live_runtime_override"),
                  globals().get("_live_runtime_params")):
         try:
@@ -246,8 +225,7 @@ def get_model_path() -> Optional[Path]:
         except Exception:
             _SWLOG.debug("suppressed exception", exc_info=True)
 
-    # And the snapshot the loader writes to disk, which survives a reload of this
-    # module when the in-memory override does not.
+    # And the loader's snapshot on disk, which survives a reload of this module.
     try:
         import json as _json_rs
         from eli.core.paths import get_paths as _gp_rs
@@ -350,13 +328,7 @@ def _is_thinking_model(model_path: Optional[Path] = None) -> bool:
     return _think(metadata=md, path=_loaded_model_path_str())
 
 
-# Thread-local "force no-think" scope for calls that already have all the facts and only phrase them
-# (EXPLAIN_* synthesis), and for every call ELI makes for itself to a shape: the coding agent's plan,
-# code, critique and tests, generated scripts and fixed files, its own summaries. Otherwise a <think>
-# block burns the whole budget and returns empty, or the reasoning arrives where the shape should be
-# (a plan of "Here's a thinking process: ..."). JSON and grammar calls are structured and never reason;
-# the user's own reply keeps the mode's choice. Use `with force_no_think():`. Thread-local so a
-# concurrent agent's call is unaffected.
+# Thread-local "force no-think" scope for calls that only phrase known facts or must return a fixed shape (`with force_no_think():`).
 _NO_THINK_TLS = threading.local()
 
 
@@ -379,10 +351,9 @@ def _thinking_wanted(*, structured: bool, max_tokens) -> bool:
     """Whether this call may reason before it answers.
 
     Never for structured/JSON calls, small-budget calls (< 1024 tokens: judge, summary, routing),
-    Quick mode (a "hey" once thought for 316 s) or inside a `force_no_think()` scope, whatever the
-    Think toggle says; otherwise the Think toggle (ELI_MODEL_THINK) decides. This turn's mode
-    first: the env var is process-global, so under concurrent API requests it holds whichever
-    turn wrote last and only counts for calls made outside a turn."""
+    Quick mode or inside a `force_no_think()` scope; otherwise the Think toggle (ELI_MODEL_THINK)
+    decides. This turn's mode first: the env var is process-global, so it only counts for calls
+    made outside a turn."""
     if _force_no_think_active():
         return False
     try:
@@ -402,17 +373,14 @@ def _thinking_wanted(*, structured: bool, max_tokens) -> bool:
 
 
 def _no_think_prefill(*, structured: bool, max_tokens) -> str:
-    """The assistant-turn prefill for a model whose prompt comes from the family formats (no
-    template of its own): a CLOSED empty <think> block when the call must not reason, so a
-    utility call doesn't spend its budget thinking (the A3B routed everything to fallback.chat
-    and lost session summaries that way). Reliable across <think> families; the /no_think
-    soft-switch is ignored by some Qwen3 quants. '' for non-reasoning models or when reasoning is
-    wanted. A model with its own template is switched through it instead (_prompt_for_call)."""
+    """The assistant-turn prefill for a model formatted by the family formats (no template of its
+    own): a closed empty <think> block when the call must not reason (the /no_think soft-switch is
+    ignored by some Qwen3 quants); '' for non-reasoning models or when reasoning is wanted. A model
+    with its own template is switched through it instead (_prompt_for_call)."""
     _glm = _is_glm_model()
     _closed_think = "<think>\n\n</think>\n\n"
     _open_think = "<think>\n\n"
-    # Utility scopes must suppress thinking even on models the heuristics miss (e.g. Ornith):
-    # otherwise the whole budget burns inside an unclosed block and cleaning returns empty.
+    # Utility scopes suppress thinking even on models the heuristics miss, or an unclosed block eats the whole budget.
     if _force_no_think_active():
         return _closed_think
     if not _is_thinking_model():
@@ -522,8 +490,7 @@ def _clean_eli_output(text: str) -> str:
     t = t.replace("assistant\n", "")
     t = t.strip()
     t = re.sub(r"^\s*ELI:\s*", "", t)
-    # Weak or short-context models sometimes echo ELI's prompt scaffolding instead of answering. Cut
-    # the reply at the first such marker so it is never shown.
+    # Weak or short-context models sometimes echo ELI's prompt scaffolding: cut the reply at the first marker.
     _scaffold_markers = (
         "--- BRIEF ---", "--- END HISTORY", "END HISTORY ---", "--- END BRIEF",
         "--- CONVERSATION HISTORY", "--- CONVERSACTION HISTORY", "CONVERSACTION HISTORY",
@@ -554,17 +521,14 @@ def _clean_eli_output(text: str) -> str:
 
     if not t.strip():
         log.debug(f"[GGUF][CLEAN] Empty after cleaning, returning raw fallback")
-        # Strip think + meta-commentary from the fallback too — NEVER surface raw
-        # chain-of-thought just because the cleaned text came out empty (e.g. the
-        # model spent its whole budget thinking).
+        # Strip think and meta-commentary from the fallback too: never surface raw chain-of-thought.
         from eli.cognition.model_output_tokens import (
             contains_hard_cut_marker,
             strip_special_tokens as _strip_fallback,
         )
         raw_fallback = _strip_think_text(str(text or "")).strip()
         raw_fallback = re.sub(r'\s*\(Note:.*$', '', raw_fallback, flags=re.I | re.DOTALL).strip()
-        # Multimodal EOI floods (`<image|>` only) must stay empty — do not
-        # re-surface the marker via the empty-clean fallback.
+        # Multimodal EOI floods (`<image|>` only) stay empty.
         if contains_hard_cut_marker(raw_fallback):
             raw_fallback = _strip_fallback(raw_fallback)
         return raw_fallback if raw_fallback else ''
@@ -688,8 +652,7 @@ def _stream_clean_chunks(chunks):
 
 _llm: Optional[Llama] = None
 _live_runtime_override: Optional[Dict[str, Any]] = None
-# What the last load asked for and what it loaded (requested/effective, the plan, per device), as
-# load_model writes it to runtime_snapshot.json.
+# What the last load asked for and loaded (requested/effective, plan, per device), as written to runtime_snapshot.json.
 _ELI_EFFECTIVE_RUNTIME_REPORT: Dict[str, Any] = {}
 _load_failed: bool = False  # sentinel: don't retry after a confirmed failure
 _last_load_error: Optional[str] = None
@@ -698,12 +661,7 @@ try:
 except Exception:
     _LLM_CALL_LOCK = threading.RLock()
 
-# Foreground preemption. Generation serialises on _LLM_CALL_LOCK, so a slow background job
-# (news, insight, morning report) could stall the user's turn for minutes. A foreground call
-# sets _FG_PRIORITY and background calls yield at the next token. ELI_FG_PREEMPT=0 turns it off.
-# The same event as native_locks.FOREGROUND_WAITING, which the embedder raises for the user's turn too.
-# A model switch or load the person asked for holds foreground_waiting() while it waits for the model,
-# so a background call gives way to it as it does to a turn.
+# Foreground preemption: a turn or a requested load sets _FG_PRIORITY; background calls yield (ELI_FG_PREEMPT=0: off).
 try:
     from eli.runtime.native_locks import FOREGROUND_WAITING as _FG_PRIORITY, foreground_waiting
 except Exception:
@@ -718,15 +676,11 @@ except Exception:
             _FG_PRIORITY.clear()
 # Keep the ctypes abort callback alive for the process lifetime.
 _LLAMA_ABORT_CB = None
-# Set at shutdown to abort every in-flight generation at the next token. A native call can't be
-# killed mid-thread, so without this unload_model() waited 20-30 min for the lock.
+# Set at shutdown to abort every in-flight generation at the next token (a native call cannot be killed mid-thread).
 _SHUTDOWN = threading.Event()
-# Set when the user clicks Stop during chat generation. Cooperative abort at the
-# next token — same mechanism as shutdown, without tearing down the model.
+# Set by Stop during chat generation: the same cooperative abort, without tearing down the model.
 _USER_CANCEL = threading.Event()
-# Set while the loaded model is being let go of (an unload, or a switch to another model): every
-# call on it stops at its next token, or inside its prompt's evaluation. A switch waited 67 s and
-# 73 s for background calls to finish on the model it was replacing.
+# Set while the loaded model is let go of (unload or switch): every call on it stops at its next token or in its prompt evaluation.
 _LETTING_GO = threading.Event()
 _bg_tls = threading.local()
 
@@ -858,13 +812,9 @@ def _should_abort_generation(background: bool) -> bool:
 def _install_llama_abort_callback(llm) -> None:
     """Abort prompt prefill and token generation when shutdown/cancel is signalled.
 
-    StoppingCriteria only runs between output tokens; llama_set_abort_callback
-    interrupts llama_decode during the prompt prefill as well — so closing the
-    GUI during a 1000+ token CPU prefill returns promptly instead of hanging.
-
-    One callback serves every context and is never replaced: llama.cpp keeps only the pointer. A
-    fresh one per load dropped the previous model's callback while a background generation was
-    still decoding on that model, and its next decode called freed memory (SIGSEGV in llama_decode).
+    StoppingCriteria runs only between output tokens; llama_set_abort_callback also interrupts
+    llama_decode during prefill. One callback serves every context and is never replaced: llama.cpp
+    keeps only the pointer, and a replaced one was called after it was freed (SIGSEGV).
     """
     global _LLAMA_ABORT_CB
     try:
@@ -1033,8 +983,7 @@ def _build_with_plan(plan, req, model_path):
             if fresh is None or _same(fresh, plan):
                 fresh = load_plan.on_processor(req)
             if _same(fresh, plan) or getattr(fresh, "cannot_fit", False):
-                # the same plan again would only fail again: a CPU-only load out of RAM was retried
-                # as it was, three minutes more
+                # the same plan again would only fail again
                 if getattr(fresh, "cannot_fit", False):
                     msg = f"{msg}\n{fresh.notes[-1]}"
                 globals()["_last_load_error"] = msg
@@ -1106,24 +1055,12 @@ def _requested_and_effective(plan, llm) -> tuple:
     return requested, effective
 
 
-# One load at a time, and a model is only handed out once it is whole. An unload does not wait for a
-# load, which can take minutes and has no way to be stopped: closing the app must not. It counts instead,
-# and a load that finishes behind an unload closes what it made. A job that started a load as the
-# engine shut down used to have its model freed under it (SIGSEGV).
+# One load at a time, handed out only when whole; an unload counts instead of waiting, and a late load closes what it made.
 _LOADING = threading.RLock()
 _HANDING_OVER = threading.Lock()
 _unloads = 0
 
-# ── who may load a model ───────────────────────────────────────────────────────────────────────
-# Only something the user did loads one: the start-up window's choice, a Load or a settings change
-# (load_model(force_reload=True) or with a request), or the user's own message when no choice is
-# pending. A background caller (intent parsing at launch, the self-improvement analysis, a daemon)
-# that finds no model gets none and waits or skips. Each of them used to load the saved model on
-# its own: one launch tried a 20 GB file that this llama.cpp cannot read five times, with a
-# traceback each time, and another loaded the saved model before the user had chosen.
-#
-# A load that failed is remembered for the file as it was (path, size, change time) and not tried
-# again until the user picks a model again.
+# Only a user action loads a model; background callers get none. A failed load is remembered per file.
 _FAILED_LOADS: Dict[tuple, str] = {}
 _REFUSALS_SAID: set = set()
 
@@ -1206,9 +1143,7 @@ def load_model(force_reload: bool = False, *, request=None):
                 _REFUSALS_SAID.add(why)
                 log.debug(f"[GGUF] not loading the model: {why.splitlines()[0]}")
             return None
-    # A caller inside a model call (it holds the model lock) does not wait for a load running on
-    # another thread: that load lets go of the old model under the same lock, and each would wait
-    # for the other. It is told there is no model now.
+    # A caller inside a model call does not wait for a load on another thread (each would wait for the other): it gets no model now.
     if not _LOADING.acquire(blocking=not (not explicit and _native_lock_held_here())):
         globals()["_last_error"] = "a model is being loaded"
         return None
@@ -1245,9 +1180,7 @@ def load_model(force_reload: bool = False, *, request=None):
     raise RuntimeError("the model was unloaded while it was loading")
 
 
-# Readings of the cards after a model is closed, until two in a row agree: freeing is synchronous in
-# llama.cpp, so the first reading normally shows it; the rest cover a driver that returns it a
-# moment later. The pause between readings and how many are taken at most:
+# Card readings after a close, until two agree (a driver may free memory late): the pause and the most taken.
 _FREED_POLL_S = 0.25
 _FREED_READINGS = 8
 
@@ -1256,12 +1189,8 @@ def _let_go_of_model(*, count_as_unload: bool) -> None:
     """Free the loaded model: every call on it stops at its next token (or inside its prompt's
     evaluation) rather than being waited for, its saved states are forgotten, it is closed, and the
     memory it held on each card is seen to come back before anything is planned in its place (on a
-    switch; an unload plans nothing after it).
-
-    A switch used to drop the handle and plan the next model at once: the old one still filled the
-    cards (Gemma planned with 1737/841 MB free loaded 1 of 48 layers at ctx 6144). An unload counts
-    (`count_as_unload`) so a load running meanwhile closes what it made; a switch's own release does
-    not."""
+    switch; an unload plans nothing after it). An unload counts (`count_as_unload`) so a load running
+    meanwhile closes what it made; a switch's own release does not."""
     global _llm, _unloads
     from eli.core import load_plan
     had = _llm is not None
@@ -1311,8 +1240,7 @@ def _load_model_now(request=None):
     from pathlib import Path as _Path
     from eli.core import load_plan
 
-    # Resolve the path before dropping the handle: a reload that can't succeed must not destroy the
-    # model that is loaded.
+    # Resolve the path before dropping the handle: a reload that cannot succeed must not destroy the loaded model.
     settings = _load_runtime_settings()
     model_path = request.model_path if request is not None else _model_path_to_load()
     if not model_path:
@@ -1321,8 +1249,7 @@ def _load_model_now(request=None):
     if not model_path.exists():
         raise FileNotFoundError(f"GGUF model not found: {model_path}")
 
-    # What this llama.cpp cannot run is said before the model that is loaded is let go of: the
-    # header, and a build of the model that reads no weights (model_load_diagnostics.cannot_run).
+    # What this llama.cpp cannot run is said before the loaded model is let go of (model_load_diagnostics.cannot_run).
     from eli.cognition.model_load_diagnostics import (
         ModelLoadError as _ModelLoadError,
         cannot_run as _cannot_run,
@@ -1338,15 +1265,10 @@ def _load_model_now(request=None):
             _pe.retryable = False
             raise _pe
 
-    # The model loaded now is let go of before the next one is planned: its calls stop, it is closed
-    # and its memory comes back, so the plan sees the cards as the new model will have them.
+    # Let go of the current model before planning the next, so the plan sees the cards as the new model will.
     _let_go_of_model(count_as_unload=False)
 
-    # The embedder takes its place before the language model is planned, so the plan sees what it
-    # holds on a card (vector_store.embedder_placement): loaded after it, the embedder took the sliver
-    # the plan had left and the next reply aborted. Placed after the old model is let go of: the
-    # embedder's lock waits for the model's, which a background call on the old model held for a
-    # minute while the switch waited.
+    # Place the embedder before planning so the plan sees what it holds; after the let-go, as its lock waits for the model's.
     if not _native_lock_held_here():
         _place_embedder()
 
@@ -1519,11 +1441,9 @@ def _model_template():
 
 
 def _show_control_tokens(llm) -> None:
-    """Read this model's replies with its control tokens in them. Its reasoning markers are control
-    tokens (Inkling 2: `<|message_model|><|content_thinking|>` … `<|content_text|>`), which llama-cpp-python
-    leaves out of a reply's text: the reasoning and the answer came back as one run of words, and the
-    reasoning could not be told from the answer. With them in, the reasoning is taken out by its markers
-    (_strip_think_text, _strip_think_stream) and the rest by output cleaning (model_output_tokens)."""
+    """Read this model's replies with its control tokens in them: its reasoning markers are control
+    tokens, which llama-cpp-python leaves out of a reply's text, so the reasoning could not be told from
+    the answer. The markers then take the reasoning out (_strip_think_text, _strip_think_stream)."""
     if llm is None or getattr(llm, "_eli_shows_control_tokens", False):
         return
     plain = llm.detokenize
@@ -1602,9 +1522,7 @@ def _format_chat(system: Optional[str], user: str, *, think: Optional[bool] = No
         parts.append("<|assistant|>\n")
         return "\n".join(parts)
 
-    # Mistral / Llama-2 [INST] format
-    # NOTE: do NOT add <s> here — llama.cpp prepends BOS automatically.
-    # Adding it manually causes a duplicate-leading-<s> warning and hurts quality.
+    # Mistral / Llama-2 [INST] format; no <s> here, llama.cpp prepends BOS itself.
     if fam == "mistral":
         if system:
             return f"[INST] <<SYS>>\n{system}\n<</SYS>>\n\n{user} [/INST]"
@@ -1617,22 +1535,12 @@ def _format_chat(system: Optional[str], user: str, *, think: Optional[bool] = No
 
 
 def _fit_generation_budget(llm, full_prompt: str, max_tokens):
-    """Return (prompt, max_tokens) that fit the model's ACTUAL context window.
+    """Return (prompt, max_tokens) that fit the model's actual context window.
 
-    Two independent things have to hold, and previously each was enforced in some
-    call paths and not others:
-
-      1. prompt + generation <= effective n_ctx. If the requested generation does
-         not fit, it is reduced — never the other way around.
-      2. the prompt alone must leave room to say something. A prompt that fills
-         the window is not a small answer, it is no answer: llama.cpp raises and
-         the turn collapses to whatever fallback the caller has.
-
-    The generation floor is derived from the window (n_ctx // 8, bounded), not a
-    constant — on a 4k model that is 512 tokens, on a 128k model 512 as well, and
-    the prompt gives way instead. Nothing here caps how large a context ELI can
-    use: it reads whatever the model actually loaded with, so a 100B model on a
-    128k window gets a 128k budget.
+    1. prompt + generation <= effective n_ctx: a generation that does not fit is reduced.
+    2. The prompt alone must leave room to answer: a floor derived from the window (n_ctx // 8,
+       bounded), and the prompt gives way (head and tail kept) when it would eat it.
+    Nothing caps how large a context ELI can use: it reads what the model actually loaded with.
     """
     try:
         n_ctx = int(_effective_ctx_limit(llm))
@@ -1648,8 +1556,7 @@ def _fit_generation_budget(llm, full_prompt: str, max_tokens):
     except Exception:
         return full_prompt, int(max_tokens)
 
-    # (2) The prompt has eaten the room to answer — shrink it, keeping the head
-    # (system/persona) and the tail (recent context + the actual user turn).
+    # (2) The prompt has eaten the room to answer: shrink it, keeping the head (system/persona) and the tail (recent turns).
     if prompt_tokens > n_ctx - gen_floor - reserve:
         budget = max(256, n_ctx - gen_floor - reserve)
         try:
@@ -1671,24 +1578,12 @@ def _fit_generation_budget(llm, full_prompt: str, max_tokens):
     return full_prompt, fitted
 
 
-# ── The model's state at the end of a prompt's fixed part ─────────────────────
-#
-# Most of what ELI sends the model is the same from one call to the next: the system prompt
-# (persona, rules, the turn's evidence) for each pass of a turn, the action list for the intent
-# resolver. llama.cpp re-reads only what follows the first difference from what it last read, but
-# a hybrid model (qwen35moe: most of its layers carry a running state, not an attention cache)
-# cannot roll that state back, so every call read everything again: 62 s for a 7k-token prompt on
-# a 35B model, for each pass of a Normal-mode turn. The state at the end of the fixed part is
-# saved and given back to the next prompt that starts the same way (measured 2026-10-14 on that
-# model: 135 MiB for 7k tokens, saved in 0.08 s, restored in 0.02 s; the second pass then took 2 s
-# and gave the same next token as reading the whole prompt). Attention-only models gain too:
-# the resolver's call in between used to push the turn's prompt out of their cache.
+# Model state at the end of a prompt's fixed part, reused by the next prompt that starts the same way.
 _stable_prefix_var: "ContextVar[str]" = ContextVar("eli_stable_prompt_prefix", default="")
 _SAVED_STATES: "OrderedDict[tuple, Dict[str, Any]]" = OrderedDict()
 # The last prompts' tokens by model (id), to find where the next prompt stops matching them
 _RECENT_PROMPTS: Dict[int, List[tuple]] = {}
-# The saved states together take no more than this share of the memory free when one is added,
-# and no more than two full contexts' worth of state.
+# Saved states take at most this share of the memory free when one is added, and at most two full contexts' worth.
 _SAVED_STATES_SHARE = 0.125
 
 
@@ -1757,13 +1652,8 @@ def _note_recent_prompt(llm, tokens) -> None:
 
 def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
     """Before a call: put back the longest saved state this prompt begins with, and keep the state at
-    the points the next prompts are likely to begin with too: the end of this prompt's fixed part (the
-    next pass of a turn reads the same system prompt), and where this prompt stops matching a recent one
-    (the next turn: what stays the same from turn to turn, the persona and the standing rules, ends
-    there, and the rules, evidence and history of the turn follow). Only what follows the state put
-    back is then read. A hybrid model (qwen35moe: most layers carry a running state llama.cpp cannot
-    roll back) read every prompt whole without this: ELI's 12,000-token turns shared their first
-    ~45% with the turn before and 24 tokens were reused, a minute a reply with its experts in RAM.
+    the points the next prompts are likely to begin with (the end of this prompt's fixed part, and
+    where it stops matching a recent prompt). Only what follows the state put back is then read.
     Returns "saved" when a state was kept, "restored" when one was only put back, "" otherwise. Any
     failure leaves an ordinary full read; an abort is handed on as it is."""
     if os.environ.get("ELI_PROMPT_STATE_REUSE", "1").strip().lower() in ("0", "false", "no", "off"):
@@ -1773,8 +1663,7 @@ def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
     try:
         whole = llm.tokenize(full_prompt.encode("utf-8"), add_bos=True, special=True)
         batch = max(1, int(getattr(llm, "n_batch", 0) or 0))
-        # the points a state is worth keeping at: past one batch (below that it is read in one step
-        # anyway) and before the prompt's end (the call reads at least its last token itself)
+        # points worth keeping a state at: past one batch and before the prompt's end
         points = set()
         fixed = _stable_prefix_var.get()
         if fixed and full_prompt.startswith(fixed) and len(fixed) < len(full_prompt):
@@ -1782,8 +1671,7 @@ def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
         for recent in _RECENT_PROMPTS.get(id(llm), ()):
             points.add(_common_start(recent, whole))
         if create:
-            # background work keeps no state, and its prompts (notes, a summary of the session) would
-            # push the turns' own out of the few kept
+            # background work keeps no state, so its prompts do not push the turns' own out
             _note_recent_prompt(llm, whole)
         points = sorted(n for n in points if batch <= n < len(whole))
         if not points and not _SAVED_STATES:
@@ -1814,8 +1702,7 @@ def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
         if _USER_CANCEL.is_set() or (_SHUTDOWN.is_set() and not getattr(_bg_tls, "allow_during_shutdown", False)):
             return "restored" if restored else ""     # a stopped call reads nothing: it stops at once
         if not restored:
-            # An attention cache that already holds the start of this prompt is cut back to it instead;
-            # a running state cannot be cut back and is read again.
+            # An attention cache holding this prompt's start is cut back to it; a running state is read again.
             held = list(llm._input_ids[: llm.n_tokens]) if llm.n_tokens else []
             same = min(_common_start(held, whole), wanted[0])
             if same and llm._ctx.kv_cache_seq_rm(-1, same, -1):
@@ -1837,8 +1724,7 @@ def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
             if state is None:
                 break
             size = int(state[1])
-            # No more than two contexts' worth of state either: "available" memory counts the file cache
-            # a model's weights are mapped from, and a 35B's experts can be most of it.
+            # At most two contexts' worth too: "available" memory counts the file cache the weights are mapped from.
             room = _saved_states_room()
             if n_ctx > 0:
                 room = min(room, int(2 * n_ctx * size / max(1, n)))
@@ -1856,9 +1742,7 @@ def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
         return "saved" if kept else ("restored" if restored else "")
     except Exception as exc:
         if _decode_error_code(exc) == "2":
-            # Aborted, by Stop, shutdown or a turn taking the model: nothing is wrong with the state
-            # or the cache. Cleared here and swallowed, the call read the whole prompt again into
-            # the same abort; the call's own retry decides (stopped: it stops; else as it was).
+            # Aborted (Stop, shutdown, a turn taking the model): the state is fine, and the call's own retry decides.
             raise
         _SWLOG.debug("saved model state not used", exc_info=True)
         try:
@@ -1883,8 +1767,7 @@ def _drop_saved_states_for(llm) -> None:
 
 _RUNAWAY_TOKENS = 512          # how much of a reply is judged at a time
 _RUNAWAY_MIN_CHARS = 1000      # below this nothing can be told
-# measured on real replies at this length: prose 0.5, tables and CSV 0.42, JSON rows 0.27, counting 0.28,
-# 40 near-identical test methods 0.18; a model that had lost the thread settled at 0.14 in every run
+# measured on real replies: prose 0.5, tables 0.42, JSON rows 0.27; a model that had lost the thread settled at 0.14
 _RUNAWAY_COMPRESSES_TO = 0.15
 
 
@@ -1919,14 +1802,10 @@ def _runaway_stop(llm):
 
 
 class _TokenConfidence:
-    """How sure the model was of each token it chose, read as it goes. A logits processor sees a
-    step's logits before sampling (the model's own distribution, before temperature) and, at the
-    next step, which token was chosen, so each token's log-probability is settled one step later,
-    with the entropy of the distribution it was drawn from. For user-facing generations only, and
-    never for one held to a grammar (there the grammar chooses, not the model). The summary goes to
-    the turn's facts and from there to the calibration of the reply's chance of being right
-    (eli/cognition/epistemics.py). A log-softmax over the vocabulary a token: well under a
-    millisecond beside a decode step."""
+    """How sure the model was of each token it chose, read as it goes: a logits processor sees each
+    step's logits before sampling and, at the next step, which token was chosen, so each token's
+    log-probability and the entropy it was drawn from are settled one step later. For user-facing
+    generations not held to a grammar; the summary feeds the reply's calibration (epistemics.py)."""
 
     def __init__(self) -> None:
         self.logprobs: List[float] = []
@@ -1991,8 +1870,8 @@ def _background_must_wait(job: bool, *, holding: bool = False) -> bool:
     usual pause since their last turn or since the model they chose finished loading
     (inference_broker.held_back_for): it comes back empty and says why, and its caller's next round
     tries again. A job someone asked for waits for that pause instead, as long as the activity clock
-    says is left (it polled each second before), and gives way only to shutdown. `holding`: the model
-    lock is held, so this only says whether to give it straight back."""
+    says is left, and gives way only to shutdown. `holding`: the model lock is held, so this only says
+    whether to give it straight back."""
     try:
         from eli.cognition.inference_broker import held_back_for
         reason, left = held_back_for()
@@ -2040,17 +1919,14 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
     - if requested tokens exceed context window, retry with smaller max_tokens
     `timing` reads llama.cpp's counts when this call has the model and again before it gives it back.
     """
-    # Fit the request to the window before calling, not after it throws. Every generation passes
-    # here, so a budget can't be bypassed (streaming used to pass max_tokens straight through and
-    # overflowed a 4096 window). The retry below covers what an estimate can't predict.
+    # Fit the request to the window before calling; the retry below covers what an estimate misses.
     _fit_prompt, attempt_max = _fit_generation_budget(llm, full_prompt, max_tokens)
     if _fit_prompt is not full_prompt:
         full_prompt = _fit_prompt
     last_exc = None
     bg = is_background_inference()
     job = bool(getattr(_bg_tls, "job", False))
-    # Each call starts with nothing said against it: a turn that cut an earlier call short, or an earlier
-    # empty answer, must not decide this one (cut_short stayed set on a daemon's thread for good).
+    # Each call starts with nothing said against it: an earlier cut-short or empty answer must not decide this one.
     _bg_tls.cut_short = _bg_tls.out_of_time = False
     _bg_tls.held_back = ""
     if not bg:
@@ -2069,9 +1945,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
     if _stopped_by_shutdown():
         note_held_back("ELI is shutting down")
         return _nothing()
-    # Every generation carries a cooperative abort: it yields at the next token when
-    # shutdown is signalled (so teardown never blocks on a long native call) and, for
-    # background work, when a foreground turn announces priority on the shared lock.
+    # Every generation carries a cooperative abort: at shutdown, and for background work when a foreground turn claims priority.
     extra = {}
     _sc = _make_stopping_criteria(bg)
     # A reply held to a grammar has its own shape, and is left alone.
@@ -2079,8 +1953,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
         _sc.append(_runaway_stop(llm))
     if _sc is not None:
         extra["stopping_criteria"] = _sc
-    # how sure the model is of what it says, for the reply's own calibration (a grammar-held call
-    # is the grammar's choice, not the model's; background work is nobody's reply)
+    # how sure the model is of what it says, for the reply's calibration (not for grammar-held or background calls)
     _confidence = None
     if not bg and grammar is None:
         _confidence = _TokenConfidence()
@@ -2108,9 +1981,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
         nested = _native_lock_held_here()
         while True:
             _LLM_CALL_LOCK.acquire()
-            # Waiting for the lock a background call can be overtaken: the turn that held it has just
-            # ended, or another waits. It gives the model straight back instead of starting a decode;
-            # a job then waits for the owner's pause again and comes back for it.
+            # Waiting for the lock, a background call can be overtaken: it gives the model straight back instead of decoding.
             if nested or not _background_must_wait(job, holding=True):
                 return True
             _LLM_CALL_LOCK.release()
@@ -2118,10 +1989,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                 return False
 
     def _safe_release():
-        # Given back by whoever ends the call (native_locks.CallLock: the hold is the call's, not the
-        # thread's); a streamed decode takes and gives it back on a thread of its own
-        # (_decode_on_own_thread). A release of a lock nobody holds is a bug: said at error, with
-        # its trace, and the reply goes on. It used to be swallowed at debug level.
+        # Given back by whoever ends the call (CallLock); releasing a lock nobody holds is logged at error.
         try:
             _LLM_CALL_LOCK.release()
         except RuntimeError:
@@ -2142,8 +2010,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
     _skip_resume = [False]   # set after a KV-slot failure so the retry decodes fresh, not from a reloaded state
 
     def _resume():
-        # Taken from load_model() before this call had the lock, and closed by an unload since: a
-        # native call on it would be on freed memory.
+        # Taken before this call had the lock and closed by an unload since: a native call on it would be on freed memory.
         if getattr(getattr(llm, "_ctx", None), "ctx", llm) is None:
             raise RuntimeError("the model was unloaded before this call could run")
         if timing is not None:
@@ -2202,9 +2069,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
 
                 if not _native_lock_held_here():
                     return _decode_on_own_thread(_open_stream, _stream_done, _consumer_gone)
-                # This thread already holds the model (a caller inside a model call of its own): a
-                # thread of the stream's own would wait for it for good. The lock is taken again here
-                # and given back by the reader, which is this same thread.
+                # This thread already holds the model: decode here, and the reader (this thread) gives it back.
                 response = _open_stream()
 
                 def _locked_stream():
@@ -2248,13 +2113,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
             last_exc = e
             msg = str(e).lower()
             _code = _decode_error_code(e)
-            # 2 is llama.cpp's "aborted": ELI's own abort callback stopped the decode (Stop, shutdown,
-            # or a turn taking the model from a background call). Nothing is wrong with the cache. Read
-            # as a full cache, the background call cleared it and the saved model state the turn was
-            # about to reuse, then retried into the same abort, three times over. A background call
-            # stopped so comes back empty with one line saying why (_stopped_mid_call), not a
-            # traceback in whoever asked; a job tries again after the turn (chat_completion); a stopped
-            # turn stops.
+            # 2 is llama.cpp's "aborted" (Stop, shutdown, a turn taking the model): the cache is fine.
             if _code == "2":
                 if not stream and _stopped_mid_call(bg, job):
                     return _nothing()
@@ -2262,11 +2121,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                     raise
                 log.debug("[GGUF] decode aborted with nothing asking it to stop; trying again as it was")
                 continue
-            # 1 is a full / fragmented KV cache: llama.cpp could not seat the batch -- a different error
-            # shape from a predicted overflow, same cure. Untreated it took down a near-ctx turn and
-            # returned ZERO tokens (and poisoned _gguf_available). Clear the cache, drop the reusable
-            # states so the retry doesn't reload one that re-fills it, decode fresh, and give the
-            # generation real headroom. Recovery only -- the fast path is untouched.
+            # 1 is a full / fragmented KV cache: clear it, drop the reusable states, decode fresh with real headroom.
             _kv_slot = _code is not None or ("kv" in msg and "slot" in msg)
             if "exceed context window" in msg or "requested tokens" in msg or _kv_slot:
                 if _kv_slot:
@@ -2278,9 +2133,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                         _SWLOG.debug("kv reset after decode failure failed", exc_info=True)
                     _skip_resume[0] = True
                     log.debug(f"[GGUF] decode failed ({str(e)[:60]}); cleared KV cache, retrying fresh")
-                # Two overflow shapes: (a) max_tokens too big for the remaining window, (b) the
-                # prompt alone exceeds it. Halving max_tokens only fixes (a); for (b) shrink the
-                # prompt (head+tail, once) or the retries run out.
+                # Two overflow shapes: max_tokens too big for the window (halve it), or the prompt alone too big (shrink it, once).
                 _lim = _effective_ctx_limit(llm)
                 _ptok = _estimate_prompt_tokens(llm, full_prompt)
                 _gen_floor = max(64, min(256, _lim // 8))
@@ -2331,17 +2184,11 @@ def _decode_on_own_thread(open_stream, done, consumer_gone: threading.Event):
     """A streamed generation decoded on one thread of its own, which holds the model lock from the
     first token to the last and hands the pieces over through a queue; the reader only reads it.
 
-    The model lock is owned by a thread. Held across every piece handed to the reader, it was taken
-    on the thread that asked for the first piece and given back on whichever thread asked for the
-    last: a web server asks for each piece from a pool thread, the release failed, and the lock
-    stayed held by a pool thread for good, so every later model call (a reply, an embedding, an
-    unload) waited forever. That thread could also run another model call while this one decoded.
-
-    The decode runs in the caller's context and with its thread's flags (background, job), so
-    turn facts, the saved-state prefix and the foreground-priority abort work as on the caller's
-    thread. An error starting the decode (taking the lock, the saved state, the call itself) is
-    raised here, where the caller's retries handle it; one during the decode reaches the reader.
-    A reader that stops early (closes the stream) stops the decode at the next token."""
+    The model lock is owned by a thread, and a web server asks for each piece from a pool thread, so
+    the lock must not travel with the pieces. The decode runs in the caller's context and with its
+    thread's flags (background, job). An error starting the decode is raised here, where the caller's
+    retries handle it; one during the decode reaches the reader. A reader that closes the stream stops
+    the decode at the next token."""
     import queue as _queue
     pieces: "_queue.Queue" = _queue.Queue()
     started: "_queue.Queue" = _queue.Queue(maxsize=1)
@@ -2442,8 +2289,7 @@ def _model_train_ctx(model_path=None) -> int:
     model/metadata is unknown. Model-agnostic — driven by metadata, not the filename.
     """
     try:
-        # trained_ctx, not train_ctx_for_model: that one puts a stand-in 8192 in place of a limit
-        # nobody read, and every prompt for such a model was then cut to 8192 tokens.
+        # trained_ctx, not train_ctx_for_model, which stands in 8192 for a limit nobody read.
         from eli.core.startup_hardware_optimizer import trained_ctx as _tc
         mp = model_path or loaded_model_path() or get_model_path()
         if mp:
@@ -2457,17 +2303,12 @@ def _model_train_ctx(model_path=None) -> int:
 def _effective_ctx_limit(llm) -> int:
     """Usable context ceiling = min(loaded n_ctx, n_ctx_train).
 
-    The loaded n_ctx can exceed the model's trained length (the adaptive fallback loader
-    or a stale config can request more); the model still only attends n_ctx_train. Sizing
-    and truncation must use the SMALLER of the two so an over-ctx load never fools the
-    "does the prompt fit?" math into skipping truncation (which produced
-    'Requested tokens exceed context window' / garbled output on the 4k phi-3).
+    The loaded n_ctx can exceed the trained length (adaptive loader, stale config); sizing and
+    truncation use the smaller so an over-ctx load never skips truncation.
     """
     loaded = _loaded_ctx(llm)
     train = _model_train_ctx()
-    # Cross-check the ctx load_model() recorded, the authoritative record of what this llm was built
-    # with. llm.n_ctx() returned a stale larger figure after a smart-fit reload. A smaller snapshot
-    # value is never overridden by a larger live read.
+    # Cross-check the ctx load_model() recorded: llm.n_ctx() can read a stale larger figure after a reload, and the smaller wins.
     snap_eff = 0
     try:
         _rep = globals().get("_ELI_EFFECTIVE_RUNTIME_REPORT") or {}
@@ -2575,16 +2416,11 @@ def context_window() -> int:
 class _CallTiming:
     """Where one call's time went: waiting for the model, reading the prompt, writing the reply.
 
-    Counted by llama.cpp itself where it keeps the counts (prompt and generation milliseconds and
-    tokens of this model's context, `llama_perf_context`), read when the call has the model (taken,
-    from _safe_invoke_llm) and again before it gives it back (given_back), so the model cannot be
-    freed under a read and no other call's work is in them. They were read before the call asked for
-    the model, and a background job that took it in between was counted as this call's: a reply of
-    12.6 s was recorded as 97 s of reading, and the batch planner sizes from these records
-    (load_plan._turn_seconds). Measured here otherwise: the time to the first piece is the prompt, the
-    rest is the reply, and each streamed piece is a token. The wait is the time from asking for the
-    model to having it. Noted on the turn (`model_timing`), where the turn's audit row says it and a
-    question about ELI's speed is answered from it; logged with the rest of the TIMING lines."""
+    Counted by llama.cpp itself where it keeps the counts (`llama_perf_context`), read when the call
+    has the model (taken) and again before it gives it back (given_back), so no other call's work is
+    in them. Otherwise measured: the time to the first piece is the prompt, the rest the reply, each
+    streamed piece a token. Noted on the turn (`model_timing`) and logged with the TIMING lines; the
+    batch planner sizes from these records (load_plan._turn_seconds)."""
 
     def __init__(self, llm, prompt_tokens: int, *, stream: bool):
         self.llm, self.prompt_tokens, self.stream = llm, int(prompt_tokens or 0), bool(stream)
@@ -2718,9 +2554,7 @@ def _generate_legacy(
 
     available_tokens = _ctx_max_tokens(llm, full_prompt)
     if available_tokens <= 0:
-        # The prompt alone exceeds the window (a big model crushed to a small ctx). Truncate
-        # head+tail to fit and reserve a minimum generation budget instead of failing the turn. Head
-        # keeps the system/persona, tail keeps the recent context and the user turn.
+        # The prompt alone exceeds the window: truncate head and tail to fit and reserve a minimum generation budget.
         _n_ctx = _effective_ctx_limit(llm)
         _min_gen = max(96, min(512, _n_ctx // 8))
         _budget = max(256, _n_ctx - _min_gen - 96)
@@ -2772,7 +2606,6 @@ def _generate_legacy(
     from eli.cognition.chat_template import stop_markers
     stop += stop_markers()
 
-    # Deduplicate while preserving order
     seen = set()
     stop = [s for s in stop if s not in seen and not seen.add(s)]
 
@@ -2808,13 +2641,8 @@ def _generate_legacy(
             # a reader that stops early still leaves the call's timing (what it read and wrote so far)
             if timing is not None:
                 _note_call_timing(timing.finish())
-        # A reasoning model can spend its whole budget inside <think> → the stream strips to
-        # nothing → dead turn. (The broker handles this for non-stream calls; the streaming
-        # main-answer path doesn't go through it.) Retry ONCE forcing no-think so it answers.
+        # A reasoning model can spend its whole budget inside <think> and stream nothing: retry once forcing no-think.
         if (not _streamed_any) and (not _force_no_think_active()) and grammar is None:
-            # Retry even when the name heuristic missed a thinking model (TwIL /
-            # SmolLM3 thought for 35s with zero visible tokens because
-            # `_is_thinking_model` only knew Qwen3/R1 names).
             log.debug("[GGUF] empty stream — one no-think retry")
             try:
                 with force_no_think():
@@ -2859,9 +2687,7 @@ def _generate_legacy(
             except (AttributeError, TypeError, ValueError):
                 _done = 0
             _note_call_timing(timing.finish(completion_tokens=_done))
-        # Record live decode speed (tokens/sec) so the speed-aware tier can cap multi-pass modes
-        # on a slow/CPU-offloaded model. Prefer the model's own completion-token count; fall back
-        # to a chars/4 estimate.
+        # Record live decode speed (tokens/sec) so the speed-aware tier can cap multi-pass modes on a slow model.
         try:
             _gen = int((response.get("usage") or {}).get("completion_tokens") or 0) \
                 or max(1, len(_raw_text) // 4)
@@ -2944,8 +2770,7 @@ def _generate_json_legacy_1(
     if repeat_penalty is None:
         repeat_penalty = config.get_repeat_penalty()
 
-    # A caller may bring a grammar for the exact shape it needs (a LlamaGrammar). A small model
-    # held to that shape cannot leave a field out or invent one; without it, any JSON goes.
+    # A caller may bring a grammar (a LlamaGrammar) for the exact shape it needs; without one, any JSON goes.
     grammar = kwargs.pop("grammar", None) or _json_grammar
     full_prompt = _full_prompt
     try:
@@ -2977,7 +2802,7 @@ def _chat_completion_legacy(prompt: str, system: Optional[str] = None, **kwargs)
     return ""
 
 
-# ---- Compatibility adapters for legacy cognitive_engine callers ----
+# Compatibility adapters for legacy cognitive_engine callers
 
 _chat_completion_impl = _chat_completion_legacy
 _generate_impl = _generate_legacy
@@ -3082,8 +2907,7 @@ def generate(*args, **kwargs):
     enforce("model_access", "ask the language model")
 
     if _llm is None:
-        # Auto-reload: if the model was unloaded (e.g. by a settings save),
-        # try to bring it back rather than failing immediately.
+        # Auto-reload: a model unloaded (e.g. by a settings save) is brought back rather than failing.
         try:
             _llm = load_model()
         except Exception as _reload_err:
@@ -3134,8 +2958,7 @@ def unload_model() -> None:
     _last_error = None
 
 
-# Reload coordination — set by reload_model() so callers can poll
-# completion without blocking the UI thread.
+# Reload coordination: set by reload_model() so callers can poll without blocking the UI thread.
 _reload_state: Dict[str, Any] = {
     "in_progress": False,
     "started_ts": 0.0,
@@ -3167,9 +2990,7 @@ def reload_model(*, await_completion: bool = True) -> Dict[str, Any]:
         "params": {},
     }
     try:
-        # Settings save writes model_path, but get_model_path() prefers ELI_GGUF_MODEL_PATH, which
-        # the GUI pins to the previous model. Re-publish the env from the saved settings before
-        # load_model() or a swap reloads the same GGUF forever.
+        # Re-publish the env from the saved settings: the GUI pins ELI_GGUF_MODEL_PATH, which get_model_path() prefers.
         try:
             from eli.core.runtime_settings import (
                 load_settings_from_disk as _rs_disk,
@@ -3200,9 +3021,7 @@ def reload_model(*, await_completion: bool = True) -> Dict[str, Any]:
         except Exception:
             log.debug("[GGUF] reload env sync skipped", exc_info=True)
 
-        # One load at a time across the unload and the load, so no other load slips in between. The
-        # unload stops the calls on the model rather than waiting for them; the load places the
-        # embedder after it, outside the model lock (_place_embedder).
+        # One load at a time across the unload and the load; the embedder is placed after it, outside the model lock.
         with _LOADING:
             unload_model()
             llm = load_model(force_reload=True)
@@ -3224,14 +3043,7 @@ def get_last_error() -> Optional[str]:
 
 
 def get_last_load_params() -> Dict[str, Any]:
-    """Parameters the model was last loaded with.
-
-    `_last_params` was declared at module level and never assigned, so this
-    returned {} after every successful load and callers read None for every
-    field. The load path does populate `_live_runtime_params`, so fall back to
-    it rather than reporting nothing about a model that is demonstrably
-    loaded.
-    """
+    """Parameters the model was last loaded with: `_last_params`, else `_live_runtime_params`."""
     if _last_params:
         return dict(_last_params)
     live = globals().get("_live_runtime_params") or {}
@@ -3426,9 +3238,7 @@ def get_live_runtime_override():
     return _live_runtime_override
 
 
-# Stream-aware persona/role-prefix filter on inference output.
-# Delegates cleaning to the canonical output_governor to keep one source of
-# truth for prefix and HR-phrase scrubbing.
+# Stream-aware persona/role-prefix filter, delegating to output_governor as the one source of truth.
 def _stream_clean(text: str) -> str:
     if not isinstance(text, str):
         return text
@@ -3440,16 +3250,8 @@ def _stream_clean(text: str) -> str:
 
 
 def _stream_chunk_text(tok) -> str:
-    """Text of one streamed chunk, whatever shape it arrives in.
-
-    The legacy generator yields dicts -- {"response": "..."} -- not strings.
-    The buffer only appended `isinstance(tok, str)`, so every dict contributed
-    nothing and str() of a stream that had really produced text came back
-    empty: `generate("Say hello")` logged RAW_TEXT 'Hello! How can I help you
-    today' and stringified to ''. Silently returning nothing for a call that
-    succeeded is the same failure class as the generator-repr leak this class
-    was written to stop.
-    """
+    """Text of one streamed chunk, whatever shape it arrives in (a str, a dict such as
+    {"response": "..."}, or OpenAI-shaped)."""
     if isinstance(tok, str):
         return tok
     if isinstance(tok, dict):
@@ -3474,21 +3276,12 @@ def _stream_chunk_text(tok) -> str:
 
 
 class _CleanTokenStream:
-    """Iterator over cleaned streaming tokens whose ``str()``/``repr()`` NEVER
-    expose the default ``<generator object ...>`` text.
+    """Iterator over cleaned streaming tokens whose ``str()``/``repr()`` never expose the default
+    ``<generator object ...>`` text.
 
-    A streaming reply is meant to be *iterated*. Several hops in the engine
-    (`_stream_model_response` → `generate_stream_from_assembled_prompt` →
-    `_stream_chat`) defensively do ``str(chunk or "")`` on whatever they receive.
-    When a bare generator slipped through one of those hops it was stringified
-    into ``<generator object _wrap_stream_or_text.<locals>.gen at 0x…>`` and that
-    literal repr was shown as ELI's reply (observed on the embedder-missing
-    keyword-fallback path). Making the wrapper a real iterator with a text
-    ``__str__`` closes that at the single chokepoint: iterate → tokens as before;
-    accidental ``str()`` → the actual reply text (draining what remains), never a
-    repr. Tokens are buffered as they stream so ``str()`` after partial iteration
-    still returns everything seen. No logging path stringifies this object, so
-    draining-on-str cannot pre-consume a live stream.
+    Several engine hops do ``str(chunk or "")`` on what they receive; ``str()`` here returns the reply
+    text (draining what remains), never a repr. Tokens are buffered as they stream, so ``str()`` after
+    partial iteration still returns everything seen.
     """
 
     __slots__ = ("_it", "_buf")
@@ -3520,8 +3313,7 @@ def _wrap_stream_or_text(out):
     if isinstance(out, str):
         return _stream_clean(out)
 
-    # Streaming generator/iterator: buffer the head so split tokens like
-    # " As" + " ELI:" can be cleaned before display.
+    # Streaming: buffer the head so split tokens like " As" + " ELI:" can be cleaned before display.
     if hasattr(out, "__iter__") and not isinstance(out, (str, bytes, dict, list, tuple)):
         def gen():
             head = ""
@@ -3564,7 +3356,6 @@ def _wrap_generate(fn):
     return wrapped
 
 
-# `generate` self-recurses for auto-reload retry, so it must wrap in place (a plain
-# rebind double-wraps each retry → RecursionError). Idempotent stream/text-normalise.
+# `generate` self-recurses for auto-reload, so it is wrapped in place (a rebind would double-wrap each retry).
 if callable(globals().get("generate")):
     globals()["generate"] = _wrap_generate(globals()["generate"])

@@ -1,12 +1,8 @@
-"""Repo-context retrieval for the coding agent (Advancement C).
+"""Repo-context retrieval for the coding agent.
 
-Given a coding task, gather RELEVANT EXISTING project code so the agent writes against
-real names / imports / signatures instead of guessing — the lever that turns "fixes its
-own source, supervise it" into "fixes its own source reliably". The agent previously
-planned and implemented BLIND to the codebase.
-
-Uses the persistent ``repo_index`` when available (incremental SQLite index); falls
-back to a one-pass tree scan if indexing fails. Deterministic, offline, bounded.
+Given a coding task, gathers relevant existing project code so the agent writes against real
+names, imports and signatures. Uses the persistent ``repo_index`` when available (incremental
+SQLite index), else a one-pass tree scan. Deterministic, offline, bounded.
 """
 from __future__ import annotations
 

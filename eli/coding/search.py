@@ -108,9 +108,7 @@ def tree_search(
     context: str = "",
 ) -> SearchResult:
     t0 = time.time()
-    # One ABSOLUTE deadline for the whole solve. When a caller passes one it is
-    # shared with the DAG/critique passes, so the budget cannot be re-armed per
-    # loop; `time_budget_s` remains the fallback for standalone callers.
+    # One absolute deadline for the whole solve, shared with the DAG/critique passes; `time_budget_s` is the fallback.
     deadline = deadline if deadline is not None else Deadline(time_budget_s, label="tree_search")
     nodes: List[Candidate] = []
     visits: Dict[int, int] = {}
@@ -133,10 +131,9 @@ def tree_search(
             except Exception as exc:
                 log.debug(f"[SEARCH] record_fix failed: {exc}")
 
-    # ── Roots: a diverse beam (temperature ladder = U-style exploration) ─────
+    # Roots: a diverse beam (temperature ladder for exploration).
     for i in range(max(1, beam)):
-        # Check BEFORE the call, not after: a single generation can outlast the
-        # whole budget, so an after-the-fact check can never enforce it.
+        # Check before the call: one generation can outlast the whole budget.
         if deadline.check(f"root#{i}"):
             break
         temp = round(0.15 + 0.25 * i, 2)
@@ -157,7 +154,7 @@ def tree_search(
         empty = Candidate(code="", language=language, origin="aborted")
         return SearchResult(empty, [], trace, 0, time.time() - t0, solved=False)
 
-    # ── Iterative expansion ──────────────────────────────────────────────────
+    # Iterative expansion.
     iterations = 0
     best_score = max((c.score for c in nodes), default=0.0)
     stale = 0
@@ -184,8 +181,7 @@ def tree_search(
         trace.append({"step": f"refine#{it}<-{parent.id}", **child.summary()})
         if child.score >= target_score:
             return SearchResult(child, nodes, trace, iterations, time.time() - t0, solved=True)
-        # Early-exit: stop burning calls when refinements stop improving (e.g. an
-        # ill-posed task where every candidate scores ~0).
+        # Early exit when refinements stop improving (e.g. an ill-posed task where everything scores ~0).
         if child.score > best_score + 1e-6:
             best_score = child.score
             stale = 0

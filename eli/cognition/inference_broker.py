@@ -11,9 +11,7 @@ log = get_logger(__name__)
 _broker: Optional["InferenceBroker"] = None
 _broker_lock = threading.Lock()
 
-# Time of the last foreground (user-facing) inference. Background daemon work checks
-# foreground_recently_active() and yields, so it can't wedge itself between the calls of one
-# foreground request on a slow model.
+# Time of the last foreground inference; background work checks foreground_recently_active() and yields between a request's calls.
 _last_foreground_ts = 0.0
 _last_foreground_duration = 0.0   # seconds the most recent foreground turn took to generate
 _MAX_ADAPTIVE_DEFER = 900.0       # cap so a pathological 20-min turn can't defer chores forever
@@ -41,9 +39,7 @@ def stamp_foreground_activity() -> None:
     _last_foreground_ts = _time.monotonic()
 
 
-# User-facing generations in progress. "Busy" used to be "started within the last 45 s (or the last
-# broker turn's length)", and streamed replies never go through the broker: 45 s into a 78 s reply the
-# daemon judged the model free and started an insight call, which the user's next message waited for.
+# User-facing generations in progress (streamed replies bypass the broker, so time alone is not enough).
 _fg_inflight = 0
 _fg_inflight_lock = __import__("threading").Lock()
 
@@ -256,13 +252,9 @@ def foreground_recently_active(window: Optional[float] = None) -> bool:
     (a message, a switch or a load: native_locks.foreground_waiting) and a model being loaded count as
     running; the model the owner chose finishing its load counts as a turn just ended (quiet_for).
 
-    The effective window scales UP with the last foreground turn's DURATION: on a slow /
-    CPU-offloaded model where one turn takes minutes, background chores then defer for about
-    as long as a turn takes (bounded by _MAX_ADAPTIVE_DEFER), so they don't fire in the brief
-    gap right after a turn and collide with the user's next message. On fast hardware the
-    duration is tiny, so the base `window` dominates and behaviour is unchanged. False, with no turn
-    in progress, on the thread run_idle_work runs the owner's-pause work on: its caller says the
-    owner is not waiting."""
+    The window scales up with the last foreground turn's duration (bounded by _MAX_ADAPTIVE_DEFER), so
+    on a slow model chores do not fire in the gap right after a turn. False, with no turn in progress,
+    on the thread run_idle_work runs the owner's-pause work on."""
     if _fg_inflight > 0 or _person_waiting():
         return True
     if getattr(_owner_away, "on", False):
@@ -331,11 +323,7 @@ def wait_for_background_turn(window=None) -> bool:
             return False
 
 
-# Work that needs the model but must never hold a turn up (judging what the user's message said of the
-# last reply): one worker runs it, in the context it was handed over in, once the foreground has been
-# quiet for the owner's usual pause (background_defer_window), as background inference a turn preempts.
-# The worker takes a piece of work only once the pause is over, so a caller that knows the owner is not
-# waiting can run what waits there and then (run_idle_work).
+# Model work that must never hold a turn up: one worker runs it once the owner's usual pause has passed.
 _idle_jobs: Any = None            # (context, fn), oldest first
 _idle_lock = threading.Lock()
 _idle_cv = threading.Condition(_idle_lock)
@@ -499,8 +487,7 @@ class InferenceBroker:
         try:
             if hasattr(self._gguf, "is_loaded"):
                 _probe = self._gguf.is_loaded
-                # is_loaded is a FUNCTION here; bool() of it is always True, so
-                # this reported "ready" whether or not a model was resident.
+                # is_loaded is a function here; bool() of it is always True.
                 return bool(_probe() if callable(_probe) else _probe)
             if hasattr(self._gguf, "model"):
                 return self._gguf.model is not None
@@ -524,26 +511,20 @@ class InferenceBroker:
         if not self.gguf_ready:
             raise RuntimeError("GGUF model not ready")
         global _last_foreground_ts, _last_foreground_duration
-        # A call is background if the caller said so OR it runs on a thread already marked
-        # background (the proactive daemon marks its loop thread, so all its work qualifies).
+        # Background if the caller said so or its thread is marked background (the proactive daemon marks its loop thread).
         gi = self._gguf
         try:
             background = bool(background) or bool(gi.is_background_inference())
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # During shutdown don't start new background generations (they'd slow teardown); in-flight
-        # ones abort via the stopping criterion. Foreground calls must still run: the end-of-session
-        # summary is one, and blocking it meant the hand-off note was always the heuristic fallback.
+        # During shutdown no new background generations; foreground calls (e.g. the end-of-session summary) still run.
         try:
             if background and self._gguf.is_shutting_down():
                 _say_held_back(gi, "ELI is shutting down")
                 return ""
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # A foreground turn is live or just ran: don't let background work take the shared lock and
-        # stall the user (prompt evaluation can't be preempted once started). Skip this cycle; the
-        # daemon retries on a later idle tick. Window: ELI_BG_DEFER_WINDOW (0 disables). A job someone
-        # asked for waits for the pause instead (gguf_inference._background_must_wait).
+        # A foreground turn is live or just ran: skip this cycle (ELI_BG_DEFER_WINDOW); a job waits for the pause.
         job = False
         try:
             job = bool(gi.is_job_inference())
@@ -554,10 +535,7 @@ class InferenceBroker:
             if _why:
                 _say_held_back(gi, _why)
                 return ""
-        # Background generations are hard-capped so they can't hold the shared model lock for
-        # minutes on a slow model, and they carry a cooperative abort (set per-thread below) so a
-        # foreground turn preempts them. Cap is tunable via ELI_BG_MAX_TOKENS (default 256). A job's
-        # output is what someone asked for (a summary, a report): it keeps its own budget.
+        # Background generations are capped (ELI_BG_MAX_TOKENS, default 256) and carry a cooperative abort; a job keeps its own budget.
         if background and not job:
             try:
                 import os as _os
@@ -566,14 +544,12 @@ class InferenceBroker:
                 _cap = 256
             if _cap > 0:
                 max_tokens = min(int(max_tokens), _cap)
-        # Foreground calls stamp the activity clock (before AND after, so the whole — possibly
-        # multi-minute — generation counts as "active"); background calls never do.
+        # Foreground calls stamp the activity clock before and after, so the whole generation counts as active.
         _fg_start = 0.0
         if not background:
             _last_foreground_ts = _time.monotonic()
             _fg_start = _last_foreground_ts
-        # Arm the per-thread background flag so gguf_inference installs the abort hook even when
-        # the caller (e.g. insight_synthesis) is on a thread not otherwise marked background.
+        # Arm the per-thread background flag so gguf_inference installs the abort hook on any thread.
         _armed = False
         try:
             if background and not gi.is_background_inference():
@@ -585,9 +561,7 @@ class InferenceBroker:
             with self._lock:
                 response = self._call(prompt, system, max_tokens, temperature, top_p)
             if (not response or _is_think_only(response)) and retry and not _held_back(gi):
-                # A reasoning model can spend its whole budget inside <think> and return nothing, or
-                # a think block that never closes. Force it closed on the retry so the budget goes
-                # to the answer. A no-op for non-thinking models.
+                # A reasoning model can spend its budget inside <think>: force it closed on the retry (a no-op for others).
                 try:
                     _nt_ctx = gi.force_no_think()
                 except Exception:

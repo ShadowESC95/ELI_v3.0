@@ -1,21 +1,11 @@
 """A real specification for a custom agent — objective, prompt, triggers, measures.
 
-What a custom agent used to be: a `.py` file dropped in a directory, exec'd at
-import, with a `name`, a `timeout_s`, and an optional free-text "persona". Nothing
-recorded what the agent was FOR, nothing defined when it should fire, and nothing
-could tell whether it worked. An agent you cannot evaluate is an agent you cannot
-trust, improve, or debug — it either seems fine or it does not.
-
-A spec fixes the four things that were missing:
-
   objective          one sentence on what this agent is responsible for. Required,
                      and checked for substance — "does stuff" is refused.
   system_prompt      the actual instruction text the model receives. Required.
-  triggers           when it runs. An agent that fires on everything is not an
-                     agent, it is overhead on every turn.
-  success_criteria   how you would know it worked, as checks that can actually be
-                     RUN against an output — not prose. This is what makes
-                     `evaluate()` possible and what the wizard's test step uses.
+  triggers           when it runs; an agent that fires on everything is overhead on every turn.
+  success_criteria   checks that can be run against an output, not prose: what `evaluate()`
+                     and the wizard's test step use.
 
 Specs are data, not code. They are validated, hashed, and stored as JSON, so an
 agent can be reviewed, diffed, signed and shared without executing anything.
@@ -52,8 +42,7 @@ CHECK_KINDS = (CHECK_CONTAINS, CHECK_NOT_CONTAINS, CHECK_REGEX, CHECK_MIN_LENGTH
 
 _ID_RE = re.compile(r"^[a-z][a-z0-9_]{2,39}$")
 
-# Text that parses as an objective but says nothing. Rejected so a spec cannot be
-# waved through with placeholder content the author never filled in.
+# Text that parses as an objective but says nothing, rejected so a placeholder cannot pass.
 _PLACEHOLDERS = {
     "todo", "tbd", "n/a", "na", "none", "test", "testing", "asdf", "xxx",
     "does stuff", "does things", "helper", "helps", "agent", "my agent",
@@ -157,7 +146,7 @@ class AgentSpec:
     created: str = ""
     notes: str = ""
 
-    # ── serialisation ─────────────────────────────────────────────────────────
+    # serialisation
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
         d["spec_version"] = SPEC_VERSION
@@ -199,7 +188,7 @@ class AgentSpec:
         return hashlib.sha256(
             json.dumps(d, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
-    # ── behaviour ─────────────────────────────────────────────────────────────
+    # behaviour
     def should_run(self, user_input: str, action: str = "") -> bool:
         return any(t.matches(user_input, action) for t in self.triggers)
 
@@ -212,7 +201,7 @@ class AgentSpec:
                 "score": round(passed / len(results), 3) if results else 0.0}
 
 
-# ── validation ─────────────────────────────────────────────────────────────────
+# validation
 
 def _is_placeholder(text: str) -> bool:
     t = re.sub(r"[^a-z ]", "", str(text or "").lower()).strip()
@@ -364,7 +353,7 @@ def prefill_from_legacy_wizard(
     }
 
 
-# ── storage ────────────────────────────────────────────────────────────────────
+# storage
 
 def specs_dir() -> Path:
     """Where agent specs live. In the DATA dir, never the installation — a packaged

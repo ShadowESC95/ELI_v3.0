@@ -128,22 +128,13 @@ _LOAD_PARAMS = ("n_ctx", "n_gpu_layers", "n_batch", "n_threads")
 def runtime_load_gap(snap: Dict[str, Any] | None = None) -> Dict[str, Any]:
     """What was asked of the loader vs what actually loaded.
 
-    Derived by COMPARING requested against effective, not by trusting a "clamped"
-    flag. The flag exists, and one snapshot writer (eli/gui/app.py) does set it —
-    but the publisher that actually runs in the shipped GUI is the
-    [GGUF][EFFECTIVE] contract in gguf_inference, which writes `requested` and
-    `effective` and no flag at all. So `snap.get("clamped", False)` was False on
-    every real install and the clamp branch of live_runtime_brief() could never
-    fire, however hard the loader had squeezed the model in.
-
-    An explicit flag still wins when a writer provides one; otherwise the numbers
-    decide, which works whichever writer produced the snapshot.
+    Derived by comparing requested against effective, since the shipped snapshot writer records no
+    "clamped" flag; an explicit flag still wins when a writer provides one.
 
     Returns: ok, on_gpu, clamped, reduced {param: {requested, effective}},
     plus the raw requested/effective maps.
     """
-    # `is None`, not truthiness: an empty snapshot means "this is all I have". Falling back to live
-    # state would answer about a different subject.
+    # `is None`, not truthiness: an empty snapshot means "this is all I have".
     snap = dict(_runtime_snapshot() if snap is None else snap)
     if not snap:
         return {"ok": False, "on_gpu": False, "clamped": False, "reduced": {},
@@ -166,16 +157,12 @@ def runtime_load_gap(snap: Dict[str, Any] | None = None) -> Dict[str, Any]:
             e = int(eff.get(key) or 0)
         except Exception:
             continue
-        # 0 GPU layers is a load that fell to the CPU, the largest reduction there is; for ctx and
-        # batch a 0 means the figure is missing
+        # 0 GPU layers is a load that fell to the CPU; for ctx and batch a 0 means the figure is missing
         if r > 0 and e < r and (e > 0 or (key == "n_gpu_layers" and eff.get(key) is not None)):
             reduced[key] = {"requested": r, "effective": e}
         elif key == "n_gpu_layers" and r < 0 and e == 0 and eff.get(key) is not None:
             reduced[key] = {"requested": r, "effective": e}      # every layer asked, none loaded
-        # A mixture-of-experts model raises n_gpu_layers ABOVE what was requested (llama.cpp's
-        # "put everything on the GPU" convention, with the experts kept in RAM) — "loaded exactly
-        # as requested" was being said for a load that did not match the request at all, just
-        # not in the direction this function used to check for.
+        # A mixture-of-experts load raises n_gpu_layers above the request (experts kept in RAM): not "as requested" either.
         elif r > 0 and e > r:
             raised[key] = {"requested": r, "effective": e}
 
@@ -241,9 +228,7 @@ def live_runtime_brief() -> str:
     head = model_name or "the local model"
 
     if not on_gpu:
-        # Pure CPU. The user explicitly cares whether GPU is being used
-        # because it determines per-turn latency. Be specific about why
-        # if we know.
+        # Pure CPU: say why if known (it decides per-turn latency).
         if backend_gpu_offload_supported is False:
             reason = "GPU offload unavailable in llama runtime"
         else:
@@ -260,9 +245,7 @@ def live_runtime_brief() -> str:
             f"clamped due to VRAM headroom)."
         )
     if gap.get("moe_expert_offload"):
-        # Without this, a phatic/casual turn had no grounded note about the runtime at all
-        # (clamped=False, since MoE RAISES gpu_layers rather than reducing it) — the model then
-        # had nothing to draw an honest layer count from and stated a stale, invented one.
+        # MoE raises gpu_layers (clamped=False), so say the layer count here or the model invents one.
         _experts_gb = gap.get("moe_experts_gb")
         return (
             f"ELI loaded {head} with mixture-of-experts offload: all {gpu_layers} layers' "
@@ -337,10 +320,9 @@ def build_persona_handoff(
     )
     parts.append(f"USER INPUT: {user_input}")
 
-    # ── User identity ──────────────────────────────────────────────────────
+    # User identity
     try:
-        # Continuous User Model — the per-turn DIRECT read (one canonical door). Returns
-        # the live user brief, or the onboarding nudge on a true blank slate (first turns).
+        # Continuous User Model: the per-turn direct read, or the onboarding nudge on a blank slate.
         from eli.runtime.user_model import get_user_brief as _ugb
         _ub = _ugb(turn_count=len(list(recent_turns or [])))
         if _ub:
@@ -355,14 +337,11 @@ def build_persona_handoff(
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-    # One-line runtime status: empty when the model loaded as asked on GPU, otherwise says it's on
-    # CPU or was clamped. The clock comes from part_of_day() in runtime/reflection.py, and the
-    # output blocklists filter what this produces.
+    # One-line runtime status: empty when loaded as asked on GPU, otherwise CPU or clamped.
     try:
         from eli.runtime.reflection import part_of_day as _part_of_day
         _now = _dt.datetime.now()
-        # Bands must match part_of_day() in runtime/reflection.py (they drifted once and ELI said
-        # "Morning" at 00:21). The timezone is named so a mistyped one can't override it.
+        # Bands must match part_of_day() in runtime/reflection.py; the timezone is named so a mistyped one cannot override it.
         _tz = _now.astimezone().tzname() or ""
         parts.append(
             "CURRENT TIME (authoritative — trust this over any assumption about "
@@ -384,7 +363,7 @@ def build_persona_handoff(
     except Exception:
         log.debug("live runtime brief unavailable", exc_info=True)
 
-    # Asked who made it, with nothing here to say, a model invented "ELI Systems, the local architecture team".
+    # Who made it, so the question is not answered with an invented maker.
     from eli.runtime.license_info import made_by
     _maker = made_by()
     if _maker:
@@ -394,9 +373,7 @@ def build_persona_handoff(
     if not network_allowed():
         parts.append("NETWORK: off. Nothing can be looked up live this turn.")
 
-    # ELI's World: the full 9-room topology and current state, so ELI can answer "what is the
-    # reflection chamber?". The header is deliberately directive: a 7B model reads "room" as a
-    # physical place unless told otherwise.
+    # ELI's World: the room topology and state; the header is directive because a small model reads "room" as a physical place.
     try:
         from eli.world.persistence.storage import EliWorldStorage as _WS
         _wstate = _WS().load()
@@ -412,9 +389,7 @@ def build_persona_handoff(
             obj for obj in (_wstate.objects or {}).values()
             if getattr(obj, "room", "") == _room_id
         ]
-        # Is the user asking about the world? Computed first because the whole block is gated on it.
-        # Only withholding the material works; telling the model to be restrained doesn't (it
-        # narrated an object in a room nobody asked about).
+        # Is the user asking about the world? The whole block is gated on it: only withholding the material works.
         _world_query_terms = (
             "room", "world", "anomaly", "archive", "workshop",
             "basement", "upgrade", "simulation", "evidence", "what are you doing",
@@ -463,16 +438,14 @@ def build_persona_handoff(
     except Exception:
         log.debug("world state context skipped", exc_info=True)
 
-    # Placeholder non-answers from deterministic lookup paths must not appear
-    # in the dialogue context injected into the LLM — they cause the model to
-    # echo them verbatim for completely unrelated subsequent questions.
+    # Placeholder non-answers from deterministic lookups must not reach the dialogue context, or the model echoes them.
     _DIALOGUE_BLACKLIST = {
         "i do not have a personal memory of the user's name",
         "no confirmed name/identity label is stored",
         "no confirmed name",
         "i have no memory of your name",
         "i don't have a record of your name",
-        # Variants observed in session logs that were slipping through:
+        # variants of the same
         "i don't have a personal name or identity stored",
         "i do not have a personal name or identity stored",
         "no memories found for your name",
@@ -480,9 +453,7 @@ def build_persona_handoff(
         "i don't have a confirmed name",
         "no personal name or identity stored",
         "personal name or identity stored for the active user",
-        # Hallucinated world-room narration — these phrases indicate turns where ELI
-        # incorrectly volunteered its symbolic room in a greeting/status context.
-        # Blacklisting prevents them from re-seeding the same pattern via recall.
+        # Hallucinated world-room narration, blacklisted so recall does not re-seed it.
         "heading into the anomaly room",
         "in the anomaly room for some",
         "anomaly room a few times",
@@ -513,7 +484,6 @@ def build_persona_handoff(
             content = _clean(content)
             role = _clean(role).lower() or "?"
 
-            # Skip stale placeholder non-answers so they can't contaminate context
             if any(p in content.lower() for p in _DIALOGUE_BLACKLIST):
                 continue
 

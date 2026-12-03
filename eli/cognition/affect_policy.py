@@ -1,26 +1,12 @@
-"""Affect policy — where how you feel changes what ELI *does*, not just how it sounds.
+"""Affect policy: where how the user feels changes what ELI does, not just how it sounds.
 
-ELI already had a real affect stack: acoustic ``voice_profile``, semantic
-``tone_adaptor``, the 20-tone ``emotion_palette``, and a persistent ``emotion_timeline``
-with a per-user baseline. Trace the consumers, though, and all of it landed in exactly
-two places — ``prompt_assembly`` (words, voice, face) and ``proactive_daemon`` (when to
-check in). Emotion never reached routing, planning, or execution.
+Turns the existing affect read (voice_profile, tone_adaptor, emotion_timeline, affect_state) into a
+small number of explicit behavioural decisions, with three constraints:
 
-The consequence was empathy as performance: ELI could *sound* like it understood you
-were frustrated while behaving identically to a good day — same hedging, same
-interruptions, same length. This module turns the existing read into a small number of
-explicit behavioural decisions.
-
-Three deliberate constraints:
-
-* **Narrow and named.** It emits four booleans, not a mood that silently rewrites
-  behaviour. Anything acting on affect does so through this one surface, so the
-  influence is auditable rather than diffuse.
-* **Never invents a read.** It consumes what the existing detectors already produce.
-  Below the confidence bar it returns the neutral policy and says so.
-* **Stays out of crisis.** Genuine distress belongs to the crisis guard, which is a
-  different mechanism with different guarantees. This module deliberately does not act
-  on it — softening ELI's behaviour is not a substitute for that path.
+* **Narrow and named.** Four booleans, not a mood that silently rewrites behaviour: anything acting
+  on affect does so through this one surface, so the influence is auditable.
+* **Never invents a read.** Below the confidence bar it returns the neutral policy and says so.
+* **Stays out of crisis.** Genuine distress belongs to the crisis guard; this module does not act on it.
 """
 from __future__ import annotations
 
@@ -116,14 +102,11 @@ def current_policy(user_id: str = "") -> AffectPolicy:
     last read's own word for which feeling it is."""
     detected, confidence = _read()
     if detected in _CRISIS:
-        # Not ours. Returning neutral keeps this module from quietly substituting a
-        # tone tweak for the crisis path.
+        # Not ours: neutral, so a tone tweak never substitutes for the crisis path.
         return AffectPolicy(detected=detected, confidence=confidence,
                             reason="crisis handling owns this state")
     label, state_confidence = _state(user_id)
-    # a state stands when it is sure: a signed state of its own, or a neutral one the filter is
-    # confident of; a neutral state that is not sure (reads faded, or too few) leaves the read as
-    # the measure, so a confident read is not vetoed by what the state has not yet settled
+    # A state stands when it is sure; an unsure neutral state leaves the read as the measure.
     if label == "neutral" and state_confidence < _MIN_CONFIDENCE:
         label = ""
     if label:

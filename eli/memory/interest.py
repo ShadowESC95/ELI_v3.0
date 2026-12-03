@@ -1,22 +1,14 @@
 """
-eli/memory/interest.py
-──────────────────────
 What the user is interested in, measured the way memory is. The one estimator: the morning news,
 the proactive daemon's focus and anything else that asks what the user cares about read it here.
 
 A topic in the user's talk is a memory in theirs: its base-level activation (Anderson & Schooler,
-1991; the same form the recall uses, eli/memory/policy.base_activation) is the sum of its mentions,
-each faded as a power of its age, A = ln Σⱼ tⱼ^(−d), d = 0.5. The topics with the highest activation
-are the user's focus; a topic's share of the total activation is how much of their attention it
-holds.
+1991; as eli/memory/policy.base_activation) is the sum of its mentions, each faded as a power of its
+age, A = ln Σⱼ tⱼ^(−d), d = 0.5. The topics with the highest activation are the user's focus; a
+topic's share of the total activation is how much of their attention it holds.
 
-Its own time scale. A person returns to a topic over days, not seconds: ages are counted in days
-from one day up (TICK_DAYS), so a word said a minute ago weighs what one said this morning does, not
-three hundred times what twenty mentions over the month do (with the recall's one-second floor the
-last message's words were always "the focus"). And a minimum of evidence: a topic is an interest
-once it came up on at least MIN_DAYS different days. One day's talk is one episode, however many
-times a word was said in it, and the message being answered never makes its own words the user's
-interest.
+Ages count in days from one day up (TICK_DAYS), and a topic is an interest once it came up on at
+least MIN_DAYS different days; the message being answered never makes its own words an interest.
 
     focus(limit, user_id)   the user's current focus: topics with the highest activation, each with
                             its share of the total
