@@ -56,10 +56,7 @@ def wants_personal_memory_deep_explain(text: Any) -> bool:
     return wants_user_model_provenance(text)
 
 
-# What ELI holds about the user, said as the user says it: "my profile", "your understanding of me",
-# "what you know about me". A profile, a template or an understanding of anything else is not it:
-# "a template for a linkedin profile", "the aerodynamic profile of a wing" and "how humans evolved
-# their understanding of fire" were answered with the user's own profile.
+# What ELI holds about the user, as the user says it ("my profile", "what you know about me").
 _USER_MODEL_SUBJECT = re.compile(
     r"\babout me\b|\bwho i am\b|\b(?:understanding|picture|model|view|knowledge|memory|memories|profile|image|idea)"
     r"\s+of me\b|\bwhat you (?:know|remember|think|have|hold|store)\b[^.?!]{0,30}\babout me\b"
@@ -97,18 +94,9 @@ def personal_memory_deep_route(text: Any) -> Dict[str, Any]:
 
 def classify_precedence_route(text: Any) -> Optional[Dict[str, Any]]:
     """
-    Canonical precedence contract.
-
-    Hybrid question:
-      memory internals + what you remember about me
-      -> PERSONAL_MEMORY_DEEP_EXPLAIN
-
-    Pure memory internals remains EXPLAIN_MEMORY_RUNTIME elsewhere.
-
-    Pure personal memory remains PERSONAL_MEMORY_SUMMARY elsewhere.
-
-    This module prevents later wrappers from re-implementing contradictory
-    phrase tests.
+    Canonical precedence contract: a hybrid question (memory internals + what you remember about me)
+    is PERSONAL_MEMORY_DEEP_EXPLAIN; pure internals stay EXPLAIN_MEMORY_RUNTIME and pure personal
+    memory PERSONAL_MEMORY_SUMMARY elsewhere.
     """
     if wants_personal_memory_deep_explain(text):
         return personal_memory_deep_route(text)
@@ -125,8 +113,7 @@ __all__ = [
 ]
 
 
-# The arguments that name one thing a command acts on: an app, a site, a file, a search, a song. A
-# text argument (a note, a message) may hold several sentences; these may not.
+# Arguments that name one thing a command acts on; a text argument may hold several sentences, these may not.
 TARGET_ARGS = ("name", "target", "app", "url", "path", "query", "title", "song", "artist", "device")
 
 
@@ -144,13 +131,7 @@ def is_command(intent: Any) -> bool:
     return confident and action not in ("", "CHAT", "NOOP") and matched != "fallback.chat"
 
 
-# ── what kind of thing an action is, by its name ─────────────────────────────
-#
-# An action either changes something (plays, opens, closes, writes, runs) or reads something and
-# reports it. The name says which: a reading action starts with a verb of reading or ends with
-# what it reports. Kept by convention, so a new action is classed by how it is named; the few
-# names the convention cannot tell are listed. (Five hand-kept sets across the engine each held
-# part of this and had drifted from one another.)
+# What kind of thing an action is, by its name (a reading verb first, or what it reports last).
 _READS_START = ("GET_", "LIST_", "CHECK_", "EXPLAIN_", "SHOW_", "READ_", "ANALYZE_", "ANALYSE_", "SUMMARIZE_",
                 "SUMMARISE_", "SEARCH_", "EXAMINE_", "RESOLVE_", "DIAGNOSE_", "OCR_", "TRANSCRIBE")
 _READS_END = ("_STATUS", "_STATS", "_USAGE", "_AUDIT", "_REPORT", "_SUMMARY", "_LOG", "_DIAGNOSTICS", "_DIAG",
@@ -167,8 +148,7 @@ def changes_something(action: Any) -> bool:
     return not (name in _READS_NAMED or name.startswith(_READS_START) or name.endswith(_READS_END))
 
 
-# Reading actions that do work to answer, rather than read what is kept: an examination, an audit, an
-# analysis, a diagnosis. By name, as above.
+# Reading actions that do work to answer (examine, audit, analyse, diagnose), by name.
 _WORKS_START = ("EXAMINE_", "ANALYZE_", "ANALYSE_", "DIAGNOSE_", "AUTOPILOT_", "SUMMARIZE_", "SUMMARISE_", "OCR_",
                 "TRANSCRIBE")
 _WORKS_END = ("_AUDIT", "_DOCTOR", "_DIAGNOSTICS", "_DIAG", "_READ_ANALYZE", "_GRAPH")
@@ -181,8 +161,7 @@ def does_work(action: Any) -> bool:
     return name.startswith(_WORKS_START) or name.endswith(_WORKS_END)
 
 
-# Words that carry grammar and not content: what is left of a sentence without them and without
-# the command's own words is what else the sentence is about.
+# Grammar words: what is left without them and the command's words is what else the sentence is about.
 _GRAMMAR = frozenset("""a an the this that these those my your his her its our their me you u i it he she we they them us
 to of in on at by for with from into onto over under about as and or but if then so because while when where which who
 whom whose what why how not no nor do does did done doing is are was were be been being am have has had having will
@@ -226,23 +205,11 @@ def has_what_it_needs(text: Any, intent: Any) -> bool:
 def fits(text: Any, intent: Any) -> bool:
     """Whether a message is telling ELI to do what the router matched in it.
 
-    Asked of actions that change something, which are carried out at once. A rule that fires on a
-    word matched them inside sentences that were about something else: a complaint stopped a film,
-    and a sentence of ELI's own explanation was run as a command. Two tests of form:
-
-      * a sentence of the message is an instruction (command_splitter.instruction), not a
-        statement or a question about what happened;
-      * beyond the command's own words (its verb, its action, what it captured) the message says
-        little: an instruction is about its action. Long text an action captured as its argument
-        (a search, a title, a note) is the command's own words. (A rule that passes the whole
-        message along as an argument is therefore held to the first test only.)
-
-    A reading action changes nothing, so it only has to be asked for: "i know what day it is" holds
-    the words of a date question, and answering it with the date is not a reply.
-
-    Some actions are asked for in a remark by nature: a game is given up with "I give up", and
-    proposed with "let's play". A rule that knows that says so (meta "spoken_as_remark") and its
-    own vocabulary is the whole test."""
+    For actions that change something, two tests of form: a sentence of the message is an instruction
+    (command_splitter.instruction), and beyond the command's own words (its verb, its action, what it
+    captured) the message says little. A rule that passes the whole message as an argument is held to
+    the first test only. A reading action only has to be asked for. An action asked for in a remark by
+    nature (meta "spoken_as_remark": "I give up", "let's play") is tested by its own vocabulary alone."""
     from eli.runtime.command_splitter import (instruction, says_rather_than_asks, sentences, starts_with_command,
                                               tells_by_form)
     if not isinstance(intent, dict):
@@ -259,8 +226,7 @@ def fits(text: Any, intent: Any) -> bool:
     for sentence in every:
         told = instruction(sentence)
         words = [w for w in _WORD.findall((told or sentence).lower()) if w not in _GRAMMAR]
-        # Beside other sentences an instruction is one by its form, or opens with the action's own
-        # name ("note: ...", "timer 5 minutes"): a statement there is material, not an order.
+        # Beside other sentences, an instruction is one by its form or by opening with the action's name.
         if told and len(every) > 1 and not (tells_by_form(sentence)
                                              or words[:1] and any(_same_word(words[0], n) for n in named)):
             told = ""
@@ -274,19 +240,12 @@ def fits(text: Any, intent: Any) -> bool:
     return len(spare) < 6 or len(spare) <= len(said) - len(spare)
 
 
-# ── who a message is about, and what it asks ─────────────────────────────────
-#
-# A report on ELI (its runtime, failures, code, tests, models, agenda) answers a question about ELI.
-# Rules that fired on a word matched their words in questions about the world: "what is heart
-# failure?" got the executor's failure log, "my wifi router is broken" a codebase audit, "why did the
-# plane crash?" a debugging plan for ELI's own code. A rule for such a report that matches a common
-# English word ("router", "failure", "fail", "pipeline", "suggestions") asks `names_eli` as well.
+# A rule for a report on ELI that matches a common word ("router", "failure") also asks `names_eli`.
 
 # Second person, ELI by name, and ELI's work on itself ("self-update", "the self-improvement log").
 _ADDRESSED = re.compile(r"\b(?:you|your|yours|yourself|eli|eli's|eli’s)\b"
                         r"|\bself[- ]?(?:updat|improv|test|patch|repair|upgrad|fix|heal|maintenan|analy[sz]|report)\w*", re.I)
-# Who is asked, not what it is about: in "can you fix the errors in this paragraph" and "do you know
-# why startups fail" the "you" is the one asked. The frame is passed over before looking for ELI.
+# Who is asked, not what it is about: the asking frame ("can you", "do you know") is passed over before looking for ELI.
 _ASKING_FRAME = re.compile(
     r"\b(?:can|could|would|will|won'?t)\s+you\b(?:\s+(?:please|kindly|just|maybe|possibly|now|also|quickly))*"
     r"|\b(?:do|did|does|would|could|can)\s+you\s+(?:(?:please|just|actually|really|even|ever|happen\s+to)\s+)*"
@@ -329,8 +288,7 @@ def names_eli(text: Any) -> bool:
 def asks_about_eli(text: Any) -> bool:
     """Whether a question is about ELI itself, for the rules of ELI's diagnostic reports: ELI is named
     in it (`names_eli`), or it is about ELI's own doing (self_claims.about_eli, which also reads what
-    ELI just did). "how many memories can a human brain hold" and "which model has the biggest
-    context window" are about the world, and got ELI's memory count and runtime report."""
+    ELI just did). "how many memories can a human brain hold" is about the world."""
     if names_eli(text):
         return True
     try:
@@ -341,10 +299,7 @@ def asks_about_eli(text: Any) -> bool:
         return False
 
 
-# A yes/no question about what was done: "did you inspect any of those files?", "have you run the
-# tests?". The record answers it; it does not ask for the thing to be done. A rule that matched
-# "inspect ... files" in it started a lint of ELI's own core. With "you" the inverted auxiliary is a
-# question as said aloud too; with any other subject ("were the tests run") it needs its "?".
+# A yes/no question about what was done ("did you run the tests?") is answered from the record.
 _DONE_YOU = re.compile(
     r"^\s*(?:(?:so|and|but|wait|well|ok|okay|hey|eli|hold on|sorry)[,\s]+)*"
     r"(?:did|didn'?t|have|haven'?t|has|hasn'?t|had|hadn'?t|were|weren'?t|was|wasn'?t)\s+(?:you|eli)\b(?!\s+(?:to|got\s+to)\b)",
@@ -364,8 +319,7 @@ def asks_what_was_done(text: Any) -> bool:
         for part in parts)
 
 
-# The user's own name as what is asked about ("how do you know my name", "where is my name stored",
-# "what you call me"), in words: "named", "username" and "filename" are not it.
+# The user's own name as what is asked about; "named", "username" and "filename" are not it.
 _USERS_NAME = re.compile(
     r"\bmy\s+(?:(?:first|full|last|real|preferred|user)\s+)?name\b|\bwhat\s+(?:you\s+)?call\s+me\b"
     r"|\bwho\s+i\s+am\b|\bthe\s+user'?s\s+name\b", re.I)
@@ -381,12 +335,7 @@ def asks_where_the_name_comes_from(text: Any) -> bool:
     return bool(_USERS_NAME.search(said) and _NAME_SOURCE.search(said))
 
 
-# A question about who the user is, asked of ELI, read in one place: the router's identity stage
-# answers it with this (router_enhanced._eli_phase38_identity_contract), and the scope its answer
-# keeps to comes from here too. It was read by eight copies of these words in the router, the
-# intent stages and the executor, with four different actions, and which one answered depended on
-# their order. What ELI holds about the user ("what do you know about me", "my preferences") is the
-# personal memory summary's question, read by the personal memory contract, not this one.
+# A question about who the user is, read in one place (the router's identity stage).
 _ASKS_MY_NAME = re.compile(r"\b(?:what is my name|what'?s my name|do you know my name)\b")
 _ASKS_MY_NAME_ALONE = re.compile(r"\s*(?:and|but|so|ok|okay|well|hmm?)?[,\s]*(?:what(?:'s| is| about)?\s+)?my name\s*\??\s*")
 _ASKS_WHO_I_AM = re.compile(

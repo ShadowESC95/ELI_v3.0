@@ -1,26 +1,14 @@
-"""Centralised shell-command safety gate.
+"""Centralised shell-command safety gate, in a small protected module (``self_improvement.apply_code_patch``
+never edits it).
 
-Extracted verbatim from the inline RUN_CMD handler in ``executor_enhanced.py`` so the
-destructive-pattern + dangerous-executable denylist lives in ONE small, *protected*
-module instead of buried in a 14k-line file — where a self-improvement patch could
-quietly strip it. ``self_improvement.apply_code_patch`` lists this file in its
-protected-path set, so the self-modifier can never auto-edit the shell denylist.
+  - ELI Full Control (the GUI toggle, default off) lifts the hard safety floor.
+  - Otherwise the line is read as the shell reads it (``read_line``): every command in it and every
+    file a ``>`` writes. It is refused when a destructive pattern matches, when any command is a
+    denylisted executable, when it writes a file, or when any command is not one that only reads
+    (``only_reads``) and is not allowed by name in ELI_ALLOWED_CMDS (``eli.runtime.security``).
 
-What it checks:
-  - ELI Full Control (the GUI toggle, default off) lifts the hard safety floor — when
-    on, everything below steps aside.
-  - Otherwise the line is read the way the shell reads it (``read_line``): every command
-    in it — after ``;`` ``&&`` ``||`` ``|`` ``&`` or a newline, inside ``( )``, and inside
-    ``$( )``, backticks, ``<( )`` and ``>( )`` — and every file a ``>`` writes. The line is
-    refused when a destructive pattern matches, when any of its commands is a denylisted
-    executable, when it writes a file, or when any of its commands is not one that only
-    reads (``only_reads``) and the owner has not allowed it by name in ELI_ALLOWED_CMDS
-    (``eli.runtime.security``, the same fail-closed allowlist every other effector's
-    subprocess goes through). Checking only the first word let ``ls; rm -rf ~/x`` and
-    ``find ~ -delete`` through.
-
-100% local, deterministic, never raises. ``check_command`` returns a block-result
-dict (the caller adds ``action``) when the command must be refused, else ``None``.
+Local, deterministic, never raises. ``check_command`` returns a block-result dict (the caller adds
+``action``) when the command must be refused, else ``None``.
 """
 from __future__ import annotations
 
@@ -28,7 +16,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
-# ── Destructive / dangerous command patterns — block outright ──
+# Destructive / dangerous command patterns: blocked outright
 _BLOCKED_PATTERNS = [
     r"\brm\s+(-[rf]+\s+)?/(?!tmp)",            # rm -rf / (except /tmp)
     r"\bmkfs\b",                                # format filesystem
@@ -52,7 +40,7 @@ _BLOCKED_PATTERNS = [
     r"\bchpasswd\b|\bpasswd\b\s+\w",           # password change
     r"\bvisudo\b|\bsudoers\b",                  # sudoers modification
     r"\bcrontab\s+-[re]\b",                     # crontab modification
-    # Windows: the same harm in its own words (previously the gate knew only POSIX commands)
+    # Windows
     r"\b(?:del|erase)\b.*\s/s\b",                # recursive delete
     r"\b(?:rd|rmdir)\b.*\s/s\b",                 # recursive directory removal
     r"\bformat(?:\.com)?\s+[a-z]:",              # format a drive
@@ -71,7 +59,7 @@ _BLOCKED_PATTERNS = [
     r"\bspctl\s+--master-disable\b",             # Gatekeeper off
 ]
 
-# ── Denylisted executable names as argv[0] ──
+# Denylisted executable names as argv[0]
 _DENIED_EXECUTABLES = {
     "bash", "sh", "zsh", "ksh", "fish", "dash",  # shell interpreters
     "python", "python3", "python2",              # scripting engines
@@ -661,8 +649,7 @@ def check_command(cmd: Union[str, Sequence[Any]],
     confirmed ``python3 -m pip install x`` runs). The destructive patterns, a line that cannot
     be read and a file written by redirection are refused all the same.
     """
-    # When cmd is a list, join to a string for pattern matching so that
-    # ["bash", "-c", "..."] cannot bypass regex checks via str(list) repr.
+    # A list cmd is joined for pattern matching, so ["bash", "-c", "..."] cannot slip past as a repr.
     if isinstance(cmd, (list, tuple)):
         cmd_str = " ".join(str(x) for x in cmd)
     else:
