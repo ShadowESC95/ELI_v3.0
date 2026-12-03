@@ -80,8 +80,6 @@ def _h_stt_diagnostics(a, args):
     except Exception as e:
         return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
-    # ---- GAZE ENGINE ----
-
 
 
 def _h_transcribe(a, args):

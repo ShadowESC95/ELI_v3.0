@@ -45,8 +45,6 @@ def _h_date(a, args):
 
 
 def _h_calendar(a, args):
-    # Both used to return "Calendar integration is not configured" marked ok, which the model
-    # then reworded as "no events are scheduled according to your calendar".
     try:
         from eli.runtime import agenda as _agenda
         _who, _earlier = agenda_turn_context(args)

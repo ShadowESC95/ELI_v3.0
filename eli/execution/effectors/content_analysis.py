@@ -165,7 +165,6 @@ def _h_analyze_image(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
 def _h_analyze_csv(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
     try:
         from eli.perception.analyze_csv import analyze_csv_file
-        import tempfile as _csv_tf, os as _csv_os
         path = str(args.get("path") or "").strip()
         if not path:
             return {"ok": False, "action": a, "error": "Missing path", "content": "Missing path", "response": "Missing path"}

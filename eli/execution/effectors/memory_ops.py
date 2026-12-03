@@ -10,8 +10,7 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-# "the full logs from that comment", "the transcript", "the exact timestamps": the record is asked for,
-# not just when.
+# "the full logs", "the transcript", "the exact timestamps": the record itself is asked for.
 _ASKS_FOR_THE_RECORD = re.compile(r"\b(?:logs?|transcripts?|records?|time\s?stamps?)\b", re.I)
 
 
@@ -102,7 +101,7 @@ def _get_memory_path():
 
 
 def memory_store(*a, **k):
-    # One implementation: this copy dropped the row id, skip reason and index flag.
+    # One implementation of memory_store (the executor's).
     from eli.execution.executor_enhanced import memory_store as _f
     return _f(*a, **k)
 
@@ -146,8 +145,7 @@ def _h_memory_store(a, args):
     elif not isinstance(tags, list):
         tags = []
 
-    # --- FIX: try local memory_store first, then fallback to other backends ---
-    # Local JSONL memory_store() (most reliable, no prefix)
+    # Local JSONL memory_store() first, then the other backends.
     try:
         result = memory_store(txt, tags=tags)
         if isinstance(result, dict):
@@ -395,7 +393,7 @@ def _h_memory_recall(a, args):
         return {"ok": False, "action": a, "error": "empty_query", "content": "empty_query", "response": "empty_query"}
 
     def _dated(h: Dict[str, Any], text: str) -> str:
-        # Each memory says when it is from: asked "when was that?", ELI made a time up.
+        # Each memory says when it is from.
         from eli.cognition.evidence_format import row_time, turn_stamp
         when = row_time(h)
         stamp = turn_stamp(when) if when else ""
@@ -410,8 +408,7 @@ def _h_memory_recall(a, args):
         _said = str((turn_facts_var.get() or {}).get("user_input") or "").strip()
         hits = [h for h in hits if str(h.get("text", "") or "").strip() != _said]
         if isinstance(hits, list):
-            # Truncate each hit and cap total to prevent context overflow.
-            # Large hits (e.g. repeated conversation dumps) crash llama.cpp.
+            # Truncate each hit and cap the total: large hits crash llama.cpp.
             _PER_HIT_CHARS = 300
             _MAX_TOTAL_CHARS = 3000
             lines, total = [], 0
@@ -456,8 +453,7 @@ def _h_memory_forget(a, args):
             clear_pending_proposal()
         except Exception:
             log.debug("pending forget not cleared", exc_info=True)
-        # What could not be removed (Memory.forget's *_kept keys: the audit chain cannot be edited
-        # without breaking it) is said apart: it was listed as forgotten.
+        # What could not be removed (Memory.forget's *_kept keys: the audit chain) is said apart.
         _parts = [f"{v} {k}" for k, v in _rep.items() if v and not k.endswith("_kept")]
         _kept = [f"{v} {k[:-len('_kept')].replace('_', ' ')}" for k, v in _rep.items() if v and k.endswith("_kept")]
         msg = ("Forgotten: " + ", ".join(_parts) + "."
@@ -465,8 +461,7 @@ def _h_memory_forget(a, args):
             if _rep.get("memories") else "Nothing matched those ids, so nothing was deleted."
         return {"ok": bool(_rep.get("memories")), "action": a, "report": _rep, "content": msg, "response": msg}
     query = str(args.get("query") or "").strip()
-    # Documents ELI has read are stored whole in the document index: forgetting one takes it
-    # and every passage and vector made from it out. The file on disk is left alone.
+    # A document ELI read is forgotten with its passages and vectors; the file on disk is left alone.
     _dindex, _duid, _docs = None, "", []
     try:
         from eli.kernel import request_context as _rc_forget

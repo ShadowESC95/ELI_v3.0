@@ -88,14 +88,7 @@ def _h_focus_app(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _h_close_app(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
-    # This is the fallback path: portable_app_control.close_app runs first
-    # and only reaches here when it could not find a matching window. It
-    # used to end in a bare `pkill -f <name>` loop, which matches the full
-    # command line of every process as a regex — "close file" matched
-    # `dbus-daemon --session ... --nopidfile` and logged the user out of
-    # their desktop, while still reporting the close as a success.
-    # Every kill now goes through the verified guard, which dry-runs the
-    # pattern and refuses anything that would signal a protected process.
+    # Fallback after close_app found no window; every kill goes through process_guard, never a bare pkill.
     from eli.system.process_guard import safe_pkill
 
     name = str(args.get("name") or args.get("app") or args.get("target") or "").strip()
@@ -106,19 +99,14 @@ def _h_close_app(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
     if not name:
         return {"ok": False, "action": a, "error": "missing app name", "content": "Specify app to close.", "response": "Specify app to close."}
 
-    # Window-scoped close first — Linux only; portable_app_control handles all OSes upstream.
-    # Its exit status says only that the window was asked: the app may be asking whether to save. It is
-    # reported closed once the app's processes are gone, as every other close is
-    # (portable_app_control._closed_once_gone), and otherwise said as it is.
+    # Window-scoped close first (Linux); reported closed once the app's processes are gone.
     from eli.utils import platform_compat as _pc_close
     if _pc_close.LINUX and shutil.which("wmctrl") and _run_ok(["wmctrl", "-c", name]):
         from eli.system.portable_app_control import _closed_once_gone, _process_needles, resolve_app
         target = resolve_app(name)
         return {**_closed_once_gone(target, _process_needles(target), "its window"), "action": a}
 
-    # Then process kills, exact name before command line, both verified, and only when the user said
-    # to force it: a signal skips the app's own "save your changes?". Without force, processes the
-    # kill would reach are reported as needing it, and nothing is signalled.
+    # Process kills only when the user said to force it; otherwise reported as needing it.
     from eli.system.process_guard import check_kill_pattern
     force = bool(args.get("force"))
     refusals = []

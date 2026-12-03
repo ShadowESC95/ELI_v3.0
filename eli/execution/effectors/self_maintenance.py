@@ -1,14 +1,7 @@
-"""Self-maintenance effector — proactive-daemon control.
+"""Self-maintenance effector: proactive-daemon control.
 
-Lifted from executor_enhanced.py (v3 modularisation). Persona-lock + self_test defer to a
-later slice (they need the shared _load_state/_save_state/_sha256_file helpers).
-
-The daemon runs in ELI's own process (eli.planning.proactive_daemon: the window and the engine start
-it as a thread), on every OS and in the packaged app alike. "Start proactive mode" started
-`python -m eli.proactive.proactive_daemon` instead: no such module exists (it is
-eli.planning.proactive_daemon, whose __main__ is a one-off test run, not the daemon), so the child
-ended at once and its PID was kept, and "stop proactive mode" signalled that PID, which on Windows
-ends whatever program has been given the number since.
+The daemon runs in ELI's own process (eli.planning.proactive_daemon, started as a thread by the
+window and the engine), on every OS and in the packaged app alike.
 """
 from __future__ import annotations
 
@@ -60,7 +53,7 @@ def proactive_stop() -> Dict[str, Any]:
 __all__ = ['proactive_status', 'proactive_start', 'proactive_stop']
 
 
-# ── dispatch handlers (v3 registry) ──
+# Dispatch handlers
 from eli.execution.effectors.registry import register as _register
 
 

@@ -44,8 +44,7 @@ def _h_check_job(a, args):
     if not t:
         msg = f"No background job #{_jid}."
         return {"ok": False, "action": a, "content": msg, "response": msg}
-    # "tell me when job 3 is done": the job manager is asked to tell when it ends (it is told then,
-    # by the proactive daemon); a job that has already ended is reported as it is, below
+    # "tell me when job 3 is done": the job manager tells when it ends; an ended job is reported now.
     _told = bool(args.get("notify")) and _bt.tell_when_done(int(_jid))
     if t["status"] == "done":
         r = t.get("result") or {}
@@ -55,9 +54,7 @@ def _h_check_job(a, args):
             if r.get("solved"):
                 extra += f" (verified, score {r.get('score')})"
         msg = f"Job #{_jid} ({t['name']}) done in {_duration(t['elapsed_s'])}{extra}."
-        # Surface the actual result (e.g. the PDF-folder summary), not just a
-        # 'done' status — that's what the user is waiting for. Not when they asked what is
-        # going on and this is only the latest job: "eta on that job?" got the whole report back.
+        # Surface the job's actual result, except when only the latest job's status was asked about.
         _job_content = ""
         if isinstance(r, dict):
             _job_content = str(r.get("content") or r.get("response") or "").strip()

@@ -1,10 +1,7 @@
-"""MCP effector — MCP_STATUS, MCP_TOOLS, MCP_CALL.
+"""MCP effector: MCP_STATUS, MCP_TOOLS, MCP_CALL.
 
-MCP tools are discovered at runtime, so they deliberately do *not* each become an
-entry in SUPPORTED_ACTIONS: the action surface would then differ between machines and
-the capability manifest could never be checked against source. Instead one action,
-MCP_CALL, dispatches by tool name, and MCP_TOOLS is how the model (and the user) sees
-what is currently available.
+MCP tools are discovered at runtime, so they are not actions of their own: MCP_CALL dispatches by
+tool name and MCP_TOOLS lists what is available.
 """
 from __future__ import annotations
 

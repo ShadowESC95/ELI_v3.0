@@ -1,6 +1,6 @@
-"""Cross-platform system helpers shared by executor and effectors (v3).
+"""Cross-platform system helpers shared by executor and effectors.
 
-Leaf module — no imports from executor_enhanced to avoid circular dependencies.
+Leaf module: no imports from executor_enhanced, to avoid circular dependencies.
 """
 from __future__ import annotations
 
@@ -112,9 +112,8 @@ def _volume_done(said: str, asked: int | None = None) -> Dict[str, Any]:
 
 def _end_listening_hold() -> None:
     """While ELI listens after its wake word it holds the output low and puts the level back after the
-    command (perception.audio_stt). A volume command, or a question about the level, is about the level in
-    force once that hold ends, so the hold is ended first: "volume up" said then was made to the held level
-    ("now 28%") and the put-back undid it. Nothing is held unless the listener is loaded."""
+    command (perception.audio_stt). A volume command, or a question about the level, is about the level
+    in force once that hold ends, so the hold is ended first. Nothing is held unless the listener is loaded."""
     listener = sys.modules.get("eli.perception.audio_stt")
     end = getattr(listener, "release_output_duck", None)
     if callable(end):

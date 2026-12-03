@@ -1,9 +1,4 @@
-"""System-intel effector: what a GPU reading means, as facts (gpu_use_facts).
-
-The runtime, cognition and memory reports and their formatters are the executor's
-(executor_enhanced.py), and only there: this module held word-for-word copies of them and shims
-back to them, which nothing called, and the copies drifted from the ones that ran.
-"""
+"""System-intel effector: what a GPU reading means, as facts (gpu_use_facts). The runtime, cognition and memory reports are the executor's."""
 from __future__ import annotations
 
 from typing import Any, Dict, List
@@ -18,11 +13,11 @@ def _mib(value) -> str:
 
 
 def gpu_use_facts(report: Dict[str, Any]) -> Dict[str, Any]:
-    """What the GPU reading means, as facts: each card on its own (a "1%" was the busiest of two cards,
-    read while ELI was idle), whether ELI was generating when it was read, what the cards did during
-    ELI's last generation where that was measured, and how the model is split between the cards and
-    the CPU. {"lines": [...], "devices": [...], "generating": bool, "offload": {...}}; the words a
-    person reads are the model's (or this list, shown as it is, for a bare "gpu status")."""
+    """What the GPU reading means, as facts: each card on its own, whether ELI was generating when it
+    was read, what the cards did during ELI's last generation where that was measured, and how the model
+    is split between the cards and the CPU. {"lines": [...], "devices": [...], "generating": bool,
+    "offload": {...}}; the words a person reads are the model's (or this list, shown as it is, for a
+    bare "gpu status")."""
     telem = dict((report or {}).get("gpu") or {})
     snap = dict((report or {}).get("runtime_snapshot") or {})
     lines: List[str] = []
@@ -89,8 +84,7 @@ def gpu_use_facts(report: Dict[str, Any]) -> Dict[str, Any]:
     split = snap.get("tensor_split")
     if isinstance(split, (list, tuple)) and len(split) > 1 and any(float(x or 0) for x in split):
         offload["tensor_split"] = list(split)
-    # what the model file is, what the load was asked for and the plan's notes: why it is placed as it is
-    # ("asked ctx=43000 is past the 4096 tokens the model was trained on"), where a guess put it on the cards
+    # The model file, what the load asked for and the plan's notes: why it is placed as it is.
     lines += load_record_lines(snap, placement=False)
     return {"lines": lines, "devices": devices, "generating": generating, "during": during, "offload": offload}
 

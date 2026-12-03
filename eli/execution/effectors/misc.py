@@ -45,8 +45,7 @@ def _h_data_fabricator(a, args):
                 open_role("editor", str(r.get("path"))) or open_file(str(r.get("path")))
             return r
 
-        # Otherwise a new blank file in ELI's own documents folder (not a generic ~/Documents/ELI),
-        # opened in this OS's editor.
+        # Otherwise a new blank file in ELI's own documents folder, opened in this OS's editor.
         from eli.core.paths import documents_dir
         from eli.utils.platform_compat import open_role
         out_dir = Path(documents_dir())
@@ -122,9 +121,7 @@ def _paths_named(args) -> list:
 
 def _h_show_diff(a, args):
     """The diff itself, as evidence: two named files compared, else the changes in ELI's source
-    tree (uncommitted, else the last commit), else the version record of an installed build. It used
-    to ask the model "show me the recent changes" with nothing to go on, and the reply was an
-    invented diff."""
+    tree (uncommitted, else the last commit), else the version record of an installed build."""
     import difflib
     named = _paths_named(args)
     if len(named) == 2:

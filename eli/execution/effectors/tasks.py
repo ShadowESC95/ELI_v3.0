@@ -1,10 +1,4 @@
-"""Tasks effector — LIST_TASKS, CANCEL_TASK, RESCHEDULE_TASK.
-
-Chat previously had no way to see or change the scheduler. Asked to delete a
-scheduled task, the model had no grounded view of the pool and asserted there were
-none while four were armed. These actions answer from the live pool via
-`eli.runtime.task_admin`, which is the same code path the GUI Tasks tab uses.
-"""
+"""Tasks effector: LIST_TASKS, CANCEL_TASK, RESCHEDULE_TASK, answered from the live pool via `eli.runtime.task_admin` (the GUI Tasks tab's path)."""
 from __future__ import annotations
 
 import re
@@ -163,8 +157,7 @@ def _h_resume_task(a, args):
 from eli.execution.effectors.registry import register as _register
 
 _register("RESUME_TASK", _h_resume_task)
-# what is scheduled and what was changed is the scheduler's word, in every mode: a model once said
-# "no scheduled tasks" while four were armed
+# What is scheduled and what changed is the scheduler's word, in every mode.
 for _action, _fn in {
     "LIST_TASKS": _h_list_tasks,
     "CANCEL_TASK": _h_cancel_task,

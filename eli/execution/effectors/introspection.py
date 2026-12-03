@@ -1,9 +1,7 @@
-"""Introspection effector — runtime/status/audit report dispatch.
+"""Introspection effector: runtime/status/audit report dispatch.
 
-Thin dispatch only: the report/format helpers stay in the executor (shared,
-~300-helper machinery the decomposition keeps), and handlers reach them via a
-lazy import of the executor namespace. What a GPU reading means is system_intel's
-(gpu_use_facts).
+The report/format helpers stay in the executor and are reached through a lazy import of it. What a
+GPU reading means is system_intel's (gpu_use_facts).
 """
 from __future__ import annotations
 
@@ -75,9 +73,7 @@ def _h_runtime_status(a, args):
     return {'ok': bool(rep.get('ok', True)), 'action': a, 'report': rep, 'content': txt, 'response': txt}
 
 
-# Words that ask for the reading itself ("gpu status and temperature?"), beside the report's own
-# labels. A message with words beyond these asks something about the reading ("where do you keep
-# getting 1% from, I'm running you on two GPUs?") and is answered in words from it.
+# Words that ask for the reading itself; a message with other words asks something about it and is answered in words.
 _READING_WORDS = frozenset(("show", "check", "give", "tell", "me", "my", "your", "the", "and", "of", "on", "in",
                             "what", "what's", "whats", "is", "are", "current", "now", "please", "status", "stats",
                             "usage", "use", "gpus", "gpu's", "card", "cards", "temp", "how", "hot", "report",
@@ -97,8 +93,7 @@ def _h_gpu_status(a, args):
     """GPU status: the reading, each card on its own, whether ELI was generating when it was read and
     what the cards did while it last generated, and how the model is split between cards and CPU
     (system_intel.gpu_use_facts). Asked something about the reading, the result says it is to be
-    answered in words from these facts (explain_in_words), not shown as the dump: "where do you keep
-    getting 1% from" was answered with the same status block and an idle reading."""
+    answered in words from these facts (explain_in_words), not shown as the dump."""
     e = _ex(); rep = e._gpu_status_report()
     from eli.execution.effectors.system_intel import gpu_use_facts
     use = gpu_use_facts(rep)
@@ -222,8 +217,7 @@ def _h_autopilot_debug(a, args):
         apply = bool(_a.get("apply") or _a.get("fix"))
         verify = bool(_a.get("verify") or _a.get("reproduce"))
         if apply or verify:
-            # Closed loop: reproduce (run validation), and if apply — attempt a validated,
-            # auto-reverting fix and re-verify. Governed; never commits.
+            # Closed loop: reproduce, and with apply a validated, auto-reverting fix, re-verified; never commits.
             trace = _dbg.resolve(error_text=error_text, targets=list(targets), apply=apply)
             msg = _dbg.format_resolution(trace)
             return {"ok": True, "action": a, "content": msg, "response": msg,

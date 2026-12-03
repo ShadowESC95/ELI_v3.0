@@ -1,25 +1,9 @@
-"""Computer-use effector — the closed observe → decide → act → verify loop.
+"""Computer-use effector: the closed observe → decide → act → verify loop.
 
-ELI already had every primitive this needs: SCREEN_READ_ANALYZE (vision + OCR),
-SCREEN_LOCATE (find a thing and get its coordinates), and os_controller's mouse,
-keyboard and clipboard. What was missing was the *loop* that binds them, so a goal
-like "open the settings page and turn on dark mode" could only ever be answered with
-a single screenshot and a description of it.
-
-Three properties matter more than step count here:
-
-1. **Every step is verified by re-observation.** The loop never reports having done
-   something because it decided to do it; it re-observes and says what actually
-   changed. That is the no-fake-actions rule applied to physical control, where the
-   cost of confabulation is highest — a claimed click that never landed leaves the
-   user believing their machine is in a state it is not.
-2. **The step vocabulary is closed.** The decision call is grammar-constrained to the
-   verbs below, so the model cannot invent a capability mid-loop for the same reason
-   it cannot invent an action in the intent resolver.
-3. **It is bounded and gated.** Step budget, wall-clock budget, and a no-progress
-   detector, with every step passed through the authority gate first. An agent that
-   drives the real mouse must be interruptible and must stop when it is stuck rather
-   than thrash.
+Binds SCREEN_READ_ANALYZE, SCREEN_LOCATE and os_controller's mouse, keyboard and clipboard:
+  1. every step is verified by re-observation, and only what changed is reported;
+  2. the decision call is grammar-constrained to a closed step vocabulary;
+  3. it is bounded (steps, wall clock, a no-progress detector) and every step passes the authority gate.
 """
 from __future__ import annotations
 
@@ -34,8 +18,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Closed step vocabulary. Kept deliberately small: these are the primitives that
-# already exist and are already gated, not a new control surface.
+# Closed step vocabulary: primitives that already exist and are gated.
 _STEPS = ("LOCATE_AND_CLICK", "TYPE_TEXT", "PRESS_KEY", "WAIT", "DONE", "ABORT")
 
 _DEFAULT_MAX_STEPS = 12
@@ -178,8 +161,7 @@ def _act(step: Dict[str, Any]) -> Dict[str, Any]:
         if refusal:
             return {"ok": False, "detail": refusal}
         res = _execute_impl("SCREEN_LOCATE", {"query": target, "click": True})
-        # SCREEN_LOCATE reports found-but-not-clicked distinctly; do not upgrade that
-        # to success — a click that did not land is the exact failure worth surfacing.
+        # Found-but-not-clicked stays a failure.
         clicked = bool(res.get("clicked"))
         return {"ok": clicked,
                 "detail": str(res.get("content") or res.get("response") or "").strip()}
@@ -269,8 +251,7 @@ def _h_computer_use(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
                        f"{'ok' if result['ok'] else 'failed'}"
                        f"{'' if changed else ' (screen did not change)'}")
 
-        # A step that neither succeeded nor moved the screen is the signature of being
-        # stuck. Stopping and saying so beats burning the budget repeating it.
+        # A step that neither succeeded nor changed the screen means stuck: stop and say so.
         if result["ok"] and changed:
             no_progress = 0
         else:

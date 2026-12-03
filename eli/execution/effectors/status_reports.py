@@ -23,16 +23,13 @@ def _h_habit_status(a, args):
             msg = "No habits detected yet. Use ELI regularly and habits will emerge from your patterns."
             return {"ok": True, "action": a, "content": msg, "response": msg}
         lines = []
-        # Behavioural patterns ELI has actually noticed (the `habits` table). This was
-        # previously dark — only the scheduled habit_rules table (empty) was read.
+        # Behavioural patterns ELI has noticed (the `habits` table).
         if detected:
             lines.append(f"Behavioural patterns I've picked up on ({len(detected)}):")
             for d in detected:
                 _nm = str(d.get("name", "?")).replace("_", " ").lower()
                 lines.append(f"  • {_nm} — seen {int(d.get('count', 0))}×")
-        # The raw usage log: actions the user has asked ELI to perform, most-used first.
-        # This is the `habits` tally framed as a usage history, distinct from scheduled
-        # rules and from the filtered behavioural-habit view above.
+        # The raw usage log: actions the user asked for, most-used first.
         if usage:
             if lines:
                 lines.append("")
@@ -76,10 +73,6 @@ def _h_lora_status(a, args):
             msg = f"LORA_STATUS failed: {e}"
             return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
 
-    # ---- LORA_TRAIN — run the LoRA pipeline DAG (DRY-RUN by default) ----
-    # From chat this is always a dry-run readiness pass (preflight→build→eval); real
-    # training (execute=True) only via the scheduled `lora` task / explicit GUI.
-
 
 def _h_awareness_status(a, args):
         try:
@@ -92,8 +85,6 @@ def _h_awareness_status(a, args):
                     "capability_count": state.capability_count}
         except Exception as e:
             return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
-
-    # ---- FRONTIER_STATUS ----
 
 
 def _h_frontier_status(a, args):
@@ -117,8 +108,6 @@ def _h_frontier_status(a, args):
             msg = f"Frontier status failed: {type(e).__name__}: {e}"
             return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
 
-    # ---- ELI_IDENTITY_AUDIT ----
-
 
 def _h_cpu_usage(a, args):
         try:
@@ -127,8 +116,7 @@ def _h_cpu_usage(a, args):
             count = psutil.cpu_count()
             freq = psutil.cpu_freq()
             freq_str = f" @ {freq.current:.0f} MHz" if freq else ""
-            # Real CPU temperature (package/Tctl) so "cpu temperature" is grounded,
-            # not confabulated. None when the platform exposes no thermal sensor.
+            # Real CPU temperature (package/Tctl); None when the platform has no sensor.
             _cpu_temp = None
             try:
                 _temps = getattr(psutil, "sensors_temperatures", lambda: {})() or {}
@@ -172,14 +160,10 @@ def _h_cpu_usage(a, args):
         except Exception as e:
             return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
-    # ---- RAM_USAGE ----
-
 
 def _h_memory_stats(a, args):
         try:
-            # the one count of what the stores hold (eli/memory/memory_truth), where they are: this
-            # counted a table nothing writes ("conversations") and looked for the failures in the user's
-            # store, where none are kept
+            # The one count of what the stores hold (eli/memory/memory_truth).
             from eli.memory.memory_truth import memory_truth_report
             truth = memory_truth_report()
             user, agent = truth["databases"]["user"], truth["databases"]["agent"]
@@ -206,9 +190,6 @@ def _h_memory_stats(a, args):
             return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
 
-    # ---- Window management (screen control) ────────────────────────────
-    # Tile / arrange windows so all are visible side-by-side. Linux-first.
-
 
 def _h_hardware_profile(a, args):
         try:
@@ -216,8 +197,7 @@ def _h_hardware_profile(a, args):
             if args.get("apply"):
                 rec = recommend()
                 result = apply_recommendation(rec) or {}
-                # what was written, as apply_recommendation says: "Applied" was said whatever came of it,
-                # a failed save and a model left as it was included
+                # Say what was written, as apply_recommendation reports it.
                 if not result.get("ok"):
                     msg = f"The hardware recommendation was not saved: {result.get('error') or 'the settings could not be written'}."
                     return {"ok": False, "action": a, "error": str(result.get("error") or "not saved"),
@@ -248,8 +228,6 @@ def _h_hardware_profile(a, args):
                     "hardware": hw, "recommendation": rec}
         except Exception as e:
             return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
-
-    # ---- AWARENESS_STATUS ----
 
 
 def _h_ram_usage(a, args):

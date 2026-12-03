@@ -21,17 +21,14 @@ def _h_morning_report(a, args):
         result = run_reflection(hours=24)
         insights = result.get("insights", [])
         _stamp = _dt.now().strftime("%A %d %B %Y, %H:%M")
-        # Named for the hour it is actually produced. "Morning report" was
-        # hardcoded, so an 18:16 report announced itself as a morning one
-        # directly beside the 18:16 it had just printed.
+        # Named for the hour it is produced.
         _title = report_label()
         if insights:
             msg = (f"{_title} — {_stamp} (activity over the last 24h):\n"
                    + "\n".join(f"  • {i}" for i in insights))
         else:
             msg = f"{_title} — {_stamp}: no notable activity in the last 24h."
-        # Personalised news (ELI-derived interests; network-gated → empty when
-        # offline, never fabricated).
+        # Personalised news (network-gated: empty when offline).
         try:
             from eli.tools.news.news_synthesis import interest_news_block
             _news = interest_news_block()
@@ -71,8 +68,7 @@ def _h_get_weather(a, args):
 
         from eli.kernel import request_context as _rc_weather
         if not location:
-            # the place last asked about in this conversation, before asking again (kept by the
-            # conversation, so a desktop turn, which carries no session id of its own, keeps it too)
+            # The place last asked about in this conversation, before asking again.
             location = str(_rc_weather.conversation_value("weather_place") or "")
         if not location:
             _msg = "Where? Give me a town or city."
@@ -80,8 +76,7 @@ def _h_get_weather(a, args):
                     "asks_user": True,
                     "awaiting": {"command": f"{_raw or 'weather'} in {{answer}}", "action": a, "needs": "place"}}
 
-        # Network gate: weather is a live open-meteo call. Refuse honestly
-        # when the Net toggle is off rather than confabulating a reading.
+        # Network gate: weather is a live open-meteo call.
         from eli.core.netguard import should_block_network, offline_response, OfflineError
         if should_block_network():
             return offline_response(a, "check the weather")
@@ -102,9 +97,7 @@ def _h_get_weather(a, args):
         return {"ok": False, "action": a, "error": str(_e), "content": str(_e), "response": str(_e)}
 
 
-# A result that presents several things keeps them open for a follow-up (executor `listed` /
-# `follow_up`, runtime.pending_proposal): "the second one" or "tell me more about the tennis
-# story" re-fetches that story; after a search, a result is searched further.
+# Results that present several things stay open for a follow-up ("the second one", "tell me more about ...").
 _NEWS_FOLLOW_UP = {"action": "NEWS_FETCH", "arg": "topic",
                    "args": {"mode": "fetch_and_show", "sources": ["all"]}}
 _WEB_FOLLOW_UP = {"action": "WEB_SEARCH", "arg": "query"}
@@ -142,9 +135,7 @@ def _h_news_fetch(a, args):
             for r in articles:
                 fetched_raw = r.get('fetched_at')
                 pub_raw = (r.get('published') or '')[:10]
-                # Show fetch time (HH:MM) for today's articles; date otherwise.
-                # This prevents yesterday's RSS publication dates appearing as
-                # "current" news when ELI fetched them today.
+                # Fetch time for today's articles, the date otherwise, so old items don't read as current.
                 if fetched_raw:
                     try:
                         fetched_dt = _dt.fromtimestamp(float(fetched_raw))
@@ -218,13 +209,7 @@ def _h_news_fetch(a, args):
             if _fetched == 0 and errs:
                 msg = f"News fetch failed. Errors: {'; '.join(errs[:3])[:300]}"
                 return {'ok': False, 'action': a, 'content': msg, 'response': msg}
-            # Conversational news read: ELI synthesises a bounded briefing
-            # (a sentence of context each, 1-2 follow-ups, no timestamps)
-            # rather than dumping raw headlines. General ask = 50/50 top
-            # stories + interest matches; a topic ask = that topic's stories.
-            # Falls back to the raw list if synthesis is empty (offline/none).
-            # The brief is built here and handed to the synthesis so its articles stay open
-            # for a follow-up on the stories the briefing was written from.
+            # A bounded synthesised briefing (the raw list if empty); its articles stay open for a follow-up.
             _brief: dict = {}
             try:
                 from eli.tools.news.news_synthesis import build_news_briefing, synthesise_news_briefing
@@ -284,8 +269,7 @@ def _h_web_search(a, args):
             return {"ok": False, "action": a, "query": query, "offline": True,
                     "content": msg, "response": msg}
 
-        # Live DuckDuckGo text fetch — return real snippets as grounding,
-        # NOT a browser window. The model answers from these, not its priors.
+        # Live DuckDuckGo snippets as grounding, not a browser window.
         results = []
         try:
             from eli.plugins.web.plugin import _web_search_results
@@ -320,11 +304,7 @@ def _h_web_search(a, args):
                 entry += f"\n   {href}"
             lines.append(entry)
         msg = "\n".join(lines)
-        # Relevance gate (the escalation ladder's scorer). The live backend can return unrelated pages
-        # for an obscure query, and everything downstream treats web_grounded results as authoritative,
-        # so the model wrote a confident non-answer from them. Clearly off-topic results are not
-        # grounding and are not offered as picks. Fails open: no scorer, or no content terms in the
-        # query, keeps the results.
+        # Relevance gate: clearly off-topic results are neither grounding nor offered as picks; fails open.
         try:
             from eli.runtime.grounding_escalation import (
                 web_evidence_relevance as _web_rel,
