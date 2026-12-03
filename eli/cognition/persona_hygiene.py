@@ -66,7 +66,6 @@ def _parse_sections(text: str) -> Dict[str, List[str]]:
                 sections[current_title] = []
         elif stripped.startswith("- ") and current_title is not None:
             sections[current_title].append(stripped[2:].strip())
-        # Skip comment lines and blank lines
     return sections
 
 

@@ -1,8 +1,8 @@
 """Canonical scoring + confidence primitives for ELI.
 
-ONE owner for the small numeric helpers that were copy-pasted across retrieval, ranking,
-reflection, and the agent bus: text tokenisation + stopwords, term
-overlap, and the agent evidence→confidence mappings. Pure, dependency-free, deterministic.
+One owner for the small numeric helpers used across retrieval, ranking, reflection and the agent
+bus: text tokenisation + stopwords, term overlap, and the agent evidence→confidence mappings. Pure,
+dependency-free, deterministic.
 
 Import from here instead of re-deriving the same maths inline:
 
@@ -15,9 +15,7 @@ from __future__ import annotations
 
 import re
 
-# General-purpose retrieval stopwords (seeded from the reranker's set — its behaviour is the
-# reference). Topic-detection code that needs a HEAVIER list (reflection/proactive) keeps its
-# own; this is the canonical base for relevance scoring.
+# General-purpose retrieval stopwords, the canonical base for relevance scoring; heavier topic-detection lists stay their own.
 STOPWORDS = frozenset({
     "the", "a", "an", "and", "or", "but", "if", "then", "than", "to", "of", "in", "on", "at",
     "for", "with", "from", "by", "is", "are", "was", "were", "be", "been", "being",
@@ -52,9 +50,7 @@ def jaccard(a_tokens, b_tokens) -> float:
     return len(a & b) / len(a | b)
 
 
-# Maximal marginal relevance (Carbonell & Goldstein, 1998): the share of the choice that goes to
-# relevance, the rest to being unlike what is already chosen. Relevance-leaning, the usual setting:
-# likeness only breaks near-ties, so five ways of saying one thing do not fill the context.
+# Maximal marginal relevance (Carbonell & Goldstein, 1998): relevance-leaning, so likeness only breaks near-ties.
 MMR_LAMBDA = 0.7
 
 
@@ -91,8 +87,7 @@ def mmr_select(items: list, limit: int, *, text=None, score=None, lam: float = M
     return [items[i] for i in chosen][:limit]
 
 
-# Overlap floor for "genuinely about the query" vs. "merely vouched for." Shared by the
-# reranker and the agent bus.
+# Overlap floor for "genuinely about the query", shared by the reranker and the agent bus.
 RELEVANCE_OVERLAP_FLOOR = 0.2
 RELEVANCE_STRONG_CREDIT = 1.0
 RELEVANCE_WEAK_CREDIT = 0.55

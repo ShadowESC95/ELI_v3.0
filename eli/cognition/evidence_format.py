@@ -84,8 +84,7 @@ def as_of(text: Any, ts: Any, now: Optional[float] = None) -> str:
                           (r"recently", f"shortly before {on}")):
         text = re.sub(rf"\b{pattern}\b", said, text, flags=re.I)
 
-    # "two weeks ago" in a fact recorded on 16 Oct is around 02 Oct, not two weeks before whenever
-    # it is read: "recently took a trip ... two weeks ago" was told back as current five days on.
+    # "two weeks ago" in a fact recorded on 16 Oct means around 02 Oct, not two weeks before it is read.
     def _ago(m):
         count = _COUNT_WORDS.get(m.group(1).lower()) or int(m.group(1))
         when = t - count * _UNIT_DAYS[m.group(2).lower()] * 86400
