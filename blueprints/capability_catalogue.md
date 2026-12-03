@@ -523,7 +523,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 |---|---:|---|
 | `active_project.py` | 78 | Active project signal. |
 | `api_users.py` | 145 | API users + roles (admin / member RBAC) for the web server. |
-| `authority_gate.py` | 49 | authority_gate — intentional stub. |
+| `authority_gate.py` | 242 | The one decision whether an action may run, for the owner, an API account, an MCP client or goal work; recorded in the signed ledger. |
 | `autopilot_debugger.py` | 473 | Autopilot debugger — one loop that turns a failure into a plan. |
 | `ble_light.py` | 247 | BLE light control — the GATT writes ELI never had. |
 | `bt_platform.py` | 1374 | Cross-platform Bluetooth radio detection, recovery, and classic discovery. |

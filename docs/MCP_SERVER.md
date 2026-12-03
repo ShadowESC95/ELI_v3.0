@@ -22,10 +22,13 @@ script) instead. The right form is chosen for you.
 
 - **Default: safe actions only.** Anything that drives the machine, runs code, changes
   ELI itself, deletes, installs or sends is withheld.
-- **Control actions** (mouse, keyboard, shell, self-change, smart home, sending) are
-  exposed only when the client's config sets `"env": {"ELI_MCP_ALLOW_CONTROL": "1"}`.
-  Choose that scope in the Marketplace tab to generate it. Only turn it on for apps
-  you trust with your computer.
+- **More is granted by you, in ELI**, a category at a time or by name, under
+  Extensions ▸ Settings ▸ What MCP clients may do. Nothing in the client's own config can
+  grant anything. Actions ELI takes only from your own words (renaming you, changing its
+  setup or code, erasing data) are granted by name only, never with a category.
+- Every action the client runs, and every step inside a SEQUENCE or MULTI_COMMAND, is
+  checked against those grants and recorded in ELI's signed audit record.
+- `ELI_MCP_ALLOW_CONTROL=0` in the server's environment takes every grant away.
 - A caller gets ELI's actions, not a free-text prompt into the assistant.
 
 ## Technical notes

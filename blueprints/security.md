@@ -317,8 +317,13 @@ Three rules hold everywhere:
   running where nobody is watching. A crashed or unresponsive dialog also denies.
 - **Nothing is granted by installing.** Install consent and use consent are separate
   acts; Android learned this the hard way with install-time permissions.
-- **Every decision is audited** to a JSONL ledger the operator can read back, and
-  any grant can be revoked from Settings ▸ Marketplace ▸ Permissions.
+- **Every decision is audited** to the signed record of authority decisions (`authority_gate.record`, in
+  the evidence ledger), which the operator reads back from Extensions ▸ Permissions ▸ activity, and any
+  grant can be revoked from there.
+
+All thirteen are enforced (§19): the operation-level ones by the audit hook, and the rest (mouse and
+keyboard, the screen, camera, microphone, clipboard, memory, the model, notifications, sound) by
+`sandbox.entry_point` on the ELI functions a plugin can call in-process.
 
 An unrecognised capability is reported as **critical**, not ignored — a build that
 cannot explain a permission cannot enforce it either.
@@ -425,20 +430,25 @@ touches Python's socket module. Demonstrated directly: with `ELI_OFFLINE=1` and 
 guard installed, the parent process is correctly refused with `OfflineError` while a
 child process, inheriting the same environment, connects straight out.
 
-There is **no eBPF, seccomp, landlock, network-namespace or firewall integration**
-anywhere in ELI today. So:
+So an MCP server is contained by the OS, not by netguard (`eli/plugins/subprocess_sandbox.py`):
 
-- **In-process Python plugins** are covered by netguard at the socket boundary, plus
-  the permission gate above. (A `ctypes` native call would bypass it, which is why
-  `ctypes.CDLL` is refused outright by the manifest checker.)
-- **MCP servers, `pip`, and any subprocess are not covered.** ELI's offline switch
-  cannot stop them, and ELI cannot see what they send.
+- **Linux:** bubblewrap — an empty network namespace unless the server declared `network`, a read-only
+  root, `$HOME` and the session sockets masked, declared paths bound back, its own pid namespace. Without
+  bubblewrap, `unshare -n` isolates the network only.
+- **macOS:** Seatbelt (`sandbox-exec`, as Bazel and Chromium use) — no IP network unless declared, `$HOME`
+  unreadable except the runtime and declared paths, writes only to declared paths and a private temp
+  folder, no AppleEvents, no clipboard.
+- **Windows:** nothing ELI can apply contains a child; it runs in a job object, so it and what it starts
+  end with ELI or when stopped.
 
-`mcp.network_caveat()` returns the sentence every MCP consent screen must carry, so
-no UI can imply a containment that does not exist. Real enforcement would need
-kernel-level egress control per platform — cgroup/eBPF or a network namespace on
-Linux, WFP on Windows, a network extension on macOS — routing the child through an
-ELI-owned proxy that netguard *can* govern. That work does not exist yet.
+A server below full containment (Windows, Linux without user namespaces, network-only isolation) starts
+only under the owner's own exception, asked for in its own dialog after adding or enabling, recorded in
+the authority record, naming what is missing, and void once the server's command, arguments,
+permissions, paths, environment or OS change (`containment_refusal`, the one rule the install probe and
+the live client both apply). `pip` and other subprocesses ELI itself starts are not covered by this.
+`mcp.network_caveat()` returns the sentence every MCP consent screen must carry, derived from what this
+machine applies. Containing Windows children (AppContainer) would mean granting an AppContainer identity
+read access to each runtime's folders on the user's disk.
 
 What the MCP layer *does* guarantee is that a configured server actually works:
 there is **one** config file ELI owns, installing runs a runtime preflight then a
@@ -515,8 +525,16 @@ Properties, stated precisely because "sandbox" oversells it:
   breaking them to enforce a contract they never had would be a regression.
 
 Installed before the first plugin is loaded, so no plugin's module-level code runs
-ahead of it. `ELI_PLUGIN_SANDBOX=0` disables it, which is a real downgrade and logs a
-warning.
+ahead of it. A plugin that does not ship with ELI is loaded only while the hook is enforcing
+(`sandbox.may_load`, applied by the manager, its enable path and the boot loader): when the hook cannot be
+installed, or `ELI_PLUGIN_SANDBOX=0` leaves it out, only ELI's own plugins load and the reason is logged.
+
+ELI's own functions a plugin can call in-process carry their capability (`@entry_point("clipboard", ...)`):
+a plugin behind the call must have declared it and the operator must allow it; then the function's own
+work — a helper program such as xclip or xdotool, a device, a database file — is ELI's, so one grant is
+enough, while plugin code the function calls back (a callback, an argument's `__str__`) is still the
+plugin's. The limit stands: a plugin that reaches an already loaded native library's functions directly
+is outside what an in-process hook can see.
 
 ### 20. One-click install — where consent is and is not implied
 
@@ -570,3 +588,19 @@ default when nobody is curating.
 Reviewing listings as pull requests gives a public record of who added what, with CI
 able to run `publish.py` over each change — without the registry operator hosting
 anything beyond a static file.
+
+### 22. One authority gate for every caller (`eli/runtime/authority_gate.py`)
+
+Whether an action may run was decided in several places that did not agree (the MCP server's list, the
+goal planner's approval call, computer use's pre-check, a pass-through stub in the engine) and never where
+actions actually run. `authorize(action, args)` is now asked in `executor_enhanced._execute_impl` (and once
+in `execute()`, for the pre-dispatch overrides), so every action and every step of SEQUENCE and
+MULTI_COMMAND passes it. Who is asking travels with the call (`acting_for`; the MCP server's process with
+`serving_as`): the **owner** (any action; the effectors' own checks still apply), an **api** account (as the
+owner; its endpoints check the role), an **mcp** client (the read-only actions and the owner's grants), or
+**goal** work (approval_engine's class policy; an unclassified class waits for the user's yes, Full
+Control included). An unknown caller, or a rule that fails, refuses. Every refusal, every decision for a
+caller that is not the owner and every owner action that changes something is written to the signed
+evidence ledger as an `authority` event, with the plugin consent and MCP containment decisions
+(`record()`).
+

@@ -71,7 +71,7 @@ observe ──► decide ──► gate ──► act ──► verify ──┐
 * **decide** — one step, grammar-constrained to a closed vocabulary:
   `LOCATE_AND_CLICK`, `TYPE_TEXT`, `PRESS_KEY`, `WAIT`, `DONE`, `ABORT`. An invented
   step degrades to `ABORT`.
-* **gate** — every step passes `authority_gate.check()` before it happens.
+* **gate** — every step passes `authority_gate.check()` before it happens; a gate that cannot decide refuses.
 * **act** — through the existing, already-gated primitives.
 * **verify** — re-observe. A step that neither succeeded nor changed the screen counts
   as no progress; three in a row stops the run.

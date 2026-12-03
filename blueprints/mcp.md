@@ -42,9 +42,13 @@ python -m eli.integrations.mcp.server
 exposes ELI's own action surface to any MCP client. This is the half that makes ELI a
 platform rather than an application.
 
-Actions that drive the machine, run code, or change ELI itself are withheld unless
-`ELI_MCP_ALLOW_CONTROL=1`. Handing an arbitrary external client the mouse, the shell and
-the self-upgrade path by default would be a poor trade for convenience.
+A client gets the read-only actions (the registry's `open`) and nothing else until the owner grants more,
+a catalogue category at a time or by name (Extensions ▸ Settings ▸ What MCP clients may do, saved as
+`mcp_grants`). An action ELI takes only from the owner's own words (`explicit`: renaming the user,
+changing ELI's setup or code, erasing data) and one in no category (`COMPUTER_USE`) are granted by name
+only. The server's process acts as the `mcp` caller of the authority gate (`eli/runtime/authority_gate`),
+so every action and every step of SEQUENCE or MULTI_COMMAND is checked against the grants where it runs,
+and recorded. `ELI_MCP_ALLOW_CONTROL=0` takes every grant away; `=1` no longer grants anything.
 
 ### Why stdio only
 
@@ -60,6 +64,24 @@ that is a decision to make deliberately rather than inherit from a convenience f
 A server that will not start, a tool that errors, a call that times out — each returns
 its real reason rather than an empty success. A tool call that silently returns "done"
 is the confabulation failure mode with someone else's process attached.
+
+Every wait is bounded (`client.Session`, which the install probe runs too): the server's output is read on
+a thread of its own, each write is watched, and a server that does not answer within the call timeout (or
+`mcp_start_timeout` for the handshake) is stopped with everything it started
+(`subprocess_sandbox.terminate_tree`: its process group, or its job object on Windows) and the failure
+carries what it last printed to stderr. A blocking `readline()` used to hold ELI past any timeout.
+
+## Containment
+
+`subprocess_sandbox.build_command` says how much a launch isolates: **full** (Linux bubblewrap; macOS
+Seatbelt through `sandbox-exec`: no IP network unless declared, `$HOME` unreadable except the runtime and
+declared paths, writes only to declared paths and a private temp folder, no AppleEvents, no clipboard),
+**network** only (Linux `unshare -n`), or **none** (Windows; a host that forbids namespaces). A server below
+full containment starts only under the owner's own exception, asked for separately from adding or enabling
+it and recorded in the authority record; it names what is missing and is void once the server's command,
+arguments, permissions, paths, environment or OS change (`mcp.allow_uncontained`, `revoke_uncontained`,
+`containment_needed`). On Windows the child runs in a job object, so it and everything it starts end with
+ELI.
 
 ## The web page
 
@@ -105,4 +127,4 @@ config, and the operator is told which of those stages failed.
 | Setting | Read by | Effect |
 |---|---|---|
 | `mcp_start_timeout` | `eli.plugins.mcp.start_timeout()`, `eli.integrations.mcp.client` | seconds a server gets to start and answer the handshake. Read **per server start**, not captured at import — the operator raises it *because* a server timed out, so requiring a restart would defeat it. An explicit argument from a caller still wins. |
-| `mcp_expose_control` | `eli.integrations.mcp.server._allow_control()` | whether ELI-as-a-server offers its control actions. `ELI_MCP_ALLOW_CONTROL` still wins where set (including an explicit `0`), because that half usually runs as its own process launched by someone else's client — a GUI toggle that only set an env var inside ELI's interpreter would have had no effect on the process that actually serves. The checkbox disables itself and says so when the env var is present. |
+| `mcp_grants` | `eli.runtime.authority_gate.mcp_grants()` | `{"categories": [...], "actions": [...]}`: what ELI-as-a-server offers and runs beyond its read-only actions. Read per request from the saved settings, which reach a server another app launched. `ELI_MCP_ALLOW_CONTROL=0` takes every grant away in that process; the Settings boxes disable themselves and say so. (`mcp_expose_control`, one switch for every action, is no longer read.) |

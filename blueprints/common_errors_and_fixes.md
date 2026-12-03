@@ -822,8 +822,8 @@ names the plugin, the operation and the missing capability.
 
 If the plugin genuinely needs it, the publisher must declare it in the manifest; there
 is deliberately no way for you to grant a capability the plugin never asked for.
-`ELI_PLUGIN_SANDBOX=0` disables enforcement entirely and should only be used to
-confirm that this is what is happening.
+`ELI_PLUGIN_SANDBOX=0` leaves enforcement out, and then only the plugins that ship with
+ELI load at all.
 
 ## A registry or download was "refused for safety"
 
@@ -1208,4 +1208,55 @@ computer's activation code to send for the key (`licensing.activation.is_licence
 **Cause:** generated scripts, and .py files double-clicked in Files, went to a main IDE whose tab was never
 built: "no attribute 'code_editor'".
 **Fix (v3.0.184):** they open in the Labs IDE, else as text.
+
+---
+
+## A plugin from the marketplace ran while the plugin sandbox was not running
+
+**Cause:** the plugin manager logged a failed sandbox install at debug level and loaded every plugin anyway;
+`ELI_PLUGIN_SANDBOX=0` did the same on purpose, and the boot loader imported plugin folders unchecked.
+**Fix (v3.0.185):** a plugin that does not ship with ELI loads only while the sandbox enforces
+(`sandbox.may_load`); otherwise the log and the enable answer say why it did not.
+
+---
+
+## A plugin pressed keys, showed notifications or played sound without asking
+
+**Cause:** those three permissions were asked about but not enforced, and the consent text said so.
+**Fix (v3.0.185):** ELI's input, notification and sound functions carry their permission
+(`sandbox.entry_point`), like the clipboard, screen, camera, microphone, memory and model ones; a granted
+call's own helper programs no longer also need "run other programs".
+
+---
+
+## An MCP server ran with my whole account on macOS or Windows
+
+**Fix (v3.0.185):** macOS servers are contained by Seatbelt; a server ELI cannot contain (Windows, Linux
+without user namespaces) starts only after its own "Allow without containment" answer, recorded and void
+once the server changes. See `mcp.md`, "Containment".
+
+---
+
+## ELI hung on an MCP server that stopped answering
+
+**Cause:** the client and the install probe read with a blocking `readline()`, and the probe read the
+server's stderr to its end; the timeout was only checked between lines.
+**Fix (v3.0.185):** reads are on a thread with a deadline, writes are watched, and a server that misses its
+deadline is stopped with everything it started; the failure says what it last printed.
+
+---
+
+## A goal's proposal was approved by itself
+
+**Cause:** an action class the approval engine did not know, or none, became `observe-only`, which is
+approved automatically.
+**Fix (v3.0.185):** an unclassified action waits for the user's yes, Full Control included.
+
+---
+
+## An MCP client allowed "control" could do everything, and a SEQUENCE carried any step
+
+**Fix (v3.0.185):** MCP clients get what the owner grants, by category or by name, and every action and
+step is checked where it runs by the one authority gate, which records its decisions
+(`security.md` §22). `ELI_MCP_ALLOW_CONTROL=1` and the old switch no longer grant anything.
 

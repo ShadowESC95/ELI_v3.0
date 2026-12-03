@@ -959,7 +959,7 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `runtime/api_users.py` — API users + roles (admin / member RBAC) for the web server.
 - `runtime/approval_engine.py` — Module in the ELI v2 runtime.
 - `runtime/auth.py` — Module in the ELI v2 runtime.
-- `runtime/authority_gate.py` — authority_gate: an intentional pass-through. Every check() returns allowed=True; action gating
+- `runtime/authority_gate.py` — The one place that decides whether an action may run, for whoever asks, and that records it.
 - `runtime/authority_state.py` — Compatibility placeholder kept import-safe during v2.0 migration.
 - `runtime/autopilot_debugger.py` — Autopilot debugger — one loop that turns a failure into a plan.
 - `runtime/awareness_boot.py` — Runs all awareness subsystems on startup and returns an AwarenessState the cognitive engine
