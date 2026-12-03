@@ -1,14 +1,10 @@
 """
-eli/cognition/curiosity.py
-──────────────────────────
 What ELI is curious about, measured.
 
-ELI's curiosity was a bar nudged up by a tenth on each reflection and down with idle time, and the
-moments of its own it acted on were taken oldest first. Neither said what ELI found interesting.
 Curiosity, in the account this follows (Loewenstein's information gap; Schmidhuber's learning
 progress), is what has recently surprised a mind and is not yet settled: the subjects where its
 predictions missed (eli/memory/salience.py keeps each surprise as a thought with its size) and the
-questions still open (a claim in dispute). That is measurable from ELI's own records, so it is.
+questions still open (a claim in dispute), both measurable from ELI's own records.
 
     about(text)       ELI's curiosity about what a text is about: the surprises about its subjects,
                       each weighed by its recency (half-life HALF_LIFE_DAYS), plus one for each open

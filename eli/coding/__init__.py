@@ -1,6 +1,6 @@
-"""ELI coding agent — frontier-grade code generation, analysis & repair.
+"""ELI coding agent: code generation, analysis and repair.
 
-A self-contained, additive subsystem implementing:
+Implements:
   - structured decomposition (planner / implementer separation)   [planner.py]
   - a mandatory execution-feedback loop                            [sandbox.py]
   - tree/beam search over solutions with UCB-style exploration     [search.py]
@@ -31,8 +31,7 @@ __all__ = [
 
 
 def __getattr__(name):
-    # Lazy import of the orchestrator so importing the package doesn't pull the
-    # heavier search/planner graph unless actually used.
+    # Lazy import so importing the package does not pull in the search/planner graph.
     if name in ("CodeAgent", "solve"):
         from eli.coding.agent import CodeAgent, solve
         return {"CodeAgent": CodeAgent, "solve": solve}[name]

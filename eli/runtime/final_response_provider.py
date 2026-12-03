@@ -79,7 +79,5 @@ def apply_generation_kwargs(kwargs: Dict[str, Any] | None = None, contract: Resp
     return out
 
 
-# Note: role-prefix and HR-phrase polish lives in eli.cognition.output_governor
-# (govern_output → clean_response_style). The decorate_prompt / contract logic
-# above is the only behaviour exposed here.
+# Role-prefix and HR-phrase polish lives in eli.cognition.output_governor (govern_output → clean_response_style).
 

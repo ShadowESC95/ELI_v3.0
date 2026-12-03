@@ -20,18 +20,3 @@ def create_snapshot(label: str = "snapshot") -> Optional[Path]:
     out = SNAPSHOT_DIR / f"{int(time())}_{safe_label}.json"
     shutil.copy2(state, out)
     return out
-
-def latest_snapshot() -> Optional[Path]:
-    SNAPSHOT_DIR = snapshot_dir()
-    SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
-    snapshots = sorted(SNAPSHOT_DIR.glob("*.json"))
-    return snapshots[-1] if snapshots else None
-
-def restore_snapshot(path: Optional[Path] = None) -> bool:
-    target = path or latest_snapshot()
-    if not target or not target.exists():
-        return False
-    state = state_file()
-    state.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(target, state)
-    return True

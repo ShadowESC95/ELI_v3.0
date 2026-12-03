@@ -3,27 +3,11 @@ eli/world/shown.py
 ──────────────────
 What of ELI's own records stands in the rooms of its house.
 
-The rooms are named for what ELI does: remembering, working, improving. This
-puts the real thing in each: in the Memory Archive, the memories ELI has formed
-lately, each a light that carries its own words; in the Upgrade Bay, the goals
-ELI holds now; on the Evidence Wall, what ELI believes about the user, each with
-when it learned it (a contested belief shows as one); in the Anomaly Room, where
-two things ELI was told disagree, with the question that would settle it. What ELI
-did for the user lately stands there too: what it found (a web search, the news, the
-weather) pinned up on the Evidence Wall, the pictures it took or looked at beside them
-(served by their ledger row, picture()), what it wrote in the Workshop, and what is
-playing on the Core Room's radio, each with what it says ("lines"). ELI's thoughts
-lately (eli/cognition/thoughts.py: what it recalled, believed, read a sentence as, made,
-tried, proposed, let go, and the notes it wrote) hang as sheets in the rooms they belong
-to, the newest NOTES_PER_ROOM of each room, each written with the thought, what ELI
-decided and why, its chance and what became of it: the user may pick one up and ask ELI
-about it (eli/world/embodiment.py, held_record). A room shows as many records as it
-holds (building.MAX_PER_ROOM), the newest and surest first. They are read from ELI's
-memory, goal store, evidence ledger and thoughts, never made up, and they are not
-things ELI built: a body draws them, and may let the user pick one up, but moving one
-changes nothing in ELI.
-
-Reading ELI's records for every poll of the world would be wasteful, so what is
+Each room shows the real records that belong in it: memories in the Memory Archive, goals in the
+Upgrade Bay, beliefs about the user and what ELI found or did on the Evidence Wall, disputes in the
+Anomaly Room, and ELI's recent thoughts as sheets in their rooms, as many as a room holds
+(building.MAX_PER_ROOM), the newest and surest first. They are read from ELI's memory, goal store,
+evidence ledger and thoughts, never made up; moving one in a body changes nothing in ELI. What is
 shown is refreshed at most every half minute.
 
     items()     the things to show, as the world feed carries things; a belief carries its claim (what it
@@ -133,7 +117,7 @@ def _goals() -> List[Dict[str, Any]]:
     return out
 
 
-# ── one record for one fact ────────────────────────────────────────────────────────────────────────
+# One record for one fact
 
 def _says(text: Any) -> Tuple[frozenset, bool]:
     """What a record says as it reads on paper (eli/memory/claims.says)."""
@@ -594,10 +578,9 @@ def _thought_notes() -> List[Dict[str, Any]]:
     return out
 
 
-# ── what ELI did and how often it was right, for the Evidence Wall ─────────────────────────────────
+# What ELI did and how often it was right, for the Evidence Wall
 
-# Figures go to a body to the hundredth (a whole percent, as a body shows them), so the message
-# changes when what a body would show does, not every time a recency weight moves.
+# Figures to the hundredth, as a body shows them, so the message changes only when what it shows does.
 FIGURE_DIGITS = 2
 _evidence_cache: Tuple[float, Dict[str, Any]] = (-REFRESH_SECONDS, {})
 
@@ -680,19 +663,13 @@ def _settled_actions(rows: List[Dict[str, Any]], learned: set) -> List[Dict[str,
 
 def _wall(found: Dict[str, Any]) -> List[Dict[str, Any]]:
     """What the Evidence Wall pins up, what matters most first, one entry for one fact: [{"ref": the id
-    of a record in this message (a belief, a question, an action's or a kind of figure's row, a lesson's
-    case file, a record a belief rests on), "kind", "also": the ids of the records that tell the same
-    thing and are folded into it (a belief's other wordings, the thoughts ELI had of it)}].
+    of a record in this message, "kind", "also": the ids of the records that tell the same thing and
+    are folded into it}].
 
-    What is in dispute comes first: each question, then the beliefs it is about and the contested ones.
-    Then every kind of evidence in turn, the strongest of each first, so no kind crowds out another
-    (as _shelf_order takes each room's books in turn): beliefs by their chance, then the latest learned;
-    the actions whose record says something (_settled_actions); lessons, those in force first, by how
-    often they helped; the kinds of figure with settled outcomes, the most settled first; the records
-    the beliefs rest on. A thought is not a record of its own here: it is evidence of the record it is
-    of (thoughts.about: a belief a reply rested on, a lesson taken, a figure of a kind that is measured)
-    and is folded into that; a thought of nothing on the wall hangs in its own room. Nothing is cut at a
-    count: what is left out is what repeats another record or settles nothing."""
+    Disputes come first, then every kind of evidence in turn, the strongest of each first, so no kind
+    crowds out another. A thought is folded into the record it is of; a thought of nothing on the wall
+    hangs in its own room. Nothing is cut at a count: what is left out repeats another record or
+    settles nothing."""
     from eli.cognition.thoughts import about, recent
     objects = items()
     claims = [o for o in objects if o.get("kind") == "claim" and o.get("room") == "evidence_wall"]
@@ -766,7 +743,7 @@ def _wall(found: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
-# ── ELI's books, as many as a message holds ──────────────────────────────────────────────────────
+# ELI's books, as many as a message holds
 
 # A book's paper by what it is a book of, as the thought sheets are coloured by their kind.
 BOOK_COLOURS = {"conversation": "#6b4f9a", "session": "#4f6b9a", "log": "#9a4f4f", "period": "#4f8a6b",
@@ -839,8 +816,7 @@ def books(room: int, now: float | None = None) -> List[Dict[str, Any]]:
         if used + cost <= room:
             chosen.append((book, obj))
             used += cost
-    # their text, newest first, for as many as still fit whole: read once, together, for the run of books
-    # that might (a run, so the conversations' turns are read over one stretch of time, not all of it)
+    # Their text, newest first, for as many as still fit whole, read once together for the run of books.
     left, might = room - used, set()
     for book, _obj in chosen:
         if int(book.get("length") or 0) > left:

@@ -99,8 +99,7 @@ class SystemIndex:
     
     def scan_executables(self):
         """Scan all directories in $PATH for executables."""
-        # os.pathsep so the split is correct on every OS (":" on Linux/macOS,
-        # ";" on Windows) — a hard-coded ":" left Windows installs unindexed.
+        # os.pathsep: ":" on Linux/macOS, ";" on Windows.
         paths = os.environ.get("PATH", "").split(os.pathsep)
         for p in paths:
             if not os.path.isdir(p):
@@ -161,8 +160,7 @@ class SystemIndex:
             "public": str(Path.home() / "Public"),
             "templates": str(Path.home() / "Templates"),
         }
-        # Overlay localized XDG paths on Linux so non-English folder names
-        # ("Téléchargements", "Bilder", …) resolve under the canonical key.
+        # Overlay localized XDG paths on Linux so non-English folder names resolve under the canonical key.
         try:
             dirs.update(self._xdg_user_dirs())
         except Exception:
@@ -240,12 +238,9 @@ class SystemIndex:
         self.scan_desktop_files()
         self.scan_executables()
         self.scan_user_dirs()
-        # Optionally scan recent files (can be added later)
         self.conn.commit()
 
-# ----------------------------------------------------------------------
 # Singleton and public API
-# ----------------------------------------------------------------------
 _index = None
 
 def get_index() -> SystemIndex:
@@ -266,13 +261,11 @@ def find_path(query: str) -> Optional[str]:
     """Public API to find a directory."""
     return get_index().find_path(query)
 
-# If run directly, perform a scan and print summary
 if __name__ == "__main__":
     print("🔍 Scanning system inventory...")
     idx = get_index()
     idx.refresh()
     
-    # Counts
     _r = idx.conn.execute("SELECT COUNT(*) FROM desktop_apps").fetchone(); apps = _r[0] if _r else 0
     _r = idx.conn.execute("SELECT COUNT(*) FROM executables").fetchone(); exes = _r[0] if _r else 0
     _r = idx.conn.execute("SELECT COUNT(*) FROM user_dirs").fetchone(); dirs = _r[0] if _r else 0

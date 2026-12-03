@@ -230,8 +230,7 @@ def personal_memory_surface(question: Any = None) -> str:
     research: list[dict[str, Any]] = []
     counts: dict[str, int] = {}
 
-    # ── HIGHEST PRIORITY: user_profile.json (written by set_user_name/update_user_profile) ──
-    # This is the authoritative store — SQLite identity patterns are backup evidence only.
+    # Highest priority: user_profile.json, the authoritative store; SQLite identity patterns are backup evidence.
     try:
         from eli.kernel.state import get_user_name as _gun, load_user_profile as _lup
         from eli.runtime.personal_memory_render import request_user as _request_user

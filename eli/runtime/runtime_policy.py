@@ -48,8 +48,7 @@ def context_size(default: int = 0) -> int:
             return forced
     except Exception:
         log.debug("suppressed exception", exc_info=True)
-    # Only when already imported: importing it loads llama.cpp, which must not happen before the
-    # GPU pack is in place, and budgets here are read at import time.
+    # Only when already imported: importing it loads llama.cpp, which must wait for the GPU pack.
     _gi = sys.modules.get("eli.cognition.gguf_inference")
     if _gi is not None:
         try:
@@ -76,8 +75,7 @@ def context_size(default: int = 0) -> int:
     return int(default)
 
 
-# Budget defaults below are written as characters per this many tokens of context, and scale
-# with the window in use in both directions.
+# Budget defaults are characters per this many tokens of context, scaled with the window both ways.
 _BUDGET_REFERENCE_CTX = 8192
 
 
@@ -88,8 +86,7 @@ def budget(name: str, default: int, *, floor: int | None = None, ceiling: int | 
             value = int(os.environ[env_name])
         else:
             ctx = context_size()
-            # proportional: a smaller window gets less (a floor of 1x overflowed small models),
-            # a large one more (a cap of 4x left a 128k window sized like 32k)
+            # Proportional both ways, no floor or cap.
             scale = (ctx / float(_BUDGET_REFERENCE_CTX)) if ctx > 0 else 1.0
             value = int(round(float(default) * scale))
     except Exception:
@@ -107,8 +104,7 @@ def timeout(name: str, default: float) -> float:
         if os.environ.get(env_name):
             return max(0.1, float(os.environ[env_name]))
         ctx = context_size()
-        # a quarter more time per doubling of the window past the reference, continuous (it was
-        # steps at 16k and 32k and flat beyond)
+        # A quarter more time per doubling of the window past the reference, continuous.
         if ctx <= _BUDGET_REFERENCE_CTX:
             return float(default)
         import math

@@ -15,8 +15,7 @@ import sys
 import time
 import json
 
-# Logger for safety-wrapper suppressed-exception reporting (used before the
-# module's main logger exists; must be defined at the top of the file).
+# Logger for the safety wrappers, defined before the module's main logger.
 import logging as _swlog_logging
 _SWLOG = _swlog_logging.getLogger(__name__)
 
@@ -30,8 +29,7 @@ from eli.core.paths import get_paths
 from eli.runtime.self_model_refresh import refresh_all_overlays_nonfatal
 from eli.planning.proposal_memory_bridge import drain_proposals_to_agent_memory
 
-# IMPORTANT: don't force sys.path unless you're running this file directly.
-# In normal package use, PYTHONPATH/src handles it.
+# sys.path is adjusted only when this file is run directly.
 if __name__ == "__main__":
     # Add the parent of the package root so `import eli` works in both flat and src layouts.
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
@@ -45,8 +43,7 @@ from eli.memory import (
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
-# The owner's pace (how long chores wait after one of their turns) is measured by the inference
-# broker, which every background model call asks (eli/cognition/inference_broker.OwnerPace).
+# The owner's pace is measured by the inference broker (eli/cognition/inference_broker.OwnerPace).
 from eli.cognition.inference_broker import BASE_WINDOW_S, OwnerPace as _OwnerPace, owner_pace  # noqa: E402,F401
 
 _PACE = owner_pace()
@@ -56,13 +53,8 @@ def _foreground_busy(window: Optional[float] = None) -> bool:
     """True when a user turn is running, or ran recently enough to defer chores: within the owner's
     usual pause between turns this session (_OwnerPace), unless `window` says otherwise.
 
-    Re-queried at EVERY guard rather than snapshotted once per tick. The blocks
-    this gates each run multi-minute LLM work, so a reading taken at the top of
-    the tick is already stale by the time the later guards consult it. Observed
-    live on a CPU-offloaded 27B: one foreground turn waited behind BOTH a 241s
-    news synthesis and a 156s self-improvement pass, which started from a single
-    reading taken seconds before the user typed. The in-flight abort can yield a
-    generation already running; only a fresh reading stops the NEXT one starting.
+    Re-queried at every guard: the blocks it gates each run multi-minute LLM work, so a reading
+    taken at the top of the tick is stale by the later guards.
     """
     try:
         from eli.cognition.inference_broker import foreground_recently_active as _fra
@@ -96,14 +88,10 @@ class ProactiveDaemon:
         self.user_mem = get_memory()
         self.agent_mem = get_agent_memory()
 
-        # Keep db_path attribute for legacy code paths that still use sqlite3 directly
-        # (but this should always refer to AGENT DB in Option B)
+        # The agent DB, for code paths that use sqlite3 directly.
         self.db_path = Path(self.agent_mem.db_path)
 
-        # Cross-tick suggestion dedup: normalised text -> last-emitted epoch. analyze_user_patterns()
-        # re-derives the same stable signals every 10-minute cycle (user_goal, time_habit, topic_focus),
-        # so without this the proactive tab fills with repeats. Persisted so a restart doesn't replay
-        # the backlog.
+        # Cross-tick suggestion dedup (normalised text -> last emitted), persisted so a restart doesn't replay.
         self._emitted_suggestions: Dict[str, float] = {}
         self._emitted_path = Path(self.user_mem.db_path).parent.parent / "proactive" / "emitted_suggestions.json"
         try:
@@ -127,11 +115,7 @@ class ProactiveDaemon:
         if not norm:
             return False
 
-        # Hold non-urgent initiative when the user is frustrated or low. This is the
-        # single choke point for unprompted suggestions ("pattern", "improvement",
-        # "home"), so gating here covers all of them. The emotional check-in does NOT
-        # pass through here — it queues directly — which is deliberate: a low mood is
-        # the reason to ask how someone is, and the reason not to pitch them a tip.
+        # Hold non-urgent initiative when the user is frustrated or low; the emotional check-in does not pass here.
         try:
             from eli.cognition.affect_policy import should_defer_proactive
             defer, why = should_defer_proactive()
@@ -158,44 +142,20 @@ class ProactiveDaemon:
             _SWLOG.debug("suppressed exception", exc_info=True)
         return True
 
-    # ------------------------------
-    # Low-level helpers (agent DB)
-    # ------------------------------
-
-    def _safe_execute_query(self, query, params=(), fetch_all=True):
-        """
-        Executes query against AGENT DB (proactive/internal).
-        Missing tables -> empty result.
-        """
-        try:
-            con = sqlite3.connect(str(self.db_path))
-            cur = con.cursor()
-            cur.execute(query, params)
-            result = cur.fetchall() if fetch_all else cur.fetchone()
-            con.close()
-            return result
-        except sqlite3.OperationalError as e:
-            if "no such table" in str(e):
-                return [] if fetch_all else None
-            raise
-
     # Reads: USER DB. Writes: AGENT DB.
 
     def _frequent_behaviour_patterns(self) -> List[Dict[str, Any]]:
         """Things the user does a lot that never become time-scheduled rules (screenshots, media, news)
         make ELI offer to streamline them: 'frequent_behavior' signals for goal autogenesis. The bar is
-        eli.planning.habits.offer_threshold, from how the owner answered such offers before (it was a
-        fixed 8). An action that fails more often than it works is not a routine but something broken:
-        it goes to repair as a recurring error, and is never offered to be done faster."""
+        eli.planning.habits.offer_threshold. An action that fails more often than it works goes to
+        repair as a recurring error, and is never offered to be done faster."""
         mem = self.user_mem
         if not hasattr(mem, "get_detected_habits"):
             return []
         from eli.planning.habits import offer_threshold
         bar = offer_threshold(mem)
         out: List[Dict[str, Any]] = []
-        # Every habit of the window: the user's own counts below decide what is offered or repaired.
-        # The first five by use were all that was looked at, so a sixth that failed more often than it
-        # worked never reached repair.
+        # Every habit of the window; the user's own counts decide what is offered or repaired.
         for hb in mem.get_detected_habits(min_count=1, limit=sys.maxsize) or []:
             if not isinstance(hb, dict):
                 continue
@@ -253,10 +213,7 @@ class ProactiveDaemon:
         if not rows:
             return patterns
 
-        # Pattern 1: peak activity hour (single result). Robust hour extraction: the old
-        # fromtimestamp(float(ts)).hour counted rows with ts=0/NULL/default (common in `memories`) as
-        # hour 0 and produced a permanent fake "Peak activity at 00:00". Skip non-real timestamps;
-        # accept epoch seconds, epoch ms and ISO strings.
+        # Pattern 1: peak activity hour; rows without a real timestamp are skipped (epoch s, epoch ms or ISO).
         def _real_hour(_ts):
             # numeric epoch (seconds or ms)
             try:
@@ -278,16 +235,12 @@ class ProactiveDaemon:
                     continue
             return None
 
-        # Peak activity reflects when the user actually talks to ELI: only genuine user conversation
-        # turns, de-noised. Auto-generated memories, STT-echo fragments, [filtered]/repeated-char
-        # junk and exact prompt replays (test sessions) must not skew it.
+        # Only genuine user conversation turns, de-noised, count toward peak activity.
         hour_counts: Dict[float, float] = {}
         try:
             _pc = sqlite3.connect(str(user_db))
             _seen_norm: set = set()
-            # Window to RECENT activity (default 30 days) and weight the last week 2x, so
-            # the "most active hour" tracks the user's CURRENT routine instead of a frozen
-            # all-time peak (an ancient pile of 08:00 sessions used to dominate forever).
+            # Recent activity only (default 30 days), so the hour tracks the current routine.
             _now_ts = time.time()
             _win_days = float(os.environ.get("ELI_HABIT_WINDOW_DAYS", "30") or 30)
             _cutoff = _now_ts - _win_days * 24 * 3600
@@ -310,9 +263,7 @@ class ProactiveDaemon:
                 if _norm in _seen_norm:
                     continue  # dedupe identical prompts (test replays)
                 _seen_norm.add(_norm)
-                # Recency weight: turns in the last 7 days count double, so a shift in the
-                # user's routine surfaces within days rather than being outvoted by weeks of
-                # history.
+                # Turns in the last 7 days count double.
                 _w = 2.0 if (_uts and float(_uts) >= _recent_cut) else 1.0
                 hour_counts[_h] = hour_counts.get(_h, 0.0) + _w
             _pc.close()
@@ -322,8 +273,7 @@ class ProactiveDaemon:
             _ranked = sorted(hour_counts.items(), key=lambda kv: kv[1], reverse=True)
             peak, _peak_n = _ranked[0]
             _second = _ranked[1][1] if len(_ranked) > 1 else 0
-            # Only claim a single peak when it's a clear winner; otherwise report
-            # the active window honestly instead of a misleading single hour.
+            # Claim a single peak only for a clear winner; otherwise report the active window.
             if _peak_n >= max(3, int(_second * 1.3) + 1):
                 patterns.append({
                     "type": "time_habit",
@@ -339,11 +289,7 @@ class ProactiveDaemon:
                     "suggestion": f"Activity spread across {_top}",
                 })
 
-        # Pattern 2: the user's focus, from the one estimator of their interests (eli/memory/interest.py):
-        # each topic's base-level activation over their own mentions, on the time scale of days and only
-        # once it came up on more than one day, so ten mentions over months and one yesterday are told
-        # apart; the share is of their whole attention. A second counter here (its own stopword list,
-        # "at least three mentions") disagreed with it, and nothing is reported when it cannot be read.
+        # Pattern 2: the user's focus, from the one estimator of their interests (eli/memory/interest.py).
         try:
             from eli.memory.interest import focus as _focus
             top = [(w, s) for w, s in _focus(5) if s > 0.0]
@@ -358,7 +304,7 @@ class ProactiveDaemon:
                 "suggestion": f"Current focus areas: {topics}"
             })
 
-        # ── Pattern 3: PDF analysis usage ───────────────────────────────────
+        # Pattern 3: PDF analysis usage
         try:
             con = sqlite3.connect(str(user_db))
             cur = con.cursor()
@@ -377,9 +323,7 @@ class ProactiveDaemon:
         except Exception:
             _SWLOG.debug("suppressed exception", exc_info=True)
 
-        # Pattern 4: recurring errors from the agent DB. Filter out world-awareness metric strings
-        # (repair_pressure=X.XX, memory_confidence=X.XX): they're state readings, not errors, and
-        # must not surface as recurring failure patterns.
+        # Pattern 4: recurring errors from the agent DB, without world-awareness metric readings.
         _AWARENESS_METRIC_RE = re.compile(
             r"\b(?:repair_pressure|memory_confidence|evidence_confidence|"
             r"uncertainty|autonomy_pressure|reflection_depth|tool_activity|"
@@ -389,16 +333,11 @@ class ProactiveDaemon:
         try:
             con = sqlite3.connect(str(self.db_path))
             cur = con.cursor()
-            # Only surface current recurring errors. Without a recency window an old open failure (a
-            # one-off LIST_DIR misroute days ago) replayed as "recurring" every tick and re-raised
-            # repair_pressure. Window to the last 48h using whichever timestamp the row carries.
+            # Only errors from the last 48h count as recurring.
             _recent_cutoff = time.time() - float(
                 os.environ.get("ELI_RECURRING_ERROR_WINDOW_S", str(48 * 3600))
             )
-            # Rows noted from turns that went wrong without anything raising (source 'anomaly': the
-            # person rejected a reply, a claim was dropped, a promise was not kept, a job failed) are
-            # evidence for calibration, held with the person's own words: never a recurring failure to
-            # fix. Read as one, an angry sentence of the owner's became a self-repair goal.
+            # Rows noted from turns that went wrong (source 'anomaly') are calibration evidence, never failures to fix.
             cur.execute(
                 "SELECT error, occurrence_count FROM failures "
                 "WHERE occurrence_count >= 2 "
@@ -411,8 +350,6 @@ class ProactiveDaemon:
             _added = 0
             for err, cnt in (cur.fetchall() or []):
                 err_str = str(err or "").strip()
-                # Skip awareness metric entries — they pollute recurring_error
-                # pattern detection and falsely raise repair_pressure again.
                 if _AWARENESS_METRIC_RE.search(err_str):
                     continue
                 if _added >= 3:
@@ -428,14 +365,11 @@ class ProactiveDaemon:
         except Exception:
             _SWLOG.debug("suppressed exception", exc_info=True)
 
-        # ── Pattern 5: Active project signals from user_patterns table ───────
+        # Pattern 5: active project signals from user_patterns
         try:
             con = sqlite3.connect(str(user_db))
             cur = con.cursor()
-            # Read only the dynamic project signal (project.current, from the LLM session summary's
-            # CURRENT WORK) and genuinely dynamic project rows, never the legacy hard-coded 'project.eli*'
-            # rows (frozen "developing ELI" canned facts). They're no longer written, and this also
-            # neutralises any left in an existing DB.
+            # Only the dynamic project signal (project.current) and dynamic project rows, never legacy 'project.eli*' rows.
             cur.execute(
                 "SELECT pattern_data, COALESCE(timestamp, ts) FROM user_patterns "
                 "WHERE pattern_type LIKE 'project%' "
@@ -450,10 +384,7 @@ class ProactiveDaemon:
                 if proj:
                     import time as _time
                     age_hours = (_time.time() - proj_ts) / 3600 if proj_ts else None
-                    # Staleness ceiling for project notes. A note is a current-work line from a past session, and
-                    # once it ages out it isn't current (a 13h-old "executing a full audit" got asserted as fact).
-                    # Past the ceiling drop it; between 4h and the ceiling frame it as a possibly stale note.
-                    # ELI_PROJECT_STALE_H, default 12.
+                    # Project notes past ELI_PROJECT_STALE_H (default 12) are dropped; from 4h they are framed as possibly stale.
                     try:
                         _stale_h = float(os.environ.get("ELI_PROJECT_STALE_H", "12"))
                     except Exception:
@@ -479,7 +410,7 @@ class ProactiveDaemon:
         except Exception:
             _SWLOG.debug("suppressed exception", exc_info=True)
 
-        # ── User Model: goal-aligned signal (tailor proposals to stated goals) ──
+        # User Model: goal-aligned signal
         try:
             from eli.runtime.user_model import read_user_model
             _um = read_user_model()
@@ -511,7 +442,7 @@ class ProactiveDaemon:
             except Exception:
                 _SWLOG.debug("suppressed exception", exc_info=True)
 
-        # --- Trend detection: compare against the previous tick's focus ---
+        # Trend detection: compare against the previous tick's focus
         self._trend_patterns(patterns)
 
         # Persist current patterns as an observation for future trend comparison
@@ -531,15 +462,9 @@ class ProactiveDaemon:
 
     def _trend_patterns(self, patterns: List[Dict[str, Any]]) -> None:
         """Topics that came into or left the user's focus since the previous tick, added to `patterns`."""
-        # --- Trend detection: compare against last stored observation ---
-        # This closes the loop: patterns are not just logged once, they're
-        # compared to past patterns to surface rising/falling trends.
+        # Trend detection: compare against last stored observation
         try:
-            # The previous tick's focus, kept by this daemon. Read back from the newest observations
-            # it was not found at all: this tick writes others first (the pattern summary, habits),
-            # so the same five topics were "not seen in prior ticks" tick after tick. Only the first
-            # tick after a start reads the stored rows, and with no prior focus found nothing is
-            # called emerging or fading.
+            # The previous tick's focus, kept by this daemon; only the first tick after a start reads the stored rows.
             _prior = getattr(self, "_last_focus", None)
             _last_obs = [] if _prior is not None else (
                 self.agent_mem.get_recent_observations(limit=5) if self.agent_mem else [])
@@ -549,10 +474,7 @@ class ProactiveDaemon:
                 if "topic_focus" in _obs_content:
                     try:
                         _obs_data = json.loads(_obs_content) if _obs_content.startswith("{") else {}
-                        # The payload written below nests topics inside `patterns[]`, so reading a top-level "topics"
-                        # key found nothing. _past_topics stayed empty, every topic looked new each tick (the same five
-                        # words "not seen in prior ticks" all night) and trend_fading, gated on _past_topics, could
-                        # never fire.
+                        # The stored payload nests topics inside `patterns[]`.
                         for _p in _obs_data.get("patterns", []) or []:
                             if str((_p or {}).get("type") or "") != "topic_focus":
                                 continue
@@ -680,10 +602,7 @@ class ProactiveDaemon:
             except (sqlite3.Error, AttributeError, TypeError, ValueError):
                 _SWLOG.debug("code-quality items not closed", exc_info=True)
 
-        # Primary self-maintenance: the failure analysis only (analyze_and_improve's read-mostly
-        # pass). The tick never starts the coding agent: with a model loaded it started tens of model
-        # calls of self-repair every ten minutes on its own; proposals are made when the owner asks
-        # for them (SELF_IMPROVE, a background job), and applied only on their yes.
+        # Primary self-maintenance is the failure analysis only; proposals are made when the owner asks for them.
         if not _owner_away():
             log.debug("[PROACTIVE] self-maintenance held: the owner is within their own pause between turns")
             return improvements
@@ -718,34 +637,16 @@ class ProactiveDaemon:
             seen[name] = error
         self._tick_failures = seen
 
-    def track_error(self, error_type: str, error_message: str, context: str):
-        """
-        Track recurring errors (WRITE AGENT DB).
-        """
-        try:
-            # Use Memory’s failure logger (dedup + occurrence_count)
-            self.agent_mem.log_failure(
-                user_input=context or error_message,
-                error=f"{error_type}: {error_message}",
-                confidence=1.0,
-                context={"context": context},
-                command=error_type,
-            )
-        except Exception as e:
-            log.debug(f"[PROACTIVE] Error tracking failed: {e}")
-
     def generate_morning_report(self) -> str:
         """
         Morning report should read:
           - USER DB: conversations/memories
           - AGENT DB: improvements/errors/observations
         """
-        # Same boundaries as the report header, from one place, so the greeting
-        # and the title can never disagree about what time of day it is.
+        # Same day-part boundaries as the report header, from one place.
         try:
             from eli.runtime.reflection import part_of_day as _part_of_day
-            # "Good night" is a farewell, not a greeting -- so the night band
-            # cannot be dropped into this template the way the other three can.
+            # "Good night" is a farewell, so the night band is not put into this template.
             _pod = _part_of_day()
             greeting = "Hello" if _pod == "night" else f"Good {_pod}"
         except Exception:
@@ -816,15 +717,12 @@ class ProactiveDaemon:
         if improvements:
             ctx_parts.append("Recent improvements (agent):\n" + "\n".join([f"[{c}] {d[:100]}" for c, d in improvements]))
 
-        # ── 24h news digest: eight 3-hour reflections compiled together ──
+        # 24h news digest: eight 3-hour reflections compiled together
         news_digest = ""
         news_meta = {}
         try:
             from eli.tools.news.news_synthesis import build_morning_digest
-            # Mark this call as background so its LLM synthesis is token-capped, preemptible and deferred
-            # while a foreground turn is live. The shared news module also serves the user-facing
-            # NEWS_FETCH, so flag the caller's thread, not the module. Save and restore so a thread the
-            # daemon loop already marked isn't clobbered.
+            # Mark this thread as background (capped, preemptible, deferred under a live turn); saved and restored.
             from eli.cognition.gguf_inference import (
                 set_background_inference as _setbg, is_background_inference as _isbg)
             _prev_bg = _isbg()
@@ -842,7 +740,7 @@ class ProactiveDaemon:
         except Exception as _nde:
             log.debug(f"[PROACTIVE] Morning news digest error: {_nde}")
 
-        # ── Include active habit rules in briefing context ──
+        # Include active habit rules in briefing context
         try:
             from eli.planning.habits import detect_habits
             _mem_h = self.user_mem or self.agent_mem
@@ -866,8 +764,7 @@ class ProactiveDaemon:
 
         context = "\n\n".join(ctx_parts) if ctx_parts else "No recent activity."
 
-        # Morning prompt: synthesise across the 8 news reflections, then
-        # expand load-bearing items, then ask 3 targeted follow-up questions.
+        # Morning prompt: synthesise the 8 news reflections, expand load-bearing items, ask 3 follow-up questions.
         followup_directive = (
             "After your briefing, expand on the most consequential news "
             "item from the 24h digest above (with the depth a researcher would "
@@ -917,12 +814,9 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
             return "\n".join(lines_out)
 
     def _handle_high_priority_world_suggestion(self, action: str, reason: str, priority: float) -> None:
-        """A world-awareness signal strong enough to matter (priority >= 0.70) — but strong
-        signal alone isn't permission to interrupt. Defer if the user is mid-turn, and don't
-        re-raise the same suggestion inside its cooldown window (attention_queue's own
-        suppression, reused rather than a second cooldown store). Nothing here executes the
-        suggested action — say so; a "[AUTO] ... triggered" label on a suggestion nobody ran
-        is a confabulation: ELI stating an operation happened when it didn't."""
+        """A world-awareness signal strong enough to matter (priority >= 0.70). Deferred while the user
+        is mid-turn and not re-raised inside its cooldown (attention_queue's own suppression). Nothing
+        here runs the suggested action, and the suggestion says so."""
         try:
             if _foreground_busy():
                 return
@@ -973,9 +867,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
         self.running = True
         log.debug("[PROACTIVE] Daemon started - continuous learning active")
 
-        # Mark THIS daemon thread as background: every generation it triggers (insight, the 3h
-        # news synthesis, the morning report) then installs a cooperative abort, so a foreground
-        # user turn preempts it on the shared model lock instead of queuing behind it for minutes.
+        # Mark this daemon thread as background so a foreground turn preempts its generations.
         try:
             from eli.cognition.gguf_inference import set_background_inference as _set_bg
             _set_bg(True)
@@ -995,8 +887,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     time.sleep(5)
                     continue
 
-                # A model the owner chose has just come up: the hand-off notes an earlier close left to
-                # write from their stored turns are queued for the owner's next pause.
+                # A chosen model just came up: queue the hand-off notes an earlier close left to write.
                 try:
                     from eli.cognition import gguf_inference as _gi_up
                     _up = id(_gi_up._llm) if _gi_up.is_loaded() else None
@@ -1006,14 +897,9 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                 except (ImportError, AttributeError, OSError, ValueError) as _notes_err:
                     log.debug(f"[PROACTIVE] hand-off notes not queued: {_notes_err}")
 
-                # While the user's request is generating, hold back the daemon's LLM-heavy work (insights,
-                # news synthesis, autonomy tick, morning report). On a slow model they wedged multi-minute
-                # generations between turns. The blocks below are time-gated and retry on the next 5s tick.
+                # While a user request is generating, the LLM-heavy blocks below wait for a later 5s tick.
 
-                # Autonomy / self-awareness tick (every 30 min). Watches its own code changes, refreshes the
-                # self-model and advances goals to proposals. approval_engine caps it to observe-only /
-                # memory-write and proposals still need approval, so nothing destructive runs unattended.
-                # Kill switch ELI_AUTONOMY_TICK=0.
+                # Autonomy tick (every 30 min), capped by approval_engine; kill switch ELI_AUTONOMY_TICK=0.
                 if (not _foreground_busy()
                         and time.time() - last_autonomy > 1800
                         and os.environ.get("ELI_AUTONOMY_TICK", "1").strip().lower()
@@ -1033,14 +919,12 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     except Exception as _auto_err:
                         log.debug(f"[PROACTIVE] autonomy tick skipped: {_auto_err}")
 
-                # Run analysis every 10 minutes (deferred while the user is mid-request — this
-                # block contains refresh_insight AND the 3h news synthesis, both LLM-heavy).
+                # Analysis every 10 minutes, deferred while the user is mid-request.
                 if not _foreground_busy() and time.time() - last_analysis > 600:
                     patterns = self.analyze_user_patterns()
                     improvements = self.analyze_code_quality()
 
-                    # ELI's changes to its own parts: each lever on trial judged, kept ones checked, at
-                    # most one new lesson opened for the part its outcomes flag most strongly
+                    # ELI's changes to its own parts: levers on trial judged, kept ones checked, at most one new lesson.
                     try:
                         from eli.runtime import lessons as _lessons
                         _reviewed = _lessons.review()
@@ -1050,9 +934,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                             RuntimeError, sqlite3.Error) as _lessons_err:
                         log.warning(f"[PROACTIVE] lessons review failed: {_lessons_err}")
 
-                    # Background-synthesise the reflection insight (gated on a resident
-                    # model + throttled to 30 min inside refresh_insight) so the reflection
-                    # + proactive agents surface real synthesis with zero per-turn latency.
+                    # Background reflection insight (needs a resident model; throttled inside refresh_insight).
                     try:
                         if not _foreground_busy():
                             from eli.planning.insight_synthesis import refresh_insight
@@ -1060,9 +942,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     except Exception:
                         _SWLOG.debug("suppressed exception", exc_info=True)
 
-                    # A moment of ELI's own (an insight, a goal, an ambition) may become something
-                    # in its own room. Only with a model already in memory, never while the user is
-                    # mid-request, and not when their mood asks ELI to hold back (eli/world/urges.py).
+                    # A moment of ELI's own may become something in its room, only when ELI is free (eli/world/urges.py).
                     try:
                         if not _foreground_busy():
                             from eli.world.urges import act_when_free
@@ -1079,7 +959,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                         if self._should_emit("improvement", _imp_txt):
                             self.suggestion_queue.put(("improvement", improvement))
 
-                    # ── Home automation suggestions (from device usage) ─────
+                    # Home automation suggestions (from device usage)
                     try:
                         from eli.runtime.home_intel import suggestions as _home_sugg
                         for _hs in _home_sugg():
@@ -1094,14 +974,12 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     except Exception:
                         _SWLOG.debug("suppressed exception", exc_info=True)
 
-                    # ── Habit detection + execution ────────────────────────
+                    # Habit detection and execution
                     try:
                         from eli.planning.habits import detect_habits
                         detect_habits(days=14, min_occurrences=3)
 
-                        # Proactively offer newly detected habits. detect_habits creates suggestions disabled; pitch
-                        # one per cycle (a specific app at a specific hour), let the user say yes/no, never silently
-                        # activate, and don't re-pitch the same rule.
+                        # Offer one newly detected (disabled) habit per cycle; never activate silently or re-pitch.
                         try:
                             from eli.planning.habits import (
                                 get_pending_habit, set_pending_habit,
@@ -1120,9 +998,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                                     _rid = int(_r.get("id", -1))
                                     if _rid < 0 or was_offered(_rid):
                                         continue
-                                    # Skip legacy/corrupt suggestions: a real learned habit has a concrete time and a command
-                                    # distinct from its bare name. NULL-time or command==name rows are legacy corruption that
-                                    # surfaced as a bogus "run it around 00:00" offer.
+                                    # Skip legacy rows: a real habit has a concrete time and a command distinct from its name.
                                     _hraw, _mraw = _r.get("hour"), _r.get("minute")
                                     _cmd = str(_r.get("command") or "").strip()
                                     _nm = str(_r.get("name") or "a recurring action").strip()
@@ -1148,10 +1024,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                         except Exception as _ho:
                             log.debug(f"[PROACTIVE] habit offer skipped: {_ho}")
 
-                        # Enabled habits are fired by HabitScheduler alone, once, at their minute and
-                        # through the engine (eli/planning/habits_scheduler.py). This loop also ran each
-                        # one within five minutes of its time as a raw shell line, with no routing, no
-                        # approval and no shell gate: an app opened twice, a sentence ran as a command.
+                        # Enabled habits are fired by HabitScheduler alone (eli/planning/habits_scheduler.py).
                     except Exception as _he:
                         log.debug(f"[PROACTIVE] Habit detection error: {_he}")
 
@@ -1165,7 +1038,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     except Exception as _rf_exc:
                         log.debug(f"[PROACTIVE] Overlay refresh error: {_rf_exc}")
 
-                    # ── World awareness: fire reflection event on each tick ──
+                    # World awareness: fire reflection event on each tick
                     try:
                         from eli.world.world_event_bus import fire_world_event as _wfe
                         _pat_count = len([p for p in patterns if p.get("suggestion")])
@@ -1183,9 +1056,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     except Exception:
                         _SWLOG.debug("suppressed exception", exc_info=True)
 
-                    # World -> runtime feedback loop: read AwarenessState-driven suggestions from
-                    # the world engine and merge high-priority ones into the self-improvement memory
-                    # so they surface as proactive proposals in later ticks.
+                    # Merge high-priority world suggestions into self-improvement memory as proposals.
                     try:
                         from eli.world.local_world_bridge import get_awareness_driven_suggestions as _gads
                         _world_suggs = _gads()
@@ -1193,9 +1064,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                             _ws_priority = float(_ws.get("priority", 0.0))
                             _ws_action = str(_ws.get("action") or "")
                             if _ws_priority >= 0.55:
-                                # Record as an observation, not a failure, so it surfaces as a
-                                # proposal without incrementing the failure count, which would raise
-                                # repair_pressure and create a feedback loop.
+                                # An observation, not a failure, so repair_pressure does not feed back on itself.
                                 try:
                                     _obs_target = self.agent_mem or self.user_mem
                                     if _obs_target:
@@ -1221,10 +1090,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     except Exception as _world_loop_err:
                         log.debug(f"[PROACTIVE] World→runtime feedback failed: {_world_loop_err}")
 
-                    # Goal autogenesis: turn ELI's own signals into goals. The goal store was always empty because
-                    # create_goal was operator-only. Recurring failures, repeated behaviour and findings about its own
-                    # code become proposal_only goals that need approval; a world-model reading names nothing
-                    # observed and makes none. Deduped and capped, so safe every tick.
+                    # Goal autogenesis: ELI's own signals become proposal_only goals needing approval; deduped and capped.
                     try:
                         from eli.planning.goal_autogenesis import propose_goals_from_signals
                         _new_goals = propose_goals_from_signals(
@@ -1242,9 +1108,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
 
                     last_analysis = time.time()
 
-                    # 3-hour news cycle: every 3 hours fetch new articles, compile a synthesis of
-                    # the window and store it as a news_reflection. The morning report later
-                    # compiles 8 such reflections per 24h.
+                    # 3-hour news cycle: a synthesis of each window stored as a news_reflection.
                     _news_net_ok = False
                     try:
                         from eli.core.config import network_allowed as _net_ok
@@ -1266,8 +1130,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                                 raise RuntimeError("foreground busy")
 
                             from eli.tools.news.news_synthesis import synthesise_window
-                            # Flag background (save/restore) — capped, preemptible, deferred under
-                            # a live foreground turn; foreground NEWS_FETCH path is unaffected.
+                            # Background flag (saved and restored); the foreground NEWS_FETCH path is unaffected.
                             from eli.cognition.gguf_inference import (
                                 set_background_inference as _setbg2, is_background_inference as _isbg2)
                             _prev_bg2 = _isbg2()
@@ -1290,10 +1153,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                         except Exception as _ne:
                             log.debug(f"[PROACTIVE] News synthesis error: {_ne}")
 
-                    # Emotional check-in, proactive rather than reactive. The engine records an emotional read
-                    # every turn and the daemon acts on the trend. Gated hard in assess(): a sustained run, confident
-                    # reads, outside the user's own baseline, outside the cooldown. The model writes the wording;
-                    # with no model resident it says nothing rather than a canned line.
+                    # Emotional check-in, gated in assess(); the model writes the wording, and with none it says nothing.
                     try:
                         from eli.cognition import emotion_timeline as _et
                         _ea = _et.assess()
@@ -1345,8 +1205,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                                     "run_length": _ea.get("run_length", 0),
                                     "suggestion": _line,
                                 }))
-                                # So a plain "yes" after the offer routes properly
-                                # instead of being swallowed as chat.
+                                # So a plain "yes" after the offer routes properly.
                                 try:
                                     from eli.runtime.pending_proposal import set_pending_proposal
                                     set_pending_proposal(_line, summary="emotional check-in")
@@ -1358,7 +1217,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     except Exception as _ece:
                         log.debug(f"[PROACTIVE] emotional check-in skipped: {_ece}")
 
-                    # ── Write artifact files for agent bus (do NOT drain queue) ──
+                    # Write artifact files for agent bus (do not drain queue)
                     try:
                         from eli.core.paths import get_paths as _gp
                         _pro_dir = _gp().artifacts_dir / "proactive"
@@ -1380,14 +1239,12 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                 if not _foreground_busy() and current_date > last_report and 6 <= current_hour <= 10:
                     report = self.generate_morning_report()
                     if report:
-                        # Print to CLI
                         print(f"\n[PROACTIVE] Morning report:\n{report}\n")
                         # Push to GUI summary tab via queue
                         self.suggestion_queue.put(("morning_report", {
                             "type": "morning_report",
                             "suggestion": report,
                         }))
-                        # Store in user DB
                         if hasattr(self, 'user_mem') and self.user_mem:
                             try:
                                 self.user_mem.store_memory(
@@ -1414,11 +1271,9 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
     def tell_job_ended(self, job: Dict[str, Any], record: str) -> str:
         """A job the person asked to hear about has ended: said in the conversation that asked for
         it, as ELI's own turn. The words are the model's, from the job manager's record of how it
-        ended (held to that record before they are kept), the way the check-in is worded; with no
-        model resident, or nothing the record bears, the record's own line is what is said. It is
-        kept as ELI's turn of that conversation and put on the queue the window shows in the chat.
-        Before, it reached only the reminder queue, so the conversation had no trace of it and a
-        later "how did it go?" had nothing to read. Returns what was said."""
+        ended (held to that record before they are kept); with no model resident, or nothing the
+        record bears, the record's own line is what is said. Kept as ELI's turn of that conversation
+        and put on the queue the window shows in the chat. Returns what was said."""
         said = record
         try:
             from eli.cognition.inference_broker import get_broker
@@ -1488,18 +1343,8 @@ _daemon_start_lock = threading.Lock()
 
 
 def is_running() -> dict:
-    """Whether a proactive daemon is live IN THIS PROCESS.
-
-    The GUI starts the daemon as a thread inside its own process, so no pid file is
-    ever written. `frontier_status` only checked `proactive/daemon.pid`, and
-    therefore reported `daemon_running=False pid=0` while the daemon was demonstrably
-    working — in the same session it produced world suggestions, a news digest and a
-    pattern analysis. ELI disowning a capability it is actively using is the same
-    class of fault as fabricating one.
-
-    Deliberately does NOT call get_daemon(): that constructs an instance on demand,
-    so a status check would create the very thing it is reporting on.
-    """
+    """Whether a proactive daemon is live in this process (the GUI runs it as a thread, with no
+    pid file). Does not call get_daemon(), which would create the daemon it reports on."""
     daemon = _daemon
     if daemon is None:
         return {"running": False, "mode": "none", "thread_alive": False, "paused": False}
@@ -1507,8 +1352,7 @@ def is_running() -> dict:
     alive = bool(thread.is_alive()) if thread is not None else False
     paused = bool(getattr(daemon, "paused", False))
     return {
-        # The flag alone is not enough: it stays True if the thread died without
-        # calling stop(). Both must hold, and a paused daemon (stop_daemon) does no work.
+        # The flag stays True if the thread died: both must hold, and a paused daemon does no work.
         "running": bool(getattr(daemon, "running", False)) and (alive or thread is None) and not paused,
         "mode": "in_process",
         "thread_alive": alive,
@@ -1517,11 +1361,7 @@ def is_running() -> dict:
     }
 
 
-# An earlier "start proactive mode" started `python -m eli.proactive.proactive_daemon`, a module that
-# does not exist, and recorded the child's PID here; the child ended at once, and "stop proactive mode"
-# then sent a signal to that PID, which on Windows is TerminateProcess on whatever program had been
-# given the number since. The daemon runs in ELI's own process now; a recorded PID is acted on only
-# while it is still ELI's daemon (its command line names this module).
+# A recorded PID is acted on only while it is still ELI's daemon (its command line names this module).
 _PID_FILE_NAME = "daemon.pid"
 
 
@@ -1633,7 +1473,6 @@ def start_daemon():
     return daemon
 
 
-# _ELI_PERSONA_DB_AUTOUPDATE_HOOK_V1
 _LAST_PERSONA_UPDATE = 0.0
 
 def _maybe_update_persona_from_db():

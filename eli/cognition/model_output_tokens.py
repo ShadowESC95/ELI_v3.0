@@ -11,8 +11,7 @@ from __future__ import annotations
 import re
 from typing import Optional, Tuple
 
-# ── Turn-boundary / role tokens stripped from user-visible output ────────────
-# Keep in sync with universal + family stop lists below.
+# Turn-boundary / role tokens stripped from user-visible output (keep in sync with the stop lists below).
 SPECIAL_OUTPUT_TOKENS: Tuple[str, ...] = (
     # ChatML / Qwen / DeepSeek / OpenHermes
     "<|im_start|>",
@@ -35,8 +34,7 @@ SPECIAL_OUTPUT_TOKENS: Tuple[str, ...] = (
     "<end_of_turn>",
     "<|end_of_turn|>",
     "<end_of_turn>",
-    # Gemma 4 / multimodal — EOI and image placeholders leak as plain text
-    # when the chat template is text-only (adelic-gemma4, gemma-4-E4B, …).
+    # Gemma 4 / multimodal: EOI and image placeholders leak as plain text with a text-only template.
     "<image|>",
     "<|image|>",
     "<|image|",
@@ -87,9 +85,7 @@ _SPECIAL_OUTPUT_RES: Tuple[re.Pattern[str], ...] = (
     re.compile(r"</?think>", re.I),
 )
 
-# Hard cut markers: anything at/after these is discarded (not just stripped).
-# Multimodal models often emit dozens of `<image|>` tokens once they leave
-# the text channel — keeping a truncated prefix is the only safe UX.
+# Hard cut markers: anything at or after these is discarded (multimodal models flood `<image|>` once off the text channel).
 _HARD_CUT_MARKERS: Tuple[str, ...] = (
     "<image|>",
     "<|image|>",
@@ -104,7 +100,7 @@ _HARD_CUT_MARKERS: Tuple[str, ...] = (
     "</think>",
 )
 
-# ── Stop sequences (generation) ──────────────────────────────────────────────
+# Stop sequences (generation)
 UNIVERSAL_STOP_TOKENS: Tuple[str, ...] = (
     "<|im_start|>",
     "<|im_end|>",
@@ -142,7 +138,7 @@ LABEL_STOP_TOKENS: Tuple[str, ...] = (
     "ELI:", "\nELI:", "\n\nELI:",
 )
 
-# ── Persona drift: generic LLM disclaimers ELI must never surface ────────────
+# Persona drift: generic LLM disclaimers ELI must never surface
 PERSONA_DRIFT_PREFIXES: Tuple[str, ...] = (
     "i'm an ai",
     "i am an ai",
@@ -232,8 +228,7 @@ def strip_special_tokens(text: str, *, strip_edges: bool = True) -> str:
     for token in _LOADED_MODEL_TOKENS:
         if token in t:
             t = t.replace(token, "")
-    # Multimodal / thinking channel leaks: keep only content BEFORE the first
-    # hard-cut marker so a flood of `<image|>` never reaches the chat UI.
+    # Multimodal / thinking channel leaks: keep only content before the first hard-cut marker.
     cut_at = -1
     for marker in _HARD_CUT_MARKERS:
         idx = t.find(marker)

@@ -28,17 +28,12 @@ _DISPUTES = (
     r"you misunderstood|you misunderstand|you missed the point|missed the point|not what i meant|"
     r"that's not it|that is not it"
 )
-# Words that open a challenge as often as a plain question or the user's own news ("what do you mean
-# by entropy here?", "I never knew that", "I didn't have time to try it"). They mark a turn for the
-# kernel to look at what was said (routing, is_correction_query), never a verdict that the last
-# answer was wrong (is_answer_correction): every one of those settled a reply wrong and noted a
-# surprise in what ELI learns from.
+# Words that open a challenge as often as a question or news: a turn to look at, never a verdict.
 _ALSO_QUESTIONS = r"what do you mean|what wild night|what night|i never|didn't have|did not have"
 
 CORRECTION_QUERY_RE = re.compile(rf"\b({_DISPUTES}|{_ALSO_QUESTIONS})\b", re.IGNORECASE)
 
-# Meta-conversation: user is challenging ELI's prior reply or asking ELI to
-# elaborate on something ELI just said (not a new factual lookup).
+# Meta-conversation: the user challenging ELI's prior reply or asking it to elaborate (not a new factual lookup).
 META_CONVERSATION_RE = re.compile(
     r"(?:^|\b)("
     r"like what\??|"
@@ -68,18 +63,14 @@ def is_continuity_complaint(text: str) -> bool:
     return bool(CONTINUITY_COMPLAINT_RE.search(str(text or "")))
 
 
-# The user pointing back at something already said ("your long response above", "that
-# conversation", "the response from you"), not asking about the outside world. Live: "can you
-# tell me when that was?" about that conversation was web-searched, and "what day is that from"
-# about ELI's long reply was answered from the last exchange only.
+# The user pointing back at something already said ("your long response above", "that conversation"), not at the outside world.
 EARLIER_REPLY_RE = re.compile(
     r"\b(?:that|our|last|previous|earlier)\s+(?:\w+\s+)?(?:conversation|chat|exchange)\b"
     r"|\b(?:your|my|that|the|this)\s+(?:(?:long|last|previous|earlier|first|whole)\s+)?"
     r"(?:reply|response|answer|message|list)\s+(?:above|earlier|before|from\s+(?:above|earlier|before|you))\b"
     r"|\b(?:your|my)\s+(?:long|last|previous|earlier|first)\s+(?:reply|response|answer|message|list)\b"
     r"|\b(?:reply|response|answer|message)\s+from\s+you\b"
-    # by count: "your message from 2 messages ago", "a few replies back" (live, ELI was shown that reply
-    # cut short, missed what it had said at the end, and told the user they were hallucinating)
+    # by count: "your message from 2 messages ago", "a few replies back"
     r"|\b(?:\d+|one|two|three|four|five|a\s+few|a\s+couple(?:\s+of)?)\s+(?:messages?|replies|repl(?:y|ies)|responses?|answers?|turns?)\s+(?:ago|back|up|before)\b"
     # this conversation's last few: "check the last, say 7-8 messages"
     r"|\b(?:last|previous|past|recent)\b,?\s*(?:(?:say|about|around|like|the)\b\s*,?\s*)?(?:\d+(?:\s*[-–]\s*\d+)?|few|couple(?:\s+of)?|several)\s+(?:messages?|replies|responses|exchanges|turns)\b",
@@ -108,13 +99,7 @@ META_CAPABILITY_COMPLAINT_RE = re.compile(
     re.I,
 )
 
-# User correcting ELI's claimed model identity ("you are GLM", "no you are not Ornith").
-# A dispute about which model ELI runs names the model, or is the whole reply ("no you are not").
-# "You are not" anywhere matched before: "...but you are not properly searching for songs" got
-# the runtime-status dump. The names are every model family ELI knows how to run (the architecture
-# catalogue, eli/cognition/model_identity), the loaded model's own names (its GGUF general.name,
-# basename and architecture) and the names users give models it has had; a fixed list missed every
-# newer family and every fine-tune's name.
+# User disputing ELI's model identity: every family ELI can run, the loaded model's names, and user-given names.
 _SEEN_NAMES = ("ornith", "claude", "gpt", "nemotron")
 
 
@@ -210,13 +195,10 @@ def is_news_fetch_complaint(text: str) -> bool:
         r"\b(?:news|story|stories|article|headline|fetch|deeper|briefing)\b", s, re.I))
 
 
-# "No, the ...", "nope, that ...": a correction of what was said. Not "no, I ...", which opens agreement
-# as often ("No I think you're right").
+# "No, the ...", "nope, that ...": a correction; not "no, I ...", which opens agreement as often.
 FACT_CORRECTION_RE = re.compile(r"(?:^|[.!?]\s+)(?:no|nope|nah)[,.!]?\s+(?:the|that|it|those|this)\b", re.I)
 
-# "that's not right", "thats wrong", "you got that wrong", "that is incorrect": the last answer disputed.
-# Without the apostrophe ("thats not right, there must be an error with your memory database") none of
-# the patterns above saw it, and the memory-runtime lock answered with the subsystem's internals.
+# "that's not right", "thats wrong", "you got that wrong": the last answer disputed, apostrophe or not.
 DISPUTE_RE = re.compile(
     r"\b(?:that|it|this)(?:['’]?s|\s+is|\s+was)\s+(?:(?:just|simply|totally|completely|all)\s+)?"
     r"(?:not\s+(?:right|correct|true|accurate)|wrong|incorrect|false|inaccurate|made\s+up)\b"
@@ -234,20 +216,14 @@ def is_answer_correction(text: str) -> bool:
                 or FACT_CORRECTION_RE.search(s) or DISPUTE_RE.search(s))
 
 
-# The user saying the last answer was right: thanks, or plain agreement, at the start of their next
-# message. Read at the start only, so "thanks, now search for X" counts and a long message that
-# happens to contain "right" is read for what it is. What is NOT here on purpose: "ok"/"yes" alone,
-# which answer a question as often as they endorse an answer (eli/runtime/grounded_remediation.py).
-# The whole list is also what a closing remark is made of (eli/cognition/chat_grounding_gate.py).
+# The user saying the last answer was right, read at the start of their next message (not "ok"/"yes" alone).
 ENDORSEMENT_WORDS = (
     r"thanks|thank you|thankyou|ta|cheers|great|perfect|brilliant|excellent|spot on|exactly|"
     r"that's right|that is right|correct|that's it|that's the one|nice one|lovely|good answer|well done|"
     r"got it|cool|nice|yes,?\s+(?:that's|that is)\s+(?:right|it|correct)"
 )
 ENDORSEMENT_RE = re.compile(rf"^\s*(?:ok(?:ay)?[,.!\s]+)?(?P<word>{ENDORSEMENT_WORDS})\b", re.IGNORECASE)
-# Of those, the ones that open a new request, a sarcastic aside or a remark as often as a verdict
-# ("cool, what's the weather tomorrow", "great, another wrong answer", "got it wrong again", "ta-da"):
-# a closing remark, never a sign that the last answer was right.
+# Of those, the ones that open a new request, sarcasm or a remark as often as a verdict: a closing remark, never an endorsement.
 _ACKNOWLEDGING_ONLY = frozenset({"ta", "great", "got it", "cool", "nice"})
 
 
@@ -260,18 +236,15 @@ def is_endorsement(text: str) -> bool:
     return not is_answer_correction(s)
 
 
-# ── complaints, redos and challenges about ELI's last reply ──────────────────────────────────
+# Complaints, redos and challenges about ELI's last reply
 
-# Saying what ELI just did: "then you just stopped spotify", "you just maximised your GUI, not the
-# browser". Live, the first was answered with "a background housekeeping routine misfired ... I have
-# isolated the media player handler", none of which was checked: no pattern took it for a complaint.
+# Saying what ELI just did ("then you just stopped spotify", "you just maximised your GUI, not the browser").
 _YOU_JUST_DID = (r"\byou\s+(?:(?:just|then|only|also|somehow|suddenly|actually|even|literally|fucking|bloody|damn)\s+)+"
                  # a past form, not a present one that happens to end the same way
                  r"(?!(?:need|want|feed|speed|proceed|exceed|could|should|would|point|count|print)\b)\w+(?:ed|pt|ld|nt)\b"
                  r"|\bthen\s+you\s+(?!(?:can|could|should|will|would|may|might|need|want|have|just)\b)\w+")
 
-# A complaint aimed at ELI. The worst invented diagnosis on record ("the embedding model decayed
-# the context window's relevance") answered one of these, not a question.
+# A complaint aimed at ELI.
 _COMPLAINT_RE = re.compile(
     r"\byou\s+(?:do\s+not|don'?t|did\s+not|didn'?t)\s+(?:need|have)\s+to\b"
     r"|\byou\s+should(?:\s+not|n'?t)?\s+(?:have|be|know|check|remember|log|stop)\b"
@@ -295,8 +268,7 @@ _COMPLAINT_RE = re.compile(
     re.I)
 
 
-# "you didn't burn the house down while I was away, did you?" is banter ending on a tag question; on
-# its own the generic "you didn't <verb>" is not a complaint then (it got the audit rows as a footer)
+# Banter ending on a tag question ("you didn't burn the house down, did you?"): the generic "you didn't <verb>" is no complaint then.
 _GENERIC_DIDNT_RE = re.compile(r"\byou\s+(?:did\s+not|didn'?t|have\s+not|haven'?t)\s+(?:actually\s+|even\s+)?\w+", re.I)
 _TAG_QUESTION_RE = re.compile(r",?\s*\b(?:did|have|were|would|could|do)\s+you\s*\?+\W*$", re.I)
 
@@ -311,9 +283,7 @@ def complains_about_eli(text: Any) -> bool:
     return True
 
 
-# User directives/challenges that mean "actually (re-)do the task": the caller re-runs the last real
-# action instead of letting ELI chat or defend itself. Requires "again / it / that" or a doubt ("are
-# you actually ...ing") so a fresh request ("check the news") isn't treated as a redo.
+# Directives that mean "actually (re-)do the task": they need "again / it / that" or a doubt, so a fresh request is not a redo.
 REDO_RE = re.compile(
     r"\b(?:"
     r"(?:do|run|check|fetch|search|look)\s+(?:it|that)\s+again|"
@@ -325,7 +295,6 @@ REDO_RE = re.compile(
     r"go\s+(?:on|ahead)\s+(?:then|and\s+\w+)|"
     r"actually\s+(?:do|run|check|fetch|search)\s+it|"
     # It didn't happen: "you did not open spotify", "spotify didn't open", "nothing happened".
-    # Live: "You did not open spotify again!!!" got a made-up account of checking the logs.
     r"you\s+(?:did\s*n[o']?t|didn'?t|never|have\s*n[o']?t|haven'?t)\s+(?:actually\s+|even\s+|really\s+)?\w+|"
     # The same, asked: "why did you not fetch the real story", "why didn't you open it".
     r"(?:did\s+you\s+not|didn'?t\s+you|have\s*n'?t\s+you)\s+(?:actually\s+|even\s+|really\s+)?\w+|"
@@ -369,10 +338,7 @@ def is_user_challenge(text) -> bool:
     return bool(USER_CHALLENGE_RE.search(str(text or "")))
 
 
-# A sentence that opens by saying no ("no, I live in Lisbon now", "nope, Tuesdays"). On its own it
-# is no verdict on the whole answer ("No I think you're right" opens agreement), so it never settles
-# a reply (is_answer_correction leaves it out); it denies what the rest of the message speaks of,
-# which is how a claim about the user is corrected (eli/kernel/engine._settle_recall_outcome).
+# A sentence opening with no: no verdict on the answer, but a denial of what the rest speaks of.
 _DENIAL_RE = re.compile(r"(?:^|[.!?]\s+)(?:no|nope|nah)\b(?![-'’])", re.I)
 _SAYS_RIGHT_RE = re.compile(r"\b(?<!not )(?:you(?:'re|’re| are)\s+right|(?:that's|that is)\s+(?:right|it)|correct|"
                             r"exactly|spot on|i\s+agree)\b", re.I)
@@ -490,7 +456,7 @@ def correction_shortcut_allowed(text: str, action: str) -> bool:
     return True
 
 
-# ── what the user said versus what they pasted ───────────────────────────────
+# What the user said versus what they pasted
 
 # The arrow people put between their own words and something pasted ("here's ChatGPT's reply -->")
 _PASTE_ARROW_RE = re.compile(r"\s*(?:-{2,}>|={1,2}>|→|»)\s*")
@@ -501,9 +467,7 @@ _PASTE_LEAD_IN_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 
-# A report (runtime, memory, personal memory, the last response, an import audit) answers a short
-# request for it. Longer than this, the user is talking, and a keyword in what they wrote is not that
-# request.
+# A report answers a short request for it; longer than this, the user is talking and a keyword is not that request.
 SHORTCUT_MAX_CHARS = 300
 
 
@@ -530,7 +494,7 @@ def shortcut_text(text: str) -> str:
     return own if len(own) <= SHORTCUT_MAX_CHARS else ""
 
 
-# ── what the next message says of the last reply ─────────────────────────────────────────────────
+# What the next message says of the last reply
 CORRECTION, COMPLAINT, REDO, ENDORSEMENT, NONE = "correction", "complaint", "redo", "endorsement", "none"
 
 
@@ -562,11 +526,7 @@ def rejects_reply(text: str) -> bool:
     return reply_verdict(text) in (CORRECTION, REDO, COMPLAINT)
 
 
-# ── the next message judged against the reply, by ELI's own model ────────────────────────────────
-# What ELI learns from (the reply's chance, the route, the memories and claims it rested on) is settled
-# by what the user's next message says of the last reply. The words above are cues, not a reading: the
-# local model reads the message against the reply it answers, held by a grammar to one of three labels
-# and a confidence, with the cues given as evidence. With no model loaded, the cues decide alone.
+# The next message judged against the reply by ELI's own model, the cues as evidence; with no model, the cues decide.
 DISPUTES, ACCEPTS, NEITHER = "disputes", "accepts", "neither"
 LABELS = (DISPUTES, ACCEPTS, NEITHER)
 _FROM_WORDS = {CORRECTION: DISPUTES, ENDORSEMENT: ACCEPTS}

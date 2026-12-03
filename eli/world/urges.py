@@ -3,18 +3,11 @@ eli/world/urges.py
 ──────────────────
 What in ELI's own life asks to be made into something.
 
-Nothing here decides what ELI makes. When something happens in ELI (an insight
-is formed, a goal is taken on or finished, an ambition to improve is raised,
-something ELI tried fails, something ELI did for the user: a search, a document,
-a song) the event already passes through ELI's world. And when nothing else is
-waiting, the turn of the day (morning, afternoon, evening, night) is a moment too. The ones that carry words are
-kept as *urges*: the moment, in its own words, with where it came from.
-
-Later, when ELI is free (a model already in memory, nobody waiting, and
-the user's mood not asking for restraint), ELI may make something of one in
-whichever room of its house ELI chooses, or relight one. What ELI makes, and
-where, is up to ELI, and a small model may choose to make nothing. Whatever ELI makes is linked to the record the moment came from, so "why
-is this here" has a true answer.
+Nothing here decides what ELI makes. A moment in ELI's life that carries words (an insight, a goal
+taken on or finished, an ambition, something ELI tried that failed, something done for the user, or
+the turn of the day when nothing else is waiting) is kept as an *urge*, with where it came from.
+When ELI is free, it may make something of one in a room of its choosing, or nothing; whatever it
+makes is linked to the record the moment came from.
 
     consider(state, event)   in the engine: keep a moment that has words
     thought_moments(space)   the moments ELI's thoughts bring: what surprised it, what it was told two
@@ -43,8 +36,7 @@ TEXT_MAX = 300
 # An act nobody has taken back after this long stood: the figure given for it is settled right.
 STOOD_SECONDS = 86400.0
 
-# Which events are moments of ELI's own. This says what kind of moment each is;
-# it says nothing about what, if anything, becomes of it.
+# Which events are moments of ELI's own, and what kind of moment each is.
 MOMENTS = {
     "reflection": "insight",
     "task_opened": "goal",
@@ -57,8 +49,7 @@ MOMENTS = {
 }
 DONE_FOR_YOU = "done_for_you"        # a tool that worked, when what came of it was for the user
 TIME_OF_DAY = "time_of_day"
-# Thoughts that are moments too (eli/cognition/thoughts.py), by the kind of moment each is: a memory
-# let go and a recall that proved wrong are moments only once settled so (thought_moments).
+# Thoughts that are moments too, by kind; a memory let go or a wrong recall only once settled (thought_moments).
 THOUGHT_MOMENTS = {"surprise": "surprise", "conflict": "conflict", "proposal": "ambition", "diagnosis": "trouble",
                    "memory": "memory", "recall": "recall"}
 THOUGHT_DAYS = 1.0                   # a thought older than this is no longer a moment to act on
@@ -158,10 +149,7 @@ def act(scene: Optional[Dict[str, Any]] = None, *,
         return None
     _settle_stood()
     urge = _first_by_interest(pending)
-    # Whether to act on it at all: the chance acts of this kind stood (were not taken back), against
-    # the chance acts as a whole stood (eli/cognition/epistemics, kind act); with nothing settled yet
-    # both are even and ELI acts. A kind that keeps being taken back is let go of, and the thought
-    # says so.
+    # Act only if acts of this kind stood as often as acts as a whole (eli/cognition/epistemics, kind act).
     stood = _stands(urge)
     if not stood["act"]:
         _settle(urge)

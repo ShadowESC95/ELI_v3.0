@@ -156,8 +156,11 @@ def enter_licence_key(*, label: str = "") -> Optional[str]:
     )
     if not key:
         return None
-    from eli.licensing.activation import activate_license_key
+    from eli.licensing.activation import activate_license_key, ask_the_seller, is_licence_number
     from eli.licensing.products import product_label
+    if is_licence_number(key):
+        # A licence number pasted where the key goes was answered "license key format is invalid".
+        return ask_the_seller(what=f"“{key}” is a licence number, not a key.")
     try:
         state = activate_license_key(key)
     except ValueError as exc:

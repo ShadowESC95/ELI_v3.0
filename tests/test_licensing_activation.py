@@ -252,3 +252,19 @@ def test_keys_are_checked_against_elis_own_public_key_whatever_the_environment_s
     with pytest.raises(ValueError, match="signature is invalid"):
         parse_license_key(key)
 
+
+
+@pytest.mark.parametrize("entered, number", [
+    ("K-2026-000008", True), ("CK-000008", True), ("  K-2026-000008 ", True),
+    ("ELIV3-abc.def", False), ("not a key at all", False), ("x", False),
+])
+def test_a_licence_number_entered_as_a_key_is_told_apart(entered, number):
+    """The licence number pasted where the key goes was answered "license key format is invalid"."""
+    assert activation.is_licence_number(entered) is number
+
+
+def test_what_to_do_with_a_licence_number_names_it_and_this_computers_code(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(activation, "activation_code", lambda: "ACT-1234-5678")
+    said = activation.ask_the_seller(what="“K-2026-000008” is a licence number, not a key.")
+    assert said.startswith("“K-2026-000008” is a licence number, not a key.") and "ACT-1234-5678" in said
+    assert "not this computer's key" in activation.ask_the_seller(), "the licence's own case reads as before"

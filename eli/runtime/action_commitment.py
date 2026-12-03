@@ -1,13 +1,8 @@
-"""Detect when ELI's reply COMMITS to performing an action.
+"""Detect when ELI's reply commits to performing an action.
 
-The rule (user-requested, 2026-06): no fake actions. If ELI says it will do something
-("let me check the news", "fetching now", "I'll re-run that"), the caller must
-actually re-run the pipeline and DO it — never let the promise stand as theatre,
-and never emit fill-in placeholders ("[Story 1]", "checking…").
-
-This module is pure/deterministic (no engine deps) so it can be unit-tested and
-reused by any consumer. It returns the clause to re-dispatch; the caller routes
-it through the real router→executor so the actual task runs.
+If ELI says it will do something ("let me check the news", "fetching now"), the caller must
+re-run the pipeline and do it, never let the promise stand, and never emit fill-in placeholders.
+Pure and deterministic: returns the clause to re-dispatch through the router and executor.
 """
 from __future__ import annotations
 
@@ -16,11 +11,7 @@ import time
 from functools import lru_cache
 from typing import Any, Dict, Optional
 
-# Verbs ELI uses when promising to actually perform/redo a task: the phrasal ones below, and the verbs
-# of looking something up or over that ELI's own actions are named with (read, list, scan, examine,
-# analyse...: cognition.self_claims.looking_verbs, the one list the claim check uses too). "I will now
-# read the actual content of key files" was not a promise to this module, and nothing read them.
-# Deliberately excludes vague ones ("get back to you", "think", "know") to avoid false hits.
+# Verbs of promising to perform or redo a task, plus cognition.self_claims.looking_verbs; vague ones are excluded.
 _PHRASAL_VERBS = (r"re-?check|re-?fetch|look(?:ing)?\s+(?:up|into|through|over)|go(?:ing)?\s+through|"
                   r"pull\s+(?:up|it\s+up)|run|re-?run|verify|confirm|find\s+out|update|refresh|look\s+that\s+up")
 
@@ -79,14 +70,11 @@ _FAKE_THEATRE_RE = re.compile(
 )
 
 
-# The user telling ELI to actually (re-)do the task ("try that again", "you did not open spotify"):
-# one reader, eli/cognition/correction_patterns, for every turn that is about ELI's last reply.
+# The user telling ELI to (re-)do the task: one reader, eli/cognition/correction_patterns.
 from eli.cognition.correction_patterns import REDO_RE as _REDO_RE, is_redo_directive  # noqa: E402,F401
 
 
-# Re-running the last action on "did you actually X?" is only right when X is
-# that action and it just happened. Live (2026-10-02): "did you actually read the
-# files" re-ran a Spotify pause from seven minutes earlier and paused the music.
+# Re-running the last action on "did you actually X?" is right only when X is that action and it just happened.
 REDO_MAX_AGE_S = 300.0
 
 # Verbs that point back at whatever ELI last did, not at one kind of action.
@@ -121,19 +109,14 @@ def redo_applies(text: str, last_cmd: Optional[Dict[str, Any]],
     age = (time.time() if now is None else float(now)) - float(last_cmd.get("ts") or 0.0)
     if age > REDO_MAX_AGE_S:
         return False
-    # A complaint that names what didn't happen ("you did not open spotify") is about the last
-    # command only if that command was about the same thing.
+    # A complaint naming what didn't happen is about the last command only if it was about the same thing.
     verb = _redo_verb(text)
     s = str(text or "")
     m = _REDO_RE.search(s)
     said = re.findall(r"[a-z0-9']+", m.group(0).lower()) + re.findall(r"[a-z0-9']+", s[m.end():].lower())[:4]
     named = [w for w in said if w != verb and w not in _NOT_AN_OBJECT and w not in _GENERIC_REDO_VERBS]
     if named:
-        # What the last command was about: what was said, its arguments, and what the catalogue
-        # says that action does ("you didn't fetch the story" is about a news fetch because stories
-        # are what the catalogue says it fetches). Not the catalogue's example phrases: they name
-        # particular things, and "launch firefox" there made "you did not open firefox" a redo of
-        # "open spotify".
+        # What the last command was about: what was said, its arguments and the catalogue's description, not its example phrases.
         try:
             from eli.tools.registry.capabilities_doc import action_words
             about = action_words(str(last_cmd.get("action") or ""), with_phrases=False)
@@ -167,9 +150,7 @@ def corrected_action(text: str, last_cmd: Optional[Dict[str, Any]],
     from eli.execution.route_contracts import TARGET_ARGS
     from eli.runtime.command_splitter import correction, starts_with_command
     named = correction(text)
-    # "i said play the film on that site!", "no, open the other folder": the correction is an
-    # instruction of its own, the one that was not carried out. It is read as the instruction it is,
-    # whatever ran last: live it went to chat, and the model refused on its own.
+    # A correction that is an instruction of its own is read as that instruction, whatever ran last.
     if named and "?" not in named and starts_with_command(named, after_lead=True):
         return _instruction_again(named)
     if not last_cmd:
@@ -205,9 +186,7 @@ def _instruction_again(instruction: str) -> Optional[Dict[str, Any]]:
     return {"action": action, "args": dict(routed.get("args") or {}), "instruction": instruction}
 
 
-# "Go deeper on <topic>" phrasings. When the previous turn was a news briefing,
-# the captured topic is what the user wants re-fetched specifically — not the
-# whole briefing again. Pure/deterministic so the engine can gate on it.
+# "Go deeper on <topic>": after a news briefing, the topic is what the user wants re-fetched.
 _DEEPEN_RE = re.compile(
     r"\b(?:"
     r"look(?:ing)?\s+(?:closer|deeper)?\s*(?:in)?to|"
@@ -244,8 +223,7 @@ def extract_deepen_topic(text: str) -> str:
     if not m:
         return ""
     topic = m.group(1).strip().strip("?.!,;:\"' ")
-    # Strip a trailing framing noun, possibly more than one ("the Hubble news
-    # story" -> "Hubble").
+    # Strip trailing framing nouns, possibly more than one.
     prev = None
     while prev != topic:
         prev = topic
@@ -256,20 +234,13 @@ def extract_deepen_topic(text: str) -> str:
     while toks and toks[-1].lower() in _DEEPEN_STOP:
         toks.pop()
     topic = " ".join(toks).strip()
-    # Reject runaway captures (a whole frustrated sentence). A deepen topic can be a descriptive
-    # phrase ("magnetic fields that help binary star systems form" is 8 words), so allow up to 12.
-    # The old 6-word cap dropped real article topics and stopped topic-deepen for anything past a
-    # one- or two-word subject.
+    # Reject runaway captures; a descriptive topic may run to 12 words.
     if not topic or len(toks) > 12:
         return ""
     return topic
 
 
-# A promise that waits on the user or on a condition, or that says only what ELI could do, is an offer,
-# not an act to carry out now: "if you want the listing, say 'show it' and I'll run it", "I'll check
-# the forecast once you tell me the town", "I can help by checking the service". Read in the clause
-# that holds the verb: a condition on the user anywhere in it; a condition or an instruction to the
-# user ahead of the verb; a statement of what ELI can, could or would do ahead of it.
+# A promise that waits on the user or a condition, or says only what ELI could do, is an offer, not an act.
 _WAITS_ON_THE_USER = re.compile(
     r"\b(?:if|once|when|whenever|after|as\s+soon\s+as|unless)\s+you(?:'?re|'?d|'?ve|'?ll)?\b"
     r"|\bshould\s+you\b|\bwould\s+you\s+like\b|\bwant\s+me\s+to\b", re.I)
@@ -307,9 +278,16 @@ def is_an_offer(clause: str, verb_start: int, verb_end: int) -> bool:
                 or _CAPABILITY_AHEAD.search(clause[:verb_start]))
 
 
-# Text in double quotation marks (straight, curly or guillemets). Single quotes are left out: the
-# apostrophe in "I'll" is the same character.
+# Text in double quotation marks; single quotes are left out (the apostrophe in "I'll").
 _QUOTED = re.compile(r'"[^"\n]*"|“[^”\n]*”|«[^»\n]*»')
+
+
+def announces_doing(text: str) -> bool:
+    """Whether `text` says ELI is about to do something, whatever the verb ("let me fix that now", "give me
+    a moment to set that up"); "let me know" asks the person. In what ELI says of a promise it did not
+    keep, any such sentence is one more promise with nothing behind it."""
+    asks = re.sub(r"\blet\s+me\s+know\b", " ", str(text or ""), flags=re.I)
+    return bool(re.search(_COMMIT_LEAD + r"\w", asks, re.I))
 
 
 def detect_action_commitment(text: str) -> Optional[Dict[str, str]]:
@@ -323,8 +301,7 @@ def detect_action_commitment(text: str) -> Optional[Dict[str, str]]:
     if not s:
         return None
     _commit_re, _look_re, _doing_re = _commit_patterns()
-    # A promise inside quotation marks is reported, not made: "So I generated a promise ("I'll update
-    # it") that had no backend action attached to it" got the note that nothing ran for it.
+    # A promise inside quotation marks is reported, not made.
     quoted = [(q.start(), q.end()) for q in _QUOTED.finditer(s)]
 
     def _first(rx):
@@ -336,14 +313,7 @@ def detect_action_commitment(text: str) -> Optional[Dict[str, str]]:
     m = _first(_commit_re) or looked or _first(_doing_re) or _first(_FAKE_THEATRE_RE)
     if not m:
         return None
-    # Past or perfect-continuous narration ("I've been checking", "I was searching", "I checked
-    # earlier") isn't a commitment to act now, and re-running it buries the user in an action they
-    # never asked for. Neither is a RETROSPECTIVE / NEGATED mention of the verb — ELI describing what
-    # it did NOT do ("I defaulted to the old pattern INSTEAD OF verifying the slot", "I should have
-    # verified", "I failed to check"). Live: "…instead of verifying the current bi-weekly
-    # slot" fired a follow-through whose query was that whole 200-char sentence, which the web lookup
-    # searched verbatim and got junk. Only a forward commitment ("let me check", "I'll fetch",
-    # "checking now") triggers followthrough.
+    # Only a forward commitment ("let me check", "I'll fetch") triggers follow-through, never a past or negated mention.
     start, end = _clause_around(s, m.start(), m.end())
     _pre = s[max(start, m.start() - 40):m.start()].lower()     # in this sentence, not the one before
     if re.search(r"\b(?:been|was|were|have\s+been|had\s+been|i'?ve\s+been|"

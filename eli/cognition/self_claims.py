@@ -15,6 +15,7 @@ active" for logging that was always on. Two things fix that at the source:
 from __future__ import annotations
 
 import math
+import functools
 import re
 import threading
 import time
@@ -905,6 +906,48 @@ def _path_exists(path: str) -> bool:
         return True
 
 
+# A file of ELI's own code named in a reply ("core/hardware_profile.py", "eli/runtime/llm_engine.py"), a line
+# of it referred to, and code quoted in backticks.
+_SOURCE_REF = re.compile(r"(?<![\w/.])((?:[\w-]+/)+[\w-]+\.(?:py|pyw|sh|ps1|gd|js|ts|qml|spec))\b")
+_LINE_REF = re.compile(r"\blines?\s+\d+", re.I)
+_QUOTED_CODE = re.compile(r"`([^`\n]{4,200})`")
+
+
+@functools.lru_cache(maxsize=1)
+def _eli_packages() -> tuple:
+    """The top-level packages of ELI's code (eli/core, eli/runtime, ...), from the code itself."""
+    from pathlib import Path
+    import eli
+    root = Path(eli.__file__).resolve().parent
+    return tuple(sorted(d.name for d in root.iterdir() if d.is_dir() and not d.name.startswith(("_", "."))))
+
+
+def _eli_source_named(sentence: str) -> Optional[tuple]:
+    """(the file, as named, whether it is ELI's) for the first source file the sentence names. The file is
+    None when it is ELI's and ELI's code has no such file, or when it is not ELI's: not ELI's to check."""
+    from pathlib import Path
+    import eli
+    root = Path(eli.__file__).resolve().parent
+    for named in _SOURCE_REF.findall(sentence):
+        parts = named.split("/")
+        if parts[0] == "eli":
+            parts = parts[1:]
+        if len(parts) < 2 or parts[0] not in _eli_packages():
+            return (None, named, False)
+        path = root.joinpath(*parts)
+        return (path if path.is_file() else None, named, True)
+    return None
+
+
+def _code_in(path, code: str) -> bool:
+    """Whether `code` is in the file, spacing aside."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return True
+    return re.sub(r"\s+", "", code) in re.sub(r"\s+", "", text)
+
+
 def _invented_path(sentence: str, evidence_low: str) -> Optional[str]:
     for path in _PATH.findall(sentence):
         if path.lower() in evidence_low or _path_exists(path):
@@ -1759,6 +1802,7 @@ class _Check:
         self._record_and_asked = f"{self._record}\n{asked.lower()}"
         self._record_stems = _stems(self._record_and_asked) if self._record else set()
         self._locating = False         # under a lead that says where things are ("lives in two places:")
+        self._source = None            # the file of ELI's code the reply last named, for code it quotes from it
         self._heading: Optional[str] = None
         self._dropped_under_heading = False
         self._last_dropped = False
@@ -1942,6 +1986,27 @@ class _Check:
         action = _can_do(act)
         return action if action and action not in failed else None
 
+    def _against_the_source(self, s: str) -> str:
+        """A file of ELI's code the reply names, and code it quotes from it, held to the code. Asked where the GPU
+        split was set, a reply gave "core/hardware_profile.py, Line 143: `gpu_split = self.config.get('gpu_layers',
+        26)`" and "runtime/llm_engine.py, Line 78": neither the line nor the second file existed."""
+        named = _eli_source_named(s)
+        if named is not None:
+            path, as_named, ours = named
+            self._source = path if ours else None
+            if ours and path is None:
+                self._source = as_named        # its lines are quoted from a file that is not there either
+                return f"names {as_named}, which is not in ELI's code"
+        if self._source is not None and _LINE_REF.search(s):
+            if isinstance(self._source, str):
+                return f"quotes {self._source}, which is not in ELI's code"
+            for code in _QUOTED_CODE.findall(s):
+                if _SOURCE_REF.fullmatch(code.strip()):
+                    continue                   # the file's own name in backticks
+                if not _code_in(self._source, code):
+                    return f"quotes code that is not in {self._source.name}"
+        return ""
+
     def why(self, unit: str) -> str:
         s = str(unit or "")
         if not s.strip() or is_settled(s):
@@ -1960,6 +2025,9 @@ class _Check:
         maker = self._invented_maker(s)
         if maker:
             return f"names {maker} as its maker, and the licence names someone else"
+        source = self._against_the_source(s)
+        if source:
+            return source
         # Smaller models read their prompt back: "You always know today's weekday and date".
         said = " ".join(s.lower().split())
         if self._instructions and len(said) >= 30 and said in self._instructions:
@@ -2373,7 +2441,24 @@ def _checked(chunks: Iterable[str], check: _Check):
     in_code = False
     skip_code = ""              # why the open block is not served: "patch" or "output"
     recent = ""                 # the words since the last code block, for what a block is presented as
+    try:
+        from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as reply_done
+    except Exception:
+        reply_done = None
     for piece in chunks:
+        if reply_done is not None and piece == reply_done:
+            # The end of the visible reply: what is held is served now and the mark passes on its own.
+            # Held with the last sentence, it reached the reply as text ("...token stream.__MAIN_REPLY_DONE__").
+            if buf:
+                if in_code:
+                    if not skip_code:
+                        yield buf
+                else:
+                    yield from check.feed(buf)
+                buf = ""
+            yield from check.close()
+            yield piece
+            continue
         buf += str(piece or "")
         while buf:
             if in_code:
@@ -2454,16 +2539,39 @@ def only_what_it_was_given(text: str, facts: str, asked: str = "") -> str:
     figure, code name, path or name that neither the facts nor what was asked holds. "" when nothing
     is left. A wording says the facts in other words; it does not bring new ones."""
     held = f"{facts}\n{asked}".lower()
-    kept: List[str] = []
-    for unit in re.split(r"(?<=[.!?])\s+|\n+", str(text or "")):
+    # Split as the live check splits (_next_unit): a list item keeps its number, and the layout stays.
+    # Split at each ". ", "1." was a sentence of its own and stayed when its item went, and the items were
+    # joined with spaces: "Here is why it happened without your input: 1. 2. You didn't choose it".
+    units: List[str] = []
+    buf = str(text or "")
+    while buf:
+        unit, buf = _next_unit(buf, final=True)
+        if unit is None:
+            break
+        units.append(unit)
+    item = re.compile(r"^\s*(?:\*\*)?(?:[-*•]+|\d+[.)])\s+")
+    keep: List[bool] = []
+    for unit in units:
         if not unit.strip():
+            keep.append(True)
             continue
-        extra = [x for x in _specifics(unit) if x.lower() not in held]
+        extra = [x for x in _specifics(item.sub("", unit)) if x.lower() not in held]   # a list number is no figure
         if extra:
             log.debug("[SELF-CLAIM] dropped a sentence that adds %s to what it was given: %s", extra[0], unit[:100])
-            continue
-        kept.append(unit.strip())
-    return " ".join(kept).strip()
+        keep.append(not extra)
+    # a lead-in ("Here is why:") whose list items all went goes with them
+    for n, unit in enumerate(units):
+        if keep[n] and unit.rstrip().endswith(":"):
+            items = []
+            for m in range(n + 1, len(units)):
+                if not units[m].strip():
+                    continue
+                if not item.match(units[m]):
+                    break
+                items.append(m)
+            if items and not any(keep[m] for m in items):
+                keep[n] = False
+    return re.sub(r"\n{3,}", "\n\n", "".join(u for u, k in zip(units, keep) if k)).strip()
 
 
 def holds_up(text: str, evidence: str = "") -> bool:

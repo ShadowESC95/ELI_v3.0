@@ -1,39 +1,23 @@
 """
-eli/memory/salience.py
-──────────────────────
 How much a memory matters: its importance, from what can be measured about it.
 
 Importance is the chance the memory will be wanted again, kept as the mean of a Beta posterior over
-the evidence for it, the way a claim's sureness is kept (eli/memory/policy.claim_confidence). It used
-to be a keyword score (+0.30 for "remember", +0.20 for "i am", +0.18 for "my dog") that knew nothing
-of other languages, made most first-person chatter a "fact", and was never checked against use; and a
-surprise raised whatever a keyword search found about its subject, so every failed song request made
-the memories naming that song matter more ("importance raised on 4 rows (surprise: action)").
+the evidence for it, as a claim's sureness is (eli/memory/policy.claim_confidence). Each piece of
+evidence counts at its source's weight (eli/cognition/belief.PROVENANCE_WEIGHT):
 
-The evidence, each piece counted at its source's weight (eli/cognition/belief.PROVENANCE_WEIGHT, the
-weights claims and beliefs are counted by):
-
-  asked to keep    the user asked for it to be kept: a "remember that…" request, the MEMORY_STORE
-                   action, a correction, an onboarding answer (eli/memory/policy.is_explicit), their
-                   own word: user_explicit
-  stated about     a statement the user makes about themselves (states_about_user: a first-person
-  themselves       statement, not a question, a request, a wish or a hedge, nor what did not happen
-                   or what they do not know). A fact of a kind ELI's readers read (stated_facts) is
-                   their word on it, user_explicit, counted by its novelty: one less the chance ELI
-                   already gave it. A fact ELI held at 0.8, said again, adds 0.2; a new fact, or a
-                   changed one, adds its whole weight. That is the Rescorla–Wagner prediction error
-                   (Rescorla & Wagner, 1972): the surprise of the statement against what ELI holds
-                   (novelty). A statement no reader reads is said in passing: user_passing.
-  what became of   later, the answers it went into, endorsed or corrected (Memory.record_recall_outcome,
-  it               settled from the next turn), which the day's upkeep folds in (Memory.promote_used).
+  asked to keep    a "remember that…" request, the MEMORY_STORE action, a correction, an onboarding
+                   answer (eli/memory/policy.is_explicit): user_explicit
+  stated about     a first-person statement about themselves (states_about_user). A fact of a kind
+  themselves       ELI's readers read (stated_facts) is user_explicit, counted by its novelty: one
+                   less the chance ELI already gave it (a Rescorla–Wagner prediction error). Any
+                   other statement is user_passing.
+  what became of   the answers it went into, endorsed or corrected (Memory.record_recall_outcome),
+  it               folded in by the day's upkeep (Memory.promote_used).
 
     importance = (1 + evidence for) / (2 + evidence for)       Beta(1, 1)'s mean; nothing stated: 0.5
 
-A surprise that arrives later (note_surprise) is the same signal: the memory that holds the news (the
-correction, the changed fact) matters more by the size of the prediction error. The memories that held
-the belief that failed are not raised: a correction counts against them (Memory.record_recall_outcome),
-and an action that failed is a fact about the action (eli/runtime/action_outcomes), not about the
-memories that happen to name what it was for.
+A later surprise (note_surprise) raises the memory that holds the news by the size of the prediction
+error; the memories that held the failed belief are not raised.
 
     importance_of(text, source, kind, tags, ...)   a new memory's importance, and the evidence for it
     states_about_user(text)                        the user states something about themselves
@@ -65,9 +49,7 @@ def beta_mean(evidence_for: float, evidence_against: float = 0.0) -> float:
     return claim_confidence([max(0.0, float(evidence_for))], [max(0.0, float(evidence_against))])
 
 
-# ── what a message states ─────────────────────────────────────────────────────────────────────────
-# The words below are the grammar of English statements (who is speaking, how a question or a wish is
-# put), not topics: what the statement is about is never listed.
+# What a message states: the words below are English statement grammar, never topics.
 
 # A question to ELI: it ends asking, or opens the way an English question does.
 _ASKS = re.compile(r"^(?:what|who|whom|whose|when|where|why|how|which|whether|is|are|was|were|am|do|does|did|"
@@ -79,13 +61,10 @@ _OPENER = re.compile(r"^(?:(?:by\s+the\s+way|btw|fyi|well|so|also|oh|and|but|any
 _FIRST_PERSON = re.compile(r"^(?:i|i['’]m|im|i['’]ve|i['’]d|i['’]ll|we|we['’]re|we['’]ve|my|our|mine)\b", re.I)
 # A clause put to ELI ("I want you to…", "I need you…"): about the exchange, not the user's life.
 _TO_ELI = re.compile(r"\b(?:you|your|yours|u)\b", re.I)
-# What did not happen ("I didn't have time to…", "I wasn't there"): a past negation tells of an
-# episode that did not take place, nothing standing about the user. A standing negation ("I don't eat
-# meat", "I never drive") is a fact and stays one.
+# A past negation ("I didn't have time") tells of an episode that did not happen; a standing one ("I don't eat meat") is a fact.
 _PAST_NEGATION = re.compile(r"\b(?:didn['’]?t|did\s+not|wasn['’]?t|was\s+not|weren['’]?t|were\s+not|hadn['’]?t|"
                             r"had\s+not|couldn['’]?t|could\s+not)\b", re.I)
-# A question inside a statement ("I can't remember where I left…", "I don't know if…"): what follows
-# the negation is something the user does not know, not something they say is so.
+# A question inside a statement ("I don't know if…"): what follows is something the user does not know.
 _EMBEDDED_QUESTION = re.compile(r"\b(?:what|where|when|why|how|which|who|whom|whose|whether|if)\b", re.I)
 
 
@@ -158,7 +137,7 @@ def states_about_user(text: str) -> bool:
     return False
 
 
-# ── novelty: what the statement tells ELI that it did not already hold ─────────────────────────────
+# Novelty: what the statement tells ELI that it did not already hold
 
 def _held_chance(fact: Dict[str, Any], held_claims: List[Dict[str, Any]], graph_holds) -> float:
     """The chance ELI already gave this fact: the sureness of the same value standing as a claim, 1 for a
@@ -200,9 +179,7 @@ def importance_of(text: str, *, source: str = "user", kind: str = "memory", tags
         if asked:
             out["asked"] = True
             evidence += _weight("user_explicit")
-        # What it states, by the novelty of what it states: a fact of a kind ELI's readers read is the
-        # user's word on it (user_explicit, "I am a physicist"); any other statement of theirs, or what
-        # they asked to keep, is said as they went (user_passing).
+        # A fact of a kind ELI's readers read is the user's word (user_explicit); any other statement of theirs is user_passing.
         if asked or states_about_user(text) or _policy.is_read_from_user(source):
             out["stated"] = True
             new = novelty(text, held_claims=held_claims, graph_holds=graph_holds)
@@ -214,7 +191,7 @@ def importance_of(text: str, *, source: str = "user", kind: str = "memory", tags
     return out
 
 
-# ── surprise ──────────────────────────────────────────────────────────────────────────────────────
+# Surprise
 
 def importance_gain(magnitude: float) -> float:
     """The importance a surprise of this size adds: GAIN times the error, 0..GAIN."""
@@ -256,8 +233,7 @@ def note_surprise(kind: str, magnitude: float, *, subjects: Iterable[str], why: 
             log.debug("importance not raised: %s", failure)
             touched = []
     try:
-        # ELI's world hears it: its curiosity is the mean size of the sitting's surprises
-        # (eli/world/agency/autonomy_engine.py), and the subjects are what it is curious about
+        # ELI's world hears it: curiosity is the mean size of the sitting's surprises (autonomy_engine).
         from eli.world.world_event_bus import fire_world_event
         fire_world_event("surprise", "salience", str(why or kind)[:200],
                          {"magnitude": max(0.0, min(1.0, float(magnitude or 0.0))), "subjects": named[:3]})

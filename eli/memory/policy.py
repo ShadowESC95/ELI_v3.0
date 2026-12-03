@@ -20,35 +20,21 @@ ORIGIN_NEWS = "news"
 ORIGIN_TOOL = "tool"
 
 _NEWS = {"news_synthesis", "news", "briefing", "news_reflection", "news_digest"}
-# What a tool read or the world layer saw: document text, the body arriving in ELI's rooms, a game's
-# result. Recorded as seen, never as the user's words.
+# What a tool read or the world layer saw: recorded as seen, never as the user's words.
 _TOOL = {"tool", "executor", "observation", "document_reader", "document", "embodiment", "games"}
 _ELI = {"assistant", "eli"}
 _USER_TAGS = {"user_confirmed", "user_explicit"}
-# The user's own words, by the source that stored them: a turn they typed or spoke, what they asked
-# ELI to keep ("chat" is the MEMORY_STORE effector's), a correction, their onboarding answers, and
-# what ELI pinned from their message this session. Everything else ELI wrote itself: an unknown
-# source used to count as the user's own words, so "ELI noticed a pattern" insights, session digests
-# quoting the last message and document text were stored as things the user said.
+# The user's own words, by the source that stored them; everything else ELI wrote itself.
 _USER = {"user", "chat", "conversation", "voice_direct", "user_correction", "user_explicit",
          "onboarding_interview", "identity", "identity_extract", "session_context", "relation",
          "runtime_identity_extractor", "runtime_relational_extractor"}
-# What the user asked to be kept, by the way it reached memory: the MEMORY_STORE action ("chat"), a
-# "remember that…" pin (its tag user_explicit), a correction, an onboarding answer, or a row they
-# confirmed. The words of the request are not read here: the route that took them is.
+# What the user asked to be kept, by the route that brought it to memory, not the words of the request.
 _EXPLICIT = {"chat", "user_explicit", "user_correction", "onboarding_interview"}
-# A working-memory row carries the source of the pin it was flushed from among its tags. Besides the
-# user sources above, a pin of a recalled memory ("memory_recall", no longer flushed; the older rows
-# are the user's statements recalled) and one the turn's fact reader took from the user's message
-# ("auto_<kind>", eli/kernel/stages/memory_commit) are the user's words.
+# A working-memory row's tags carry its pin's source; a recalled-memory pin and an "auto_<kind>" pin are the user's words too.
 _PIN_TAGS = {"working_memory", "session_pin"}
 _USER_PINS = {"memory_recall"}
 
-# The forgetting curve's method constants (named here, the one place they live; nothing else sets
-# them). Not yet fitted from what became of the memories shown (the recall outcomes are settled only
-# by an endorsement or a correction, too few to fit a survival model on): their fit is the next step.
-# A floor under the half-life (14 days) could never apply: the gap between two days of use is at
-# least a day, so the scaled half-life is never under the default, and it is gone.
+# The forgetting curve's method constants (the one place they live); not yet fitted from recall outcomes.
 DEFAULT_HALF_LIFE_DAYS = 30.0
 MAX_HALF_LIFE_DAYS = 120.0
 IMPORTANCE_STRETCH = 3.0
@@ -84,8 +70,7 @@ def classify_origin(source: str = "user", kind: str = "memory", tags=None, text:
     return ORIGIN_USER if src in _USER else ORIGIN_ELI
 
 
-# A fact one of ELI's readers wrote down from what the user said ("User's dog is named Biscuit."): the
-# user's word on a fact of a kind ELI reads (eli/memory/salience.importance_of).
+# A fact one of ELI's readers wrote down from what the user said: the user's word (salience.importance_of).
 _READ_FROM_USER = {"identity", "identity_extract", "runtime_identity_extractor", "runtime_relational_extractor",
                    "relation"}
 
@@ -99,18 +84,11 @@ def is_explicit(source: str = "", tags=None) -> bool:
     return str(source or "").lower() in _EXPLICIT or bool(_tags(tags) & _USER_TAGS)
 
 
-# Bumped when classify_origin changes, so rows labelled by an older rule are labelled again
-# (Memory.backfill_policy_fields).
+# Bumped when classify_origin changes, so older rows are labelled again (Memory.backfill_policy_fields).
 ORIGIN_VERSION = "2"
 
 
-# ── whose a row is ───────────────────────────────────────────────────────────────────────────────
-# Memories, claims, graph relations and vector entries are the owner's ('' in a user_id column) or
-# one RBAC member's (their id). A member is an id the API authenticates as a user of its own
-# (eli/runtime/api_users); every other id is the owner, as one person on a single-user install
-# (ELI VR's requests, the web console, the install's own earlier generated ids). Supplied ids are
-# not identities there: any caller can send any. Every member's facts used to be recalled into
-# everyone's prompts and a member's claim superseded the owner's.
+# Whose a row is: the owner ('' in user_id) or an RBAC member (an id eli/runtime/api_users authenticates); other ids are the owner.
 _MEMBERS_SEEN: list = [None, frozenset()]
 
 
@@ -256,13 +234,7 @@ def merge_group(rows: Iterable[dict]) -> dict:
     }
 
 
-# ── how readily a memory comes to mind ───────────────────────────────────────────────────────────
-# The forgetting curve above says how long a row is KEPT. How readily it comes to mind when asked is
-# another matter: ten uses spread over months and one use yesterday are not alike, and two memories
-# that say nearly the same thing compete for the same cue. Both follow ACT-R's account of
-# declarative memory (Anderson & Schooler, 1991), used as engineering, not as a claim about brains:
-# a base-level activation summed over a memory's uses, each fading as a power of its age, and a
-# share among look-alikes. The recall ranking reads these (eli/memory/memory.py, reranker.py).
+# How readily a memory comes to mind: ACT-R base-level activation over its uses (Anderson & Schooler, 1991), shared among look-alikes.
 ACTR_DECAY = 0.5          # d: how fast each past use fades, the value across ACT-R's literature
 ACTR_THRESHOLD = 0.0      # tau: the activation at which a memory comes to mind half the time (ACT-R's :rt default)
 ACTR_NOISE = 0.5          # s: the activation noise; the middle of the 0.2-0.8 ACT-R's manual recommends
@@ -346,7 +318,7 @@ def retrievable(activations: Sequence[float], *, threshold: float = ACTR_THRESHO
     return out
 
 
-# ── how sure a claim about the user is ───────────────────────────────────────────────────────────
+# How sure a claim about the user is
 
 def claim_confidence(confirming: Iterable[float], contradicting: Iterable[float] = ()) -> float:
     """How sure ELI is of a claim from how it was borne out: the mean of a Beta posterior with one

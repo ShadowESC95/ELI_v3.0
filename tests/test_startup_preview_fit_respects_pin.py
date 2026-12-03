@@ -43,7 +43,7 @@ def test_a_preview_overtaken_by_new_choices_ends_quietly(monkeypatch, caplog):
     monkeypatch.setattr(load_plan, "plan", _overtaken)
     thread = _PlanPreviewThread(3, "/models/some.gguf", {})
     said = []
-    thread.finished_result.connect(lambda gen, text: said.append(text))
+    thread.finished_result.connect(lambda gen, text, shares: said.append(text))
     with caplog.at_level(logging.DEBUG):
         thread.run()
     assert said == [], "the newer preview says the plan"
@@ -72,6 +72,41 @@ def _choice(rows, mode="auto"):
     fake = SimpleNamespace(_gpu_rows=[(i, _Box(on, en), _Box(share=sh)) for i, (on, en, sh) in enumerate(rows)],
                            gpu_split_combo=SimpleNamespace(currentData=lambda: mode))
     return StartupModelSelectionDialog._gpu_choice(fake)
+
+
+class _Share:
+    def __init__(self, value):
+        self._value, self.blocked = value, []
+
+    def setValue(self, v):
+        self._value = v
+
+    def value(self):
+        return self._value
+
+    def minimum(self):
+        return 1
+
+    def blockSignals(self, on):
+        self.blocked.append(on)
+
+
+@pytest.mark.parametrize("mode, shown", [("auto", [71, 29]), ("manual", [50, 50])])
+def test_on_automatic_the_share_boxes_show_the_split_the_plan_chose(mode, shown):
+    """The boxes showed 50 % each on automatic whatever the plan chose: the owner read the 29/12 split of
+    an automatic plan as a choice of their own. A manual split is the user's and is left as typed."""
+    try:
+        from eli.gui.panels.startup import StartupModelSelectionDialog
+    except Exception as exc:  # Qt bindings are stubbed in the headless test env
+        pytest.skip(f"GUI panels unavailable here: {exc}")
+    shares = [_Share(50), _Share(50)]
+    fake = SimpleNamespace(_plan_generation=4, plan_preview_label=SimpleNamespace(setText=lambda t: None),
+                           gpu_split_combo=SimpleNamespace(currentData=lambda: mode),
+                           _gpu_rows=[(0, _Box(), shares[0]), (1, _Box(), shares[1])])
+    StartupModelSelectionDialog._on_plan_preview(fake, 4, "ctx=40000 ...", [29 / 41, 12 / 41])
+    assert [s.value() for s in shares] == shown
+    if mode == "auto":
+        assert all(s.blocked == [True, False] for s in shares), "a shown figure starts no new plan"
 
 
 def test_every_card_ticked_means_every_card():

@@ -37,10 +37,8 @@ def output_reserve_tokens(max_tokens: int, n_ctx: int) -> int:
 
 def head_within(text: str, limit: int) -> str:
     """The start of `text` in at most `limit` characters, ending where a paragraph does, else where a
-    line does, else at the limit itself (a paragraph or line ending in the first half is too much to
-    give up). A cut at a character count left half a sentence ("unless the user explicitly writes
-    in"), and moved with every turn's evidence, so no two turns' prompts began alike past it and a
-    model state kept there was never given back."""
+    line does, else at the limit itself (a break in the first half gives up too much). A fixed cut
+    split sentences and moved with each turn's evidence, so a saved model state was never reused."""
     text = str(text or "")
     limit = max(0, int(limit))
     if len(text) <= limit:

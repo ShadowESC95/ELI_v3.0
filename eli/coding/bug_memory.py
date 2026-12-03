@@ -147,7 +147,7 @@ def classify_bug(traceback_text: str = "", code: str = "", message: str = "",
         return BugDiagnosis(bug_class, conf, sig, exception_type=exc_type,
                             message=exc_msg[:200], hint=hint, evidence=evidence or [f"raised {exc_type}"])
 
-    # ── No exception: semantic heuristics over code (for review/repair) ──────
+    # No exception: semantic heuristics over code (for review/repair).
     low = (code or "")
     semantic: List[tuple] = []
     if re.search(r"\bthreading\.|asyncio\.|multiprocessing\.|\.acquire\(|Lock\(", low):
@@ -174,7 +174,7 @@ def classify_bug(traceback_text: str = "", code: str = "", message: str = "",
                         message=(exc_msg or message)[:200], hint="no clear classification; inspect manually")
 
 
-# ── Long-term memory ─────────────────────────────────────────────────────────
+# Long-term memory.
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS coding_bug_fixes (

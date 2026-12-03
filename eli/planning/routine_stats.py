@@ -52,11 +52,6 @@ class Cluster:
     def distinct_days(self) -> int:
         return len({d for d in self.days if d is not None})
 
-    @property
-    def last_day(self) -> Optional[int]:
-        seen = [d for d in self.days if d is not None]
-        return max(seen) if seen else None
-
 
 def cluster_times(obs: Iterable[Tuple[float, Optional[int]]], gap: float = CLUSTER_GAP_MIN) -> List[Cluster]:
     """Group (minute_of_day, day) observations into clusters where neighbours are within `gap` minutes on the circle."""

@@ -26,11 +26,7 @@ from typing import Any, Dict, List, Optional
 
 log = logging.getLogger(__name__)
 
-# ── Kokoro's files ─────────────────────────────────────────────────────────────
-# The ONNX export of Kokoro-82M v1.0 (Apache-2.0), at one revision. fp32: on a CPU it rendered as
-# fast as the fp16 and uint8 exports and four times faster than the int8 one, and the reduced
-# exports each changed the sound (log-spectral distance from fp32: fp16 0.44, int8 1.42, uint8 1.89,
-# the last two also changing the timing).
+# Kokoro's files: the ONNX export of Kokoro-82M v1.0 (Apache-2.0) at one revision; fp32, as the reduced exports changed the sound.
 _KOKORO_REPO = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/"
 # spaCy's small English tagger (MIT), which misaki tags words with to tell "read" from "read".
 _SPACY_MODEL = "en_core_web_sm-3.8.0"
@@ -290,7 +286,7 @@ def _place_licences(root: Path, wanted: List[KokoroFile]) -> None:
         model_licences.place(key, root)
 
 
-# ── the voices a user can pick ─────────────────────────────────────────────────
+# The voices a user can pick
 
 def _voice_row(vid: str) -> Dict[str, Any]:
     from eli.perception.tts_kokoro import VOICES, describe
@@ -335,15 +331,7 @@ def download_voice(voice_id: str, mirror: bool = False) -> Dict[str, Any]:
     return {**res, "voice": vid}
 
 
-def voice_name_of(voice_id: str) -> str:
-    """'bf_emma' -> 'emma'."""
-    from eli.perception.tts_kokoro import VOICES, voice_id as _kid
-    meta = VOICES.get(_kid(voice_id))
-    return meta["name"].lower() if meta else ""
-
-
-# Accent / language words a user might say, mapped to a voice language, so the conversational voice
-# actions (DOWNLOAD_VOICE / SET_VOICE) never hard-code voice ids: "get me a British voice" resolves here.
+# Accent / language words mapped to a voice language, so the voice actions never hard-code voice ids.
 _ACCENT_HINTS = {
     "british": "en_GB", "uk": "en_GB", "england": "en_GB", "english accent": "en_GB",
     "scottish": "en_GB", "scotland": "en_GB", "northern": "en_GB",

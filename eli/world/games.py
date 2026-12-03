@@ -3,22 +3,13 @@ eli/world/games.py
 ──────────────────
 Small games ELI sets in its rooms, and keeps the score of.
 
-A game is things ELI made with rules attached. It is set the moment it is asked
-for: the kind, the pieces, how many, how long and how quick come from rules and
-from how the user did last time (a game gone well is a little harder, one gone
-badly a little kinder), so nobody waits on a model to play. ELI's own words for
-it (its name, what it is, what ELI says at the start, at a hit, at a miss and at
-the end) come after, from the local model in the background, held to an exact
-shape by a grammar, and are put on the game when they arrive; with no model in
-memory the game plays without them. The pieces are built things in the room,
-each marked with its part in the game (metadata "piece"); the game itself is an
-object of its own (object_type "game") that carries the rules. A body (ELI VR)
-draws the pieces as it draws anything, runs the rules (motion, hits, catches,
-sorting, order, finding, shooting), keeps the score, and when the game ends
-posts the result (POST /v1/world/played). The result is kept on the game
-object, written in ELI's journal, remembered, and passed through ELI's world as
-a moment of its own (eli/world/urges.py): "how did I do" has a true answer, and
-the next game answers the last.
+A game is set the moment it is asked for: kind, pieces, count, time and pace come from rules and
+from how the last game went, so nobody waits on a model. ELI's own words for it come after, from
+the local model held to a grammar; with no model in memory the game plays without them. The pieces
+are built things marked with their part (metadata "piece"); the game is an object of its own
+(object_type "game") carrying the rules. A body (ELI VR) draws and runs it and posts the result
+(POST /v1/world/played), which is kept on the game, journalled, remembered and passed through ELI's
+world as a moment of its own (eli/world/urges.py).
 
 Six mechanics:
 
@@ -37,9 +28,7 @@ Six mechanics:
            was hit in (RINGS: 3 in the middle, then 2, then 1), one left too
            long is a miss
 
-What the body derives from the rules (how many pieces are up at once, how fast
-they move, how long each stays, how a gun fires) comes from the numbers here and
-the room, never from a table of its own.
+The body derives the rest from the numbers here and the room, never from a table of its own.
 
     wants_game(text)         does this ask for a game
     wants_stop(text)         does this ask for the game to stop
@@ -82,7 +71,6 @@ MAX_PIECES = 24                       # pieces in all
 MIN_SECONDS, MAX_SECONDS = 10, 600
 LINE_MAX = 120
 KEPT = 40                             # finished games whose results are kept in the world
-STATUSES = ("set", "stopping", "done")
 EVENT_PLAYED = "game_played"
 SOURCE = "games"
 
@@ -102,8 +90,7 @@ ARMS: Dict[str, Dict[str, Any]] = {
 }
 RINGS = (3, 2, 1)                     # points for a target's inner, middle and outer ring
 
-# The first game of each kind, before the record says otherwise: how many pieces (rounds, for hide
-# and order), how long, how quick. From then on the record sets them (rules_for).
+# The first game of each kind (pieces or rounds, seconds, pace) until the record sets them (rules_for).
 FIRST = {"targets": (8, 60, 0.5), "catch": (6, 45, 0.5), "sort": (6, 90, 0.3), "order": (5, 60, 0.5),
          "hide": (3, 90, 0.5), "range": (12, 75, 0.5)}
 STEP = 0.25                           # how much harder a game gone well makes the next, and kinder one gone badly
@@ -120,7 +107,7 @@ GOALS = {
 NOUNS = {"targets": "Targets", "catch": "Catch", "sort": "Sorting", "order": "In order", "hide": "Hide and seek",
          "range": "The range"}
 
-# ── what is asked ────────────────────────────────────────────────────────────
+# What is asked
 _PLAY = re.compile(
     r"\b(?:let'?s|lets|shall we|can we|could we|want to|wanna|like to|fancy)\s+(?:all\s+)?play\b"
     r"|\bplay\s+(?:a|some|another|one more|a quick|a little|a small|a new|a different|the)\s+(?:\w+\s+){0,2}?(?:game|round)s?\b"
@@ -173,7 +160,7 @@ def kind_named(text: str) -> str:
     return ""
 
 
-# ── the rules: the first game's, then the record's ───────────────────────────
+# The rules: the first game's, then the record's
 def rules_for(kind: str, past: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
     """How many, how long and how quick a game of this kind is now: FIRST for the first one, and
     after that a step harder than the last of its kind when that went well (two hits in three or
@@ -254,7 +241,7 @@ def quick(kind: str, text: str = "", state: Optional[Dict[str, Any]] = None, roo
     return spec
 
 
-# ── the shape ELI's words are held to ────────────────────────────────────────
+# The shape ELI's words are held to
 def words_grammar(bounded: bool = True) -> str:
     """A llama.cpp grammar for ELI's words on a game already set: what it says to the user, the
     game's name, its goal in ELI's words, and the lines at the start, at a hit, at a miss and at
@@ -316,7 +303,7 @@ def words_prompt(spec: Dict[str, Any], text: Optional[str], scene: Optional[Dict
     return "\n".join(parts)
 
 
-# ── reading what the model made ──────────────────────────────────────────────
+# Reading what the model made
 def _tag(value: Any, fallback: str) -> str:
     word = re.sub(r"[^a-z0-9]", "", str(value or "").lower())[:12]
     return word or fallback
@@ -427,15 +414,10 @@ def normalise(raw: Any, text: str = "", room_left: int = building.MAX_PER_ROOM, 
     return spec
 
 
-# ── where the pieces stand to begin with ─────────────────────────────────────
+# Where the pieces stand to begin with
 def layout(spec: Dict[str, Any], scene: Optional[Dict[str, Any]], seed: str) -> Dict[str, Any]:
     """Where each piece and mat stands when the game is set, as [right, forward] and a height,
-    from where the user stands and faces. Targets and catches are spread round the user, inside the
-    room, where a hand or a pointer reaches; sorting pieces stand in a row before the user with the
-    mats to either side; the lights of an order game stand in an arc; a hidden piece is somewhere in
-    the room, not where the user is; the range's targets stand ahead, further off, each turned to
-    face the user, with the guns' table just ahead to the right of the user and the guns laid along
-    it. The body moves them from there."""
+    from where the user stands and faces. The body moves them from there."""
     user = (scene or {}).get("user") or {"pos": [0.0, 1.7, 0.0], "facing": [0.0, 1.0]}
     px, pz, eye = float(user["pos"][0]), float(user["pos"][2]), max(1.0, float(user["pos"][1]))
     fr, ff = float(user["facing"][0]), float(user["facing"][1])
@@ -517,7 +499,7 @@ def layout(spec: Dict[str, Any], scene: Optional[Dict[str, Any]], seed: str) -> 
     return out
 
 
-# ── the way in ───────────────────────────────────────────────────────────────
+# The way in
 def _store():
     from eli.world.local_world_bridge import _get_engine
     return _get_engine().storage
@@ -652,7 +634,7 @@ def compose(text: Optional[str], scene: Optional[Dict[str, Any]] = None, *,
     return out
 
 
-# ── ELI's words, after ───────────────────────────────────────────────────────
+# ELI's words, after
 def words_after(game_id: str, spec: Dict[str, Any], text: str, scene: Optional[Dict[str, Any]],
                 state: Dict[str, Any], room: str, past: Sequence[Dict[str, Any]] = (), *,
                 generate: Optional[Callable[[str], Any]] = None) -> Optional[Dict[str, Any]]:
@@ -717,7 +699,7 @@ def apply_words(game_id: str, said: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"say": spec.get("say", ""), "name": spec["name"], "goal": spec["goal"], "lines": lines}
 
 
-# ── how it went ──────────────────────────────────────────────────────────────
+# How it went
 def _noun(kind: str) -> str:
     return {"targets": "hits", "catch": "catches", "sort": "sorted right", "order": "rounds", "hide": "found",
             "range": "points"}.get(kind, "points")

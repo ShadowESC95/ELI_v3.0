@@ -1,23 +1,14 @@
-"""Work loop — sustained progress on a goal across sessions.
+"""Work loop: sustained progress on a goal across sessions.
 
-``goal_execution`` runs a due goal *once*. That is a tick, not work: nothing accumulates,
-so a goal needing four steps never finishes, and restarting ELI loses whatever it had
-figured out. The only genuinely closed loop in the system was ``self_improvement``, which
-patches, runs ``pytest``, and reverts on failure. This applies that shape — act, verify,
-keep or stop — to arbitrary goals.
-
-Progress lives in the goal's own ``metadata["work"]`` and is written through
-``goal_store``, which is already durable. No new store, no parallel source of truth: a
-goal and its history restart together or not at all.
+``goal_execution`` runs a due goal once; this keeps going (act, verify, keep or stop) until it is done.
+Progress lives in the goal's own ``metadata["work"]``, written through ``goal_store``.
 
     pick ──► plan next step (informed by what already happened)
               ──► execute (gated exactly as goal_execution gates)
               ──► record ──► judge done / continue / stop
 
-Stopping is as important as starting. A goal stops when its success criteria are met,
-when it exhausts its attempt budget, or when consecutive steps stop achieving anything —
-the same no-progress reasoning the computer-use loop uses, for the same reason: an agent
-that cannot tell it is stuck will happily burn a machine's evening on nothing.
+A goal stops when its success criteria are met, when it exhausts its attempt budget, or when
+consecutive steps stop achieving anything.
 """
 from __future__ import annotations
 
@@ -135,8 +126,7 @@ def _plan_next(goal, work: Dict[str, Any]) -> Dict[str, Any]:
 
     tried = "; ".join(f"{s.get('action')} -> {s.get('outcome')}" for s in steps[-5:])
     base = str(getattr(goal, "objective", "") or getattr(goal, "title", "") or "")
-    # Built outside the class body on purpose: assigning `objective` inside it would
-    # shadow the enclosing name and the RHS would resolve to the unbound class-local.
+    # Outside the class body: assigning `objective` there would shadow the enclosing name.
     restated_objective = f"{base} (already tried: {tried})"
 
     class _Restated:
@@ -172,8 +162,7 @@ def advance_goal(goal, *, dry_run: bool = False) -> Dict[str, Any]:
 
     plan = _plan_next(goal, work)
     if plan.get("deferred"):
-        # the model was not asked now (the owner is active, ELI is closing): no step was taken, so none
-        # is counted, and the goal is taken up again on a later round
+        # The model was not asked now: no step is taken or counted, and the goal is taken up later.
         out.update(outcome="deferred", detail=plan.get("reason", ""))
         return out
     if not plan.get("ok"):
@@ -189,8 +178,7 @@ def advance_goal(goal, *, dry_run: bool = False) -> Dict[str, Any]:
                    status=work["status"], attempts=work["attempts"])
         return out
 
-    # execute_goal re-plans internally; pass the already-resolved objective through so
-    # the gate sees the same action this loop decided on.
+    # Pass the resolved objective through so the gate sees the action this loop chose.
     class _Step:
         goal_id = getattr(goal, "goal_id", "")
         title = getattr(goal, "title", "")

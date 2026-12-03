@@ -77,7 +77,7 @@ def inspect_sqlite(path: Path) -> Dict[str, Any]:
 def inspect_vector_store() -> Dict[str, Any]:
     where = _store_paths()
     index_path = where["index"]
-    # Canonical metadata is JSON now; fall back to legacy pickle only if present.
+    # Canonical metadata is JSON; fall back to a legacy pickle only if present.
     meta_path = where["meta"]
     if not meta_path.exists():
         _legacy = meta_path.with_name("meta.pkl")

@@ -71,7 +71,7 @@ def fire_world_event(
         log.debug("suppressed exception", exc_info=True)
 
 
-# ── Convenience helpers used by the engine ───────────────────────────────────
+# Convenience helpers used by the engine
 
 def fire_confidence_event(
     grounding_confidence: float,
@@ -141,9 +141,8 @@ def fire_social_context_event(
 def fire_improvement_event(proposal_count: int, failure_count: int, repaired: int = 0) -> None:
     """Fire after a self-improvement review cycle.
 
-    review_completed always fires, so repair_pressure eases after a review whether or not it found
-    anything (a runtime_fault on an empty cycle used to pile pressure up and loop the daemon).
-    repair_completed fires only for repairs that were verified, and is what clears the fault count.
+    review_completed always fires, so repair_pressure eases after any review; repair_completed fires
+    only for verified repairs and is what clears the fault count.
     """
     if proposal_count > 0:
         fire_world_event(
@@ -169,12 +168,8 @@ def fire_improvement_event(proposal_count: int, failure_count: int, repaired: in
 
 
 def fire_memory_uncertainty_event(reason: str, memory_id: Any = None) -> None:
-    """Fire when a real memory-write attempt degrades — a vector-store write
-    that was attempted and failed (an exception, or the embedder returning no
-    vector) — not simply "no vector store configured" (a permanent, expected
-    condition on some installs, not an uncertainty signal). Drives the World
-    tab's memory_uncertainty awareness bar, which previously had no real code
-    path firing it (only a manual "Mark Memory Fog" test button)."""
+    """Fire when an attempted vector-store memory write fails (an exception, or no vector from the
+    embedder); no vector store configured is not an uncertainty signal."""
     fire_world_event(
         "memory_uncertainty",
         "memory",
@@ -190,12 +185,8 @@ def fire_reasoning_stage_event(
     total_stages: int,
     stage_name: str,
 ) -> None:
-    """
-    Fire a world event at the start of each GGUF pass in a multi-pass reasoning mode.
-
-    This is the live progress signal for the World tab during the 30-60s silence
-    that would otherwise occur while private reasoning modes buffer their output.
-    Non-blocking; fails silently if the world subsystem is unavailable.
+    """Fire a world event at the start of each GGUF pass in a multi-pass reasoning mode: the World
+    tab's live progress signal while private reasoning modes buffer their output.
 
     Args:
         mode:         Reasoning mode name ("chain_of_thought", "tree_of_thoughts", etc.)

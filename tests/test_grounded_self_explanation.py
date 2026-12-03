@@ -802,6 +802,54 @@ def _gated(reply, said="open the report", ran=(), **kw):
         rc.turn_facts_var.reset(token)
 
 
+def test_a_rewording_that_loses_a_list_item_loses_its_number_too():
+    """A hedge said again from what ELI knows dropped two list items that added causes of their own and
+    kept their numbers, joined on one line: "Here is why it happened without your input: 1. 2. You
+    didn't choose it". An item goes with its number, a lead-in with no items left goes too, and the
+    layout stays."""
+    said = ("The split wasn't you. Here is why it happened without your input:\n"
+            "1. **Hardware Detection:** The loader scans your GPUs.\n"
+            "2. **The Ratio:** This ratio is the algorithm's attempt to balance the load.\n"
+            "You didn't choose it.")
+    out = sc.only_what_it_was_given(said, "the split was chosen for you, you did not choose it", "where did I choose it?")
+    assert out == "The split wasn't you. You didn't choose it."
+    steps = "Nothing ran.\nThe steps:\n1. Open the file.\n2. Save it."
+    assert sc.only_what_it_was_given(steps, "Nothing ran. Open the file, save it.") == steps, "a list number is no figure"
+
+
+def test_code_quoted_from_elis_own_files_is_held_to_the_files():
+    """Asked where the GPU split was set, a reply gave "core/hardware_profile.py, Line 143: `gpu_split =
+    self.config.get('gpu_layers', 26)`" and "runtime/llm_engine.py, Line 78": neither the line nor the second
+    file existed. A true line stays, and a file that is not ELI's is not ELI's to check."""
+    from pathlib import Path
+    import eli
+    real = next(line.strip() for line in (Path(eli.__file__).parent / "core" / "load_plan.py")
+                .read_text(encoding="utf-8").splitlines() if line.strip().startswith("def plan("))
+    reply = ("`core/hardware_profile.py`:\nLine 143: `gpu_split = self.config.get('gpu_layers', 26)`\n\n"
+             "`runtime/llm_engine.py`:\nLine 78: `n_gpu_layers = int(os.environ.get('ELI_GPU_LAYERS', '26'))`\n\n"
+             f"The plan is made in `core/load_plan.py`, line 1200: `{real}`\n"
+             "In llama.cpp's `examples/server/server.py`, line 3 says `import json`.")
+    out = _gated(reply, said="give me the file names and lines")
+    assert "gpu_split = self.config" not in out and "llm_engine" not in out and "ELI_GPU_LAYERS" not in out
+    assert real in out and "import json" in out
+
+
+def test_the_end_of_the_reply_passes_the_check_on_its_own():
+    """The engine marks the end of the visible reply with a chunk of its own. The check held it with the
+    last sentence, and "...the token stream.__MAIN_REPLY_DONE__" reached the reply and the saved trace."""
+    from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as done
+    facts = {"user_input": "hello there"}
+    token = rc.turn_facts_var.set(facts)
+    try:
+        out = list(sc.gate_stream(["It's raining", " in the valley.", done, "\n\nShall I add it?"]))
+    finally:
+        rc.turn_facts_var.reset(token)
+    assert done in out, "the mark passes as its own chunk"
+    i = out.index(done)
+    assert "".join(out[:i]) == "It's raining in the valley." and all(done not in c for c in out if c != done)
+    assert "Shall I add it?" in "".join(out[i + 1:])
+
+
 def test_a_reply_that_fails_the_check_is_said_again_by_the_model():
     asked = []
 

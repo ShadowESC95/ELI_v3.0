@@ -1467,6 +1467,14 @@ def _plan(req: Request) -> Optional[Plan]:
              op_offload=s.op_offload, n_ubatch=int(chosen["batch"]) if s.ubatch_is_batch else None,
              expert_layers=int(s.expert_blocks or 0))
     p.asked = {"n_ctx": ctx, "n_gpu_layers": ceiling, "n_batch": batch}
+    if not s.fixed and len(in_use) > 1:
+        # Said, because the layer counts read as a lopsided split: Qwen3.6-35B-A3B went 29 and 12 on two equal
+        # cards, each near full, and the owner, who had left the split on automatic, was told they chose it.
+        held = ", ".join(f"{devs[d].name} {int(counts[d])} layers ({p.use_mb.get(devs[d].index, 0.0):.0f} of "
+                         f"{devs[d].free_mb:.0f} MB free)" for d in in_use)
+        light = (f"; with {experts_in_ram_words(p.experts_in_ram, p.expert_layers)} in RAM, the first layers weigh less "
+                 f"on a card, so the card that holds them holds more of them" if p.experts_in_ram else "")
+        p.notes.append(f"automatic split, each card filled to its free memory: {held}{light}")
     if s.fixed and p.experts_in_ram:
         # A manual split shares layers, and the experts kept in RAM are the first layers': on two cards at
         # 50/50 the first card held 1.4 GB of 6 GB free while the experts of 29 layers sat in RAM.

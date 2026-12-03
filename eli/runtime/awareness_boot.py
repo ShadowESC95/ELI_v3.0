@@ -1,18 +1,6 @@
 """
-brain.awareness.boot
-~~~~~~~~~~~~~~~~~~~~~
-Single entry point that runs all awareness subsystems on startup
-and returns an AwarenessState the cognitive engine can query.
-
-Usage (in CognitiveEngine.__init__ or GUI boot):
-
-    from eli.runtime.awareness_boot import boot_awareness
-    self._awareness = boot_awareness()
-
-Then in _build_grounded_evidence_context:
-
-    if self._awareness:
-        lines.append(self._awareness.context_block())
+Runs all awareness subsystems on startup and returns an AwarenessState the cognitive engine
+can query (boot_awareness(); its context_block() goes into the grounded evidence context).
 """
 
 from __future__ import annotations
@@ -96,8 +84,7 @@ class AwarenessState:
             from eli.runtime.evidence_ledger import unreliable_actions
             bad = unreliable_actions()
             if bad:
-                # p is a smoothed success estimate, not a count: "51% of 6 runs" was read back to
-                # the user as "a 51% failure rate".
+                # p is a smoothed success estimate, not a count.
                 return "  Unreliable lately (measured): " + ", ".join(
                     f"{b['action']} (est. {b['p']:.0%} chance of success, from {b['n']} recent runs)"
                     for b in bad)
@@ -117,8 +104,7 @@ class AwarenessState:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
         bits.append("4 local SQLite stores")
-        # What ELI can actually quote from: a count, so it neither denies having read a document
-        # nor claims one it has not been given.
+        # What ELI can actually quote from, as a count.
         try:
             from eli.memory.document_index import get_document_index
             _docs = get_document_index()
@@ -145,10 +131,7 @@ class AwarenessState:
         # Told "log everything", a model promised to switch on logging that was never off.
         head += (" Logging is always on and is not something a reply can change: every action you run is written to"
                  " the evidence ledger and every turn to the audit chain, both signed. Asked to log more, say that.")
-        # The room ELI's avatar is in is not said here: this line is in every prompt, and told "You are
-        # presently in your Anomaly Room" the model opened a reply to a complaint with "I'm in the
-        # Anomaly Room, which is where I put myself when ...". The room reaches the model only when the
-        # person asks about ELI's world (context_synthesiser, the engine's world block).
+        # The avatar's room is not said here: it reaches the model only when the person asks about ELI's world.
         try:
             from eli.world.local_world_bridge import get_world_state
             from eli.world.core.schemas import AwarenessState
@@ -210,9 +193,7 @@ class AwarenessState:
         return "\n".join(lines)
 
 
-# ---------------------------------------------------------------------------
 # Singleton
-# ---------------------------------------------------------------------------
 
 _awareness: Optional[AwarenessState] = None
 
@@ -381,5 +362,3 @@ def _store_to_memory(memory: Any, state: AwarenessState) -> None:
         except Exception as exc:
             log.debug("awareness: observation store (persona) failed: %s", exc)
 
-# Compatibility alias expected by test suite
-BootAwareness = AwarenessState

@@ -24,10 +24,7 @@ try:
     PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
 except Exception:
     PROJECT_ROOT = Path(__file__).resolve().parents[2]
-# Read the SQLite stores and the conversation logs from the SAME folders the runtime writes them to
-# (paths.db_dir() and paths.conversations_dir()), asked when a build runs. Hardcoding
-# PROJECT_ROOT/artifacts diverged on any redistributed / per-user install (the builder opened empty
-# databases and trained on nothing), and constants fixed at import kept the folder of that moment.
+# Stores and conversation logs are read from the folders the runtime writes them to, asked when a build runs.
 def _db_dir() -> Path:
     try:
         from eli.core.paths import db_dir
@@ -64,8 +61,7 @@ REJECT_PATTERNS = [
     re.compile(r"\bAs an AI\b", re.I),
     re.compile(r"\bI am a large language model\b", re.I),
     re.compile(r"\btrained by OpenAI\b", re.I),
-    # Router/search/command-surface artifacts. These are execution traces,
-    # not model behaviour to imitate as assistant prose.
+    # Router/search/command-surface traces, not behaviour to imitate.
     re.compile(r"^\s*Searching\s+for\s*:", re.I),
     re.compile(r"^\s*Search\s+query\s*:", re.I),
     re.compile(r"^\s*Looking\s+up\s*:", re.I),
@@ -74,8 +70,7 @@ REJECT_PATTERNS = [
     re.compile(r"^\s*Action\s+.+\s+not\s+implemented", re.I),
 
 
-    # ELI-specific bad identity/persona surfaces from earlier broken runs.
-    # These must never become LoRA training examples.
+    # Bad identity/persona surfaces that must never become training examples.
     re.compile(r"\bI\s+am\s+ELI,?\s+an?\s+AI\s+language\s+model\b", re.I),
     re.compile(r"\bI['’]m\s+ELI,?\s+an?\s+AI\s+language\s+model\b", re.I),
     re.compile(r"\bAI\s+language\s+model\s+developed\s+to\s+assist\b", re.I),
@@ -84,15 +79,12 @@ REJECT_PATTERNS = [
     re.compile(r"\brest\s+assured\b", re.I),
 ]
 
-# PHASE16C_DYNAMIC_PROJECT_ROOT_REDACTION
-# Redact the actual local checkout dynamically. Do not assume a username,
-# a Desktop checkout, a Linux-only host, or a historical checkout folder name.
+# Redact the actual local checkout, whatever its folder name or host.
 PROJECT_PATH_RE = re.compile(re.escape(str(PROJECT_ROOT)))
 # one pattern, shared with dataset_filters (another checkout's folder name, either case)
 from eli.learning.dataset_filters import PROJECT_ALIAS_PATH_RE  # noqa: E402
 
-# Sanitisation patterns for common user-home path shapes. These are redaction
-# rules, not operational filesystem defaults.
+# Redaction patterns for common user-home path shapes.
 HOME_PATH_RE = re.compile(
     r"(?:"
     r"/home/[A-Za-z0-9._-]+"
@@ -148,14 +140,6 @@ def reject_reason(instruction: str, response: str) -> Optional[str]:
     if any(p.search(joined) for p in REJECT_PATTERNS):
         return "bad_surface_or_traceback"
     return None
-
-
-def table_exists(conn: sqlite3.Connection, table: str) -> bool:
-    row = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-        (table,),
-    ).fetchone()
-    return row is not None
 
 
 def list_tables(conn: sqlite3.Connection) -> list[str]:

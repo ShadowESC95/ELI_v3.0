@@ -230,8 +230,7 @@ def parse_when(text: Any, now: Optional[datetime] = None) -> Optional[When]:
         elif ap == "am" and h == 12:
             h = 0
         elif ap is None and h <= 12:
-            # no am/pm: the part of day decides; else 1-6 is the afternoon ("half 1", "at 3"), and
-            # with no day named it is the next time the clock shows that hour
+            # No am/pm: the part of day decides, else 1-6 is the afternoon; with no day named, the next time the clock shows that hour.
             if part_hour is not None:
                 if part_hour >= 12 and h < 12:
                     h += 12
@@ -326,7 +325,7 @@ def describe(ts: float, now: Optional[datetime] = None, *, has_time: bool = True
     return f"{where} at {dt.strftime('%H:%M')}" if has_time else f"{where}, all day"
 
 
-# ── the store ────────────────────────────────────────────────────────────────
+# The store
 
 def _db_path() -> Path:
     from eli.core.paths import agenda_db_path
@@ -580,7 +579,7 @@ def _choices(matches: Sequence[Dict[str, Any]], text: str, *, dated: bool) -> Li
     return out
 
 
-# ── telling the user ─────────────────────────────────────────────────────────
+# Telling the user
 
 def format_period(rows: Sequence[Dict[str, Any]], label: str, now: Optional[datetime] = None) -> str:
     """The answer to "what's on today": every event and reminder in the period, or that there is none."""
@@ -658,7 +657,7 @@ def prompt_line(user_id: str = "", now: Optional[datetime] = None, *, hours: int
     return ("ON THE USER'S CALENDAR (ELI's own, kept locally; these are facts, use them): " + "; ".join(parts) + ".")
 
 
-# ── firing ───────────────────────────────────────────────────────────────────
+# Firing
 
 def set_delivery(fn: Optional[Callable[[Dict[str, Any], bool], None]]) -> None:
     """Replace how a due reminder reaches the user (tests; a headless server)."""
@@ -734,8 +733,7 @@ def _run() -> None:
         except Exception:
             log.debug("agenda: notifier pass failed", exc_info=True)
             nxt = None
-        # woken early whenever the agenda changes; otherwise check at least once a minute so a
-        # suspended laptop catches up soon after it wakes
+        # Woken early when the agenda changes; otherwise at least once a minute, so a suspended laptop catches up.
         wait = 60.0 if nxt is None else max(0.5, min(60.0, nxt - time.time()))
         _wake.wait(wait)
         _wake.clear()
@@ -762,7 +760,7 @@ def restore() -> int:
         return 0
 
 
-# ── the .ics mirror ──────────────────────────────────────────────────────────
+# The .ics mirror
 
 def _ics_escape(text: str) -> str:
     return str(text).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
@@ -806,7 +804,7 @@ def _ledger(action: str, title: str, what: str, user_id: str) -> None:
         log.debug("agenda: ledger write skipped", exc_info=True)
 
 
-# ── from a sentence to an entry ──────────────────────────────────────────────
+# From a sentence to an entry
 
 # What kind of thing an event is, as opposed to which one: two "appointments" are not one event.
 _KIND_WORDS = frozenset((
@@ -825,9 +823,7 @@ def from_text(text: Any, *, earlier: Sequence[str] = (), now: Optional[datetime]
     title = title_from(text, when) if when else ""
     source = str(text or "")
     if when is None or not title:
-        # What the request itself names. A time is taken from an earlier message only for the
-        # same event, or when the request names none ("add it"): "add dentist appointment to my
-        # calendar" said after mentioning a 7.30pm presentation is not a dentist at 7.30pm.
+        # A time is taken from an earlier message only for the same event, or when the request names none.
         own = title or title_from(text, None)
         own = "" if generic_label(own) else own
         for prior in earlier:
@@ -856,7 +852,7 @@ def _same_event(a: str, b: str) -> bool:
     return bool(shared - _KIND_WORDS) or wa <= wb or wb <= wa
 
 
-# ── noticing an event the user mentioned ─────────────────────────────────────
+# Noticing an event the user mentioned
 
 _ASKS = re.compile(r"\?\s*$|^\s*(?:what|when|where|who|why|how|which|is|are|was|were|do|does|did|can|could|should|would|will)\b", re.I)
 
@@ -886,8 +882,7 @@ def mentioned_event(texts: Sequence[str], *, user_id: str = "", now: Optional[da
         when = parse_when(raw, now)
         if when is None or not when.has_time or when.start <= now:
             continue
-        # "tonight" and "this evening" are given an hour so they can be sorted; that hour is
-        # not something the user said, so it is not offered back as the time of their event.
+        # The hour given to "tonight" is for sorting, not a time the user said.
         if not (_clock_candidates(raw) or _RELATIVE.search(raw)):
             continue
         title = title_from(raw, when)
@@ -903,7 +898,7 @@ def mentioned_event(texts: Sequence[str], *, user_id: str = "", now: Optional[da
     return None
 
 
-# ── the actions ──────────────────────────────────────────────────────────────
+# The actions
 
 _REPEATS = re.compile(r"\b(?:every|each|daily|weekly|monthly|fortnightly)\b", re.I)
 
@@ -911,8 +906,7 @@ _REPEATS = re.compile(r"\b(?:every|each|daily|weekly|monthly|fortnightly)\b", re
 def _reply(action: str, ok: bool, text: str, **extra: Any) -> Dict[str, Any]:
     out = {"ok": ok, "action": action, "content": text, "response": text, **extra}
     if not ok:
-        # every not-ok reply here is a question or an instruction for the user ("When is it?",
-        # "Which should go?", "Nothing matches that"), not a fault to recover from
+        # Every not-ok reply here is a question or an instruction for the user, not a fault.
         out["asks_user"] = True
     return {k: v for k, v in out.items() if v is not None}
 

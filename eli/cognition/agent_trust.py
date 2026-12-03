@@ -1,22 +1,11 @@
 """Trust for custom agent code — provenance, not just a hash in a dict.
 
-The previous gate hashed each `.py` and stored `{filename: sha256}`. Three things
-were wrong with that, and all three are the kind that look fine until they don't:
-
-  * **Keyed on the basename.** Two files called `helper.py` in two different
-    directories share one entry, so trusting one silently authorises the other.
-    Identity is now the full resolved path, with the basename kept only for
-    display.
-
-  * **No provenance.** A hash on its own cannot answer "who approved this, when,
-    and what did it look like then?" — the questions you actually ask after
-    something goes wrong. Grants now record the time, the approver, the size, the
-    static-analysis verdict at approval, and the spec the code was paired with.
-
-  * **Nothing looked at the code.** The gate proved a file had not changed since it
-    was approved; it never asked whether approving it was reasonable. Trusting now
-    runs the same static analysis and malware engines the plugin marketplace uses,
-    and refuses outright on a malicious verdict.
+  * Identity is the full resolved path (the basename only for display), so two `helper.py` files
+    never share an entry.
+  * Grants record the time, the approver, the size, the static-analysis verdict at approval, and
+    the spec the code was paired with.
+  * Trusting runs the same static analysis and malware engines the plugin marketplace uses, and
+    refuses outright on a malicious verdict.
 
 Revocation is real: a revoked entry is remembered as revoked rather than deleted,
 so re-adding the same file does not silently re-trust it.
@@ -79,9 +68,7 @@ def _load() -> Dict[str, Any]:
     if isinstance(data, dict) and "agents" in data:
         return data
 
-    # Migrate the v1 shape ({filename: hash}) rather than discarding it — an
-    # operator's existing approvals should survive the upgrade. They are marked
-    # legacy so it is visible that they were granted without the checks below.
+    # Migrate the v1 shape ({filename: hash}) so existing approvals survive, marked legacy (granted without the checks below).
     agents = {}
     if isinstance(data, dict):
         for name, h in data.items():
@@ -110,8 +97,7 @@ def _lookup(data: Dict[str, Any], path: Path) -> Optional[Dict[str, Any]]:
     ident = _identity(path)
     if ident in agents:
         return agents[ident]
-    # A legacy (v1) entry is keyed by basename. Honour it once, so upgrading does
-    # not un-trust everything, but report it as legacy so it can be re-granted.
+    # A legacy (v1) entry is keyed by basename: honoured once, reported as legacy so it can be re-granted.
     legacy = agents.get(Path(path).name)
     if legacy and legacy.get("legacy"):
         return legacy

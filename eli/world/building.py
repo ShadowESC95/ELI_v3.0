@@ -1,35 +1,20 @@
 """
 eli/world/building.py
 ─────────────────────
-ELI's hand on its own world: placing things in the rooms, moving and changing
-them, taking them away again, setting the sky, light and ground of the one
-room that is ELI's own, and the light of every other room.
+ELI's hand on its own world: placing, moving, changing and taking away things in the rooms,
+and setting the sky, light and ground of ELI's own room and the light of every other room.
 
-Nothing here draws. An edit is a small dict; this module checks it, turns it
-into the world's own actions, and those go the way every world action goes:
-through the autonomy engine, the world policy and the provenance ledger, into
-the world state. A spatial client (ELI VR) then sees the result in the world
-feed and draws it.
+Nothing here draws. An edit is a small dict; this module checks it and turns it into world
+actions, which go through the autonomy engine, the world policy and the provenance ledger.
 
     apply(edits, actor=..., summary=...)   check, record and apply a batch
     form_of(obj)                           how an object looks and where it stands
     mood_of(spaces, room)                  sky, light, ground and mist of ELI's room
     look_of(rooms, room)                   the light ELI gave a room of the house
 
-Two ways to say what a thing is. A *shape* is one word (pillar, tree, lamp):
-enough for the smallest model. A list of *parts* is anything at all: boxes,
-balls, cones, rings, a profile turned on a lathe, an outline pulled up into a
-solid, a tube along a path, a line of text, each with its own place, turn,
-size, colour, metal, glow, clearness and motion. Nothing ELI makes has to come
-from a list. The same holds for its room: a sky by name, or painted from two
-colours, stars and a sun wherever ELI puts it; ground by name, or any colour,
-flat or rising into hills.
-
-Anything a model gets slightly wrong is put right here rather than refused.
-
-What the policy judges is what an action does. The words a thing is given (its
-name, what it means) are not part of the action: they ride in the event that
-caused it, and the ledger keeps both.
+A thing is a *shape* (one word: pillar, tree, lamp) or a list of *parts*. Anything a model gets
+slightly wrong is put right here rather than refused. The policy judges what an action does; a
+thing's name and meaning ride in the event that caused it, and the ledger keeps both.
 """
 from __future__ import annotations
 
@@ -49,11 +34,7 @@ EVENT_TYPE = "world_edit"
 BUILT = "built"                      # object_type of a thing made this way
 GAME = "game"                        # object_type of a game ELI set (eli/world/games.py): its rules ride in metadata
 
-# The one room that is ELI's to shape whole. The nine rooms of the house keep
-# their own sky, ground and air; ELI may put things in them and give each a
-# light of its choosing (HOUSE_LOOK), worn by the room's glowing fixtures and
-# kept with the room. ELI's own room is
-# kept in the world's `spaces`, beside the house.
+# The one room that is ELI's to shape whole, kept in the world's `spaces`; the house's rooms get a light (HOUSE_LOOK).
 OWN_ROOM = "own_room"
 OWN_ROOM_INFO: Dict[str, Any] = {
     "name": "ELI's Room",
@@ -146,7 +127,7 @@ _TYPE_FORMS = {
 _HEX = re.compile(r"^#?[0-9a-fA-F]{6}$")
 
 
-# ── reading an edit ──────────────────────────────────────────────────────────
+# Reading an edit
 def _number(value: Any, fallback: float = 0.0) -> float:
     try:
         number = float(value)
@@ -443,7 +424,7 @@ def _props() -> List[Dict[str, Any]]:
     return embodiment.props()
 
 
-# ── how a thing looks ────────────────────────────────────────────────────────
+# How a thing looks
 def _ring_spot(object_id: str) -> Tuple[float, float]:
     """A steady place for a thing nobody placed: on a ring round the middle,
     kept out of the way straight ahead, where a client hangs its own screen."""
@@ -507,7 +488,7 @@ def mood_of(spaces: Dict[str, Any], room: str = OWN_ROOM) -> Dict[str, Any]:
     return mood
 
 
-# ── from edits to the world's own actions ────────────────────────────────────
+# From edits to the world's own actions
 def look_of(rooms: Dict[str, Any], room: str) -> Dict[str, Any]:
     """What ELI has given a room of the house: its light. Empty when the room is
     still as it was built."""
@@ -705,8 +686,7 @@ def _carry_out(state: EliWorldState, edit: Dict[str, Any], event: WorldEvent) ->
         size = float(edit.get("size", 1.0))
         near = tuple(edit["at"]) if "at" in edit else tuple(event.payload.get("near") or (0.0, 2.5))
         if edit.get("piece"):
-            # a piece of a game stands where the game laid it out (guns along a table, pieces in a
-            # row), not where the nearest free spot is
+            # A game piece stands where the game laid it out, not at the nearest free spot.
             right, forward = round(float(near[0]), 2), round(float(near[1]), 2)
         else:
             right, forward = _free_spot(state, room, (float(near[0]), float(near[1])), size,
@@ -756,10 +736,7 @@ def _carry_out(state: EliWorldState, edit: Dict[str, Any], event: WorldEvent) ->
     form = form_of(obj.__dict__)
 
     if op == "remove":
-        # The user may take away anything standing in the world (the rooms themselves are not
-        # objects): what was built, a game, and what ELI's world made of its own accord (a reasoning
-        # stage's Sample Cluster, a fault marker). Taken away, a world-made thing keeps its id, so
-        # the world does not make it again. ELI on its own takes away only what it built.
+        # The user may take away anything standing (a world-made thing keeps its id); ELI alone only what it built.
         if obj.object_type not in (BUILT, GAME) and not _the_user_asked(event, actor):
             return {"op": op, "ok": False, "name": obj.name,
                     "reason": f"{obj.name} was made by ELI's world ({obj.object_type.replace('_', ' ')}), "
@@ -808,7 +785,7 @@ def _carry_out(state: EliWorldState, edit: Dict[str, Any], event: WorldEvent) ->
     return {"op": op, "ok": True, "id": obj.object_id, "name": obj.name, "room": obj.room, "inverse": before}
 
 
-# ── the way in ───────────────────────────────────────────────────────────────
+# The way in
 def _expand_undo(state: EliWorldState, edits: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """An undo becomes the edits that take back the last batch not yet taken back."""
     out: List[Dict[str, Any]] = []
@@ -865,8 +842,7 @@ def apply(edits: Any, *, actor: str = "eli", summary: str = "", asked: bool = Fa
                 result.update(ok=False, reason=f"the world on disk could not be read ({state['not_saved']}), "
                                                "so this change was not saved")
     if is_undo:
-        # what was taken back was made of a moment of ELI's own: the figure given for that act is
-        # settled wrong (eli/world/urges.undone), by the links the earlier event carried
+        # Taking back what came of a moment of ELI's own settles that act's figure as wrong (eli/world/urges.undone).
         try:
             undid = {e.get("undoes") for e in clean if e.get("undoes")}
             refs = []

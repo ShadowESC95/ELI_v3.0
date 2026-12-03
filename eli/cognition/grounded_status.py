@@ -346,10 +346,8 @@ def format_user_identity() -> str:
     if not name:
         name = memory_identity.get("name", "")
 
-    # linux_user is intentionally NOT included in the evidence block.
-    # The model must not infer the user's personal name from the OS username.
-    # Only profile/memory-grounded names are reported above.
-    _ = getpass.getuser()  # still imported for potential audit use elsewhere
+    # linux_user is deliberately left out: the model must not infer the user's name from the OS username.
+    _ = getpass.getuser()
 
     lines = ["Grounded user identity:"]
     lines.append(f"- preferred_name: {preferred or 'unknown'}")

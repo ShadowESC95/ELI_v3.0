@@ -1,20 +1,12 @@
-"""User-declared LoRA training targets — the registry that replaces the Phi-3 lock.
+"""User-declared LoRA training targets.
 
-The guard's safety contract was right: refuse to train anything the operator has
-not explicitly declared. What was wrong was *which* targets it would accept.
-`ALLOWED_TARGETS = {"eli_phi", "eli_phi_ultra"}` plus `base_family must be phi3`
-is this machine's two targets frozen into a redistributed product — anyone running
-Qwen, Llama or Mistral was refused before the first gate.
+The guard trains only targets the operator explicitly declared: the built-ins, plus those
+declared through the Training tab or create_target() into the user data dir. The rest of the
+contract holds: reviewed rows only, rows scoped to the target, GGUF never trained directly, an
+existing adapter never overwritten.
 
-The allowlist is still an allowlist. It is now *written by the operator* (through the
-Training tab, or create_target()) into the user data dir, instead of being frozen in
-source. Every other invariant of the contract is untouched: reviewed rows only, rows
-scoped to the target, GGUF never trained directly, an existing adapter never
-overwritten.
-
-Family is not asserted, it is *read* — from the base model's own config.json
-(``model_type``). A target whose declared family stops matching what is on disk is a
-problem the guard reports, rather than a name the guard guesses at.
+Family is read from the base model's own config.json (``model_type``); a target whose declared
+family no longer matches what is on disk is reported by the guard.
 """
 from __future__ import annotations
 
@@ -26,8 +18,7 @@ from typing import Any, Optional
 
 from eli.core.secure_io import secure_write_text
 
-# Shipped defaults. These stay as built-ins so an existing install keeps working
-# byte-for-byte; they are no longer the *only* thing that can be trained.
+# Shipped built-in targets, kept so an existing install keeps working.
 BUILTIN_TARGETS: dict[str, dict[str, Any]] = {
     "eli_phi": {
         "description": "ELI Phi profile / Phi-3-compatible adapter target",
@@ -68,8 +59,6 @@ def _models_root() -> Path:
     return Path(models_dir())
 
 
-# ── family detection ───────────────────────────────────────────────────────────
-
 def detect_family(base_model_path: Any) -> Optional[str]:
     """The model's own declared ``model_type`` from config.json, or None.
 
@@ -102,8 +91,6 @@ def family_matches(declared: Any, actual: Any) -> bool:
         return True  # unreadable config is reported separately, not as a mismatch
     return d == a or d.startswith(a) or a.startswith(d)
 
-
-# ── registry i/o ───────────────────────────────────────────────────────────────
 
 def _read_user_registry() -> dict[str, dict[str, Any]]:
     path = registry_path()
@@ -175,8 +162,6 @@ def _resolve(value: Any) -> Optional[Path]:
     except Exception:
         return p.resolve()
 
-
-# ── mutation ───────────────────────────────────────────────────────────────────
 
 def validate_name(name: str) -> Optional[str]:
     name = str(name or "").strip()

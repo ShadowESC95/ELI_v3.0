@@ -13,31 +13,20 @@ def _as_float(v: Any, default: float = 0.0) -> float:
     except Exception:
         return float(default)
 
-# Reciprocal Rank Fusion constant. 60 is the value from the original paper and the usual default in
-# hybrid search: large enough that the top ranks aren't winner-take-all, small enough that deep
-# ranks stop mattering.
+# Reciprocal Rank Fusion constant: 60, the original paper's value and the usual hybrid-search default.
 RRF_K = 60
 
 
 def fuse_ranked_lists(lists: "dict[str, list]", *, k: int = RRF_K,
                       key=None) -> "list[dict]":
-    """Merge several ranked candidate lists by RANK, not by score.
+    """Merge several ranked candidate lists by rank, not by score.
 
-    Why rank fusion rather than blending the scores: the two retrievers produce
-    numbers that are not comparable and, in ELI's case, barely discriminate. FAISS
-    similarity here is `1/(1+L2)`, which compressed a real query to 0.559 and pure
-    gibberish to 0.524 — 0.035 of separation, with no threshold that could
-    separate them. FTS5 emits BM25, an unbounded negative. Any weighted sum of the
-    two is arbitrary and needs retuning whenever either side changes.
+    The retrievers' scores are not comparable (FAISS `1/(1+L2)` barely separates a real query from
+    gibberish; FTS5 emits unbounded BM25), so a document scores `sum(1 / (k + rank))` over the lists
+    it appears in, and one found by both channels outranks one found by either alone.
 
-    RRF sidesteps that entirely: a document scores `sum(1 / (k + rank))` over the
-    lists it appears in. Only its POSITION in each list matters, so the scales never
-    have to agree — and a document found by both channels naturally outranks one
-    found by either alone, which is the property a hybrid retriever exists for.
-
-    `lists` maps a channel name to its ranked candidates (best first). The channel
-    each document came from is recorded on the result as `_channels`, so a caller
-    can tell a both-channels agreement from a single-channel guess.
+    `lists` maps a channel name to its ranked candidates (best first). The channels each document
+    came from are recorded on the result as `_channels`.
     """
     if key is None:
         def key(c):
@@ -60,9 +49,7 @@ def fuse_ranked_lists(lists: "dict[str, list]", *, k: int = RRF_K,
             slot["rrf"] += 1.0 / (k + rank + 1)
             slot["channels"].append(channel)
             slot["ranks"][channel] = rank
-            # Union the metadata when a memory arrives from both channels. A vector hit lacks the
-            # id/tags/kind the SQL row has, and comparing text length missed that when both texts
-            # matched, so the field-poor record won on arrival order.
+            # Union the metadata when a memory arrives from both channels (a vector hit lacks the SQL row's id/tags/kind).
             for field, value in cand.items():
                 if value in (None, "", []):
                     continue
@@ -74,8 +61,7 @@ def fuse_ranked_lists(lists: "dict[str, list]", *, k: int = RRF_K,
     out = []
     for slot in fused.values():
         row = dict(slot["candidate"])
-        # 9dp, not 6: at k=60 adjacent ranks differ in the 7th place, and
-        # rounding to 6 collapsed distinct ranks into equal scores.
+        # 9dp, not 6: at k=60 adjacent ranks differ in the 7th place.
         row["rrf_score"] = round(slot["rrf"], 9)
         row["_channels"] = sorted(set(slot["channels"]))
         row["_channel_ranks"] = slot["ranks"]
@@ -85,8 +71,7 @@ def fuse_ranked_lists(lists: "dict[str, list]", *, k: int = RRF_K,
     return out
 
 
-# The retrievers Memory.recall_memory runs. A hit that does not say which ran (a caller's own list)
-# is read against these, with any channel it names.
+# The retrievers Memory.recall_memory runs; a hit that names none is read against these.
 RETRIEVERS = ("vector", "keyword")
 
 
@@ -119,12 +104,9 @@ def relevance(hit: Dict[str, Any], query_tokens: Iterable[str]) -> float:
 
         relevance = coverage + (1 - coverage) * agreement * prior / (words in the question + 1)
 
-    So holding more of what was asked always comes first (neither a retriever's confidence nor a
-    memory's importance ever beats what the user said), and among what holds the same, what the
-    retrievers agree on and what is more likely wanted and still true comes first: a retriever's
-    rank of one place or two no longer outweighed a memory superseded since. A row found by the
-    period the question asked about (Memory.memories_between, _source "window") is relevant by being
-    in it."""
+    So holding more of what was asked always comes first, and among what holds the same, what the
+    retrievers agree on and what is more likely wanted and still true. A row found by the period the
+    question asked about (Memory.memories_between, _source "window") is relevant by being in it."""
     source = str(_get(hit, "source") or _get(hit, "_source") or _get(hit, "kind") or "").lower()
     if source == "window":
         return 1.0
@@ -210,9 +192,7 @@ def rerank_candidates(query: str, candidates: Iterable[Dict[str, Any]], limit: i
         row["_agreement"] = 1.0 if len(channels) > 1 else 0.0
         out.append(row)
 
-    # Spreading activation (eli/memory/memory.ASSOCIATION): a memory linked to others among these, by
-    # answers the user endorsed, is as relevant as the most relevant of them times the link's strength,
-    # if that is more than its own.
+    # Spreading activation: a linked memory takes its best link's relevance times the link's strength, if higher.
     by_id = {str(r.get("id")): r["rerank_score"] for r in out if r.get("id") is not None}
     for row in out:
         links = _get(row, "_links") or {}

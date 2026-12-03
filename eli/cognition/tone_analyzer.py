@@ -1,18 +1,10 @@
 """
-eli/cognition/tone_analyzer.py
-================================
 Lightweight tone/communication-style analyzer.
 
 Derives user behavioral preferences from recent conversation turns using
 heuristics — no LLM calls. Results are written to user_patterns as
-preference.tone.* entries.
-
-Consumption path (corrected): these rows reach the model via
-eli.runtime.user_model — _read_patterns_grouped() buckets every `preference.*`
-prefix into the `comms_style` group, and render_brief() emits it in the per-turn
-USER MODEL brief (pulled in by context_synthesiser.get_user_brief). NOTE: the
-persona_updater overlay (persona.auto.txt) does NOT render these — it only reads
-user_patterns for a dirty-check fingerprint — so user_model is the real carrier.
+preference.tone.* entries, which reach the model through eli.runtime.user_model
+(the `comms_style` group of the per-turn USER MODEL brief).
 
 Signals detected
 ----------------
@@ -39,13 +31,13 @@ from typing import Any, Dict, List, Optional
 
 log = logging.getLogger(__name__)
 
-# ── Tunables ─────────────────────────────────────────────────────────────────
+# Tunables
 
 MIN_TURNS        = 20    # minimum user turns needed before writing signals
 WRITE_INTERVAL   = 3600  # seconds between writes (1 hour)
 ANALYSIS_WINDOW  = 100   # look at the last N user turns
 
-# ── Pattern libraries ─────────────────────────────────────────────────────────
+# Pattern libraries
 
 _CASUAL = frozenset({
     "yeah", "yep", "nope", "gonna", "wanna", "gotta", "dunno", "kinda",
@@ -64,9 +56,7 @@ _TECHNICAL = re.compile(
     re.I,
 )
 
-# How often the user corrects ELI is read by the one reader of what a message says of ELI's last
-# reply (eli/cognition/correction_patterns.reply_verdict): a correction, or a "do it (again)".
-# This module's own list of correction words read "actually" or "i said" anywhere as one.
+# Correction frequency is read by correction_patterns.reply_verdict, the one reader of what a message says of ELI's last reply.
 
 
 _DEPTH_MORE = re.compile(
@@ -108,7 +98,7 @@ _FRUSTRATION = re.compile(
 )
 
 
-# ── Core analysis ─────────────────────────────────────────────────────────────
+# Core analysis
 
 def _word_tokens(text: str) -> List[str]:
     return re.findall(r"[a-z']+", text.lower())
@@ -126,7 +116,6 @@ def analyze_turns(user_turns: List[str]) -> Dict[str, Any]:
     total_words     = 0
     casual_hits     = 0
     tech_hits       = 0
-    formal_hits     = 0
     correction_hits = 0
     depth_more_hits = 0
     depth_less_hits = 0
@@ -180,14 +169,12 @@ def build_preference_strings(sig: Dict[str, Any]) -> Dict[str, str]:
     """
     out: Dict[str, str] = {}
 
-    # ── Communication style ───────────────────────────────────────────────────
+    # Communication style
     casual  = sig.get("casual_rate", 0)
     tech    = sig.get("tech_rate", 0)
     avg_wc  = sig.get("avg_word_count", 10)
 
-    # Emit a preference only on positive evidence. No signal must not produce a confident negative
-    # ("no humor -> keep tone direct"); that flattens ELI's voice and feeds false facts back into
-    # the persona. Silence is the right output for no signal.
+    # Emit a preference only on positive evidence: no signal must not become a confident negative.
     if tech > 1.5 and casual < 0.3:
         out["style"] = "User communicates in a primarily technical, precise style with low casual language."
     elif casual > 0.5 and tech < 0.8:
@@ -195,7 +182,7 @@ def build_preference_strings(sig: Dict[str, Any]) -> Dict[str, str]:
     elif tech > 0.8 and casual > 0.3:
         out["style"] = "User mixes technical precision with casual informal language depending on context."
 
-    # ── Depth / response length preference ───────────────────────────────────
+    # Depth / response length preference
     more = sig.get("depth_more_rate", 0)
     less = sig.get("depth_less_rate", 0)
     long_r = sig.get("long_turn_ratio", 0)
@@ -206,7 +193,7 @@ def build_preference_strings(sig: Dict[str, Any]) -> Dict[str, str]:
     elif less > 0.05 or (short_r > 0.55 and avg_wc < 7):
         out["depth"] = "User prefers brief, direct answers — cut to the point, minimal explanation unless asked."
 
-    # ── Correction sensitivity (only when corrections are actually frequent) ──
+    # Correction sensitivity (only when corrections are actually frequent)
     corr = sig.get("correction_rate", 0)
     if corr > 0.10:
         out["correction"] = (
@@ -216,7 +203,7 @@ def build_preference_strings(sig: Dict[str, Any]) -> Dict[str, str]:
     elif corr > 0.04:
         out["correction"] = "User occasionally corrects ELI — stay precise, acknowledge mistakes directly."
 
-    # ── Humor / banter engagement (positive only; never assert "be neutral") ──
+    # Humor / banter engagement (positive only; never assert "be neutral")
     humor  = sig.get("humor_rate", 0)
     banter = sig.get("banter_rate", 0)
     if humor > 0.03 or banter > 0.03:
@@ -227,7 +214,7 @@ def build_preference_strings(sig: Dict[str, Any]) -> Dict[str, str]:
     elif humor > 0.005 or banter > 0.005:
         out["humor"] = "User responds to humor and banter — light wit is welcome."
 
-    # ── Frustration / stress signal ───────────────────────────────────────────
+    # Frustration / stress signal
     frust = sig.get("frustration_rate", 0)
     if frust > 0.07:
         out["frustration"] = (
@@ -235,7 +222,7 @@ def build_preference_strings(sig: Dict[str, Any]) -> Dict[str, str]:
             "be more concise, acknowledge errors faster, reduce hedging."
         )
 
-    # ── Session mode (only on clear signal) ───────────────────────────────────
+    # Session mode (only on clear signal)
     if tech > 1.2 and avg_wc > 10:
         out["mode"] = "User is typically in deep technical work mode — match that intensity."
     elif casual > 0.6 and avg_wc < 8:
@@ -244,7 +231,7 @@ def build_preference_strings(sig: Dict[str, Any]) -> Dict[str, str]:
     return out
 
 
-# ── DB interface ──────────────────────────────────────────────────────────────
+# DB interface
 
 def _get_db_path(memory: Any) -> Optional[str]:
     p = getattr(memory, "db_path", None) or getattr(memory, "_db_path", None)
@@ -320,7 +307,7 @@ def _upsert_tone_preference(db_path: str, subtype: str, value: str) -> None:
         log.debug("tone_analyzer: upsert failed (%s): %s", pattern_type, e)
 
 
-# ── Public entry point ────────────────────────────────────────────────────────
+# Public entry point
 
 def run_tone_analysis(memory: Any) -> Dict[str, Any]:
     """
@@ -346,9 +333,7 @@ def run_tone_analysis(memory: Any) -> Dict[str, Any]:
     signals  = analyze_turns(turns)
     prefs    = build_preference_strings(signals)
 
-    # Full replace: clear ALL prior tone preferences first, so dimensions that
-    # no longer have positive signal (e.g. a stale "rarely corrects" or "no
-    # humor") don't linger as false facts. Only currently-evidenced ones remain.
+    # Full replace: clear all prior tone preferences so ones without current evidence do not linger.
     try:
         import sqlite3 as _sq
         _c = _sq.connect(db_path, timeout=5.0)

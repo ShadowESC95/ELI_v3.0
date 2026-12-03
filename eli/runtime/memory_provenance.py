@@ -131,23 +131,3 @@ def format_grounding_memory_line(hit: Dict[str, Any]) -> str:
     prov_bit = f" prov={prov}" if prov else ""
     return f"  - [memory_id={mid} status={status}{prov_bit}] {txt}"
 
-
-def promote_hypothesis_to_verified(conn, memory_id: int) -> bool:
-    """Promote a hypothesis memory after explicit user confirmation."""
-    try:
-        cur = conn.execute(
-            """
-            UPDATE memories
-            SET verification_status = ?, provenance_kind = ?,
-                tags = CASE
-                    WHEN COALESCE(tags, '') = '' THEN 'user_confirmed'
-                    WHEN INSTR(LOWER(tags), 'user_confirmed') > 0 THEN tags
-                    ELSE tags || ',user_confirmed'
-                END
-            WHERE id = ? AND COALESCE(verification_status, ?) = ?
-            """,
-            (VERIFIED, PROV_USER_CONFIRMED, int(memory_id), VERIFIED, HYPOTHESIS),
-        )
-        return cur.rowcount > 0
-    except Exception:
-        return False

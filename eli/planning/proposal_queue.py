@@ -9,28 +9,23 @@ from eli.runtime.approval_engine import evaluate_record
 from eli.planning.proposal_models import ProposalRecord
 
 
-def queue_path() -> Path:
-    override = os.environ.get("ELI_PROPOSAL_QUEUE_PATH", "").strip()
+def _queue_file(env: str, name: str) -> Path:
+    override = os.environ.get(env, "").strip()
     if override:
         p = Path(override).expanduser().resolve()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        return p
-    from eli.core.paths import proactive_dir
-    p = proactive_dir() / "proposal_queue.jsonl"
+    else:
+        from eli.core.paths import proactive_dir
+        p = proactive_dir() / name
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
+
+
+def queue_path() -> Path:
+    return _queue_file("ELI_PROPOSAL_QUEUE_PATH", "proposal_queue.jsonl")
 
 
 def archive_path() -> Path:
-    override = os.environ.get("ELI_PROPOSAL_ARCHIVE_PATH", "").strip()
-    if override:
-        p = Path(override).expanduser().resolve()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        return p
-    from eli.core.paths import proactive_dir
-    p = proactive_dir() / "proposal_queue.archive.jsonl"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    return p
+    return _queue_file("ELI_PROPOSAL_ARCHIVE_PATH", "proposal_queue.archive.jsonl")
 
 
 def append_record(record: ProposalRecord) -> ProposalRecord:
@@ -99,9 +94,7 @@ def drain_records(limit: int = 100, archive: bool = True) -> List[ProposalRecord
     drained = rest[: max(0, int(limit))]
     remaining = waiting + rest[len(drained):]
 
-    # Write remaining back to the queue file FIRST so that a crash between
-    # here and the archive write loses archive entries (acceptable) rather than
-    # leaving records in both files and re-executing them (not acceptable).
+    # Rewrite the queue first: a crash then loses archive entries rather than re-executing records.
     if remaining:
         q.write_text(
             "".join(json.dumps(r.to_dict(), ensure_ascii=False) + "\n" for r in remaining),

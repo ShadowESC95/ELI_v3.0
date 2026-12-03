@@ -143,8 +143,7 @@ def probe_eli_server(port: Optional[int] = None) -> Dict[str, Any]:
 
     health = _http_json(f"http://127.0.0.1:{port}/health")
     api = _http_json(f"http://127.0.0.1:{port}/api")
-    # Only an ELI v3 server is this ELI. ELI v2 answers on the same port with the same health
-    # check, and taking it for v3 left v3 talking to v2 ("ELI is already running").
+    # Only an ELI v3 server is this ELI; ELI v2 answers on the same port with the same health check.
     out["product"] = str((api or {}).get("product") or "")
     if out["product"] == PRODUCT:
         out["eli_running"] = True
@@ -241,9 +240,7 @@ def resolve_lan_ip() -> str:
         except Exception:
             pass
 
-    # Hypervisor/container virtual-bridge subnets -- unreachable from a phone
-    # but share the 192.168.x.x range with a real LAN IP, so they used to tie
-    # with it and win purely on candidate-list order.
+    # Hypervisor/container virtual-bridge subnets, unreachable from a phone, never win over a real LAN IP.
     _VIRTUAL_BRIDGE_PREFIXES = (
         "192.168.122.",  # libvirt/KVM default NAT bridge
         "192.168.56.",   # VirtualBox host-only default

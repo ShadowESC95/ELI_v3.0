@@ -1,16 +1,9 @@
 """In-process background task manager (multi-threaded).
 
-For live agent work that the LLM/heuristics decide will take a while — a deep
-CODE_SOLVE, a multi-component build, a self-upgrade — run it on a background
-thread, return a job id immediately, and let the user check on it later.
-
-Deliberately distinct from `eli/planning/jobqueue.py`:
-  - jobqueue   = durable, SQLite-persisted *external subprocess (argv)* jobs with
-                 a separate polling worker.
-  - this       = lightweight *in-process* thread tasks running Python callables
-                 (agent work). The record of them outlives the session: what a job was
-                 given and how it ended is written to a file, so a job cut off by a restart
-                 reads as cut off and "the rest of them" still means something.
+Long agent work (a deep CODE_SOLVE, a multi-component build, a self-upgrade) runs on a
+background thread with a job id returned at once. Distinct from `eli/planning/jobqueue.py`
+(durable SQLite-persisted subprocess jobs): these are in-process Python callables, whose record
+(what a job was given and how it ended) is written to a file and outlives the session.
 
 Thread-safe; small integer job ids ("check job 3"); best-effort cancel.
 """
@@ -86,9 +79,6 @@ def report(done: int, total: int, stage: str = "") -> None:
     if job is not None:
         runner, jid = job
         runner.report(jid, done, total, stage)
-
-
-# A finished job stays on the record this long: long enough for "what happened to those PDFs?" days later.
 
 
 def _tunable(key: str) -> int:
@@ -169,10 +159,7 @@ class BackgroundTasks:
             t.status = "running"
             t.started = time.time()
         self._save_ledger()
-        # Mark every model call this job triggers as background so it carries the cooperative abort: a
-        # foreground turn preempts it at the next token (the job's chat_completion path isn't
-        # token-capped, so summaries stay full length when uninterrupted). Without this a multi-minute
-        # PDF/codegen job held the model lock and foreground turns queued 200-530s behind it.
+        # Mark this job's model calls background, so a foreground turn preempts them at the next token.
         try:
             from eli.cognition.gguf_inference import set_background_inference as _set_bg, set_job_inference
             _set_bg(True)
@@ -186,9 +173,7 @@ class BackgroundTasks:
                 t = self._tasks[jid]
                 t.result = res
                 t.finished = time.time()
-                # A handler that reports failure did not finish the job, whatever the thread did, and
-                # one that did not run it (skipped: the model was not up, a turn was going on) did
-                # not either: read as "done", a skipped job was forgotten and told as finished.
+                # A handler that reports failure, or skipped the job, did not finish it.
                 if isinstance(res, dict) and res.get("ok") is False and res.get("skipped"):
                     t.status = "skipped"
                     t.note = str(res.get("said") or res.get("reason") or "it was not run")[:500]

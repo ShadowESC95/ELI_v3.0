@@ -24,14 +24,11 @@ from typing import Any, Dict, List, Optional
 
 log = logging.getLogger(__name__)
 
-# Neutral baseline — every tone inherits these and overrides what it needs. Matches
-# tts_router._PIPER_PROSODY_DEFAULTS so "neutral" == the normal expressive voice.
+# Neutral baseline every tone inherits; matches tts_router._PIPER_PROSODY_DEFAULTS.
 NEUTRAL_VOICE = {"length_scale": 1.03, "noise_scale": 0.72, "noise_w": 0.85,
                  "sentence_silence": 0.38, "pitch": 0.0}
 
-# Built-in tones. `text` is a persona directive (imperative, second person to ELI);
-# `voice` overrides the neutral base; `expression` is the avatar face; `aliases`
-# feed natural-language matching ("talk street" → street_smart).
+# Built-in tones: persona directive, voice overrides, avatar expression and matching aliases.
 _BUILTIN: Dict[str, Dict[str, Any]] = {
     "neutral": {
         "desc": "ELI's default — dry, direct, alive", "category": "core",

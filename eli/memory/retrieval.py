@@ -32,13 +32,10 @@ class TurnRetrievalResult:
     searched: Dict[str, Any] = field(default_factory=dict)
     # With a time window: every action ELI ran in it, from the evidence ledger.
     actions: List[Dict[str, Any]] = field(default_factory=list)
-    # With a time window: the bodies that came and went in ELI's rooms (the world layer's presence
-    # records), whole and in order: ranked among the period's memories they were cut.
+    # With a time window: the bodies that came and went in ELI's rooms (world presence records), whole and in order.
     presence: List[Dict[str, Any]] = field(default_factory=list)
 
-# Per-process turn cache: key → (monotonic_ts, limits it was gathered with, result). Entries older
-# than the TTL are swept whenever one is added: an entry was only ever dropped when its own key was
-# read again, so every distinct question left its result in memory for the life of the process.
+# Per-process turn cache: key → (monotonic_ts, limits gathered with, result); stale entries are swept on each add.
 _TURN_CACHE: Dict[str, tuple] = {}
 _CACHE_TTL_S = 8.0
 
@@ -76,8 +73,7 @@ def invalidate_turn_cache(session_id: str = "") -> None:
 
 
 _THIN_EVIDENCE = 3
-# A period question reads every turn and action in the period; the period log picks what fits
-# when it is rendered. 72 user turns covered half of one busy day.
+# A period question reads every turn and action in the period; the period log picks what fits when rendered.
 _WINDOW_ROWS = 400
 
 
@@ -196,9 +192,7 @@ def _claim_hits(mem: Any, query: str, window: Optional[tuple]) -> List[Dict[str,
         if window:
             rows = mem.claims_during(window[0], window[1])
         else:
-            # Words that say what the question is about. Every question shares "you" and "what" with some
-            # stored preference that quotes the user, and the first eight of those crowded out the claim
-            # asked for ("what am I currently watching" got eight preferences and no show).
+            # Words that say what the question is about, so words every question shares do not crowd out the claim asked for.
             from eli.cognition.scoring import tokenize
             words = set(tokenize(query))
             broad = bool(re.search(r"\b(?:about me|know about|remember about|my (?:job|work|home|pet))\b",
@@ -238,10 +232,7 @@ def retrieve_for_turn(
     """Retrieve, optionally deepen, rerank, and dedupe memory evidence for one turn."""
     t0 = time.perf_counter()
     q = (query or "").strip()
-    # Kept by the turn (its request id) and what it was asked: a later caller of the same turn gets it
-    # when it was gathered with at least the limits that caller asks for (the deepening loop asks for
-    # more and is not handed the shallower result); a new turn asking the same within the TTL gathers
-    # its own, so the claims it shows are assessed for it.
+    # Kept by the turn: a later caller of the same turn gets it when it was gathered with at least the limits asked for.
     try:
         from eli.kernel.request_context import request_id_var
         request_id = str(request_id_var.get() or "")
@@ -266,8 +257,7 @@ def retrieve_for_turn(
     conv_hits: List[Dict[str, Any]] = []
     try:
         if window:
-            # what the user said inside the period asked about, oldest first: all of the owner's turns
-            # (the install's earlier ids too), only a member's own for a member
+            # what the user said inside the period, oldest first: all of the owner's turns, only a member's own for a member
             from eli.memory import policy as _policy
             member = _policy.is_member(user_id)
             conv_hits = [t for t in (mem.get_recent_conversation(
@@ -284,8 +274,7 @@ def retrieve_for_turn(
         from eli.cognition.context_budget import is_recall_question
         from eli.cognition.evidence_format import this_conversation
         recent = list(mem.get_recent_conversation(limit=int(recent_limit), user_id=user_id) or [])
-        # A question about the past ("what did we talk about earlier?") keeps earlier sessions'
-        # turns. Anything else gets this conversation only, not the last argument.
+        # A question about the past keeps earlier sessions' turns; anything else gets this conversation only.
         if not is_recall_question(q):
             recent = this_conversation(recent)
     except Exception:
@@ -340,9 +329,7 @@ def retrieve_for_turn(
         raw_hits = [h for h in raw_hits if window[0] <= (row_time(h) or 0) < window[1]]
         outside = 0
         if not raw_hits and _before_window:
-            # Nothing on the days asked about. Keep the closest matches, dated and marked,
-            # so the answer can be "nothing then; the nearest is Fri 02 Oct" instead of an
-            # empty context the model fills in (live: it invented the dates).
+            # Nothing on the days asked about: keep the closest matches, dated and marked, so the model does not invent dates.
             raw_hits = [dict(h, outside_window=True) for h in _before_window[:6]]
             outside = len(raw_hits)
         if window and not conv_hits:
@@ -351,8 +338,7 @@ def retrieve_for_turn(
                              (mem.search_conversations(q, user_id=user_id, limit=int(conv_limit)) or [])]
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
-        # What ELI did in the period, as the executor reported it. ELI's own prose replies stay
-        # out of recall (a made-up reply would become history); these are measured results.
+        # What ELI did in the period, as the executor reported it; ELI's own prose replies stay out of recall.
         try:
             from eli.runtime.evidence_ledger import actions_between
             actions = actions_between(window[0], window[1], limit=_WINDOW_ROWS, user_id=user_id,

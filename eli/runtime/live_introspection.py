@@ -249,9 +249,7 @@ def mine_user_fact_candidates(limit: int = 12) -> List[str]:
         if "?" in text:
             continue
 
-        # A name, preferred name or nickname only from what the one extractor takes as a declaration
-        # (identity_validation): its own patterns here took "my name is not listed anywhere" for the
-        # name "not listed anywhere" and handed it to the identity summary as evidence.
+        # A name only from what the one extractor (identity_validation) takes as a declaration.
         for key, val in extract_explicit_identity_facts(text).items():
             add(f"{key}: {val}")
 
@@ -435,13 +433,11 @@ def build_report(action: str, user_input: str = "") -> Dict[str, Any]:
                     "message": str(exc),
                 })
             # 2. Merge conflict markers: a line that is one, as git writes it (executor_enhanced's scanner).
-            #    Any line holding "=======" was one here, and every "# =====" banner of engine.py was a conflict.
             from eli.execution.executor_enhanced import _scan_merge_markers, documentation_lines
             for found in _scan_merge_markers(lines_list):
                 entry["issues"].append({"type": "merge_conflict_marker", "line": found["line"],
                                         "message": found["message"][:80]})
-            # 3. Hardcoded absolute user-home paths in non-comment lines; a docstring's path is an example
-            #    (executor_enhanced.documentation_lines)
+            # 3. Hardcoded absolute user-home paths outside documentation lines.
             _docs = documentation_lines(text)
             for i, ln in enumerate(lines_list, 1):
                 stripped = ln.strip()

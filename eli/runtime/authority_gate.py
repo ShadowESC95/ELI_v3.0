@@ -1,20 +1,12 @@
 """
-authority_gate — intentional stub.
+authority_gate: an intentional pass-through. Every check() returns allowed=True; action gating
+is upstream in approval_engine and persistence_gate.
 
-All check() calls return allowed=True. ELI's action gating is handled
-upstream by approval_engine + persistence_gate; this module exists as
-a hook point for future role-based or capability-based access control.
-Do not add blocking logic here without coordinating with approval_engine.
-
-Caller contract (engine.process() S02 is FAIL-CLOSED):
-  * check() must return a dict with an explicit boolean "allowed". A missing
-    "allowed" key is treated as DENY, not allow.
-  * To block, return {"allowed": False, "reason": "<why>"} — the reason is
-    surfaced to the user.
-  * If check() raises, the caller DENIES privileged/side-effecting actions
-    (deny-on-doubt) and lets read-only/conversational actions degrade open.
-  * So real logic added here is safe by construction: a bug fails closed for
-    anything that can change the machine, and can never silently fail open.
+Caller contract (engine.process() S02 is fail-closed):
+  * check() must return a dict with an explicit boolean "allowed"; a missing key is DENY.
+  * To block, return {"allowed": False, "reason": "<why>"}; the reason is surfaced to the user.
+  * If check() raises, the caller denies privileged/side-effecting actions and lets
+    read-only/conversational actions degrade open.
 """
 from __future__ import annotations
 
@@ -22,9 +14,7 @@ from typing import Any, Dict
 
 
 def status() -> Dict[str, Any]:
-    # Honest status: this is a pass-through hook, NOT an active enforcer. The
-    # real gates are approval_engine (proposals), persistence_gate, and the
-    # fail-closed shell allowlist in executor/_run + security.is_command_allowed.
+    # A pass-through hook, not an enforcer: the real gates are approval_engine, persistence_gate and the shell allowlist.
     return {
         "ok": True,
         "module": "authority_gate",

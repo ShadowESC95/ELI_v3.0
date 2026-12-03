@@ -17,9 +17,6 @@ _SEVERITY_SCORE = {
 }
 
 def attention_path() -> Path:
-    # artifacts_dir() rather than project_root()/artifacts: identical under the
-    # frozen rthook (both pin the same user root) and correct for a bare pip
-    # install, where the project root is the package directory.
     return _artifacts_dir() / "runtime" / "attention_queue.jsonl"
 
 def suppression_path() -> Path:

@@ -86,8 +86,7 @@ def build_routing_fault_explanation(user_input: str = "") -> str:
     question = str(user_input or "").strip()
     low = question.lower()
     lines: List[str] = []
-    # Asked how long something took, the answer is the turns' times (newest first) and where the model
-    # runs; how other phrasings would route is beside the point there.
+    # Asked how long something took: the turns' times (newest first) and where the model runs.
     about_time = bool(re.search(r"\b(?:took|take|taking|long|slow|minutes?|seconds?|ages|forever|latency)\b", low))
 
     # Phrases the user quoted are what they're asking about.
@@ -97,17 +96,14 @@ def build_routing_fault_explanation(user_input: str = "") -> str:
     probe_lines: List[str] = []
     seen: set = set()
     if quoted:
-        # Explicitly quoted phrases: report every one, whatever it routes to —
-        # the user named them, so a CHAT result is itself the answer.
+        # Explicitly quoted phrases: every one is reported, whatever it routes to.
         for p in quoted:
             key = p.strip().lower()
             if key and key not in seen:
                 seen.add(key)
                 probe_lines.append(_route_probe(p.strip())[0])
     else:
-        # Otherwise infer from recent turns — but only ones that route to a
-        # real action. Listing recent small talk back at the user is the noise
-        # they complained about, and it explains nothing about a dispatch.
+        # Otherwise recent turns, only those that route to a real action.
         for turn in _recent_user_inputs(limit=10):
             key = turn.strip().lower()
             if key == low or len(turn) > 120 or key in seen:
@@ -123,8 +119,7 @@ def build_routing_fault_explanation(user_input: str = "") -> str:
         lines.append("How those inputs route right now (re-run through the live router):")
         lines.extend(probe_lines)
 
-    # What the recent turns actually did, as the pipeline recorded it in the audit ledger: which
-    # rule routed each, what ran, whether it went to the web and why.
+    # What the recent turns did, from the audit ledger: rule, what ran, whether it went to the web and why.
     recorded: List[str] = []
     try:
         from eli.cognition.self_claims import turn_record_lines

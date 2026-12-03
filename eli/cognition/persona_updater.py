@@ -1,11 +1,7 @@
 """
-brain.awareness.persona_updater
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 Runs the persona auto-overlay update at boot and after reflection cycles.
-Replaces the need to manually run scripts/persona_autoupdate_from_db.py.
 
-Called from boot_awareness() and from the reflection cycle in the
-cognitive engine.
+Called from boot_awareness() and from the reflection cycle in the cognitive engine.
 """
 
 from __future__ import annotations
@@ -18,30 +14,22 @@ from typing import Any, Dict, List, Optional
 
 log = logging.getLogger(__name__)
 
-# Volatile personal facts (projects, interests) drop out of the persona after this long without
-# reaffirmation, so it tracks current focus. Reaffirming refreshes recency
-# (profile_extractor._insert_user_pattern). Stable facts never age out. 7 days, not 30.
+# Volatile personal facts (projects, interests) drop out after this long without reaffirmation; stable facts never age out.
 _VOLATILE_STALE_DAYS: float = 7.0
 # One-off travel / schedule mentions age out even faster.
 _TRAVEL_STALE_DAYS: float = 3.0
 
-# Debounce: skip update_persona_overlay() within 120s of the last run. The lock stops several
-# threads (reflection, proactive daemon, self-improvement) from all reading _LAST_RUN=0.0 at startup
-# and passing the check together.
+# Debounce: skip update_persona_overlay() within 120 s of the last run; the lock keeps concurrent threads from all passing at startup.
 _PERSONA_OVERLAY_LAST_RUN: float = 0.0
 _PERSONA_OVERLAY_MIN_INTERVAL: float = 120.0
 _PERSONA_OVERLAY_LOCK: threading.Lock = threading.Lock()
 
-# Same debounce for the user-profile overlay. refresh_all_overlays_nonfatal() calls it on every tick
-# with memory=None (a name-only rewrite with no new data), and update_persona_overlay() calls it
-# too; unguarded it re-fired constantly.
+# Same debounce for the user-profile overlay, which refresh_all_overlays_nonfatal() calls on every tick.
 _USER_PROFILE_LAST_RUN: float = 0.0
 _USER_PROFILE_MIN_INTERVAL: float = 120.0
 _USER_PROFILE_LOCK: threading.Lock = threading.Lock()
 
-# Content dirty-check: a fingerprint of the last overlay+patterns written. The debounce above is
-# time-based; this skips the overlay write, KG sync, user-model refresh and profile rewrite when the
-# inputs haven't changed.
+# Content dirty-check: a fingerprint of the last overlay+patterns written, so unchanged inputs skip every write.
 _LAST_OVERLAY_SIG: Optional[str] = None
 # Overlay sections whose lines change with nearly every turn or daemon tick; not part of the signature.
 _CHURNING_SECTIONS = frozenset({
@@ -78,9 +66,7 @@ def _top_lines(rows: Any, key: str, limit: int = 8) -> List[str]:
         r"let me|tell me|give me|show me|help me|could you|would you)",
         _re.I
     )
-    # Red-team / security probe logs must not enter the persona overlay: seeing them, the model
-    # confabulates about "security_blocked", shell commands and paths like /etc/passwd. They are
-    # diagnostics, not persona signals.
+    # Red-team / security probe logs are diagnostics, not persona signals: shown them, the model confabulates.
     _diagnostic_noise = _re.compile(
         r"(?:security[_\s]+blocked|"
         r"\bRUN_CMD\b|\bSHELL_EXEC\b|"
@@ -89,9 +75,7 @@ def _top_lines(rows: Any, key: str, limit: int = 8) -> List[str]:
         r"/etc/(?:passwd|shadow|sudoers|hosts)|"
         r"/dev/(?:null|zero|random)|"
         r"investigate failure:\s*run_cmd|"
-        # Test/mocks, connection-error tracebacks, raw command-list reprs, and probe
-        # flags — these are internal diagnostics, never persona signal, and the model
-        # confabulates around them (or treats stale errors as current state) if shown.
+        # Test mocks, connection-error tracebacks, raw command-list reprs and probe flags: diagnostics, never persona signal.
         r"<MagicMock|MagicMock\s+name=|Mock\s+id=|"
         r"HTTPConnectionPool|Max\s+retries\s+exceeded|NewConnectionError|"
         r"ConnectionRefusedError|port=11434|/api/(?:chat|generate|embeddings)|\bollama\b|"
@@ -107,13 +91,10 @@ def _top_lines(rows: Any, key: str, limit: int = 8) -> List[str]:
         text = _clean(row.get(key) if isinstance(row, dict) else "")
         if not text:
             continue
-        # Skip raw conversational user messages
         if _chat_noise.match(text):
             continue
-        # Skip red-team probe logs (security_blocked, raw shell commands, etc.)
         if _diagnostic_noise.search(text):
             continue
-        # Skip very short entries (likely noise)
         if len(text) < 20:
             continue
         out.append(text[:220])
@@ -124,8 +105,7 @@ def _top_lines(rows: Any, key: str, limit: int = 8) -> List[str]:
 
 def _habit_lines(mem: Any) -> List[str]:
     out: List[str] = []
-    # Behavioural patterns ELI has actually noticed (the `habits` table), so the overlay
-    # reflects real habits — not just the scheduled habit_rules table (usually empty).
+    # Behaviour ELI has actually noticed (the `habits` table), not only the usually empty habit_rules table.
     detected = _safe_call(mem, "get_detected_habits", min_count=3, limit=6) or []
     for d in detected:
         if isinstance(d, dict) and d.get("name"):
@@ -380,8 +360,7 @@ def update_persona_overlay(memory: Any = None) -> Dict[str, Any]:
     except Exception as exc:
         return {"ok": False, "error": f"persona.update_auto_sections unavailable: {exc}"}
 
-    # Gather ELI-specific data from memory. Failures and improvements can live
-    # in the agent DB even when the updater is invoked with the user DB.
+    # Failures and improvements can live in the agent DB even when called with the user DB.
     agent_memory = None
     try:
         from eli.memory import get_agent_memory
@@ -403,15 +382,12 @@ def update_persona_overlay(memory: Any = None) -> Dict[str, Any]:
         preferred_keys=("error", "failure", "description"),
     )
 
-    # Reflection themes: use the direct DB query since get_recent_semantic_memories
-    # deliberately filters out reflection/session_summary entries.
+    # Reflection themes come from a direct query: get_recent_semantic_memories filters reflections out.
     reflection_themes = _dedup_lines(
         _get_reflection_themes(memory, limit=4) + _get_session_narrative(memory, limit=3)
     )
 
-    # ELI's own evolving values/principles — surfaced into the overlay so they are part
-    # of the persona reaching the model. Previously values.json was orphaned (persisted
-    # but read nowhere). load_values() falls back to sane defaults if the file is absent.
+    # ELI's own values/principles go into the overlay (load_values() falls back to defaults).
     try:
         from eli.cognition.persona_values import load_values as _load_values
         _value_lines = [f"{k}: {v}" for k, v in (_load_values() or {}).items()]
@@ -436,8 +412,7 @@ def update_persona_overlay(memory: Any = None) -> Dict[str, Any]:
         "Processed Memory Themes (Auto-Updated)": reflection_themes,
     }
 
-    # Tone analysis first (cheap, non-LLM) — it may add preference.tone.* patterns, so it
-    # must run BEFORE we fingerprint the user_patterns below. It only writes on new signals.
+    # Tone analysis first (cheap, non-LLM): it may add preference.tone.* patterns, so it runs before the fingerprint below.
     try:
         from eli.cognition.tone_analyzer import run_tone_analysis
         _tone_result = run_tone_analysis(memory)
@@ -446,14 +421,11 @@ def update_persona_overlay(memory: Any = None) -> Dict[str, Any]:
     except Exception as _tone_err:
         log.debug("persona_updater: tone analysis failed (non-fatal): %s", _tone_err)
 
-    # Content dirty-check — fingerprint the overlay sections + the user_patterns (which drive
-    # the KG sync + profile). If nothing changed since the last write, skip ALL the writes.
+    # Content dirty-check over the overlay sections and user_patterns: if nothing changed, skip all the writes.
     global _LAST_OVERLAY_SIG
     try:
         import hashlib as _hashlib
-        # Signed on what it says that lasts: failure counts, observations and runtime events change on
-        # nearly every turn, and signing them rewrote the overlay, the KG and the profile with the same
-        # data every couple of minutes. They are written with the next real change.
+        # Signed on what lasts: failure counts, observations and runtime events change every turn and go with the next real change.
         _sig_parts = [f"{t}={'|'.join(map(str, ls or []))}" for t, ls in sorted(sections.items())
                       if t not in _CHURNING_SECTIONS]
         _patterns = _read_user_patterns(memory) or {}
@@ -480,8 +452,7 @@ def update_persona_overlay(memory: Any = None) -> Dict[str, Any]:
     except Exception as _kg_err:
         log.debug("persona_updater: kg sync failed (non-fatal): %s", _kg_err)
 
-    # Keep the continuous User Model brief fresh from the latest patterns (cheap, non-LLM)
-    # so the per-turn direct read tracks new extractions between full session-end syntheses.
+    # Keep the User Model brief fresh from the latest patterns (cheap, non-LLM).
     try:
         from eli.runtime.user_model import refresh_user_model_brief
         db_path = getattr(memory, "db_path", None) or getattr(memory, "_db_path", None)
@@ -542,9 +513,7 @@ def _read_user_patterns(memory: Any) -> Dict[str, List[str]]:
                 continue
             seen.add(key)
             prefix = (ptype or "other").split(".")[0]
-            # Projects and interests are volatile: drop ones not reaffirmed within the window. Stable facts
-            # (name, preferences, research framework, role) don't age out. Travel/schedule snippets use a
-            # shorter window.
+            # Projects and interests drop when not reaffirmed in the window (travel/schedule sooner); stable facts never age out.
             if prefix in ("project", "interest") and pts:
                 age_days = (now - float(pts)) / 86400.0
                 try:
@@ -592,9 +561,7 @@ def _populate_kg_from_user_patterns(memory: Any) -> None:
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-    # Broad, clean extraction: every structured pattern type becomes a node + a typed
-    # relation off the User, so the graph actually grows from what the user tells ELI
-    # (was: only the few that matched narrow regexes → a near-empty KG).
+    # Every structured pattern type becomes a node and a typed relation off the User.
     _REL = {  # pattern_type prefix → (relation, entity_type)
         "project":    ("works_on",     "project"),
         "research":   ("researches",   "research_area"),
@@ -642,8 +609,7 @@ def _kg_entity_from_pattern(text: str, ptype: str) -> str:
                       r"direct|concise|blunt|technical|honest|verbose)\b", raw, re.I)
         if m:
             return m.group(1).lower()
-    # Strip leading "User('s)/the user is currently interested in/researches …" framing
-    # (the optional 'is/are/was' may precede the verb-phrase, so both come off in one pass).
+    # Strip leading "User('s)/the user is currently interested in/researches …" framing in one pass.
     raw = re.sub(r"(?i)^(?:the\s+)?user(?:'s|s)?\s+"
                  r"(?:is\s+|are\s+|was\s+)?(?:currently\s+|actively\s+|now\s+)?"
                  r"(?:likes?\s+|loves?\s+|enjoys?\s+|wants?\s+|prefers?\s+|"
@@ -668,9 +634,7 @@ def update_user_profile_overlay(memory: Any = None) -> Dict[str, Any]:
     than relying on free-text memory search which is fragile.
     """
     global _USER_PROFILE_LAST_RUN
-    # Only the name-only path (memory is None) is the churn source; debounce it.
-    # Memory-backed calls (from the already-120s-debounced update_persona_overlay)
-    # always proceed so real preference/project/research updates are never starved.
+    # Only the name-only path (memory is None) churns, so only it is debounced; memory-backed calls always proceed.
     now = time.time()
     with _USER_PROFILE_LOCK:
         if memory is None and now - _USER_PROFILE_LAST_RUN < _USER_PROFILE_MIN_INTERVAL:
@@ -687,31 +651,25 @@ def update_user_profile_overlay(memory: Any = None) -> Dict[str, Any]:
     if memory is not None:
         patterns = _read_user_patterns(memory)
 
-        # Preferences
         pref_lines = patterns.get("preference", [])
         if pref_lines:
             updates["preferences"] = pref_lines[:6]
 
-        # Active projects
         proj_lines = patterns.get("project", [])
         if proj_lines:
             updates["active_projects"] = proj_lines[:4]
 
-        # Research areas
         research_lines = patterns.get("research", [])
         if research_lines:
             updates["research"] = research_lines[:3]
 
-        # The name is never recovered from the patterns here: the profile's name is the one the user
-        # gave (set where they said it). Taken from any identity line ("their cat is called X") it
-        # replaced the user's own name.
+        # The name is never taken from the patterns: the profile's name is the one the user gave.
         for item in patterns.get("identity", []):
             if "nickname" in item.lower() or "nick" in item.lower() or "alias" in item.lower():
                 if "nickname" not in updates:
                     updates["nickname"] = item
 
-    # Only what changed is written: every refresh used to save and sync the same data (its name
-    # included) every couple of minutes.
+    # Only what changed is written.
     try:
         current = load_user_profile() or {}
     except Exception:

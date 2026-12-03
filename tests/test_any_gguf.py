@@ -655,10 +655,28 @@ def test_llama_cpps_own_counts_are_used_where_it_keeps_them(monkeypatch):
     timing = g._CallTiming(object(), 11650, stream=True)
     timing.taken()
     timing.given_back()
+    timing.started = timing.released - 180.0          # the call held the model for three minutes
     out = timing.finish()
     assert out["timed_by"] == "llama.cpp"
     assert (out["prompt_read"], out["prompt_s"]) == (11650, 116.4)
     assert (out["generated"], out["generation_s"]) == (412, 58.2)      # the first token comes from the prompt's pass
+
+
+def test_counts_that_exceed_the_calls_own_time_are_not_its_own(monkeypatch):
+    """The first call after a load on two cards: llama.cpp counted 118 s of reading in a call of 50 s,
+    and that figure went to the turn's record, to ELI's account of its speed and to the batch planner."""
+    from eli.cognition import gguf_inference as g
+    counts = iter([(1000.0, 500.0, 300, 40), (119140.0, 3500.0, 12396, 125)])
+    monkeypatch.setattr(g._CallTiming, "_counters", lambda self: next(counts))
+    timing = g._CallTiming(object(), 11097, stream=True)
+    timing.taken()
+    timing.first = timing.started + 47.5
+    timing.pieces = 85
+    timing.given_back()
+    timing.started, timing.first, timing.released = timing.released - 50.5, timing.released - 3.0, timing.released
+    out = timing.finish()
+    assert out["timed_by"] == "measured" and out["prompt_read"] == 11097
+    assert out["prompt_s"] + out["generation_s"] <= 51
 
 
 def test_only_the_calls_own_work_is_counted(monkeypatch):
@@ -700,6 +718,7 @@ def test_only_the_calls_own_work_is_counted(monkeypatch):
     add(95000.0, 4000.0, 11000, 80)                    # a background job has the model first
     g._safe_invoke_llm(_Llm(), "p", temperature=0.7, max_tokens=64, top_p=0.9, top_k=40,
                        repeat_penalty=1.1, stop=[], stream=False, grammar=None, timing=timing)
+    timing.started = timing.released - 6.0             # the stand-in's 5 s of work took 6 s of the call
     out = timing.finish()
     assert held == [True, True], "read when the call has the model and before it gives it back"
     assert (out["timed_by"], out["prompt_read"], out["prompt_s"]) == ("llama.cpp", 500, 2.0)

@@ -14,7 +14,7 @@ _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 _NUM = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
         "eight": 8, "nine": 9, "ten": 10, "couple": 2, "few": 3, "several": 4}
 _UNIT_DAYS = {"day": 1, "week": 7, "fortnight": 14, "month": 30, "year": 365}
-# "couple" with or without "of": "the past couple days" went unread and a recap became a raw recall dump
+# "couple" with or without "of"
 _N = r"(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|couple(?: of)?|few|several)"
 _U = r"(day|week|fortnight|month|year)s?"
 
@@ -178,10 +178,7 @@ def days_named(text: str, window: Window) -> list:
                     if day.weekday() == i and day <= last:
                         add(day)
                         break
-    # Words that place something earlier on the day the window ends, or the day before it: live,
-    # asked about the past week, ELI put what was recorded four days earlier down to "this
-    # morning", in the first conversation of that day. Only words for a time already gone by:
-    # "today" and "tonight" can be about now.
+    # Words that place something earlier on the window's last day or the day before: only words for time gone by ("today" can be now).
     gone_by = r"earlier\s+today|earlier\s+on\b"
     if last.hour >= 12:
         gone_by += r"|this\s+morning"
@@ -226,9 +223,7 @@ def asks_about_the_past(text: str) -> bool:
     return "?" in t or bool(_RECALL_CUE.search(t))
 
 
-# "what is the last thing you remember / we talked about", "when was our last conversation", "what did
-# we talk about last time": the period is the conversation before this one, which only the log knows
-# (Memory.previous_conversation_window). Without it no period was read for the question at all.
+# "when was our last conversation": the previous conversation (Memory.previous_conversation_window).
 _LAST_CONVERSATION = re.compile(
     r"\b(?:last|previous|prior|most\s+recent)\s+(?:conversation|chat|talk|session)\b"
     r"|\blast\s+time\s+(?:we|i|you)\s+(?:spoke|talked|chatted)\b"
@@ -247,8 +242,7 @@ def plan_window(text: str, now: Optional[float] = None) -> Optional[Window]:
     return parse_window(text, now) if asks_about_the_past(text) else None
 
 
-# "if today is saturday the 3rd" states the date; it isn't the period asked about. It
-# used to win over the "thursday ... 29th of sep" the question was actually about.
+# "if today is saturday the 3rd" states the date; it is not the period asked about.
 _TODAY_IS = re.compile(r"\b(?:if\s+|as\s+|since\s+)?(?:today|it)(?:'s|\s+is)\s+"
                        r"[^,.;!?()]*?(?=\s+(?:and|but|so)\b|[,.;!?()]|$)")
 
@@ -295,8 +289,7 @@ def parse_window(text: str, now: Optional[float] = None) -> Optional[Window]:
 
     days = _explicit_dates(low, n)
     if not (len(days) >= 2 and re.search(r"\b(?:between|from)\b", low)):
-        # Several day references that disagree ("thursday (2 days ago, the 29th)")
-        # get a window covering all of them, not whichever was checked first.
+        # Several disagreeing day references get a window covering all of them.
         cues = _day_cues(low, n, sod)
         if len(cues) > 1:
             return min(c[0] for c in cues), max(c[1] for c in cues)

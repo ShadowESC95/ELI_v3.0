@@ -1,26 +1,20 @@
-"""ELI-assisted behavioural test generation (Phase 4).
+"""ELI-assisted behavioural test generation.
 
-ELI grows its own behavioural test coverage: it reads a target function (source,
-signature, docstring, real call sites), writes a pytest test for it via the local
-model, then **sandbox-verifies** the test — only tests that actually PASS against
-the current implementation are kept, as drafts in ELI's data folder (generated_tests/).
-A generated test that fails almost always means the *test* guessed wrong, so it is
-rejected. Passing only shows the test agrees with the code as it is, so a draft joins
-the suite in tests/ when someone has read it, never by itself.
+ELI reads a target function (source, signature, docstring, call sites), writes a pytest test for
+it with the local model, and sandbox-verifies it: only tests that pass against the current code are
+kept, as drafts in ELI's data folder (generated_tests/). A draft joins tests/ only when someone has
+read it.
 
-Design:
-  - select_targets()  → untested public functions from a curated SAFE set (pure-ish,
-    deterministic, cheap to import — no GUI/daemons/side effects).
+  - select_targets()  → untested public functions from a curated SAFE set.
   - build_prompt()    → function source + signature + docstring + call sites.
   - generate_test()   → ask the local model (broker; model-agnostic) for a pytest test.
-  - verify_test()     → run the candidate under pytest IN ISOLATION; accept iff it
+  - verify_test()     → run the candidate under pytest in isolation; accept iff it
     collects ≥1 test and passes.
   - run_testgen()     → orchestrate N targets; write accepted tests + a manifest
     (accepted / rejected-with-reason) for human review.
 
-100% local, bounded, exception-isolated. Kill switch ELI_TESTGEN=0. Heavy (one
-model call per target) → intended for the scheduled/overnight `testgen` task; on
-the CPU build it is slow (see eli-cpu-only-llama-build).
+Local, bounded, exception-isolated. Kill switch ELI_TESTGEN=0. One model call per target, so it
+is meant for the scheduled `testgen` task.
 """
 from __future__ import annotations
 
@@ -56,17 +50,12 @@ def _manifest() -> Path:
     return drafts_dir() / "_manifest.json"
 
 
-# Candidates are verified UNDER the source tree's tests/ (paths.source_root(), read at each use) so its
-# conftest and testpaths apply, independent of the drafts folder. Each check has a folder of its own
-# there, removed with the candidate: one shared tests/_testgen_tmp was left in the checkout after every
-# check, and two checks at once shared it.
+# Candidates are verified under the source tree's tests/, each check in a folder of its own, removed with it.
 def _verify_parent() -> Path:
     from eli.core.paths import source_root
     return Path(source_root()) / "tests"
 
-# Curated safe, pure-ish modules whose public functions are deterministic and
-# cheap to import (no GUI, no daemons, no model, no network). Start small +
-# trustworthy; expand as confidence grows.
+# Curated pure, cheap-to-import modules (no GUI, daemons, model or network).
 SAFE_MODULES = (
     "eli.core.dag",
     "eli.core.model_tier",
@@ -84,9 +73,7 @@ def enabled() -> bool:
     return os.environ.get("ELI_TESTGEN", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
-# --------------------------------------------------------------------------- #
-# Target selection                                                            #
-# --------------------------------------------------------------------------- #
+# Target selection
 class Target:
     __slots__ = ("module", "name", "func", "source")
 
@@ -151,9 +138,7 @@ def _call_sites(name: str, max_hits: int = 5) -> List[str]:
     return hits
 
 
-# --------------------------------------------------------------------------- #
-# Generation                                                                  #
-# --------------------------------------------------------------------------- #
+# Generation
 def build_prompt(t: Target) -> str:
     sig = ""
     try:
@@ -185,9 +170,7 @@ def generate_test(t: Target, ask: AskFn) -> str:
     return code
 
 
-# --------------------------------------------------------------------------- #
-# Verification (the gate)                                                      #
-# --------------------------------------------------------------------------- #
+# Verification (the gate)
 def verify_test(code: str) -> Dict[str, Any]:
     """Run the candidate under pytest in isolation. Accept iff it parses, collects
     ≥1 test, and passes. Returns {accepted, reason, output}."""
@@ -223,18 +206,13 @@ def verify_test(code: str) -> Dict[str, Any]:
         shutil.rmtree(folder, ignore_errors=True)
 
 
-# --------------------------------------------------------------------------- #
-# Orchestration                                                               #
-# --------------------------------------------------------------------------- #
+# Orchestration
 def _default_ask() -> AskFn:
     from eli.cognition import gguf_inference as g
     g.load_model()
 
     def _ask(prompt, system=None, max_tokens=1200, temperature=0.2):
-        # Reasoning models (Qwen3-A3B, DeepSeek-R1) otherwise spend the whole token budget inside a
-        # <think> block that gets stripped to empty, so every generated test came back blank and was
-        # rejected (0 of 8 accepted overnight). Test code needs no visible chain-of-thought: suppress
-        # thinking and give the budget to the answer. No-op on non-thinking models.
+        # Suppress thinking so a reasoning model's budget goes to the test code; a no-op on other models.
         with g.force_no_think():
             return g.chat_completion(prompt, system=system, max_tokens=max_tokens,
                                      temperature=temperature, top_p=0.85)

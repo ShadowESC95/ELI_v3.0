@@ -1,21 +1,16 @@
 """
-Code examiner — examine user-named files (or a default sweep) for errors in
-three confidence tiers, then offer to fix via the existing verified patch engine.
+Code examiner: examine user-named files (or a default sweep) for errors in three
+confidence tiers, then offer to fix via the existing verified patch engine.
 
-Design (user-requested, 2026-06-06):
   * Tier 1 — HIGH confidence, deterministic: syntax (ast.parse) + import smoke-test.
   * Tier 2 — MEDIUM confidence, static lint: unused imports / undefined names
     (pyflakes if importable, else a conservative AST fallback).
-  * Tier 3 — LOW confidence, local-LLM logic review: suspected bugs; flagged
-    `needs_confirmation` so they NEVER act without the user saying yes.
+  * Tier 3 — LOW confidence, local-LLM logic review: suspected bugs, flagged
+    `needs_confirmation` so they never act without the user saying yes.
 
-The report is deterministic and is surfaced verbatim (see engine
-`_verbatim_always_actions`) so a weak local model can't corrupt grounded findings.
-Fixes are NOT auto-applied: findings are stored as a pending offer; on confirm the
-executor patches each finding through SelfImprovementEngine.apply_code_patch
-(project-scoped, syntax-validated, import-verified, auto-revert).
-
-100% local, model-agnostic (inference broker only), offline-safe.
+The report is deterministic and surfaced verbatim (engine `_verbatim_always_actions`).
+Fixes are not auto-applied: findings are stored as a pending offer, and on confirm each
+is patched through SelfImprovementEngine.apply_code_patch.
 """
 from __future__ import annotations
 
@@ -32,9 +27,7 @@ from typing import Any, Dict, List, Optional
 
 from eli.utils.log import get_logger
 
-# Reuse the self-improvement engine's import/path helpers rather than re-rolling. The tree examined
-# is the one self-improvement patches, read at each use (_patch_root: paths.source_root()); it was a
-# project root fixed when this module was imported.
+# Reuse the self-improvement engine's import/path helpers; the tree examined is _patch_root(), read at each use.
 from eli.runtime.self_improvement import (
     _smoke_import_module,
     _dotted_module_for_path,
@@ -44,12 +37,10 @@ from eli.core.paths import artifacts_dir
 
 log = get_logger(__name__)
 
-# Cap the default sweep so the Tier-3 LLM pass stays bounded — directly limits
-# the "hallucinate at scale" risk on a large tree.
+# Cap the default sweep so the Tier-3 LLM pass stays bounded.
 MAX_SWEEP_FILES = int(os.environ.get("ELI_EXAMINE_MAX_FILES", "25"))
 TIER3_MAX_FILES = int(os.environ.get("ELI_EXAMINE_TIER3_MAX_FILES", "8"))
-# Max line-windows to deep-review per file (a big god-file is split into windows so the
-# deep tier covers more than its first window). Bounds the LLM cost per file.
+# Max line-windows to deep-review per file; bounds the LLM cost per file.
 TIER3_MAX_CHUNKS = int(os.environ.get("ELI_EXAMINE_TIER3_MAX_CHUNKS", "3"))
 
 
@@ -110,9 +101,7 @@ class Finding:
         return asdict(self)
 
 
-# --------------------------------------------------------------------------- #
-# Target resolution                                                           #
-# --------------------------------------------------------------------------- #
+# Target resolution
 def _rel(p: Path) -> str:
     try:
         return str(p.resolve().relative_to(_patch_root()))
@@ -243,9 +232,7 @@ def resolve_targets(request: str) -> List[Path]:
     return []
 
 
-# --------------------------------------------------------------------------- #
-# Tier 1 — deterministic (syntax + import)                                    #
-# --------------------------------------------------------------------------- #
+# Tier 1: deterministic (syntax + import)
 def _tier1(path: Path) -> List[Finding]:
     rel = _rel(path)
     findings: List[Finding] = []
@@ -271,9 +258,7 @@ def _tier1(path: Path) -> List[Finding]:
     return findings
 
 
-# --------------------------------------------------------------------------- #
-# Tier 2 — static lint (pyflakes if available, else conservative AST)         #
-# --------------------------------------------------------------------------- #
+# Tier 2: static lint (pyflakes if available, else conservative AST)
 def _tier2_pyflakes(path: Path, src: str) -> Optional[List[Finding]]:
     """pyflakes' findings through the one wrapper (eli.coding.verification.pyflakes_messages, which
     drops star-import noise); None when pyflakes is not here or could not check the file."""
@@ -355,9 +340,7 @@ def _tier2(path: Path) -> List[Finding]:
     return findings
 
 
-# --------------------------------------------------------------------------- #
-# Tier 3 — local-LLM logic review (low confidence, gated)                     #
-# --------------------------------------------------------------------------- #
+# Tier 3: local-LLM logic review (low confidence, gated)
 _TIER3_SYS = (
     "You are a precise code reviewer. Report ONLY concrete, specific bugs you can "
     "point to (logic errors, wrong conditions, off-by-one, unhandled None, etc.). "
@@ -423,8 +406,7 @@ def _tier3_review_window(rel: str, lo: int, hi: int, body: str, partial: bool) -
             line = int(line) if line is not None else None
         except Exception:
             line = None
-        # Reject a finding citing a line outside THIS window (lo..hi) — the 7B otherwise
-        # invents line numbers/issues for code it can't see.
+        # Reject a finding citing a line outside this window.
         if line is not None and not (lo <= line <= hi):
             continue
         out.append(Finding(rel, 3, TIER_CONF[3], "logic", issue,
@@ -450,9 +432,7 @@ def _tier3(path: Path) -> List[Finding]:
     return findings
 
 
-# --------------------------------------------------------------------------- #
-# Orchestration                                                               #
-# --------------------------------------------------------------------------- #
+# Orchestration
 def examine(paths: List[Path], *, run_tier3: bool = True) -> List[Finding]:
     """Run the three tiers over the given files. Tier 3 is capped separately."""
     findings: List[Finding] = []
@@ -470,11 +450,7 @@ def examine(paths: List[Path], *, run_tier3: bool = True) -> List[Finding]:
     return findings
 
 
-# Only genuine breakage is auto-fixable: a syntax error, a failed import or a truly undefined
-# name (a real NameError). Cosmetic lint (unused imports/variables, f-string style,
-# redefinitions) is report-only: it breaks nothing, and the local model botches such fixes (it
-# turned `import tempfile` into `import tempfile as t` and broke every use). A vague "run full
-# time audit" once applied 19 botched lint patches to ELI's own core files.
+# Only genuine breakage is auto-fixable; cosmetic lint is report-only, as the local model botches such fixes.
 _REAL_BREAKAGE_KINDS = frozenset({"syntax", "import", "read-error"})
 
 
@@ -566,9 +542,7 @@ def format_report(paths: List[Path], findings: List[Finding], *, allow_fix: bool
     return "\n".join(lines)
 
 
-# --------------------------------------------------------------------------- #
-# Fix generation — finding → targeted {file, old, new} patch (broker)         #
-# --------------------------------------------------------------------------- #
+# Fix generation: finding → targeted {file, old, new} patch (broker)
 _FIX_SYS = (
     "You are ELI's code-patch engine. You fix ONE specific issue in a real source file. "
     "'old' MUST be copied CHARACTER-FOR-CHARACTER from the provided code (exact text, exact "
@@ -644,9 +618,7 @@ def _validate_patch(src: str, patch: Dict[str, Any]) -> Optional[str]:
         return "patch has an empty 'old'"
     if not isinstance(new, str):
         return "patch 'new' is not a string"
-    # the applier's own rule (self_improvement._replace_exactly_once): an `old` that occurs twice does
-    # not say which place it means, and was accepted here only for the applier to refuse it, so the
-    # generator never retried with the reason
+    # The applier's own rule: an `old` that occurs twice is refused, so the generator retries with the reason.
     from eli.runtime.self_improvement import _replace_exactly_once
     changed, why = _replace_exactly_once(src, old, new)
     if changed is None:
@@ -738,9 +710,7 @@ def generate_fix_patch(finding: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": False, "error": f"no valid patch after {attempts} attempts: {last_err}"}
 
 
-# --------------------------------------------------------------------------- #
-# Pending-fix state (mirrors grounded_remediation's pending pattern)          #
-# --------------------------------------------------------------------------- #
+# Pending-fix state (mirrors grounded_remediation's pending pattern)
 _PENDING_TTL_SECONDS = 600
 
 
@@ -750,11 +720,7 @@ def _pending_file() -> Path:
     return path
 
 
-# Last concrete file path the user referred to in this conversation — so a bare follow-up
-# ("please fix the file") can recover the file named a turn earlier instead of failing
-# with "Path not found: missing path". Kept for the conversation (request_context), not in a
-# module global: one value for the process gave one user's file to another's "fix the file",
-# and one test's to the next test's.
+# Last file path the user referred to in this conversation (request_context), for a bare "fix the file".
 def set_last_file(path: Any) -> None:
     from eli.kernel.request_context import keep_for_conversation
     keep_for_conversation("last_file", str(path or "").strip() or None)
@@ -810,18 +776,14 @@ def clear_pending_fix(*, asked_at: Optional[float] = None) -> None:
     """Withdraw the fix waiting for the user's yes; with `asked_at`, not one offered since then."""
     if _offer_made_since(asked_at):
         return
-    # missing_ok: "clear" on an already-absent file is the success case. The except branch caught it
-    # but logged a full traceback, so every EXAMINE_CODE with no pending fix (the normal one)
-    # printed a FileNotFoundError stack and looked like a crash.
+    # missing_ok: clearing an absent file is the normal case, not an error.
     try:
         _pending_file().unlink(missing_ok=True)
     except OSError:
         log.debug("could not clear the pending code fix", exc_info=True)
 
 
-# Last-audit persistence: findings survive across turns and restarts so a follow-up like "list the
-# errors you found" replays the real audit instead of the model improvising or saying the data is
-# gone. No TTL; recall of the last audit is the whole point.
+# Last-audit persistence, with no TTL, so "list the errors you found" replays the real audit.
 def _last_audit_file() -> Path:
     path = artifacts_dir() / "code_exam_last.json"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -859,8 +821,7 @@ _RECALL_RE = re.compile(
     + _RECALL_VERBS + r"\b.{0,60}\b(?:errors?|issues?|findings?|problems?|breakages?)\b.{0,40}\b(?:found|flagged|reported|earlier|before|audit|scan)"
     r"|(?:errors?|issues?|findings?|problems?|breakages?)\b.{0,20}\byou\s+(?:found|flagged|reported)"
     r"|(?:last|previous|that)\s+(?:audit|scan|examination|code\s+exam)"
-    # Definite reference to an existing report ("list all of the 43 errors", "pull up each of those
-    # 59 findings", "show me those issues") — but not a fresh-scan target ("errors in <file>").
+    # A definite reference to an existing report, not a fresh-scan target.
     r"|" + _RECALL_VERBS + r"\b.{0,40}\b(?:the|those|these|each\s+of\s+(?:those|these|them)|all(?:\s+of)?(?:\s+the)?)\s+(?:\d+\s+)?(?:errors?|issues?|findings?|problems?|breakages?)\b(?!\s+in\b)"
     r")",
     re.I | re.S,

@@ -1,16 +1,8 @@
 """
-brain.awareness.capability_sync
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-Discovers all capabilities from live code via AST parsing (no import
-side-effects), diffs against the last known state, writes a canonical
-inventory JSON, and returns a structured delta.
-
-Design:
-  - AST-parses executor_enhanced.py for `if a == "ACTION"` patterns
-  - Reads SUPPORTED_ACTIONS list from the same file
-  - Reads plugin registry index.json
-  - Reads router_enhanced.py for routable intents
-  - Zero import side-effects — safe to call at any time
+Discovers all capabilities from live code via AST parsing (no import side-effects), diffs
+against the last known state, writes a canonical inventory JSON, and returns a structured delta:
+the executor's `if a == "ACTION"` dispatch and SUPPORTED_ACTIONS, the effectors' registrations,
+the plugin registry and the router's intents.
 """
 
 from __future__ import annotations
@@ -26,9 +18,7 @@ from typing import Any, Dict, List, Optional, Set
 log = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
 # Data structures
-# ---------------------------------------------------------------------------
 
 class SyncDelta:
     """What changed since the last sync."""
@@ -56,9 +46,7 @@ class SyncDelta:
         return "; ".join(parts) if parts else "no capability changes"
 
 
-# ---------------------------------------------------------------------------
 # AST-based executor introspection (zero imports, no side-effects)
-# ---------------------------------------------------------------------------
 
 def _ast_extract_dispatch_actions(source: str) -> Set[str]:
     """
@@ -133,9 +121,7 @@ def _ast_extract_dispatch_actions(source: str) -> Set[str]:
             ):
                 actions.add(v.value.upper())
 
-    # The `{"action": ...}` heuristic also catches string literals that aren't dispatchable actions:
-    # TEMPLATE (a Google-Calendar URL parameter) and SEQUENCE_STEP (an error-result label). Neither
-    # is routed or handled, so exclude them; they were phantom capabilities in the manifest.
+    # Literals the `{"action": ...}` heuristic catches that are not dispatchable actions.
     return actions - {"TEMPLATE", "SEQUENCE_STEP"}
 
 
@@ -251,9 +237,7 @@ def _read_plugin_actions(repo_root: Path) -> Dict[str, List[str]]:
     return result
 
 
-# ---------------------------------------------------------------------------
 # Main sync class
-# ---------------------------------------------------------------------------
 
 class CapabilitySync:
     """
@@ -292,7 +276,7 @@ class CapabilitySync:
             log.debug("suppressed exception", exc_info=True)
         return self.repo_root
 
-    # ---- public ----------------------------------------------------------
+    # Public
 
     def run(self) -> SyncDelta:
         """Full sync: discover → diff → write → return delta."""
@@ -310,8 +294,7 @@ class CapabilitySync:
         """Return {ACTION_NAME: {source: ..., routable: bool, plugin: str|None}}."""
         caps: Dict[str, Dict[str, Any]] = {}
 
-        # 1. Executor: AST-parse for dispatch actions + SUPPORTED_ACTIONS.
-        # Keep legacy candidates, but prefer the current canonical layout.
+        # 1. Executor: AST-parse for dispatch actions and SUPPORTED_ACTIONS; the canonical layout first.
         _exec_candidates = [
             self.repo_root / "eli" / "execution" / "executor_enhanced.py",
             self.repo_root / "eli" / "tools" / "automation" / "executor_enhanced.py",
@@ -335,10 +318,7 @@ class CapabilitySync:
                     "needs": sorted(needs.get(action, ())),
                 }
 
-        # 1b. Effectors: v3 decomposed dispatch. Handlers are lifted out of the monolith
-        # into eli/execution/effectors/*.py and wired via `_register("ACTION", fn)`. The
-        # executor `if a == "X"` scan can't see those, so without this an effector-handled
-        # action reads as in_dispatch=False even though it genuinely dispatches.
+        # 1b. Effectors register handlers with `_register("ACTION", fn)`, which the executor scan cannot see.
         if executor_path:
             _eff_acts = self._registered_here()
             _eff_dir = executor_path.parent / "effectors"
@@ -353,8 +333,7 @@ class CapabilitySync:
                     _eff_acts |= set(re.findall(r'_register\(\s*["\']([A-Z_]+)["\']', _es))
                     if "_register(" in _es:
                         _eff_acts |= set(re.findall(r'["\']([A-Z_]{3,})["\']\s*:\s*_h_\w+', _es))
-            # A registered action is a supported one: SUPPORTED_ACTIONS is the executor's own actions
-            # and every registered one (effectors/registry.SupportedActions).
+            # A registered action is a supported one (effectors/registry.SupportedActions).
             for _act in sorted(_eff_acts or ()):
                 if _act in caps:
                     caps[_act]["in_dispatch"] = True
@@ -368,8 +347,7 @@ class CapabilitySync:
                         "plugin": None,
                     }
 
-        # 2. Router: regex-extract intent names.
-        # Keep legacy candidates, but prefer the current canonical layout.
+        # 2. Router: regex-extract intent names; the canonical layout first.
         _router_candidates = [
             self.repo_root / "eli" / "execution" / "router_enhanced.py",
             self.repo_root / "eli" / "tools" / "automation" / "router_enhanced.py",
@@ -379,11 +357,7 @@ class CapabilitySync:
         router_path = next((p for p in _router_candidates if p.exists()), None)
         if router_path and router_path.exists():
             src = router_path.read_text(encoding="utf-8", errors="replace")
-            # The router is being decomposed into eli/execution/routing/ (intent
-            # families lifted out of the monolith); scan those too so a lifted
-            # intent stays discoverable/routable. Recursive: the ordered stages
-            # live one level down in routing/intents/, and a flat glob silently
-            # marked everything they own (LIST_VOICES, HELP, …) unroutable.
+            # Intents in eli/execution/routing/, recursively (the ordered stages live in routing/intents/).
             for _rp in sorted((router_path.parent / "routing").rglob("*.py")):
                 src += "\n" + _rp.read_text(encoding="utf-8", errors="replace")
             intents = _extract_router_intents(src)
@@ -450,7 +424,7 @@ class CapabilitySync:
             if v.get("in_supported_list") or v.get("routable") or v.get("plugin")
         )
 
-    # ---- diff ------------------------------------------------------------
+    # Diff
 
     def _diff(self, prev: Dict[str, Any], curr: Dict[str, Dict[str, Any]]) -> SyncDelta:
         delta = SyncDelta()
@@ -465,7 +439,7 @@ class CapabilitySync:
                 delta.changed.append(key)
         return delta
 
-    # ---- persistence -----------------------------------------------------
+    # Persistence
 
     def _load_snapshot(self) -> Dict[str, Any]:
         if not self.snapshot_path.exists():
@@ -495,9 +469,7 @@ class CapabilitySync:
             ],
         }
         try:
-            # A new timestamp on identical capabilities is not a change. This file is tracked, and
-            # rewriting it on every start and test run left it permanently dirty in git (noise excluded by
-            # hand from every release commit, and able to mask a real capability change in the same diff).
+            # A new timestamp on identical capabilities is not a change: this file is tracked in git.
             if self._unchanged_but_for_timestamp(payload):
                 return
             self.inventory_path.write_text(

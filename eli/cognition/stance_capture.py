@@ -1,26 +1,11 @@
 """Notice when ELI has taken a position, so it survives the conversation.
 
-`stance_store` can hold ELI's own positions and `belief.assess_claim` can weigh a
-challenge to one, but nothing ever recorded that a position had been taken — the
-storage had no author. This is the trigger.
+`stance_store` holds ELI's positions and `belief.assess_claim` weighs a challenge to one; this is the
+trigger that records a position being taken.
 
-The problem it solves is visible in a live transcript: ELI argued one line on
-machine consciousness for four hours, was cornered, conceded precisely, and named
-its own earlier move as a defensive manoeuvre. A genuinely good exchange — and
-all of it inside one context window. Reopen the subject the next morning and
-there is nothing to reopen. ELI could take the opposite line with equal
-confidence and never know it had contradicted itself, because the only record of
-the argument was the scrollback.
-
-Detection is deliberately narrow. Most of what ELI says is not a stance: reports,
-acknowledgements, answers to factual questions and data dumps are all things it
-would be absurd to "defend" later. What counts is a COMMITTED FIRST-PERSON CLAIM
-about something contestable — the kind of sentence that would be embarrassing to
-reverse without noticing.
-
-No inference call. This runs on every assistant turn, so it is regex and set
-operations only; the cost of getting it wrong is a junk row, and the cost of
-being slow is every reply.
+Detection is deliberately narrow: only a committed first-person claim about something contestable,
+not reports, acknowledgements or factual answers. No inference call: it runs on every assistant
+turn, so it is regex and set operations only.
 """
 from __future__ import annotations
 
@@ -36,8 +21,7 @@ MIN_REPLY_CHARS = 80
 MIN_TOPIC_WORDS = 2
 MAX_POSITION_CHARS = 400
 
-# A committed first-person claim. Hedges are excluded on purpose: "I think maybe"
-# is not a position anyone needs to be held to.
+# A committed first-person claim; hedges are excluded on purpose.
 _ASSERTION = re.compile(
     r"(?:^|(?<=[.!?]\s))\s*(?:no[.,]|yes[.,])?\s*"
     r"(?:i (?:am|'m) not\b|i (?:am|'m)\b|i do not\b|i don'?t\b|i cannot\b|i can'?t\b"
@@ -86,9 +70,7 @@ def topic_of(user_text: str) -> str:
                  if w not in STOPWORDS and len(w) > 3}
     if len(words) < MIN_TOPIC_WORDS:
         return ""
-    # The full content-word set, not a truncation. Taking the first few alphabetically made the key
-    # brittle (one extra word gave a different topic for the same argument). Matching is by overlap
-    # at lookup (stance_store.get_stance), so a long key is fine.
+    # The full content-word set, not a truncation: matching is by overlap at lookup (stance_store.get_stance).
     return " ".join(sorted(words)[:12])
 
 
@@ -97,8 +79,7 @@ def _position_sentence(reply: str) -> str:
     text = re.sub(r"\s+", " ", str(reply or "")).strip()
     for sentence in re.split(r"(?<=[.!?])\s+", text):
         s = sentence.strip()
-        # asking is not asserting, whichever sentence of the reply asks ("I don't think I caught your
-        # name — what should I call you?" was kept as a position)
+        # asking is not asserting, whichever sentence of the reply asks
         if len(s) < 12 or s.endswith("?") or _HEDGE.search(s) or _NOT_A_STANCE.search(s):
             continue
         if _ASSERTION.search(s):

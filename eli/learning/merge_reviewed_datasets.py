@@ -83,15 +83,12 @@ def merge(inputs=DEFAULT_INPUTS, out=DEFAULT_OUT):
             rejected["bad_response"] += 1
             continue
 
-        # Reviewed self-model rows override old weak conversation candidates
-        # that used the same instruction.
+        # Reviewed self-model rows override weaker candidates with the same instruction.
         if instr_key in reviewed_instruction_keys and not row_is_reviewed(row):
             rejected["unreviewed_overridden_by_reviewed"] += 1
             continue
 
-        # Also suppress semantically equivalent old self-model/birthday/past-life
-        # variants once reviewed canon exists. Exact instruction matching is too
-        # brittle for conversational archives.
+        # Also suppress equivalent old self-model variants once reviewed canon exists; exact matching is too brittle.
         if (
             reviewed_self_model_canon_present
             and not row_is_reviewed(row)
