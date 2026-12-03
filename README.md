@@ -27,57 +27,7 @@ no cloud, no account, nobody else in the loop. It's offline by default and it *e
 the network socket — not on the honour system. Point it at whatever local model you like and it tunes
 itself to the hardware you've got, from a laptop to a multi-GPU tower.
 
-> **v3.0.137 — voice input works in the packaged app again, and the first reply no longer reloads the model.** The release build had taken the newest PyAV, which refuses an argument faster-whisper passes, so every transcription failed; ELI now reads a recording itself and hands faster-whisper the samples, and the build keeps to the lock. A model picked at start-up that differs from the one in the settings is no longer "repaired" by loading it a second time. ELI's voice plays on sound devices that take only their own sample rate.
->
-> **v3.0.136 — ELI is "it" throughout.** The last places in ELI's code and guides that called it "he" now say "it".
->
-> **v3.0.135 — Normal mode's second pass and the intent resolver no longer read their whole prompt again.** On a hybrid model such as Qwen3.6-35B-A3B, llama.cpp cannot reuse the start two prompts share, so each call read everything (about 65 s for 7.5k tokens on an RTX 2060 SUPER). The model's state at the end of the system prompt is now kept and given back, and every pass of a turn shares one system prompt: Normal mode's second pass took 3.2 s instead of 63.8 s with the same answer, and the intent resolver 2.5 s instead of 26.6 s after its first call. ELI's own instructions to itself are no longer read as your words by the tone and emotion reads.
->
-> **v3.0.134 — ELI has a world a body can enter, and builds in it.** A client that gives ELI a body (ELI VR) now agrees a protocol version with ELI on connecting, tells ELI which room it and the user are in and what they are looking at, and passes on what is said there. Asked to, ELI makes, moves, changes and takes away things in its rooms, with any GGUF: the answer is held to an exact grammar, and what was plainly said (a colour, "behind me", a thing that is not there) is worked out without the model. A thing is a named shape or anything made part by part. ELI has a room of its own whose sky and ground are its to choose, and when an insight forms or a goal opens it may make something of that there, tied to the record; nothing is scheduled and nothing is chosen for it. Every change goes through its world's policy and ledger. ELI's model can be chosen from inside the body, and a bundle opened from ELI's window is served by that window, so the model loaded there answers. See `docs/EMBODIMENT.md`.
->
-> **v3.0.133 — a command is carried out only when a sentence gives it, and a reply cannot say it did what it did not.** A complaint that named Spotify stopped the film that was playing, and "Spotify is opening now" was written with nothing run. A message is now read sentence by sentence: its commands are carried out and the rest is answered, and a report of an act with nothing behind it is removed. "open nasa website" opens the site (its address comes from the conversation or a search, never from the words), "maximise browser" acts on the browser, a folder named by its path is listed and read before the model answers, and a short remark no longer waits on the intent model.
->
-> **v3.0.132 — a command typed at a first-run question is carried out, not stored as your name.** "resume" answered "what should I call you?" and became the name; the interview now asks the router what is a command. The end-of-session note is written by the model again (closing the window used to stop it every time). The KV cache setting reaches llama.cpp, as q8_0: measured to answer the same as the default, where q4_0 answered wrongly. The Linux download prints no GLib errors on a system newer than its build machine and carries no GTK. The installers run on a Mac's bash, finish on Windows, keep to the locked versions, and are now run on Linux, macOS and Windows on every change. ELI VR is a bundle with its own edition pack.
->
-> **v3.0.131 — a world feed for spatial clients such as ELI VR.** The local server gives the room ELI is in, its avatar state, awareness and world objects as one small message: `GET /v1/world/state`, `WS /v1/world/ws` (again whenever it changes) and `POST /v1/world/event` for a short fixed list of things a client may report. It only reads the world and carries nothing from the logs. The `.deb` now builds on a Python with no setuptools.
->
-> **v3.0.130 — the window opens again (3.0.129's did not); every registered action runs in its effector module, and the executor is 9,697 lines, from 16,324; bundles: ELI Legal and later field apps open on ELI v3's core; the "deallocating None" crash is gone and the packaged app runs on Python 3.12; an install picks its Python and its PyTorch build from the machine; sizes come from the model and the machine; Spotify plays the song asked for on Wayland and closing no longer freezes the window; AppImage programs get the system's libraries; memory questions get dated, grounded answers, and questions about the conversation stay off the web.**
->
-> **v3.0.129 — ELI follows up on what it offered or asked, keeps its own calendar and reminders, answers "what did we talk about last week" from the record, and explains itself from its own code; the installer survives a system Python upgrade and works on a clean Debian/Ubuntu; MoE experts load in place; the bundled llama.cpp is pinned to the GPU packs' version; the Linux build image is named (glibc 2.39 or newer).** Ports from v2. Not ported yet: per-request identity for concurrent API calls, the orchestrator audit ledger, capability state.
->
-> **v3.0.128 — the quick-mode verbatim-answer gate is now audited end to end, and GPU/hardware detection is genuinely vendor-agnostic everywhere; port of v2.4.38–v2.4.45.** `READ_FILE`, `SHELL_EXEC`, and `MCP_CALL` (raw file content / raw command output / raw live-tool output) were never protected from the LLM's "compact synthesis" pass in non-quick modes — added those plus 65 more audited actions to the verbatim set. Consolidated ~8 independent `nvidia-smi` reimplementations (`GPU_STATUS`, `self_status`, `truth_report`, `deterministic_grounding_gate` ×2, `user_visible_response_surface`, `contracts.runtime_status`, `gguf_inference`'s adaptive loader) into one canonical `get_live_gpu_telemetry()`, so none of them say "unavailable" on AMD/Intel/Apple hardware or on an NVIDIA machine with a driver hiccup anymore. Also ported: real per-model VRAM lookup instead of a flat 4GB guess on live-probe failure, an uncapped unified-memory (Apple Silicon/AMD APU) budget, `nvidia-smi`'s NVML-mismatch error text no longer misread as a real GPU name in `install.sh`/`hardware_policy.py` (found and fixed two v3-specific instances of this same class of bug along the way: an unconditional lspci/WMI fallback that could re-assert `nvidia=True` even after the driver was confirmed broken, and a missing `\b` word-boundary in the AMD/ATI/Radeon regex that misread "VGA **compati**ble controller" as an AMD card), a SIGILL-killed GPU-pack verify probe no longer treated as a pass, sanitized subprocess env before shelling out to `nvidia-smi`/`rocm-smi`/`lspci`, a stale `llm.n_ctx()` read that could oversize a prompt past the context the model actually enforces, and retry-with-backoff for the release pipeline's flaky parallel large-file asset uploads.
->
-> **v3.0.127 — scrub GNOME-dead Desktop Path= stubs; port of v2.4.37.**
->
-> **v3.0.126 — desktop_launchers: no silent except:pass (smoke ceiling); port of v2.4.36.**
->
-> **v3.0.125 — PowerShell installer ASCII-only (smoke).** Port of v2.4.35.
->
-> **v3.0.124 — redistribution-safe desktop icons (no extract-folder paths).** Port of v2.4.34.
->
-> **v3.0.123 — load-probe when ctx/batch exceed smart-fit (+ LAN localhost hint).** Port of v2.4.33.
->
-> **v3.0.122 — CI smoke: DATE meta GUI guard is observable.** Port of v2.4.32.
->
-> **v3.0.121 — check-in is not a maintenance dump.** Port of v2.4.31.
->
-> **v3.0.120 — DATE meta-route + day awareness + no stale GPU volunteer.** Port of v2.4.30.
->
-> **v3.0.119 — keep CUDA pack when verify probe crashes after device enum.** Port of v2.4.29.
->
-> **v3.0.118 — memory continuity + mpv install confirm + desktop refresh.** Ports v2.4.28: gate stale plan volunteering; Phase-45 remediation confirm; AppImage menu icons refresh on version bump.
->
-> **v3.0.117 — CUDA pack verify: pin cudart to 12.6+ and trust device enum.**
-> CI CUDA packs no longer vendor too-old 12.4 cudart; verify keeps packs that
-> already enumerated NVIDIA devices. Port of the 2.4.27 fix.
->
-> **v3.0.116 — complete GPU packs per hardware (port of v2.4.26).** Iris/AMD/`--vulkan` get real `vulkan-` wheels; CUDA packs vendor cudart/cublas or fail closed; NetGuard scoped allow for pack install; AppImage `--integrate` refreshes `~/.local/bin/eli`. Guide: **`first time Installation/INSTALLATION_GUIDE.md`**. **[Releases](https://github.com/ShadowESC95/ELI_v3.0/releases/latest)**.
->
-> **v3.0.115 — docs + release cut on the unified wizard.** Same hardware-aware one-click setup as
-> 3.0.114 (NVIDIA/AMD/Arc/Metal → GPU; Iris Xe / ≤8 GB → CPU). Wizard hard-fails until nomic,
-> Piper/Whisper, and a chat GGUF are present. Windows Setup: one desktop ELI + GUI singleton.
-> Guide: **`first time Installation/INSTALLATION_GUIDE.md`**.
-> **[Releases](https://github.com/ShadowESC95/ELI_v3.0/releases/latest)**.
+> **What changed in each release:** the notes on the [Releases page](https://github.com/ShadowESC95/ELI_v3.0/releases), and [`blueprints/common_errors_and_fixes.md`](blueprints/common_errors_and_fixes.md) for each fault and its fix.
 
 ## Contents
 - [What is ELI?](#what-is-eli)

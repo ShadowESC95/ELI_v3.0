@@ -1,6 +1,6 @@
 # ELI v3.0 — Commands & Installers Reference
 
-> **Updated for 3.0.184 (December 2026).** One hardware-aware GUI wizard. Prebuilt installers on
+> One hardware-aware GUI wizard. Prebuilt installers on
 > [GitHub Releases](https://github.com/ShadowESC95/ELI_v3.0/releases/tag/v3.0.184). Full beginner map:
 > `first time Installation/INSTALLATION_GUIDE.md`.
 

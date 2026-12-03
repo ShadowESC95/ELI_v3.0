@@ -144,3 +144,39 @@ def test_readme_document_formats_are_dispatched(fmt):
         pytest.skip(f"{fmt} is not advertised")
     src = (REPO / "eli" / "plugins" / "document_reader" / "plugin.py").read_text(encoding="utf-8")
     assert f'".{fmt}"' in src, f"{fmt} is advertised but document_reader does not dispatch it"
+
+
+_CURRENT_RELEASE = re.compile(
+    r"Current release:?\**:? v?(3\.0\.\d+)|\*\*Version:?\*\*:? (3\.0\.\d+)|releases/(?:tag|download)/v(3\.0\.\d+)"
+    r"|Release \**v(3\.0\.\d+)|ELI-Setup-(3\.0\.\d+)|ELI_v3(?:\.0)?-(3\.0\.\d+)|eli_v3-(3\.0\.\d+)"
+    r"|Current semver\W.*?(3\.0\.\d+)|\btag\W+v(3\.0\.\d+)")
+
+
+def _tracked_docs():
+    import subprocess
+    out = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "*.md"], capture_output=True, text=True)
+    return [REPO / f for f in out.stdout.split("\0") if f] or sorted(REPO.rglob("*.md"))
+
+
+def test_no_guide_names_an_older_release_as_the_current_one():
+    """With 3.0.183 out, the README's changelog stopped at 3.0.137 and the installation guide offered
+    3.0.127's files: a version bump changed only the files the last bump had. Every place a guide names
+    the current release (a link, a download, a heading) must name the version in pyproject.toml, so a
+    bump that misses one fails here; "Updated for 3.0.x" stamps, which a bump renumbered without anyone
+    reading the page, and a per-release changelog in the README are gone."""
+    current = re.search(r'^version = "([^"]+)"', (REPO / "pyproject.toml").read_text(encoding="utf-8"), re.M).group(1)
+    stale, stamps = [], []
+    for doc in _tracked_docs():
+        if not doc.is_file():
+            continue
+        rel = doc.relative_to(REPO).as_posix()
+        for n, line in enumerate(doc.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if re.search(r"\*\*Updated for v?3\.0\.\d+", line):
+                stamps.append(f"{rel}:{n}")
+            for m in _CURRENT_RELEASE.finditer(line):
+                named = next(g for g in m.groups() if g)
+                if named != current:
+                    stale.append(f"{rel}:{n}: {named}")
+    assert not stale, f"guides that offer a release other than {current}:\n" + "\n".join(stale)
+    assert not stamps, "version stamps no one keeps true:\n" + "\n".join(stamps)
+    assert not re.search(r"^> \*\*v3\.0\.\d+ —", README, re.M), "the README keeps no per-release changelog"

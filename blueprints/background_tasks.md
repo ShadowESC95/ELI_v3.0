@@ -1,4 +1,3 @@
-> **Updated for 3.0.128.**
 
 # ELI Background Tasks & Unified Code Generation
 

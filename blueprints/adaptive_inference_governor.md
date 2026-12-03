@@ -1,6 +1,6 @@
 # Adaptive Inference Governor — Status and Remaining Plan
 
-> **Updated for 3.0.128.** Most of the gaps this plan identified in June are closed; the two
+> Most of the gaps this plan identified in June are closed; the two
 > that need a governor (throughput-aware think decision and per-call wall-time projection)
 > are still open. Status per gap below; no governor code exists yet.
 

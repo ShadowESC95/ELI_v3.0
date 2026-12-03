@@ -1,6 +1,6 @@
 # ELI Grounding & Evidence Layer
 
-> **Updated for 3.0.128.** Quick mode still returns verbatim for deterministic
+> Quick mode still returns verbatim for deterministic
 > introspection; all CHAT modes now pass through the gradient orchestrator first.
 
 The anti-confabulation system — a deterministic evidence scaffold wrapped around

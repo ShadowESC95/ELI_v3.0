@@ -5,8 +5,8 @@ version tag builds everything in parallel on GitHub Actions and attaches the
 artifacts to the GitHub Release for that tag.
 
 ```
-git tag v3.0.0
-git push origin v3.0.0
+git tag v<version>          # <version>: pyproject.toml's
+git push origin v<version>
 ```
 
 produces on the Release page:

@@ -1,6 +1,6 @@
 # Voice Creation / Cloning Engine — end-to-end (2026-07-28)
 
-> **Updated for 3.0.128.** Character presets (ffmpeg) vs XTTS zero-shot cloning;
+> Character presets (ffmpeg) vs XTTS zero-shot cloning;
 > see also `blueprints/perception.md` for mic auto-detect (v2.3.44+).
 >
 > **Since 3.0.173 (the Kokoro voice):** the presets are a Kokoro base voice plus the effect chain,
