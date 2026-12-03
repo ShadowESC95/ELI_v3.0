@@ -1581,7 +1581,7 @@ def try_handle_query(text: str, *, chat: bool = False) -> str | None:
     if not raw:
         return None
 
-    # Pending-repair intercept: a yes is a message that only agrees (pending_proposal.is_consent); a no is never outweighed by a yes word.
+    # Pending-repair intercept: a yes only agrees (pending_proposal.is_consent); a no is never outweighed by a yes word.
     pending = get_pending()
     if pending:
         from eli.runtime.pending_proposal import is_consent

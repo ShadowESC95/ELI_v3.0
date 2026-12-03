@@ -59,7 +59,7 @@ def _candidates_from_patterns(patterns: Optional[List[Dict[str, Any]]]) -> List[
                 "route": {"action": "SELF_IMPROVE", "args": {"mode": "propose"}},
             })
         elif ptype == "frequent_behavior":
-            # A frequent behaviour that never became a scheduled rule becomes an offer to streamline it, at the bar carried with the signal (or the prior).
+            # A frequent behaviour never made a scheduled rule becomes an offer to streamline it (bar: the signal's, or the prior).
             from eli.planning.habits import OFFER_PRIOR_USES
             beh = str(p.get("behavior") or "").strip()
             cnt = int(p.get("count", 0) or 0)

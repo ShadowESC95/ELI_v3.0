@@ -683,7 +683,7 @@ def build_router(require_read: Callable[..., Any], require_act: Callable[..., An
         except WebSocketDisconnect:
             pass
         finally:
-            # Once the link closes the session it named is over; ended on its own thread, as an awaited end was cancelled with the handler.
+            # Once the link closes its session is over; ended on its own thread, as an awaited end died with the handler.
             if who:
                 from eli.world import embodiment
                 threading.Thread(target=embodiment.end, args=(who["surface"], who["session"], "its world link closed"),

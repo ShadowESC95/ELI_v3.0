@@ -305,7 +305,7 @@ def detect_action_commitment(text: str) -> Optional[Dict[str, str]]:
     m = _first(_commit_re) or looked or _first(_doing_re) or _first(_FAKE_THEATRE_RE)
     if not m:
         return None
-    # Only a forward commitment ("let me check", "I'll fetch") triggers follow-through; past, negated or retrospective mentions do not.
+    # Only a forward commitment ("let me check", "I'll fetch") triggers follow-through, never a past or negated mention.
     start, end = _clause_around(s, m.start(), m.end())
     _pre = s[max(start, m.start() - 40):m.start()].lower()     # in this sentence, not the one before
     if re.search(r"\b(?:been|was|were|have\s+been|had\s+been|i'?ve\s+been|"

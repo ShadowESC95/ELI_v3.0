@@ -551,7 +551,7 @@ def escalate(
     # Why ELI did something, or a complaint about it, is answered from its own audit record.
     try:
         from eli.cognition.self_claims import about_eli as _about_eli, turn_record_lines
-        # "did you save it?" is answered from the record when there is one; whether it is about ELI is read from its words and what it just did.
+        # "did you save it?" is answered from the record when there is one, read against what ELI just did.
         _memory = getattr(engine, "memory", None)
         _unsure = bool(_SELF_ACTION_STATE_RE.search((user_input or "").lower())) and grounding < _self_claim_floor()
         if _about_eli(user_input, mem=_memory, user_id=str(getattr(engine, "user_id", "") or "")) and (
@@ -707,7 +707,7 @@ def escalate(
                 continue
 
             if tier == "local_deepen":
-                # Iterative deepening: escalate the reasoning mode one tier per pass until grounding meets the target; stop on no improvement.
+                # Iterative deepening: one reasoning tier up per pass until grounding meets the target; stop on no improvement.
                 best_deep = None
                 best_dg = grounding
                 cur_mode = _canon_mode(reasoning_mode)

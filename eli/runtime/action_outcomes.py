@@ -76,7 +76,7 @@ _QUERY_KEYS = _ITEM_KEYS + ("instruction", "text", "message")
 # What a run carries as content, never replayed from an old run into a new one.
 _CONTENT_KEYS = ("text", "content", "body", "message", "instruction", "code")
 
-# Actions that do the same deed by other means, declared, not read from names; an action that undoes, writes, sends or destroys is never grouped with another.
+# Actions that do the same deed by other means, declared, never read from names; undoing or destructive ones are never grouped.
 SAME_DEED: Tuple[frozenset, ...] = (
     frozenset({"OPEN_APP", "OPEN_URL", "FOCUS_APP"}),        # bring a program or a site up
     frozenset({"WEB_SEARCH", "NEWS_FETCH"}),                 # find out about something

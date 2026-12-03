@@ -85,7 +85,7 @@ def coerce_user_visible(result: Any, user_input: Any = "", mode: Any = "") -> st
                     _cfg = _blob.get("configured", {}) or {}
                     _gpu = _blob.get("gpu", {}) or {}
                     _live = (_blob.get("gguf", {}) or {}).get("live_override", {}) or {}
-                    # provider/model/gpu live under configured / gguf.live_override / gpu; resolved as the full RUNTIME_STATUS dump does.
+                    # provider/model/gpu live under configured / gguf.live_override / gpu, as in RUNTIME_STATUS.
                     _provider = _live.get("provider") or _cfg.get("provider")
                     _model = (_live.get("model_path") or _live.get("model_name")
                               or _cfg.get("model_path"))

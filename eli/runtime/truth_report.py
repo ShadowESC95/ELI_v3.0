@@ -377,7 +377,7 @@ def import_health(modules: list[str] | None = None) -> Dict[str, Any]:
 
 def runtime_truth_report(engine: Any = None) -> Dict[str, Any]:
     root = _project_root()
-    # A packaged build keeps settings and the snapshot under the user's config/data dirs; the settings file is the one in force (ELI_SETTINGS_FILE first).
+    # A packaged build keeps settings and the snapshot under the user's dirs; the settings file is the one in force.
     try:
         from eli.core.paths import get_paths as _gp
         from eli.core.runtime_settings import _settings_file

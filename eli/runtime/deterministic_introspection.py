@@ -25,7 +25,7 @@ DIAGNOSTIC_ACTIONS = {
 }
 
 
-# A topic is ELI's only when ELI owns it in the sentence ("your agent bus", "how many memories do you have"); "you" anywhere is not enough.
+# A topic is ELI's only when ELI owns it in the sentence ("your agent bus"); "you" anywhere is not enough.
 _ELI_OWNS = r"\b(?:your|yours|eli['’]s)\s+(?:own\s+)?(?:[\w-]+\s+){0,3}?"
 _ELI_HAS = r"[^.?!,]{0,24}?\b(?:do|did|are|were|have|has|can|could|will|would)\s+you\b"
 

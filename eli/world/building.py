@@ -736,7 +736,7 @@ def _carry_out(state: EliWorldState, edit: Dict[str, Any], event: WorldEvent) ->
     form = form_of(obj.__dict__)
 
     if op == "remove":
-        # The user may take away anything standing; a world-made thing keeps its id so it is not remade. ELI alone takes away only what it built.
+        # The user may take away anything standing (a world-made thing keeps its id); ELI alone only what it built.
         if obj.object_type not in (BUILT, GAME) and not _the_user_asked(event, actor):
             return {"op": op, "ok": False, "name": obj.name,
                     "reason": f"{obj.name} was made by ELI's world ({obj.object_type.replace('_', ' ')}), "

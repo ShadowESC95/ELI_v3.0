@@ -384,7 +384,7 @@ class ProactiveDaemon:
                 if proj:
                     import time as _time
                     age_hours = (_time.time() - proj_ts) / 3600 if proj_ts else None
-                    # Project notes older than ELI_PROJECT_STALE_H (default 12) are dropped; from 4h they are framed as possibly stale.
+                    # Project notes past ELI_PROJECT_STALE_H (default 12) are dropped; from 4h they are framed as possibly stale.
                     try:
                         _stale_h = float(os.environ.get("ELI_PROJECT_STALE_H", "12"))
                     except Exception:

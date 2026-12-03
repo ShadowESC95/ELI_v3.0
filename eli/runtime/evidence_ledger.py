@@ -58,7 +58,7 @@ def _signature(parts: Iterable[Any]) -> str:
     return hashlib.sha256(raw.encode("utf-8", "ignore")).hexdigest()
 
 
-# HMAC-keyed hash chain: each row's chain_sig covers the previous one; the key lives apart from the DB (config/.audit_hmac_key or $ELI_AUDIT_HMAC_KEY).
+# HMAC-keyed hash chain over the rows; the key lives apart from the DB (config/.audit_hmac_key or $ELI_AUDIT_HMAC_KEY).
 _GENESIS = "ELI-AUDIT-GENESIS"
 _SEP = "\x1f"  # unit separator — can't appear in normalised text/JSON values
 
