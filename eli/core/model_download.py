@@ -1,11 +1,6 @@
 """
-Curated GGUF model download helper.
-
-This is an INSTALL-TIME convenience menu only. It is NOT part of the inference
-path — ELI discovers and loads whatever .gguf files exist in models_dir() and
-never hardcodes a model name or size for inference. The catalog below is a small,
-data-driven set of public, single-file GGUF models offered to a new user so a
-fresh install isn't dead on arrival (no model → no assistant).
+Curated GGUF model download helper: an install-time menu only, not part of the inference path
+(ELI loads whatever .gguf files exist in models_dir()), so a fresh install is not dead on arrival.
 
 Downloads:
   * route through eli.core.netguard (offline-by-default is preserved; a deliberate
@@ -213,12 +208,8 @@ _GIB = 1024 ** 3
 
 
 def _as_gib(size_gb_decimal: Any) -> float:
-    """Convert a decimal-GB figure (bytes/1e9, as this file's curated download catalog
-    estimates — matching what HuggingFace/download managers show) to binary GiB, so a
-    displayed size matches what OS file managers report (1024³-based). Catalog-only:
-    hardware_profile.discover_models() and moe_offload.py now both compute size_gb as
-    binary GiB directly (mem_units.file_size_gib) — do not run a live-measured size
-    through this function, it would double-convert."""
+    """Decimal GB (the catalog's estimates) to binary GiB for display. Catalog-only: live-measured
+    sizes are already GiB (mem_units.file_size_gib)."""
     try:
         return float(size_gb_decimal) * 1_000_000_000 / _GIB
     except Exception:
@@ -233,9 +224,7 @@ def _fmt_size_gib(size_gb_decimal: Any) -> str:
         return "~? GiB"
 
 
-# --------------------------------------------------------------------------- #
-# Catalog access                                                              #
-# --------------------------------------------------------------------------- #
+# ── Catalog access ──
 def _load_override_catalog() -> List[Dict[str, Any]]:
     candidates = []
     env = os.environ.get("ELI_MODEL_CATALOG")
@@ -271,14 +260,8 @@ def get_entry(key: str) -> Optional[Dict[str, Any]]:
 
 
 def recommend_for_vram(free_vram_gb: Optional[float]) -> Dict[str, Any]:
-    """Largest catalog model that fits the detected VRAM (CPU-only → smallest).
-
-    Fit is judged on the model's ACTUAL quantized file size (plus headroom for
-    the KV cache + CUDA context), not the catalog's `vram_gb` — which is a
-    conservative "comfortable" rating, not a hard requirement. ELI also offloads
-    partially and always has a CPU fallback, so gating on `vram_gb` wrongly
-    rejected models whose weights actually fit (e.g. the 4.4 GB 7B was dropped to
-    a 3 B on a 6.7 GB-free card because its `vram_gb` rating is 8)."""
+    """Largest catalog model that fits the detected VRAM (CPU-only → smallest), judged on the actual
+    file size plus headroom, not the catalog's `vram_gb` comfort rating."""
     cat = sorted(list_catalog(), key=lambda e: float(e.get("size_gb", 0)))
     if not free_vram_gb or free_vram_gb <= 0:
         return cat[0]
@@ -305,9 +288,7 @@ def _size_result_fields(final_path: Path, entry: Dict[str, Any]) -> Dict[str, An
     }
 
 
-# --------------------------------------------------------------------------- #
-# Validation                                                                  #
-# --------------------------------------------------------------------------- #
+# ── Validation ──
 def is_valid_gguf(path: Path) -> bool:
     try:
         if not path.is_file() or path.stat().st_size < 1024 * 1024:
@@ -318,9 +299,7 @@ def is_valid_gguf(path: Path) -> bool:
         return False
 
 
-# --------------------------------------------------------------------------- #
-# Download                                                                    #
-# --------------------------------------------------------------------------- #
+# ── Download ──
 def download_model(
     key_or_entry: Any,
     dest_dir: Optional[Path] = None,
@@ -365,8 +344,7 @@ def download_model(
     if resume_from > 0:
         headers["Range"] = f"bytes={resume_from}-"
 
-    # Deliberate, user-initiated download → scoped network window. Everything
-    # still routes through guarded_urlopen so the socket guard sees the override.
+    # User-initiated download: a scoped network window, still through guarded_urlopen.
     try:
         with netguard.allow_network(f"model download: {filename}"):
             req = urllib.request.Request(url, headers=headers)
@@ -420,9 +398,7 @@ def download_model(
         return {"ok": False, "error": f"Download failed: {e}",
                 "resumable": bool(part_path.exists()), "part": str(part_path)}
 
-    # Truncation guard: a stream can end cleanly yet short. If the server gave a size, the bytes on
-    # disk must match it, otherwise keep the .part for resume instead of renaming a truncated file
-    # into place.
+    # Truncation guard: with a size from the server, a short file stays .part for resume.
     if total > 0:
         actual = part_path.stat().st_size if part_path.exists() else 0
         if actual < total:
@@ -444,9 +420,7 @@ def download_model(
             **_size_result_fields(final_path, entry)}
 
 
-# --------------------------------------------------------------------------- #
-# CLI                                                                         #
-# --------------------------------------------------------------------------- #
+# ── CLI ──
 def _fmt_catalog() -> str:
     lines = ["Chat models (download into %s):" % models_dir()]
     for e in list_catalog():
@@ -621,8 +595,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if res.get("resumable"):
             print("   Re-run the same command to resume.")
 
-    # Always ensure the REQUIRED support models (the embedder) are present — RAG /
-    # memory don't work without it, so a chat-model download pulls it too.
+    # A chat-model download always ensures the required embedder (memory and RAG need it).
     aux_ok = True
     for ar in download_aux(required_only=True, progress_cb=_cli_progress):
         sys.stdout.write("\n")

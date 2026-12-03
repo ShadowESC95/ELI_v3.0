@@ -1,15 +1,10 @@
 """
 eli/core/model_folders.py
 ─────────────────────────
-Where ELI looks for models, in one place.
-
-Every kind of model ELI uses (the chat model, the vision pair, the image checkpoint, the
-speech model) was found by its own scanner over its own list of folders, and a person who keeps
-their models together in one folder had to point each scanner at it separately, or type a path.
-This is the one list: ELI's own folders, the folders of the models the settings already name,
-the folder of the model loaded now, and the folders the user names outright (the `model_dirs`
-setting, `ELI_MODEL_DIRS`). Every scanner reads it; the settings page lists it and lets the
-user add to it; a model chosen from a folder nothing knew makes that folder known.
+Where ELI looks for models, in one place: ELI's own folders, the folders of the models the settings
+name, the folder of the model loaded now, and the folders the user names (the `model_dirs` setting,
+`ELI_MODEL_DIRS`). Every scanner reads it; a model chosen from a folder nothing knew makes that
+folder known.
 
     model_folders()            every folder, in order, each once, existing ones only, never one
                                that holds the home or the temporary folder (refused_as_folder)

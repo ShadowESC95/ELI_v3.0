@@ -1,40 +1,13 @@
 """Is this row ELI's own bookkeeping, or evidence about the user?
 
-One question, asked in four places, that had four different answers.
+The one place that owns the vocabulary of ELI's own record-keeping and answers in whatever form the
+caller needs: a Python predicate for rows, a SQL fragment for queries. Call sites keep no private
+copies (`tests/test_self_provenance_is_the_choke_point.py`); a new kind of generated record is added
+HERE, once.
 
-Three times in two days the same defect shipped: ELI's own generated records
-re-entered a path meant for evidence about the user, and ELI reported them back
-as fact.
-
-  * reflection telemetry was stored under a kind/source chosen to dodge the
-    recall filter, so 94% of everything ELI could recall about itself was its own
-    failure counts — and a greeting came back "I'm a patch job, a walking
-    glitch";
-  * the insight synthesiser was handed ten rows of "Proactive daemon started",
-    asked to reflect on its own recent activity, and answered the question it was
-    given, every 30 minutes, all night;
-  * the proactive daemon counted words from its own event log and reported
-    "afternoon (x11)" as the operator's foremost interest.
-
-Each was fixed on its own, in its own module, with its own mechanism — a source
-tuple here, a category set there, tag substrings in a third place, a stopword
-list in a fourth. Nothing connected them, so the fourth instance was a matter of
-time: any new reader that queries a store for "what do I know" inherits the bug
-by default, because the default is to see everything.
-
-This module is the choke point. It owns the vocabulary of ELI's own record-
-keeping and answers the question in whatever form the caller needs — a Python
-predicate for row filtering, a SQL fragment for queries. Call sites do not carry
-private copies; `tests/test_self_provenance_is_the_choke_point.py` asserts that.
-
-Adding a new kind of generated record means adding it HERE, once, and every
-reader inherits it.
-
-Deliberately NOT one flat set: the substrates differ (a memory has kind/source/
-tags, an observation has category/text) and so do the exclusions. `eli_world`
-autonomy notes stay recallable as memories while `world_autonomy` observations
-are not reflection material — that asymmetry is intentional and is recorded
-below rather than lost in a merge.
+Not one flat set: a memory has kind/source/tags and an observation category/text, and the exclusions
+differ (`eli_world` autonomy notes stay recallable as memories, `world_autonomy` observations are not
+reflection material).
 """
 from __future__ import annotations
 
@@ -46,15 +19,12 @@ MEMORY_KINDS: frozenset = frozenset({
     "assistant_insight", "episodic", "reflection",
 })
 
-# Sources that only ever write generated records. `eli_reflection` covers both reflection
-# writers; on a live machine it was 242 of the 257 memories reaching recall, all statistics, none
-# a fact about anyone. `eli_world` is left out: autonomy notes describe things that happened.
+# Sources that only ever write generated records (`eli_reflection` covers both reflection writers); `eli_world` is left out: autonomy notes describe things that happened.
 MEMORY_SOURCES: frozenset = frozenset({
     "awareness", "eli_reflection", "orchestrator",
 })
 
-# Tag substrings, for rows that are reflections by their tags while carrying a
-# generic kind.
+# Tag substrings, for rows that are reflections by their tags while carrying a generic kind.
 MEMORY_TAG_MARKERS: Tuple[str, ...] = (
     "reflection", "assistant_insight", "session_summary",
 )
@@ -62,15 +32,12 @@ MEMORY_TAG_MARKERS: Tuple[str, ...] = (
 # A recalled memory longer than this is a transcript blob, not a fact.
 MEMORY_MAX_CHARS = 1500
 
-# Memory rows scanned in bulk (word counting, topic extraction). Broader than MEMORY_TAG_MARKERS:
-# when counting words rather than recalling a fact, skip every auto-generated row, including news
-# and briefings whose prose isn't the user speaking.
+# Rows skipped when counting words in bulk: every auto-generated row, news and briefings included.
 AUTO_TAG_MARKERS: Tuple[str, ...] = (
     "auto", "insight", "reflection", "proactive", "news", "briefing",
 )
 
-# Observation categories written by ELI's own loops (on a live machine 104 `proactive_pattern_tick`
-# and 104 `runtime` of 220; the newest user.sqlite3 rows were "Proactive daemon started" repeated).
+# Observation categories written by ELI's own loops.
 OBSERVATION_CATEGORIES: frozenset = frozenset({
     "proactive_pattern_tick", "runtime", "world_autonomy", "system",
 })
@@ -83,8 +50,7 @@ OBSERVATION_TEXT_PREFIXES: Tuple[str, ...] = (
 )
 
 # ── event labels ───────────────────────────────────────────────────────────
-# Internal/meta actions are ELI's own plumbing, never a "pattern" worth
-# reporting to a human.
+# Internal/meta actions are ELI's own plumbing, never a pattern worth reporting.
 META_ACTIONS: frozenset = frozenset({
     "CHAT", "NOOP", "CHECK_JOB", "BACKGROUND_JOBS", "HABIT_RUN",
     "MORNING_REPORT", "DATE", "TIME", "SELF_REPORT", "RUNTIME_AUDIT",
@@ -163,16 +129,9 @@ def memory_exclusion_sql(
     cols: Iterable[str],
     alias: str = "",
 ) -> Tuple[str, List[str]]:
-    """SQL fragment excluding ELI's own records from a memories query.
-
-    Returns ``(sql, params)`` where `sql` is a chain of ``AND ...`` conditions
-    ready to append to a WHERE clause. `alias` is the table alias including its
-    dot (``"m."``) or ``""`` for an unaliased query — the two forms were
-    previously written out twice by hand and had to be kept in step manually.
-
-    Columns absent from the schema degrade to a constant so the fragment is
-    valid against older databases.
-    """
+    """SQL fragment excluding ELI's own records from a memories query: ``(sql, params)``, `sql` a chain
+    of ``AND ...`` conditions for a WHERE clause. `alias` is the table alias with its dot (``"m."``)
+    or ``""``. Columns absent from the schema degrade to a constant (older databases)."""
     cols = set(cols or ())
     a = alias or ""
     kind_col = f"COALESCE({a}kind, '')" if "kind" in cols else "''"
@@ -193,9 +152,7 @@ def memory_exclusion_sql(
     return "".join(parts), list(kinds) + list(sources)
 
 
-# Retention. Bookkeeping observations are churn (the daemon appends one per tick forever) and are
-# filtered from every reasoning path, so the only remaining cost is unbounded growth. Cap them; give
-# genuine observations a generous ceiling.
+# Retention: bookkeeping observations are churn filtered from every reasoning path, so they are capped; genuine ones get a generous ceiling.
 OBSERVATION_RETENTION_BOOKKEEPING = 250
 OBSERVATION_RETENTION_DEFAULT = 5000
 

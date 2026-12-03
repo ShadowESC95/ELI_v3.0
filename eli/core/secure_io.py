@@ -1,22 +1,10 @@
-"""Race-free writing of files that must never be world-readable.
+"""Race-free writing of files that must never be world-readable (the audit HMAC key, the API token
+store, settings that may hold broker passwords).
 
-The naive pattern ``path.write_text(...)`` then ``os.chmod(path, 0o600)`` leaves a
-window: on a typical umask of 022 the file is born ``0644`` (world-readable) and,
-on a multi-user box, another user could read it in the milliseconds before the
-chmod lands. That is a real (if narrow) TOCTOU on exactly the files where it
-matters most — the audit HMAC key, the API token store, settings that may hold
-broker passwords.
-
-``secure_write_text`` removes the window instead of closing it after the fact:
-it writes to a temp file in the *same directory* that is born locked
-(``tempfile.mkstemp`` creates with mode ``0600`` by design), flushes/fsyncs, sets
-the intended mode explicitly, then ``os.replace`` — an atomic rename on the same
-filesystem. The destination therefore never exists in a world-readable state,
-and readers either see the old file or the fully-written new one, never a
-partial.
-
-POSIX-first; degrades gracefully on Windows (mode bits are advisory there, and
-mkstemp still restricts via the user's default ACL).
+``secure_write_text`` writes to a temp file in the same directory, born ``0600`` by
+``tempfile.mkstemp``, fsyncs, sets the intended mode, then ``os.replace``s it: the destination is
+never world-readable, and readers see the old file or the whole new one. POSIX-first; on Windows
+mode bits are advisory and mkstemp restricts via the user's default ACL.
 """
 
 from __future__ import annotations
@@ -59,8 +47,7 @@ def secure_write_bytes(path: Union[str, "os.PathLike[str]"], data: bytes,
     world-readable at any instant. Returns the resolved destination Path."""
     dest = Path(path)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    # mkstemp is born 0600 and uses O_EXCL, so the secret bytes are written into
-    # a file that is owner-only from the very first byte.
+    # mkstemp is born 0600 with O_EXCL: owner-only from the first byte.
     fd, tmp = tempfile.mkstemp(dir=str(dest.parent), prefix="." + dest.name + ".",
                                suffix=".tmp")
     try:
@@ -71,8 +58,7 @@ def secure_write_bytes(path: Union[str, "os.PathLike[str]"], data: bytes,
                 os.fsync(f.fileno())
             except OSError:
                 log.debug("suppressed exception", exc_info=True)
-        # Make the intended mode explicit (e.g. callers asking for 0o600 vs a
-        # looser mode) rather than relying solely on mkstemp's default.
+        # Set the intended mode explicitly rather than relying on mkstemp's default.
         try:
             os.chmod(tmp, mode)
         except OSError:

@@ -1,13 +1,5 @@
 """
-Central network gating for ELI.
-
-ELI is offline-by-default (see eli.core.config.network_allowed). Historically each
-networked action (NEWS_FETCH, WEB_SEARCH, ...) had to *remember* to call
-network_allowed() itself. That is opt-in, and opt-in gets forgotten — the weather
-plugin called open-meteo directly with no gate at all, so it bypassed the Net
-toggle entirely.
-
-This module makes gating the default path instead of an afterthought:
+Central network gating for ELI (offline by default: eli.core.config.network_allowed).
 
   * offline_response(action, what)  -> the standard, honest refusal dict every
                                        networked action returns when the toggle is off.
@@ -21,9 +13,8 @@ This module makes gating the default path instead of an afterthought:
                                        Loopback / unix sockets are always allowed
                                        (local GGUF servers, IPC, etc. keep working).
 
-The rule for any new internet-based task: fetch through guarded_urlopen/http_get_json
-(or check should_block_network first). With the socket guard installed you get
-defence-in-depth — forgetting the helper fails closed rather than leaking.
+A new internet-based task fetches through guarded_urlopen/http_get_json (or checks
+should_block_network first); the socket guard fails closed for code that forgets.
 """
 
 from __future__ import annotations
@@ -45,9 +36,7 @@ class OfflineError(RuntimeError):
     """Raised when a network operation is attempted while ELI is offline."""
 
 
-# Scoped in-process override: a deliberate user-initiated networked task (e.g. a model download
-# from the first-boot wizard) opens a narrow window without touching the persisted
-# offline-by-default policy. Everything still goes through this module; the window closes itself.
+# Scoped in-process override: a deliberate user-initiated task (a first-boot model download) opens a narrow window that closes itself; the persisted policy is untouched.
 _allow_lock = threading.Lock()
 _allow_depth = 0          # reentrant: nested allow_network() blocks
 _allow_reason = ""        # last reason, for diagnostics
@@ -119,10 +108,7 @@ def offline_response(action: str, what: str = "do that") -> Dict[str, Any]:
     }
 
 
-# Hosts that exist only to collect telemetry, analytics or crash reports. They are refused by name
-# whatever the network setting: nothing ELI does needs them, and turning the network on for a web
-# search must not let a library report to its maker. (Their switches are also turned off in
-# eli/__init__.py; this catches any library that ignores its switch.)
+# Telemetry/analytics/crash-report hosts, refused by name whatever the network setting (their switches are also off in eli/__init__.py).
 REPORTING_HOSTS = (
     "events.data.microsoft.com", "vortex.data.microsoft.com", "pipe.aria.microsoft.com",
     "api.gradio.app", "posthog.com", "sentry.io", "api.segment.io", "segment.com", "mixpanel.com",
@@ -143,9 +129,7 @@ def is_reporting_host(host: Optional[str]) -> bool:
 _LOCAL_HOST_PREFIXES = ("127.", "0.0.0.0", "::1", "localhost", "::ffff:127.")
 
 
-# Explicitly registered local-network services (e.g. a user-configured MQTT broker on the LAN).
-# These are deliberate local endpoints, not internet access. Only the exact registered hosts are
-# permitted; the offline-by-default policy is unchanged for every other host.
+# Explicitly registered LAN services (a user-configured MQTT broker): only those exact hosts are allowed while offline.
 _local_services_lock = threading.Lock()
 _LOCAL_SERVICES: set = set()
 
@@ -187,9 +171,7 @@ def _is_local_host(host: Optional[str]) -> bool:
         return h in _LOCAL_SERVICES
 
 
-# Egress monitoring: when the owner deliberately turns network on, every allowed non-loopback
-# connection goes into an in-memory ring buffer and, throttled, the tamper-evident audit ledger,
-# so "internet on" is reviewable. Best effort and off the hot path, it never delays a connection.
+# Egress monitoring: with network on, every allowed non-loopback connection goes to an in-memory ring and, throttled, the audit ledger; never delays a connection.
 _EGRESS_RING_MAX = 500
 _egress_ring: "deque" = deque(maxlen=_EGRESS_RING_MAX)
 _egress_ring_lock = threading.Lock()
@@ -315,13 +297,10 @@ def guarded_urlopen(url, *args, timeout: float = 20, **kwargs):
     return urllib.request.urlopen(url, *args, timeout=timeout, **kwargs)
 
 
-# Hardened fetch for content from sources the operator doesn't own. guarded_urlopen only checks
-# the network switch, and urllib follows redirects into loopback/LAN (SSRF). safe_fetch pins the
-# scheme, rejects non-public addresses, re-checks every redirect hop and caps the response.
+# Hardened fetch for third-party content: pins the scheme, rejects non-public addresses (SSRF), re-checks every redirect hop and caps the response.
 
 _SAFE_SCHEMES = ("http", "https")
 MAX_FETCH_BYTES = 32 * 1024 * 1024      # 32 MiB — far above any plugin, far below OOM
-MAX_REDIRECTS = 5
 
 
 class UnsafeURLError(RuntimeError):
@@ -329,12 +308,7 @@ class UnsafeURLError(RuntimeError):
 
 
 class UnresolvableHostError(UnsafeURLError):
-    """The host does not resolve.
-
-    A distinct type because "does not resolve" and "resolves somewhere private" are
-    different facts with different responses. Conflating them made an unreachable
-    public registry look like a deliberate LAN one.
-    """
+    """The host does not resolve: a different fact from "resolves somewhere private"."""
 
 
 def _addresses_for(host: str) -> list:
@@ -385,11 +359,7 @@ def assert_safe_url(url: str, *, allow_private: bool = False) -> str:
 
 
 class _ValidatingRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Re-run the safety check on every hop.
-
-    Validating only the URL the caller passed is worth very little: the interesting
-    address is the last one, and the server chooses it.
-    """
+    """Re-run the safety check on every redirect hop (the server chooses the last address)."""
 
     def __init__(self, allow_private: bool = False):
         self.allow_private = allow_private
@@ -405,13 +375,8 @@ def safe_fetch(url, *, headers: Optional[Dict[str, str]] = None, timeout: float 
 
     Returns the body as bytes. Raises OfflineError when networking is off,
     UnsafeURLError for a refused target, and ValueError when the response exceeds
-    `max_bytes`.
-
-    Known residual risk, stated rather than papered over: the host is resolved for
-    validation and resolved again by the connection, so a DNS entry that changes
-    between the two (rebinding) can still land on a private address. Closing that
-    needs connecting to the validated IP directly while preserving SNI, which the
-    stdlib opener does not expose cleanly.
+    `max_bytes`. Residual risk: DNS rebinding between validation and connection can
+    still land on a private address (the stdlib opener cannot pin the validated IP).
     """
     request = url if isinstance(url, urllib.request.Request) else None
     target = request.full_url if request is not None else str(url)
@@ -446,8 +411,7 @@ def safe_fetch(url, *, headers: Optional[Dict[str, str]] = None, timeout: float 
         if declared and declared.isdigit() and int(declared) > max_bytes:
             raise ValueError(
                 f"response is {int(declared)} bytes, over the {max_bytes} byte limit")
-        # Read with a cap rather than read() then check — the point is not to
-        # allocate the oversized body in the first place.
+        # Read with a cap, so an oversized body is never allocated.
         body = response.read(max_bytes + 1)
         if len(body) > max_bytes:
             raise ValueError(f"response exceeded the {max_bytes} byte limit")
@@ -470,9 +434,7 @@ def http_get_json(url: str, headers: Optional[Dict[str, str]] = None, timeout: f
         return json.loads(r.read().decode("utf-8"))
 
 
-# --------------------------------------------------------------------------- #
-# Process-wide failsafe                                                        #
-# --------------------------------------------------------------------------- #
+# ── Process-wide failsafe ──
 
 _GUARD_INSTALLED = False
 _REAL_CONNECT = None
@@ -483,34 +445,18 @@ _REAL_GETADDRINFO = None
 
 
 def install_socket_guard() -> bool:
-    """Install a process-wide tripwire on outbound socket connections.
+    """Install a process-wide tripwire on outbound socket connections. Idempotent.
 
-    While the Net toggle is off, any non-loopback connection is refused; while it
-    is on, every allowed non-loopback connection is recorded (see _record_egress).
-    Loopback and unix sockets are always allowed. Idempotent.
-
-    Covers the four ways outbound connections actually happen:
-      - `socket.socket.connect`        (raises OfflineError when blocked) — sync, and the
-                                        CPython selector asyncio loop's _sock_connect.
-      - `socket.create_connection`     (raises) — urllib/requests/http.client.
-      - `socket.socket.connect_ex`     (returns ENETUNREACH when blocked) — its NON-raising
-                                        sibling; probes/health-checks use it, and it would
-                                        otherwise bypass BOTH the block and the recorder.
-      - Windows ProactorEventLoop      (best-effort patch of IocpProactor.connect, which
-                                        uses overlapped ConnectEx and never touches
-                                        socket.socket.connect).
-
-    This is the guarantee that *every* internet-based task — including ones that
-    forgot to call network_allowed() — is gated: it fails closed at the socket
-    boundary rather than leaking.
+    While the Net toggle is off, any non-loopback connection is refused; while it is on, every
+    allowed one is recorded (_record_egress). Loopback and unix sockets are always allowed. Patched:
+    `socket.socket.connect` and `socket.create_connection` (raise OfflineError), `connect_ex`
+    (returns ENETUNREACH), and the Windows ProactorEventLoop's `IocpProactor.connect` (best effort).
     """
     global _GUARD_INSTALLED, _REAL_CONNECT, _REAL_CONNECT_EX, _REAL_CREATE_CONNECTION, _REAL_GETADDRINFO
     if _GUARD_INSTALLED:
         return False
 
-    # Guard against double installation across module identities. A packaged build can import this
-    # under two names, each with _GUARD_INSTALLED=False, and the second wrapped the first's guarded
-    # connect and recursed (MQTT auto-connect hit it). Refuse to wrap an already-guarded socket.
+    # A packaged build can import this module under two names: never wrap an already-guarded socket.
     if getattr(socket.socket.connect, "_eli_netguard", False):
         _GUARD_INSTALLED = True
         return False
@@ -542,16 +488,13 @@ def install_socket_guard() -> bool:
                 raise OfflineError(
                     f"network disabled (offline mode): blocked connection to {address}"
                 )
-            # Allowed non-loopback egress → record it (this is the single chokepoint
-            # every outbound connection passes through, so it's the one place to watch).
+            # Allowed non-loopback egress is recorded here, the one chokepoint every connection passes.
             _host, _port = _addr_host_port(address)
             _record_egress(_host, _port)
         return _REAL_CONNECT(self, address)
 
     def _guarded_connect_ex(self, address):
-        # The non-raising sibling: it must RETURN an errno, not raise. When blocked we
-        # return ENETUNREACH so the caller sees a failed connect (no socket is opened),
-        # preserving offline enforcement for code that uses connect_ex (probes, libs).
+        # The non-raising sibling: when blocked it returns ENETUNREACH instead of raising.
         if _is_remote(address):
             if should_block_network():
                 return errno.ENETUNREACH
@@ -569,8 +512,7 @@ def install_socket_guard() -> bool:
             _record_egress(_host, _port)
         return _REAL_CREATE_CONNECTION(address, *args, **kwargs)
 
-    # Tag each wrapper so a second module-copy of netguard can detect an already-guarded
-    # socket and refuse to re-wrap it (prevents the self-recursion described above).
+    # Tag the wrapper so a second copy of netguard sees the socket is guarded already.
     _guarded_connect._eli_netguard = True
     _guarded_connect_ex._eli_netguard = True
     _guarded_create_connection._eli_netguard = True

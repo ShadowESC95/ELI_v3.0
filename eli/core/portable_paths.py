@@ -105,10 +105,6 @@ def make_portable_path_value(value: Any, root: str | Path | None = None) -> Any:
     Example:
         <ELI_PROJECT_ROOT>/models/x.gguf   ->  models/x.gguf
         /data/llm/models/x.gguf            ->  /data/llm/models/x.gguf
-
-    A path that merely looked like an ELI layout (a 'models/' folder anywhere, a folder named
-    ELI-something under a home) used to be cut down to that tail and then looked for inside this
-    install: a model kept in another program's models folder, or in another ELI product's, was lost.
     """
     if not isinstance(value, str):
         return value

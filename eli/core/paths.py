@@ -26,8 +26,7 @@ from functools import lru_cache
 
 log = logging.getLogger(__name__)
 
-# v3's own folder name, packaged or installed. Other ELI versions (v2, the first version, ELI Legal,
-# ELI VR) are separate products and keep their own folders; nothing of v3's goes in a generic "eli" one.
+# v3's own folder name, packaged or installed; other ELI products keep their own folders.
 _APP_NAME = "ELI_v3"
 
 
@@ -38,10 +37,7 @@ def _env_truthy(name: str) -> bool | None:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 def test_mode() -> bool:
-    """Whether this process runs as a test: ELI_TEST_MODE, the one switch (the suite's conftest sets
-    it; a test module run without the conftest sets it itself). PYTEST_CURRENT_TEST and "pytest is
-    imported" were read as well, in three places, so a process a test started (the eval's replay of
-    the real product) ran in test mode too: no session-end flush, replies cut short, no model."""
+    """Whether this process runs as a test: ELI_TEST_MODE, the one switch (the suite's conftest sets it)."""
     return bool(_env_truthy("ELI_TEST_MODE"))
 
 
@@ -105,12 +101,7 @@ def _find_project_root() -> Path | None:
 
 
 def _is_eli_root(path: Path) -> bool:
-    """True when *path* looks like a runnable ELI tree.
-
-    Portable archives, source checkouts, and AppImage install roots all carry the
-    `eli/` package. Use the package layout rather than a hardcoded folder name so
-    this works no matter where the user extracts ELI or what the archive is named.
-    """
+    """True when *path* looks like a runnable ELI tree (the `eli/` package with cognition/ and gui/), whatever it is named."""
     try:
         eli_pkg = path / "eli"
         return eli_pkg.is_dir() and (eli_pkg / "cognition").is_dir() and (eli_pkg / "gui").is_dir()
@@ -129,16 +120,9 @@ INSTALL_STATE_FOLDERS = (
 
 
 def ensure_install_env() -> None:
-    """Pin ELI_* env vars to the checkout whose ``eli`` package was imported.
-
-    Shell aliases often export ``ELI_PROJECT_ROOT`` from another checkout (e.g. a
-    lingering v2 path while running v3). That makes proactive/memory write into
-    the wrong ``artifacts/`` tree. The imported package location is authoritative.
-
-    Not in a frozen build: the bundle ships pyproject.toml, so the "checkout" found here is the
-    read-only bundle, and pinning to it would move user data out of the per-user root that
-    rthook_eli_frozen_paths.py already set.
-    """
+    """Pin ELI_* env vars to the checkout whose ``eli`` package was imported (a shell may export
+    ``ELI_PROJECT_ROOT`` from another checkout). Not in a frozen build, whose per-user root
+    rthook_eli_frozen_paths.py already set."""
     if is_frozen():
         return
     pkg_root = _find_project_root()
@@ -179,14 +163,8 @@ def ensure_install_env() -> None:
 
 
 def _active_root() -> Path:
-    """The install root that relative runtime paths should be anchored to.
-
-    A redistributable/portable copy must be self-contained: `models`, `artifacts`,
-    `config`, etc. should resolve inside the active install root, not inside the
-    user's shell cwd. Launchers set ELI_PROJECT_ROOT to an absolute path; when it
-    points at an ELI tree, trust it. Otherwise fall back to the physical source
-    tree found from this file.
-    """
+    """The install root relative runtime paths anchor to: ELI_PROJECT_ROOT when it points at an ELI
+    tree, else the source tree found from this file (never the shell's cwd)."""
     env = os.environ.get("ELI_PROJECT_ROOT", "").strip()
     if env:
         p = Path(env).expanduser()
@@ -202,13 +180,8 @@ def _active_root() -> Path:
 
 
 def resolve_runtime_path(value: str | os.PathLike, *, base: Path | None = None) -> Path:
-    """Resolve a user/runtime path in a portable-safe way.
-
-    Absolute paths stay absolute. Relative paths resolve against the active ELI
-    root (or an explicit base), never the process cwd. This prevents doubled or
-    cross-install paths like `<dev repo>/<portable repo>/models` when a launcher is
-    invoked from a different working directory.
-    """
+    """Resolve a user/runtime path: absolute stays absolute; relative resolves against the active ELI
+    root (or `base`), never the process cwd."""
     p = Path(value).expanduser()
     if p.is_absolute():
         return p.resolve()
@@ -231,8 +204,7 @@ def _is_dev_mode() -> bool:
         forced = _env_truthy("ELI_FORCE_DEV_MODE")
     if forced is not None:
         return forced
-    # Explicit ELI_PROJECT_ROOT override (set by bin/elix) is the strongest
-    # signal a user can give. Honor it first.
+    # An explicit ELI_PROJECT_ROOT (set by bin/elix) is honoured first.
     explicit_root = os.environ.get("ELI_PROJECT_ROOT")
     if explicit_root:
         p = resolve_runtime_path(explicit_root, base=Path.cwd()) if not Path(explicit_root).expanduser().is_absolute() else Path(explicit_root).expanduser().resolve()
@@ -241,12 +213,9 @@ def _is_dev_mode() -> bool:
     root = _find_project_root()
     if root is None:
         return False
-    # Release installers also ship pyproject.toml and the eli package. Treat
-    # auto-detected source layout as dev mode only for real checkouts; packaged
-    # installs use the per-user ELI_v3 root unless a launcher set ELI_PROJECT_ROOT.
+    # Release installers also ship pyproject.toml: only a real checkout (.git) is dev mode.
     if not (root / ".git").exists():
-        # Portable redistributables (tarball/AppImage extract) ship without git
-        # metadata but are self-contained — keep artifacts/models beside the tree.
+        # Portable redistributables have no .git but keep artifacts/models beside the tree.
         if (root / "install.sh").is_file() and (root / "RUN_ELI.sh").is_file():
             return True
         return False
@@ -276,12 +245,8 @@ def _user_tag() -> str:
 
 
 def temp_path(name: str) -> Path:
-    """`name` in the system temp folder, under this version's own name and this user's
-    (ELI_v3-1000-tts_speaking.lock). A lock, socket, log or report one ELI leaves there must never be
-    read by another one running beside it: with shared names, v2 speaking muted v3's microphone and
-    either version could drive the other's video player, and with no user in the name a second account
-    on the same machine had its microphone muted while the first one's ELI spoke and could not write
-    its own lock or player socket, which the first one's ELI owned."""
+    """`name` in the system temp folder under this version's own name and this user's
+    (ELI_v3-1000-tts_speaking.lock), so no other ELI version or account reads it."""
     import tempfile
     return Path(tempfile.gettempdir()) / f"{_APP_NAME}-{_user_tag()}-{name}"
 
@@ -311,6 +276,17 @@ def adopt_legacy_file(own: Path, legacy: str) -> Path:
 
 # ── Platform-aware directories ──
 
+def _user_dir(env: str, name: str) -> Path:
+    """`env` when set, else <project_root>/<name> in dev mode, else <v3 root>/<name>."""
+    override = os.environ.get(env)
+    if override:
+        return Path(override).expanduser().resolve()
+    if is_frozen():
+        return _frozen_user_root() / name
+    if _is_dev_mode():
+        return project_root() / name
+    return _frozen_user_root() / name
+
 @lru_cache(maxsize=1)
 def data_dir() -> Path:
     """
@@ -320,17 +296,7 @@ def data_dir() -> Path:
     Packaged or installed: <v3 root>/artifacts — ~/.local/share/ELI_v3 (Linux), %LOCALAPPDATA%/ELI_v3 (Win),
     ~/Library/Application Support/ELI_v3 (Mac)
     """
-    override = os.environ.get("ELI_DATA_DIR")
-    if override:
-        return Path(override).expanduser().resolve()
-
-    if is_frozen():
-        return _frozen_user_root() / "artifacts"
-    
-    if _is_dev_mode():
-        return project_root() / "artifacts"
-    
-    return _frozen_user_root() / "artifacts"
+    return _user_dir("ELI_DATA_DIR", "artifacts")
 
 @lru_cache(maxsize=1)
 def config_dir() -> Path:
@@ -340,17 +306,7 @@ def config_dir() -> Path:
     Dev mode: <project_root>/config
     Packaged or installed: <v3 root>/config (see data_dir)
     """
-    override = os.environ.get("ELI_CONFIG_DIR")
-    if override:
-        return Path(override).expanduser().resolve()
-
-    if is_frozen():
-        return _frozen_user_root() / "config"
-    
-    if _is_dev_mode():
-        return project_root() / "config"
-    
-    return _frozen_user_root() / "config"
+    return _user_dir("ELI_CONFIG_DIR", "config")
 
 @lru_cache(maxsize=1)
 def cache_dir() -> Path:
@@ -360,28 +316,13 @@ def cache_dir() -> Path:
     Dev mode: <project_root>/cache
     Packaged or installed: <v3 root>/cache (see data_dir)
     """
-    override = os.environ.get("ELI_CACHE_DIR")
-    if override:
-        return Path(override).expanduser().resolve()
-    
-    if is_frozen():
-        return _frozen_user_root() / "cache"
-
-    if _is_dev_mode():
-        return project_root() / "cache"
-
-    return _frozen_user_root() / "cache"
+    return _user_dir("ELI_CACHE_DIR", "cache")
 
 
 # ── Derived directories ──
 
 def db_dir() -> Path:
-    """SQLite database directory.
-
-    Always nested under data_dir() / 'db' regardless of dev/install mode so
-    function and property resolvers agree (previously dev mode returned
-    data_dir() directly, splitting writes between artifacts/ and artifacts/db/).
-    """
+    """SQLite database directory: always data_dir() / 'db'."""
     return data_dir() / "db"
 
 def logs_dir() -> Path:
@@ -390,12 +331,17 @@ def logs_dir() -> Path:
 
 def models_dir() -> Path:
     """GGUF model files directory."""
-    override = os.environ.get("ELI_MODELS_DIR")
+    return _install_dir("ELI_MODELS_DIR", "models")
+
+
+def _install_dir(env: str, name: str) -> Path:
+    """`env` when set, else <project_root>/<name> in dev mode, else data_dir()/<name>."""
+    override = os.environ.get(env)
     if override:
         return resolve_runtime_path(override)
     if _is_dev_mode():
-        return project_root() / "models"
-    return data_dir() / "models"
+        return project_root() / name
+    return data_dir() / name
 
 def voices_dir() -> Path:
     """Voice files folder (the Kokoro voice keeps its files under models_dir()/tts/kokoro)."""
@@ -437,18 +383,9 @@ def notes_dir() -> Path:
     return data_dir() / "notes"
 
 def learning_dir() -> Path:
-    """LoRA training state: candidate datasets, run logs, guard plans.
-
-    Follows the models_dir() pattern — the source tree in dev so the existing
-    training/ layout keeps working, the user data dir on a packaged install where
-    project_root() is a read-only mount.
-    """
-    override = os.environ.get("ELI_LEARNING_DIR")
-    if override:
-        return resolve_runtime_path(override)
-    if _is_dev_mode():
-        return project_root() / "training"
-    return data_dir() / "training"
+    """LoRA training state: candidate datasets, run logs, guard plans (the source tree's training/ in
+    dev, the user data dir on a packaged install, where project_root() is read-only)."""
+    return _install_dir("ELI_LEARNING_DIR", "training")
 
 
 
@@ -463,12 +400,14 @@ def license_dir() -> Path:
 # ── Database paths ──
 
 def user_db_path() -> Path:
-    """Primary user database (conversations, memories).
+    """Primary user database (conversations, memories): ELI_USER_DB, else ELI_MEMORY_DB (the legacy
+    launcher form), else the dev-mode / per-user root."""
+    return _user_sqlite("ELI_USER_DB", "ELI_MEMORY_DB")
 
-    Honor both ELI_USER_DB (documented form) and ELI_MEMORY_DB (legacy launcher
-    form). Either takes precedence over the dev-mode / per-user root fallback.
-    """
-    override = os.environ.get("ELI_USER_DB") or os.environ.get("ELI_MEMORY_DB")
+
+def _user_sqlite(first: str, second: str) -> Path:
+    """The database `first` or else `second` names, else user.sqlite3 in db_dir()."""
+    override = os.environ.get(first) or os.environ.get(second)
     if override:
         return Path(override).expanduser().resolve()
     return db_dir() / "user.sqlite3"
@@ -520,16 +459,9 @@ def calendar_ics_path() -> Path:
     return data_dir() / "calendar.ics"
 
 def memory_db_path() -> Path:
-    """Dedicated semantic memory + knowledge store.
-
-    Currently consolidated into user.sqlite3 (single canonical DB).
-
-    Honors ELI_MEMORY_DB then ELI_USER_DB then the dev-mode / per-user root fallback.
-    """
-    override = os.environ.get("ELI_MEMORY_DB") or os.environ.get("ELI_USER_DB")
-    if override:
-        return Path(override).expanduser().resolve()
-    return db_dir() / "user.sqlite3"
+    """Semantic memory + knowledge store, consolidated into user.sqlite3: ELI_MEMORY_DB, then
+    ELI_USER_DB, then the dev-mode / per-user root."""
+    return _user_sqlite("ELI_MEMORY_DB", "ELI_USER_DB")
 
 
 def knowledge_graph_db_path() -> Path:
@@ -545,11 +477,7 @@ def persona_path() -> Path:
 
 
 def persona_auto_path() -> Path:
-    """Canonical auto-updating persona overlay.
-
-    Override: ELI_PERSONA_AUTO_PATH (same pattern as user_db_path()) — a test
-    run once overwrote the real overlay with fixture data with no escape hatch.
-    """
+    """Canonical auto-updating persona overlay; override with ELI_PERSONA_AUTO_PATH."""
     override = os.environ.get("ELI_PERSONA_AUTO_PATH")
     if override:
         return Path(override).expanduser().resolve()
@@ -559,10 +487,7 @@ def persona_auto_path() -> Path:
 
 
 def notebook_dir() -> Path:
-    """ELI notebook / journal directory.
-
-    Override: ELI_NOTEBOOK_DIR — same escape-hatch pattern as persona_auto_path().
-    """
+    """ELI notebook / journal directory; override with ELI_NOTEBOOK_DIR."""
     override = os.environ.get("ELI_NOTEBOOK_DIR")
     if override:
         return Path(override).expanduser().resolve()
@@ -588,15 +513,6 @@ def ensure_dirs():
 
 
 # ── Backward compatibility aliases ──
-# These preserve the API that existing modules expect from the old paths.py
-
-def get_artifacts_dir() -> Path:
-    """Backward compat alias."""
-    return data_dir()
-
-def get_project_root() -> Path:
-    """Backward compat alias."""
-    return project_root()
 
 def get_user_db_path() -> Path:
     """Backward compat alias."""
@@ -605,10 +521,6 @@ def get_user_db_path() -> Path:
 def get_agent_db_path() -> Path:
     """Backward compat alias."""
     return agent_db_path()
-
-def get_models_dir() -> Path:
-    """Backward compat alias."""
-    return models_dir()
 
 def project_root() -> Path:
     env = os.environ.get("ELI_PROJECT_ROOT")
@@ -761,12 +673,6 @@ def gguf_models_dir() -> Path:
 def embedding_models_dir() -> Path:
     return models_root() / "embeddings"
 
-def lora_adapters_dir() -> Path:
-    return models_root() / "lora" / "adapters"
-
-def lora_merged_dir() -> Path:
-    return models_root() / "lora" / "merged"
-
 def training_root() -> Path:
     return project_root() / "training"
 
@@ -774,9 +680,8 @@ def training_root() -> Path:
 def training_path(value: str | os.PathLike) -> Path:
     """A path the LoRA targets and the dataset tools name ("training/datasets/…", "training/runs/…"),
     where ELI keeps its training state: learning_dir() (the checkout's training/ in a source tree, the
-    per-user folder of an installed ELI, the sandbox in a test run). Three copies resolved such a path
-    against the install, so a packaged ELI could not write its datasets and a test run wrote them into
-    the checkout. Another relative path is the install's; an absolute one is itself."""
+    per-user folder of an installed ELI, the sandbox in a test run). Another relative path is the
+    install's; an absolute one is itself."""
     p = Path(value).expanduser()
     if p.is_absolute():
         return p
@@ -819,8 +724,7 @@ def path_info() -> dict:
 
 
 
-# Backward compatibility, do not remove: these exports are used by 30+ modules. Migrate callers to
-# the functions above over time.
+# Backward compatibility: these exports are used by many modules.
 
 class EliPaths:
     """Legacy path object — provides attribute access to all paths."""
@@ -888,8 +792,7 @@ def get_paths() -> EliPaths:
     """Return the global PATHS singleton."""
     return PATHS
 
-# The code's own folder, which does not move once ELI runs. Where data is kept is asked of
-# data_dir() / user_db_path() when it is used: a constant fixed it at import.
+# The code's own folder; where data is kept is asked of data_dir() / user_db_path() when used.
 PROJECT_ROOT = project_root()
 
 def resolve_db_paths():
@@ -909,11 +812,9 @@ def resolve_user_repo_path(raw_path: str | os.PathLike | None) -> Path:
     Resolve user-facing paths.
 
     Rules:
-    - '~/eli' and '~/eli/...' stand for the current repo root only where no folder ~/eli exists
-      of its own (an old name for the project); a real ~/eli is the user's and is read as it is.
-      It was mapped onto the project whatever was there, so a folder of the user's named ~/eli
-      could not be read or fixed. In the old layout the package sat at the top ('~/eli/core'):
-      a path the project does not hold but its package does is the package's.
+    - '~/eli' and '~/eli/...' stand for the current repo root only where no folder ~/eli exists of its
+      own (a real ~/eli is the user's); a path the project does not hold but its package does
+      ('~/eli/core') is the package's.
     - all other paths are expanded normally and resolved non-strictly.
     """
     if raw_path is None:

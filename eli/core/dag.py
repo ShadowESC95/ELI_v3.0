@@ -46,7 +46,7 @@ class DAG:
     def __init__(self) -> None:
         self._nodes: Dict[str, DAGNode] = {}
 
-    # ── construction ─────────────────────────────────────────────────────────
+    # ── construction ──
     def add_node(self, node_id: str, payload: Any = None,
                  depends_on: Optional[Iterable[str]] = None) -> DAGNode:
         node_id = str(node_id)
@@ -70,7 +70,7 @@ class DAG:
         self.add_node(to)
         self._nodes[to].depends_on.add(frm)
 
-    # ── access ───────────────────────────────────────────────────────────────
+    # ── access ──
     def __contains__(self, node_id: str) -> bool:
         return str(node_id) in self._nodes
 
@@ -80,13 +80,10 @@ class DAG:
     def nodes(self) -> List[DAGNode]:
         return list(self._nodes.values())
 
-    def node_ids(self) -> List[str]:
-        return list(self._nodes.keys())
-
     def get(self, node_id: str) -> Optional[DAGNode]:
         return self._nodes.get(str(node_id))
 
-    # ── validation ─────────────────────────────────────────────────────────--
+    # ── validation ──
     def missing_dependencies(self) -> Dict[str, Set[str]]:
         """Map node → deps that reference ids not in the graph."""
         out: Dict[str, Set[str]] = {}
@@ -104,7 +101,7 @@ class DAG:
                 raise DAGError(f"edges reference unknown nodes: {miss}")
         self.topological_order()  # raises DAGCycleError on a cycle
 
-    # ── algorithms ─────────────────────────────────────────────────────────--
+    # ── algorithms ──
     def _indegree(self) -> Dict[str, int]:
         # Only count deps that exist in the graph (tolerate dangling unless validated).
         indeg = {nid: 0 for nid in self._nodes}
@@ -223,9 +220,7 @@ def build_dag(dependencies: Dict[str, Iterable[str]]) -> DAG:
     return g
 
 
-# Turns the scheduling DAG above into something you can run: layers run in parallel, a node can
-# have a timeout, and a node whose upstream did not complete is skipped.
-# Pure stdlib, no LLM or IO in here, that's the node callables' job.
+# Running the DAG: layers run in parallel, a node can have a timeout, and a node whose upstream did not complete is skipped.
 import time as _time
 import contextvars
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as _FTimeout
@@ -375,9 +370,7 @@ class Orchestrator:
             else:
                 _late: Dict[Any, "Task"] = {}
                 with ThreadPoolExecutor(max_workers=max(workers, 1)) as ex:
-                    # Each task runs in a copy of the caller's context: a pool thread otherwise
-                    # starts with an empty one, and an action run from here was missing from the
-                    # turn's audit row and carried no user id.
+                    # Each task runs in a copy of the caller's context (a pool thread starts with an empty one).
                     futs = {ex.submit(contextvars.copy_context().run, self._run_one, t, snapshot, shared): t
                             for t in runnable}
                     for fut, task in futs.items():
@@ -387,9 +380,7 @@ class Orchestrator:
                             _late[fut] = task
                             continue
                         _emit(o)
-                # Leaving the `with` above runs shutdown(wait=True), so every task is already done and its
-                # answer is in the future. Recording slow ones as timeouts threw away finished work (a 121.4s
-                # memory node against a ~121s ceiling left the reply with no memory). Harvest instead.
+                # Leaving the `with` waited for every task, so each answer is in its future: harvested, not recorded as a timeout.
                 for fut, task in _late.items():
                     try:
                         o = fut.result(timeout=0)

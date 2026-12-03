@@ -23,14 +23,6 @@ def bytes_to_gib(n: Union[int, float]) -> float:
     return float(n) / GIB
 
 
-def bytes_to_mib(n: Union[int, float]) -> float:
-    return float(n) / MIB
-
-
-def gib_to_mib(gib: Union[int, float]) -> float:
-    return float(gib) * 1024.0
-
-
 def file_size_gib(path: Union[str, Path]) -> float:
     """A file's size in GiB, or 0.0 if it can't be stat'd."""
     try:

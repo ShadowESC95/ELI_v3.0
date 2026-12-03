@@ -644,15 +644,6 @@ def _persist_healed_paths_locked(settings: Dict[str, Any], settings_file: Path) 
     _secure_write(settings_file, json.dumps(existing, indent=2, ensure_ascii=False), mode=0o600)
 
 
-def _harden_perms(path) -> None:
-    """Restrict a settings file to its owner (0600) — it can hold secrets (broker
-    passwords, tokens). Best-effort: effective on POSIX, a no-op on Windows."""
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        log.debug("suppressed exception", exc_info=True)
-
-
 # One read-merge-write of the settings file at a time: concurrent saves of different keys dropped each other's.
 _FILE_LOCK = threading.RLock()
 

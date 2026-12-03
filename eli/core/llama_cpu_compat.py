@@ -1,15 +1,9 @@
 """CPU compatibility for llama-cpp-python — parity with GPU probe/fallback policy.
 
-Prebuilt CUDA (and many CPU) wheels ship ``libggml-cpu.so`` compiled for recent
-x86_64 features (notably AVX-VNNI). ``import llama_cpp`` succeeds; the process
-SIGILLs inside ``ggml_cpu_init()`` on older chips (e.g. Intel 8th-gen Core). ELI's
-own build of the bindings registers the backends as it is imported
-(packaging/llama_source.py), so there the import itself reaches it. The packaged
-apps for Linux and Windows carry a CPU backend for each level of x86 instructions
-and ggml loads one the processor runs; a GPU pack carries one, built for AVX2.
-
-ELI must *measure* runtime init — the same way GPU offload is verified — and
-fall back to a source build tuned for the host CPU when a wheel is incompatible.
+Prebuilt wheels ship ``libggml-cpu.so`` built for recent x86_64 features (AVX-VNNI): the import
+succeeds and the process SIGILLs in ``ggml_cpu_init()`` on older chips. The packaged apps carry a CPU
+backend per x86 level and a GPU pack one built for AVX2. ELI measures runtime init and falls back to
+a source build tuned for the host CPU when a wheel is incompatible.
 """
 from __future__ import annotations
 

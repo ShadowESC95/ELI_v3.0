@@ -1,14 +1,5 @@
-"""
-eli/core/grounding.py
-─────────────────────
-Single source of truth for grounded-query detection.
-
-Previously each of agent_bus, engine, and router_enhanced maintained their own
-trigger lists/regexes for "does this query require grounded evidence from source
-files, memory, or the runtime?" — all three could disagree on the same input.
-
-This module provides one canonical function. Import it everywhere; don't
-duplicate the logic.
+"""Single source of truth for grounded-query detection: does a query need evidence from source
+files, memory or the runtime?
 
     from eli.core.grounding import is_grounded_query
 """
@@ -38,9 +29,7 @@ _GROUNDED_ACTIONS: frozenset = frozenset({
     "EXPLAIN_ALL_REASONING_MODES",
 })
 
-# Substring triggers: any of these in the lowercased input means grounded. A merged superset of
-# agent_bus._query_is_grounded and engine._is_grounded_status_query (the router's own
-# grounded-pipeline patterns were unused and are gone).
+# Substring triggers: any of these in the lowercased input means grounded.
 _TRIGGERS: tuple = (
     # Identity / user knowledge
     "who am i",

@@ -1,18 +1,7 @@
 """Natural-language "when" parsing — the single owner for scheduling times.
 
-Replaces a parser that understood only `in N hours` and `at H[:MM]`, and silently
-fell back to "next 02:00" for everything else. That fallback is how "reschedule it
-for 8:45am today", typed at 08:44, was scheduled for 02:00 the following morning:
-the detector regex accepted `for|by|at`, the parser only handled `at`, and the
-mismatch was invisible because the failure path produced a plausible timestamp
-instead of an error.
-
-Two rules make this parser safe where the old one was not:
-
-  * `now` is injectable, so "today at 08:45 when it is 08:44" is a table test
-    rather than a thing you can only observe in production;
-  * unparseable input returns None. The caller asks the user rather than
-    inventing a time. Only an explicit "overnight"/"tonight" means 02:00.
+`now` is injectable, and unparseable input returns None so the caller asks the user rather than
+inventing a time; only an explicit "overnight"/"tonight" means 02:00.
 """
 from __future__ import annotations
 
@@ -81,7 +70,7 @@ def _clock_from(text: str) -> Optional[Tuple[int, int]]:
         hh += 12
     elif ap == "am" and hh == 12:
         hh = 0
-    # Reject nonsense rather than silently wrapping: "at 25" used to become 01:00.
+    # Reject nonsense ("at 25") rather than wrapping it.
     if not (0 <= hh <= 23 and 0 <= mm <= 59):
         return None
     return hh, mm
@@ -173,12 +162,7 @@ def parse_when(text: str, *, now: Optional[datetime] = None,
     if target > now:
         return target.timestamp()
 
-    # The resolved instant is in the past. What that means depends on the phrasing:
-    #   "tonight"/"overnight" mean the COMING night — roll forward.
-    #   a bare "at 7" after 07:00 plainly means tomorrow — roll forward.
-    #   but "8:45am today" typed at 08:46 is impossible. Silently booking it for
-    #   tomorrow is how "8:45am today" became 02:00 the next morning; return None
-    #   so the caller can say so instead of inventing a time.
+    # A past instant: "tonight"/"overnight" and a bare "at 7" roll forward; one on a named day ("8:45am today" at 08:46) is None.
     if has_tonight or has_overnight:
         return (target + timedelta(days=1)).timestamp()
     names_a_calendar_day = bool(has_today or has_tomorrow

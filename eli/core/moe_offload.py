@@ -1,11 +1,8 @@
 """Keep a mixture-of-experts model's expert tensors in RAM and everything else on the GPU.
 
-An MoE model uses a few of its experts per token, and the experts are most of the file. Putting whole layers on a small
-GPU wastes it: the layers that fit carry mostly idle experts. Putting every layer's attention and shared weights on the GPU
-and leaving the experts in system memory keeps the parts every token needs on the fast side.
-
-Measured on an RTX 2060 SUPER (8 GB) with Qwen3.6-35B-A3B Q4_K_M, 1,500-token prompt: 8 GPU layers gave 71 tok/s prompt
-and 8.3 tok/s generation; all layers with experts in RAM gave 125 tok/s and 21.8 tok/s, and loaded 13 times faster.
+An MoE model uses a few of its experts per token, and the experts are most of the file: every
+layer's attention and shared weights on the GPU, with the experts in system memory, keeps what every
+token needs on the fast side.
 
 llama-cpp-python does not expose llama.cpp's tensor buffer overrides, so the model parameters are patched while the model
 is constructed. Modes (setting `moe_expert_offload` or ELI_MOE_EXPERT_OFFLOAD):
@@ -14,8 +11,7 @@ is constructed. Modes (setting `moe_expert_offload` or ELI_MOE_EXPERT_OFFLOAD):
 - all: the experts of every layer in RAM whatever the GPUs have free. It frees VRAM for context and costs speed: the
   experts then run on the processor. Chosen by name only ("All experts in RAM" in the start-up window);
 - off: split by layers.
-"on" was the start-up window's name for "all", offered as "experts in RAM, all layers on the GPU ... usually much
-faster": it is read as auto, which is what that text described (runtime_settings migrates a saved "on").
+A saved "on" (an older start-up window's name) is read as auto.
 """
 from __future__ import annotations
 
@@ -101,14 +97,10 @@ def _zero_copy_experts_wanted() -> bool:
 def apply_zero_copy(params: Any) -> Any:
     """Read the expert tensors straight from the file mapping: no pinned copy, no repack.
 
-    Newer llama.cpp (the 0.3.35 GPU pack) puts CPU-side weights in the GPU backend's
-    pinned host buffer (CUDA_Host) and, failing that, repacks them into a CPU layout.
-    Both COPY the experts. Live, 2026-10-03, Qwen3.6-35B-A3B on 32 GB RAM with the
-    RTX 2060 SUPER: pinning 17.7 GB stalled the load at 12 GB RSS while the system
-    swapped (14 minutes, never finished); repack (14.4 GB) loaded in 265 s and
-    generated 1.6 tok/s; neither loaded in 18 s and generated 18.3 tok/s.
-    ELI_MOE_PINNED_EXPERTS=1 keeps llama.cpp's default, for machines with RAM to spare.
-    Fields an older build doesn't have are left alone.
+    Newer llama.cpp puts CPU-side weights in the GPU backend's pinned host buffer (CUDA_Host) or
+    repacks them into a CPU layout, and both COPY the experts (pinning a 35B's experts stalled the
+    load while the system swapped). ELI_MOE_PINNED_EXPERTS=1 keeps llama.cpp's default, for machines
+    with RAM to spare. Fields an older build doesn't have are left alone.
     """
     if not _zero_copy_experts_wanted():
         return params
@@ -143,8 +135,7 @@ def override_table(layers: Optional[int] = None):
     with _patch_lock:
         if layers in _tables:
             return _tables[layers]
-        # llama.cpp's own CPU buffer type, which it recognises by address: a copy of libggml-base opened
-        # by name has another, and llama.cpp used that one as given instead of choosing among its CPU types
+        # llama.cpp recognises its own CPU buffer type by address: it must come from the libggml-base libllama uses.
         from eli.core.load_plan import _ggml
         cpu = _ggml().ggml_backend_cpu_buffer_type()
         table = (BufferOverride * 2)(BufferOverride(expert_pattern(layers), cpu), BufferOverride(None, None))

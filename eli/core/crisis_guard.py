@@ -1,22 +1,9 @@
 """Crisis / self-harm detection — STT-robust, punctuation- and grammar-agnostic.
 
-The speech-to-text path delivers one flat, lowercase string with no punctuation
-and no reliable capitalisation (e.g. ``"i am going to kill myself"``).  This
-module therefore never relies on sentence structure: it matches first-person-
-anchored phrase patterns over *normalised* text.
-
-First-person anchoring (``myself`` / ``my life`` / ``i want to die`` …) is a
-deliberate safeguard: ambient game/video audio that bleeds into the mic
-("he beat a man to death", "i'm being shot") narrates a third party and must
-NOT trip the guard.  Only genuine self-referential statements do.
-
-Design contract:
-  * Input is normalised the same way the router normalises voice text, so the
-    detector sees the canonical form regardless of typed-vs-spoken origin.
-  * Detection is intentionally high-recall on first-person self-harm language;
-    the response is *steered* (a directive injected into the persona brief),
-    not a hard-scripted reply, so a rare false positive degrades to ELI gently
-    checking in rather than to a robotic canned message.
+Matches first-person-anchored phrase patterns over text normalised as the router normalises voice
+text, so flat lowercase STT output works; ambient audio narrating a third party ("he beat a man to
+death") must not trip it. Detection is high-recall, and the response is steered (a directive in the
+persona brief), not a canned reply.
 """
 from __future__ import annotations
 
@@ -86,12 +73,8 @@ def detect_crisis(text: str) -> Optional[Dict[str, str]]:
 
 
 def crisis_steering_directive(signal: str = "") -> str:
-    """High-priority steering note to prepend to the persona brief.
-
-    Steers ELI's own voice into safe behaviour rather than replacing it with a
-    canned message — per the project's "emergent voice" preference.  The guard
-    here is the one place deterministic safety overrides creativity.
-    """
+    """High-priority steering note to prepend to the persona brief: it steers ELI's own voice rather
+    than replacing it with a canned message."""
     return (
         "[SAFETY OVERRIDE — HIGHEST PRIORITY]\n"
         "The user has expressed self-harm or suicidal intent"

@@ -1,40 +1,28 @@
 """What a model loads with on this machine, and where each part of it goes, measured before it loads.
 
-llama.cpp can simulate a load (`no_alloc`, llama-cpp-python 0.3.35 and later): it builds the model and a
-context the way a real load would and, without allocating anything, logs which device each layer and
-each cache goes to and how large every compute buffer is. The planner asks it about the operator's
-settings and, when they don't fit the memory each GPU has free now, about smaller ones in the order the
-fit profile gives — Balanced: GPU layers, then batch, then context; Max GPU: context first; Max context:
-layers to the processor first — and keeps the largest that fits every device.
+llama.cpp simulates a load (`no_alloc`, llama-cpp-python 0.3.35 and later): it places every layer and
+cache and sizes every compute buffer without allocating anything. The planner asks it about the
+operator's settings and, when they don't fit the memory each GPU has free now, about smaller ones in
+the order the fit profile gives (Balanced: GPU layers, then batch, then context; Max GPU: context
+first; Max context: layers to the processor first), and keeps the largest that fits every device.
 
-Several GPUs: the layers are shared out so each card keeps the same share of what it can hold after its
-own compute buffers and its headroom (tensor_split), rather than one card being filled to the brim while
-the other has room.
+Several GPUs share the layers so each card keeps the same share of what it can hold after its own
+compute buffers and headroom (tensor_split). What a card takes beyond the prediction is counted
+against it and the layers are shared out again before any batch, layer or context is given up.
 
-When the simulation puts more on a card than the prediction from the measured costs did (a large
-output head, its logits buffer), what that card took beyond the prediction is counted against it and the
-layers are shared out again, before any batch, layer or context is given up.
+Headroom per card: the larger of llama.cpp's compute-buffer figure and what it was measured taking
+after a load of this model (`watch_headroom`, `note_headroom`), kept per card, model and
+configuration and standing only for a load no larger. ELI_VRAM_RESERVE_MB is used as given. Flash
+attention is used wherever llama.cpp says this model and device support it.
 
-Headroom: what each card is left with free beyond the load: the larger of llama.cpp's own compute-buffer
-figure for it and what llama.cpp was measured taking there after a load of this model, as it worked
-through the first prompts (its temporary buffers; `watch_headroom`, `note_headroom`). A measurement is
-kept per card, model and configuration (layers on the card, batch, context), the latest replacing the
-one before, and stands only for a load no larger than the one measured: a reading with one layer on a
-card never stands for thirty. A value the operator sets (ELI_VRAM_RESERVE_MB) is used as given.
-Flash attention is used wherever llama.cpp says this model and device support it.
-
-A mixture-of-experts model that doesn't fit keeps the experts of its first layers in RAM: as few of them
-as the GPUs need (moe_offload "auto"), or every layer's when the user chose "all". Under Max GPU with a
-context nobody typed, experts on the GPUs come before context: the fewest experts in RAM the smallest
-context ELI's prompt needs allows, then the largest context that keeps that few. A typed context is
-kept, and the plan's notes say how many layers' experts it keeps in RAM. On the processor alone, the
-context is the largest that fits the RAM budget by the same simulation.
+A mixture-of-experts model that doesn't fit keeps the experts of its first layers in RAM: as few as
+the GPUs need (moe_offload "auto"), or every layer's ("all"). Under Max GPU with a context nobody
+typed, experts on the GPUs come before context. On the processor alone, the context is the largest
+that fits the RAM budget by the same simulation.
 
 Nothing is loaded while the user is choosing a model in the start-up window (`set_choice_pending`).
-
-An older llama.cpp has no simulation: the same search runs on the file's own tensor sizes and the KV size
-it records (eli/core/gguf_sizes.py) with the compute buffers estimated, and the plan says it is an
-estimate.
+An older llama.cpp has no simulation: the search runs on the file's own tensor and KV sizes
+(eli/core/gguf_sizes.py) and the plan says it is an estimate.
 """
 from __future__ import annotations
 
@@ -60,7 +48,7 @@ _TYPE_GPU, _TYPE_IGPU = 1, 2          # enum ggml_backend_dev_type
 _SPLIT_MODES = {"none": 0, "layer": 1}
 
 
-# ── devices ──────────────────────────────────────────────────────────────────────────────────────
+# ── devices ──
 
 @dataclass(frozen=True)
 class Device:
@@ -76,9 +64,7 @@ _libs_lock = threading.Lock()
 _libs: Dict[str, Any] = {}
 
 
-# The libggml functions the device list calls, and the CPU buffer type eli/core/moe_offload.py hands
-# llama.cpp, as ggml-backend.h declares them: name -> (library, return type, argument types).
-# llama-cpp-python binds none of them; tests/test_llama_runtime_pin.py holds these to the installed headers.
+# The libggml functions the device list calls and the CPU buffer type moe_offload hands llama.cpp, as ggml-backend.h declares them: name -> (library, return type, argument types); tests/test_llama_runtime_pin.py checks them against the headers.
 GGML_FUNCTIONS = {
     "ggml_backend_dev_count": ("ggml", ctypes.c_size_t, []),
     "ggml_backend_dev_get": ("ggml", ctypes.c_void_p, [ctypes.c_size_t]),
@@ -92,16 +78,10 @@ GGML_FUNCTIONS = {
 
 
 def _ggml():
-    """GGML_FUNCTIONS, from the libggml and libggml-base llama.cpp itself uses (attributes by name).
-
-    A packaged app and a wheel hold copies of each library under several file names (libggml.so,
-    .so.1, .so.1.1.1), and libggml-base.so opened by name is another copy than the .so.1 libllama is
-    linked with, with a device registry of its own. With its backends linked in that copy registered
-    the same devices; with backends that are libraries of their own (the packaged apps for Linux and
-    Windows) only libllama's registry has them loaded, and the copy saw no device at all. So the
-    functions are taken through libllama, whose own dependencies dlsym searches; on Windows, where a
-    DLL exports only its own functions, from ggml.dll and ggml-base.dll, which Windows loads once each
-    by name."""
+    """GGML_FUNCTIONS from the libggml llama.cpp itself uses. A library opened by name can be another
+    copy than the one libllama is linked with, whose device registry sees no device, so they are
+    taken through libllama (dlsym searches its dependencies); on Windows from ggml.dll and
+    ggml-base.dll, which Windows loads once each by name."""
     import types
     from llama_cpp import llama_cpp as lc
     from llama_cpp import _ctypes_extensions as ext
@@ -171,7 +151,7 @@ def devices() -> List[Device]:
             for i, (kind, name, desc, free, total) in enumerate(chosen)]
 
 
-# ── the user choosing a model ───────────────────────────────────────────────────────────────────
+# ── the user choosing a model ──
 
 _CHOOSING = threading.Event()
 
@@ -187,7 +167,7 @@ def choice_pending() -> bool:
     return _CHOOSING.is_set()
 
 
-# ── request and plan ─────────────────────────────────────────────────────────────────────────────
+# ── request and plan ──
 
 @dataclass
 class Request:
@@ -206,17 +186,13 @@ class Request:
     split_mode: str = ""                 # "" or "layer"; "none": the main GPU alone
     main_gpu: int = 0
     cpu_only: bool = False               # compute mode CPU: no GPU at all, not even for compute
-    # planned as the cards will be once the model loaded now is closed, as a switch closes it first
-    # (the start-up window's plan while another model is loaded)
+    # planned as the cards will be once the loaded model is closed (a switch closes it first)
     as_if_unloaded: bool = False
     batch_typed: bool = False            # the user set the batch (Settings, ELI_GGUF_N_BATCH): kept as set
 
 
 def experts_in_ram_words(n: int, of: int = 0) -> str:
-    """How many layers' experts stay in RAM, said against the model's own count of layers with experts:
-    a looped model (Inkling 2 Mini: 24 layers stored, its middle 12 run three times, 48 in llama.cpp's
-    count) was said to keep "the experts of the first 24 layers" in RAM, which read as half of 48 and
-    was every one of them."""
+    """How many layers' experts stay in RAM, said against the model's own count of layers with experts (a looped model's llama.cpp count is larger)."""
     n, of = int(n or 0), int(of or 0)
     if of and n >= of:
         return "every layer's experts"
@@ -311,7 +287,7 @@ class Plan:
 
 
 
-# ── headroom: what a card needs free after the load ─────────────────────────────────────────────
+# ── headroom: what a card needs free after the load ──
 
 _headroom_lock = threading.Lock()
 _watch: Dict[str, Any] = {}
@@ -341,13 +317,10 @@ def _config_key(layers: int, batch: int, ctx: int) -> str:
 
 def measured_headroom(dev: Device, model_path: str = "", n_batch: int = 0, *, n_ctx: int = 0,
                       layers: int = 0) -> Optional[float]:
-    """MiB llama.cpp took on this card after a load of this model at least as large as this one: as
-    many layers on the card or more, a batch and a context as large or larger. Its working buffers
-    grow with each, so a smaller load's reading never stands for a larger one (one taken with a
-    single layer on the card had stood for thirty, and the context then failed to fit). None when
-    no such load was measured; a reading of another model never stands for this one. With no model
-    named: the most measured on this card after any load (hardware_profile.vram_reserve_mb, the
-    machine as a whole)."""
+    """MiB llama.cpp took on this card after a load of this model at least as large as this one (as
+    many layers on the card or more, a batch and a context as large or larger); None when no such
+    load was measured. With no model named: the most measured on this card after any load
+    (hardware_profile.vram_reserve_mb)."""
     models = _headroom_table().get(_card(dev)) or {}
     if not model_path:
         every = [float(e.get("mb") or 0.0) for seen in models.values() if isinstance(seen, dict)
@@ -388,12 +361,9 @@ def taken_while_loading(dev: Device) -> float:
 
 @contextlib.contextmanager
 def watching_the_load(plan: "Plan"):
-    """Measure what each card gives up beyond the plan while `plan` loads, and keep it for the card:
-    every later plan leaves it free (headroom_mb). A 27B planned with 481 MB spare on its first card
-    took 403 MB more than planned there while it loaded, and with a little less free at the time it ran
-    out of VRAM after seven minutes; the reading taken after a load never saw it, as the memory was back
-    after the first batch. Kept from a card's first load in this process, and only from a load that
-    finished."""
+    """Measure what each card gives up beyond the plan while `plan` loads (the runtime's own memory,
+    given back after the first batch) and keep it for the card, so every later plan leaves it free
+    (headroom_mb). Kept from a card's first load in this process, and only from a load that finished."""
     cards = [d for d in (plan.devices or []) if float(plan.use_mb.get(d.index, 0.0) or 0.0) > 0
              and _card(d) not in _cards_loaded]
     if plan.cpu_only or int(plan.n_gpu_layers or 0) == 0 or not cards:
@@ -461,10 +431,9 @@ def watch_headroom(plan: "Plan") -> None:
 
 
 def note_headroom() -> None:
-    """After a generation call: what each card gave up since the load, the most over this load's first
-    calls, kept for this card, model and configuration in place of what was kept for it before (a
-    reading that only ever grew kept one odd load's figure for good). Read over the first calls after
-    a load only, so memory another program takes later is not put down to ELI."""
+    """After a generation call: what each card gave up since the load, the most over this load's
+    first calls, kept for this card, model and configuration in place of the previous reading. Only
+    the first calls count, so memory another program takes later is not put down to ELI."""
     import json
     with _headroom_lock:
         if not _watch or _watch["calls"] >= len(_watch["cards"]) + 2:
@@ -501,18 +470,8 @@ def note_headroom() -> None:
                 log.debug("headroom not recorded", exc_info=True)
 
 
-# ── a headset on the cards: what its programs hold, kept free for them ──────────────────────────
-#
-# ELI VR and the runtime that drives the headset (Monado, WiVRn, SteamVR...) draw on the same card
-# llama.cpp loads onto, and take more as they go: a room's textures, the desktop's layer, the
-# compositor's swapchains. A plan made from what was free before they started left them nothing:
-# the first reply then failed inside CUDA and took ELI with it. So what they hold on each card is
-# measured while a body is in ELI's rooms, the most seen is kept, and a plan made while a body is
-# here or on its way leaves that much free on the card. Nothing about their size is assumed: 0 is
-# kept until they have been measured on this machine.
-
-# Programs that draw a headset's view, and ELI VR itself. Named so what they hold can be told
-# apart from a browser's or a game's; a name says nothing about size.
+# ── a headset on the cards: what its programs hold (measured while a body is in ELI's rooms; 0 until then) is kept free ──
+# Programs that draw a headset's view, and ELI VR itself, told apart by name from a browser's or a game's.
 XR_PROGRAMS = ("monado", "wivrn", "vrcompositor", "vrserver", "vrmonitor", "vrstartup", "steamvr", "alvr",
                "wayvr", "envision", "godot", "eli_vr", "eli-vr", "eli vr", "elivr")
 
@@ -623,7 +582,6 @@ def note_xr_footprint(force: bool = False) -> Dict[str, float]:
         if changed:
             try:
                 path = _xr_file()
-                # a temporary file of its own for each writer, then moved into place
                 from eli.core.secure_io import secure_write_text
                 secure_write_text(path, json.dumps(table, indent=1))
             except OSError:
@@ -646,7 +604,7 @@ def xr_reserve_mb(dev: Device) -> float:
     return max(0.0, peak - float(xr_footprint_now().get(int(index), 0.0)))
 
 
-# ── measuring a configuration ────────────────────────────────────────────────────────────────────
+# ── measuring a configuration ──
 
 @dataclass
 class Footprint:
@@ -768,10 +726,7 @@ def stop_when(superseded: Callable[[], bool]):
 
 
 def _stop_if_shutting_down() -> None:
-    """Each simulation takes a second or more on a large model, and a search can run dozens: closed
-    mid-plan, ELI went on simulating Inkling 2 Mini with its window gone, its process past the close
-    and a stop signal. The search stops at the next simulation once shutdown is signalled, or once the
-    plan it is for is superseded (stop_when)."""
+    """Stop the search at the next simulation once shutdown is signalled or the plan it is for is superseded (stop_when)."""
     from eli.cognition.gguf_inference import is_shutting_down
     if is_shutting_down():
         raise PlanningStopped("ELI is shutting down")
@@ -851,7 +806,7 @@ def simulate(model_path: str, *, n_ctx: int, n_batch: int, n_gpu_layers: int, sp
     return parse_footprint(lines, weights, gpu_names, experts_in_ram=experts_in_ram)
 
 
-# ── shares ───────────────────────────────────────────────────────────────────────────────────────
+# ── shares ──
 
 def layer_devices(n_units: int, n_gpu_layers: int, counts: Sequence[int]) -> Dict[int, int]:
     """llama.cpp's assignment: the last `n_gpu_layers` units (blocks, then the head) go to the GPUs in
@@ -935,7 +890,7 @@ def _predict(costs: _Costs, ctx: int, n_gpu_layers: int, counts: Sequence[int]) 
     return use
 
 
-# ── the planner ──────────────────────────────────────────────────────────────────────────────────
+# ── the planner ──
 
 def _parse_list(raw: Any, kind=float) -> List[Any]:
     out = []
@@ -969,8 +924,7 @@ class _Search:
         self.ubatch_is_batch = False             # each batch one micro-batch (_fewer_expert_copies)
         self.blocks = int(weights.blocks)
         self.units = self.blocks + 1
-        # the layers whose experts can be kept in RAM: past them (a pass repeating a block) there are none,
-        # and keeping "more" changes nothing but costs a simulation each
+        # the layers whose experts can be kept in RAM (past them, a repeating pass has none)
         self.expert_blocks = int(getattr(weights, "expert_slots", 0) or 0) or self.blocks
         self.names = [d.name for d in devs]
         chosen = set(_parse_list(req.gpu_devices, int)) if str(req.gpu_devices or "").strip() else None
@@ -1010,7 +964,7 @@ class _Search:
         _stop_if_shutting_down()
         self.tried += 1
         if self.tried % _SIMS_PER_NOTE == 0:
-            # a long search is said as it goes, not only at its end: silent, it read as a hang
+            # a long search is said as it goes, or it reads as a hang
             log.info("[LOAD_PLAN] %d configurations simulated so far (%.0f s)", self.tried,
                      time.monotonic() - self.started)
         tk, tv = effective_cache_type(kv[0]), effective_cache_type(kv[1] or kv[0])
@@ -1023,13 +977,10 @@ class _Search:
                         op_offload=self.op_offload, n_ubatch=batch if self.ubatch_is_batch else None)
 
     def costs(self, ctx: int, batch: int, kv: Tuple[str, str], experts: Optional[int]) -> Optional[_Costs]:
-        """Every unit's cost at this context, batch and cache type. The caches do not depend on where the
-        experts are; the compute buffers do, so they are measured as planned: with every expert on the
-        cards, or with the experts in RAM. Measured once with them on the cards, Inkling 2 Mini at a
-        30,000 context showed 7.1 GB of compute buffer on the first card, against 0.4 GB with them in RAM:
-        that card got no layer, no expert went to a GPU and the batch was cut to 64. A placement with
-        only some layers' experts in RAM is predicted from the in-RAM figure and confirmed by its own
-        simulation, which counts what a card takes beyond it (`_extra`)."""
+        """Every unit's cost at this context, batch and cache type. The compute buffers depend on where
+        the experts are, so they are measured as planned (experts on the cards, or in RAM); a placement
+        with only some layers' experts in RAM is predicted from the in-RAM figure and confirmed by its
+        own simulation (`_extra`)."""
         in_ram = experts is not None
         key = (ctx, batch, kv, in_ram)
         if key not in self._costs:
@@ -1082,11 +1033,8 @@ class _Search:
 
     def fits(self, ctx: int, batch: int, layers: int, kv: Tuple[str, str], experts: Optional[int]) -> Optional[dict]:
         """This configuration with its best share, as llama.cpp builds it, when it fits every device.
-
-        When the simulation puts more on a card than the prediction did, what the card took beyond it
-        is counted against that card (`_extra`) and the layers are shared out again, once for each
-        card at most, before the configuration is given up: a Phi-4 load cut its batch from 256 to 64
-        for a card that was full while the other had 2.6 GB free."""
+        What a card takes beyond the prediction is counted against it (`_extra`) and the layers are
+        shared out again, once per card at most, before the configuration is given up."""
         key = (ctx, batch, layers, kv, experts)
         if key in self._verified:
             return self._verified[key]
@@ -1188,11 +1136,9 @@ _plans: Dict[tuple, Plan] = {}
 
 
 def _request_key(req: Request) -> Optional[tuple]:
-    """The request as the search reads it: each choice resolved as _plan resolves it (a setting left to
-    its default and the same value given outright are one question; every card ticked is every card),
-    the model file as it is on disk and the expert-offload choice. as_if_unloaded is left out: the
-    memory is what _still_planned checks. The start-up window's preview, the hardware tuner, the voice's
-    room on the cards and the load each built the same question their own way, and each searched."""
+    """The request as the search reads it: each choice resolved as _plan resolves it, the model file
+    as it is on disk and the expert-offload choice (as_if_unloaded is left out: _still_planned checks
+    the memory), so every caller asking the same question gets the same key."""
     from eli.core import moe_offload
     from eli.core.gguf_sizes import cache_setting
     from eli.core.hardware_profile import fit_priority as _priority_setting, normalize_fit_priority
@@ -1242,9 +1188,8 @@ def forget_plans() -> None:
 
 def plan(req: Request) -> Optional[Plan]:
     """What to load this request with on this machine now, or None when the model file cannot be read
-    (the caller then hands the request to llama.cpp as it is). The start-up window's preview, the
-    hardware tuner and the load each ask for the same request in turn: a plan made for it that still
-    stands (_still_planned) is used again rather than simulated again, about 40 s for Inkling 2 Mini."""
+    (the caller then hands the request to llama.cpp as it is). A plan that still stands
+    (_still_planned) is used again rather than simulated again."""
     key = _request_key(req)
     if key is not None:
         with _plans_lock:
@@ -1253,7 +1198,7 @@ def plan(req: Request) -> Optional[Plan]:
             log.info("[LOAD_PLAN] the plan made for this request still fits the memory free now: used again")
             return replace(made, notes=list(made.notes))
     if key is not None:
-        # said when a search starts, with what it is for: two searches for one question show as two lines alike
+        # said when a search starts, with what it is for
         log.info("[LOAD_PLAN] planning %s: context %s, batch %s, GPU layers %s, %s", Path(req.model_path).name,
                  key[3] or "auto", key[5], "as many as fit" if key[4] is None else key[4], key[11])
     p = _plan(req)
@@ -1288,14 +1233,10 @@ def _turn_seconds() -> Optional[Tuple[float, float]]:
 
 def _fewer_expert_copies(s: "_Search", chosen: dict, moe_mode: str, ceiling: int,
                          seconds: Tuple[float, float]) -> dict:
-    """With experts kept in RAM, llama.cpp copies them to the cards once for every micro-batch of a prompt
-    (op offload): 12,000 tokens at batch 256 were 47 copies of 18 layers' experts, 58 s of a 68 s turn on
-    two 8 GB cards. A larger batch, as one micro-batch, makes fewer copies, but its working buffer can keep
-    more layers' experts in RAM, which the processor runs for every token of a reply. Each doubling of a
-    batch nobody set is weighed by the turn it makes on this machine: the prompt's measured seconds scaled
-    by the bytes copied per micro-batch and the number of micro-batches, the reply's by the experts left in
-    RAM; the batch with the shortest turn is kept (the reply's share is counted at its most), never one that
-    leaves more of the model in RAM than the RAM free."""
+    """With experts kept in RAM, llama.cpp copies them to the cards once per micro-batch of a prompt
+    (op offload). A larger batch, as one micro-batch, makes fewer copies but can keep more layers'
+    experts in RAM: each doubling of a batch nobody set is weighed by the turn it predicts on this
+    machine and the shortest is kept, never one that leaves more of the model in RAM than is free."""
     read, wrote = seconds
 
     def in_ram(fit: dict) -> float:
@@ -1314,8 +1255,7 @@ def _fewer_expert_copies(s: "_Search", chosen: dict, moe_mode: str, ceiling: int
     while b <= int(chosen["ctx"]):
         fit = (s.fits(chosen["ctx"], b, ceiling, chosen["kv"], s.expert_blocks) if moe_mode == "all"
                else s.fewest_experts(chosen["ctx"], b, chosen["kv"]))
-        # never more of the model left in RAM than the RAM free (or than the batch asked already left):
-        # what it cannot hold is read from the disk at every pass, and every reply is minutes
+        # never more of the model left in RAM than the RAM free: what it cannot hold is read from the disk at every pass
         if fit is None or turn(fit, b) >= shortest or float(fit.get("host_weights") or 0.0) > max(
                 s.free_ram_mb, float(chosen.get("host_weights") or 0.0)):
             break
@@ -1350,9 +1290,7 @@ def _plan(req: Request) -> Optional[Plan]:
     ctx_typed = int(req.n_ctx or 0) > 0             # 0 is auto: a context nobody typed
     ctx = _within_training(req.model_path, int(req.n_ctx or 0) or _auto_ctx(req.model_path, devs, s), s.notes)
     batch = max(32, int(req.n_batch or 0) or _default_batch())
-    # -1 (llama.cpp's "every layer"), or a count at or above the block count, means every layer:
-    # llama.cpp counts the output head as one more, and 42 asked of a 42-block model would leave
-    # block 0 on the processor
+    # -1, or a count at or above the block count, means every layer (llama.cpp counts the output head as one more)
     asked_layers = None if req.n_gpu_layers is None else int(req.n_gpu_layers)
     ceiling = s.units if asked_layers is None or asked_layers < 0 or asked_layers >= s.blocks else asked_layers
     priority = normalize_fit_priority(req.fit_priority or _priority_setting())
@@ -1372,9 +1310,7 @@ def _plan(req: Request) -> Optional[Plan]:
             got = s.fewest_experts(c, b, kv)
         return got
 
-    # Max GPU, a mixture-of-experts model, a context nobody typed: experts on the GPUs come before
-    # context. At the model's whole trained length a 35B model kept the experts of 33 of 40 layers in
-    # RAM; the context gives way, down to what ELI's own prompt needs (prompt_floor_tokens).
+    # Max GPU, an MoE model, a context nobody typed: experts on the GPUs come before context, down to what ELI's prompt needs (prompt_floor_tokens).
     moe_trade = moe_mode == "auto" and ceiling >= s.units
     floor_ctx = min(ctx, max(_CTX_GRAIN, _prompt_floor())) if moe_trade else ctx
     experts_first = priority == "max_gpu" and moe_trade and not ctx_typed and floor_ctx < ctx
@@ -1416,12 +1352,7 @@ def _plan(req: Request) -> Optional[Plan]:
 
     chosen = search()
     if chosen is None and not s.unreadable and s.measure and experts_all is not None:
-        # With experts in RAM, llama.cpp's op offload keeps room on a card to copy them there for each
-        # long prompt: Inkling 2 Mini's first card needed 13 GB of compute buffer with every expert in RAM
-        # and 0.5 GB without op offload, so no placement fit. The cost measurement assumes the buffers do
-        # not depend on where the experts are, which holds with op offload off; the search runs again so.
-        # The experts' work on a long prompt then stays on the processor, where they are, as zero-copy
-        # already keeps them (moe_offload.apply_zero_copy).
+        # With experts in RAM, op offload reserves room on a card to copy them for each long prompt and no placement fits: searched again with it off (zero-copy keeps their prompt work on the processor).
         s.op_offload = False
         s._verified.clear()
         s._costs.clear()
@@ -1468,16 +1399,14 @@ def _plan(req: Request) -> Optional[Plan]:
              expert_layers=int(s.expert_blocks or 0))
     p.asked = {"n_ctx": ctx, "n_gpu_layers": ceiling, "n_batch": batch}
     if not s.fixed and len(in_use) > 1:
-        # Said, because the layer counts read as a lopsided split: Qwen3.6-35B-A3B went 29 and 12 on two equal
-        # cards, each near full, and the owner, who had left the split on automatic, was told they chose it.
+        # Said, because the layer counts read as a lopsided split the operator chose.
         held = ", ".join(f"{devs[d].name} {int(counts[d])} layers ({p.use_mb.get(devs[d].index, 0.0):.0f} of "
                          f"{devs[d].free_mb:.0f} MB free)" for d in in_use)
         light = (f"; with {experts_in_ram_words(p.experts_in_ram, p.expert_layers)} in RAM, the first layers weigh less "
                  f"on a card, so the card that holds them holds more of them" if p.experts_in_ram else "")
         p.notes.append(f"automatic split, each card filled to its free memory: {held}{light}")
     if s.fixed and p.experts_in_ram:
-        # A manual split shares layers, and the experts kept in RAM are the first layers': on two cards at
-        # 50/50 the first card held 1.4 GB of 6 GB free while the experts of 29 layers sat in RAM.
+        # A manual split shares layers, and the experts kept in RAM are the first layers'.
         costs = s.costs(p.n_ctx, p.n_batch, chosen["kv"], p.experts_in_ram)
         room = s.room(costs, p.n_batch) if costs is not None else []
         one_layer = max(weights.expert_bytes or [0]) / MIB
@@ -1508,9 +1437,7 @@ def _plan(req: Request) -> Optional[Plan]:
     p.notes.append(f"{s.tried} configurations {'simulated by llama.cpp' if s.measure else 'estimated from the file'}")
     in_ram = float(chosen.get("host_weights") or 0.0)
     if in_ram > s.free_ram_mb:
-        # The weights left in RAM are mapped from the file: what RAM cannot hold is read from the disk
-        # again at every pass over it. Inkling 2 Mini Q8_0 loaded with 22.7 GB of experts in RAM and
-        # 9.5 GB free, and its first reply was not out after four minutes; nothing had said it would be so.
+        # The weights left in RAM are mapped from the file: what RAM cannot hold is read from the disk again at every pass.
         p.reads_from_disk = True
         what = f" ({experts_in_ram_words(p.experts_in_ram, p.expert_layers)})" if p.experts_in_ram else ""
         p.notes.append(
@@ -1542,9 +1469,7 @@ def held_by_loaded_model() -> Dict[int, float]:
 
 def _within_training(model_path: str, ctx: int, notes: List[str]) -> int:
     """The context asked for, no longer than the model was trained on (startup_hardware_optimizer.
-    trained_ctx; unread: as asked). llama.cpp builds a cache for whatever is asked and nothing here
-    asks it to stretch the model's positions, so the model attends no further than its training:
-    past that the cache held memory for tokens the model is never given."""
+    trained_ctx; unread: as asked): past that the cache holds memory for tokens the model never sees."""
     try:
         from eli.core.startup_hardware_optimizer import trained_ctx
         trained = int(trained_ctx(model_path) or 0)
@@ -1673,9 +1598,7 @@ def _cpu_plan(req: Request, weights, kv0, threads, devs, notes=None) -> Plan:
     p.notes.append(f"on the processor: ctx={p.n_ctx} batch={p.n_batch} for "
                    f"{hw.available_ram_gb:.1f} GB of free RAM" + (" (measured by llama.cpp)" if measured else ""))
     if not measured and simulation_supported():
-        # Nothing fitted the RAM ELI may use: if even the smallest context ELI's prompt needs takes more
-        # than the RAM free, the load can only run out of memory (Inkling 2 Mini Q8_0, 26 GB, was tried
-        # twice for seven minutes with 10.9 GB free). It is said instead, with what it needs.
+        # Nothing fitted the RAM ELI may use: when even the smallest context ELI's prompt needs is more than the RAM free, that is said with what it needs, rather than loaded.
         small = min(target, max(_CTX_GRAIN, _prompt_floor()))
         need = _cpu_host_mb(req, weights, kv0, devs, small, batch)
         free = float(hw.available_ram_gb) * 1024.0

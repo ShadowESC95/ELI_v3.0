@@ -76,9 +76,7 @@ def tier_scale(tier: Optional[str] = None) -> float:
     return float(_TIER_SCALE.get(tier or detect_tier(), 1.0))
 
 
-# Speed-aware tier. Reasoning modes scale up with model size, but a big model that doesn't fit
-# the GPU runs offloaded and slow, so extra passes cost minutes each. Live decode speed is
-# recorded and speed_passes() caps the pass count when it's slow. Never caps output length.
+# Speed-aware tier: live decode speed is recorded and speed_passes() caps the pass count when a big offloaded model is slow (never output length).
 _speed_ema = 0.0          # tokens/sec; 0.0 = not yet measured
 _SPEED_ALPHA = 0.4        # EMA weight on the newest measurement
 

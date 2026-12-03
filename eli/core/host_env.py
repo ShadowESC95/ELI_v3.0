@@ -1,15 +1,10 @@
 """The environment a program ELI starts should see: the machine's own, not the bundle's.
 
-A frozen build (AppImage, PyInstaller) points LD_LIBRARY_PATH at its own libraries, and sets
-QT_PLUGIN_PATH, SSL_CERT_FILE and friends to paths inside itself. A system program started with
-that environment loads the bundle's older libraries by soname. Live on Ubuntu 26.04:
-dbus-send died on the bundle's libdbus ("LIBDBUS_PRIVATE_1.16.2 not found"), so every MPRIS
-call to Spotify failed; /usr/bin/yt-dlp died on the bundle's libcrypto; Spotify launched by ELI
-exited at once while ELI reported "Opened app: Spotify".
-
-install() wraps subprocess.Popen once, at startup: a program from outside the bundle gets
-host_env(); ELI's own executable and anything else inside the bundle keep the environment as it
-is (they need it). Programs started by Qt itself (QDesktopServices) are not covered.
+A frozen build points LD_LIBRARY_PATH at its own libraries and sets QT_PLUGIN_PATH, SSL_CERT_FILE
+and friends inside itself, so a system program started with that environment loads the bundle's
+older libraries by soname. install() wraps subprocess.Popen once, at startup: a program from outside
+the bundle gets host_env(); anything inside the bundle keeps the environment as it is. Programs
+started by Qt itself (QDesktopServices) are not covered.
 """
 from __future__ import annotations
 

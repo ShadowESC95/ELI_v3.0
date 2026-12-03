@@ -1,29 +1,21 @@
 """ELI memory / identity factory-reset — reusable core.
 
-Clears every place ELI keeps learned state AND the user's identity, while preserving all DB schema
-(tables/columns/FTS) and install config. Backs up first, and wipes nothing unless the backup is whole.
+Clears every place ELI keeps learned state and the user's identity, keeping DB schema (tables,
+columns, FTS) and install config. Backs up first, and wipes nothing unless the backup is whole.
 
-The reset is inverted: everything under data_dir() goes, except what is the installation or the
-machine and holds none of the user's words (KEEP_TOP / KEEP_RUNTIME: models, voices, plugins, GPU
-packs, hardware measurements, the licence trial, paired devices, the gaze calibration). A list of what to wipe always fell behind the
-stores ELI grew: the executor's incidents, auto goals quoting the user's commands, the attention
-queue, notes, documents, the proactive queue, the world journal, logs and backup copies of the user
-database all survived a "factory reset". Also cleared outside data_dir():
+Everything under data_dir() goes except what is the installation or the machine and holds none of
+the user's words (KEEP_TOP / KEEP_RUNTIME). Also cleared outside data_dir():
 
   • config/settings.json identity fields              name, device labels, …
   • the persona overlay (persona.auto.txt)            ELI's learned overlay
 
-Databases are emptied in place (rows wiped, schema kept, FTS reset, VACUUM). Their backup is taken
-with SQLite's own backup API inside one read snapshot and checked (integrity_check, every table's
-row count) before anything is wiped: copying the .sqlite3 file alone missed every commit still in
-its -wal file while ELI held the database open. Other files are moved into the backup folder, so
-backing them up costs no extra disk.
+Databases are emptied in place (rows wiped, schema kept, FTS reset, VACUUM), backed up with SQLite's
+backup API inside one read snapshot (a file copy misses commits in the -wal) and checked before
+anything is wiped; other files are moved into the backup folder. The full DB architecture is then
+rebuilt via init_all_data().
 
-After wipe, rebuilds the full DB architecture via init_all_data().
-
-Used by both tools/clear_memory.py (CLI) and the GUI Advanced settings page.
-VACUUM is best-effort so a reset can run even while ELI holds DB connections
-(the rows still commit; only space-reclaim is skipped under a lock).
+Used by tools/clear_memory.py (CLI) and the GUI Advanced settings page. VACUUM is best-effort, so a
+reset can run while ELI holds DB connections.
 """
 from __future__ import annotations
 
@@ -170,9 +162,7 @@ def clear_db(path: Path, keep_tables: "frozenset[str] | set[str] | None" = None)
                     c.execute(f'DELETE FROM "{n}"')
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
-        # The row counters of AUTOINCREMENT tables start again, where the store has any: SQLite makes
-        # sqlite_sequence only for such a table, and asking a store without one for it logged a
-        # traceback for every template seeded.
+        # AUTOINCREMENT counters restart where the store has sqlite_sequence (SQLite makes it only for such tables).
         if any(n == "sqlite_sequence" for n, _ in rows):
             if keep:
                 qs = ",".join("?" * len(keep))

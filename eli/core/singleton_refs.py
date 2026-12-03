@@ -1,11 +1,8 @@
 """Keep None, True and False from being freed by an extension that drops references to them.
 
-Before Python 3.12 these objects are reference counted like any other. A C extension that returns
-None without taking a reference takes one away on every call, and when the count reaches zero the
-interpreter aborts: "Fatal Python error: none_dealloc: deallocating None". PySide6 6.12.0 does this
-on Python 3.11 on every Qt call that returns nothing (setText, setItem, addItem, ...), measured
--1.000 per call; ELI's window refreshes its audit table 2000 cells at a time and died after about
-twenty minutes. From 3.12 these objects are immortal and nothing here applies.
+Before Python 3.12 these are reference counted, and PySide6 6.12.0 on Python 3.11 drops a reference
+to None on every Qt call that returns nothing, until the interpreter aborts ("none_dealloc"). From
+3.12 they are immortal and nothing here applies.
 """
 from __future__ import annotations
 

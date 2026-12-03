@@ -1,14 +1,8 @@
 """What a GGUF model costs in memory, read from the file and corrected by what llama.cpp reports.
 
-Two numbers decide every fit: the bytes each layer puts on the GPU, and the KV cache bytes per
-token of context. Both were estimates that ignored the model: file size divided by the layer count
-(embeddings included, which never leave the CPU), and one KV size for every model. On a hybrid
-attention model the KV estimate was nearly twelve times too large; on gemma-4 the layer estimate was
-nearly double.
-
-Here the weights come from the file's tensor table and the KV from its attention metadata. The
-first time a model loads, llama.cpp's own KV report replaces the estimate, recorded per model file
-(record_load_report), so an architecture these rules do not know is corrected by measurement.
+The weights per layer come from the file's tensor table and the KV cache per token from its
+attention metadata; the first time a model loads, llama.cpp's own KV report replaces the estimate,
+recorded per model file (record_load_report).
 """
 from __future__ import annotations
 
@@ -51,10 +45,7 @@ def bytes_per_element(cache_type: Optional[str]) -> float:
     return _BYTES_PER_ELEMENT.get(str(cache_type or "f16").strip().lower() or "f16", 2.0)
 
 
-# The one quantized KV cache ELI loads. Measured on llama.cpp 0.3.35 with a 0.6B and a 7B model,
-# on the processor, on the graphics card and split between them: a q8_0 cache gave the same
-# answers as fp16, word for word; q4_0 gave wrong ones every time ("Unity." for the capital of
-# France), and q5_1 different ones. Half the memory is what quantizing safely buys, not a quarter.
+# The one quantized KV cache ELI loads: q8_0 answered word for word as fp16 did; q4_0 and q5_1 changed the answers.
 QUANTIZED_CACHE = "q8_0"
 
 
@@ -84,10 +75,7 @@ def llama_cache_args(cache_type_k: Optional[str], cache_type_v: Optional[str] = 
     """The arguments llama-cpp-python takes for a KV cache of these types: `type_k` and `type_v`
     (ggml type ids) and, for a quantized type, `flash_attn`, without which llama.cpp refuses one.
     {} for the 16-bit default, or a type bytes_per_element does not know either. A quantized type
-    is given as the one ELI loads (effective_cache_type).
-
-    The type used to be passed as `cache_type_k`, a name llama-cpp-python takes in **kwargs and
-    does nothing with: every load was fp16 while every fit was made for the smaller cache."""
+    is given as the one ELI loads (effective_cache_type); `cache_type_k` as a keyword does nothing."""
     k = effective_cache_type(cache_type_k)
     v = effective_cache_type(cache_type_v or cache_type_k)
     args: Dict[str, Any] = {}
@@ -323,9 +311,7 @@ def weights(model_path) -> Optional[Weights]:
     if "output.weight" not in head.tensors:
         # tied embeddings: llama.cpp gives the output layer its own copy of token_embd
         output += int(head.tensors.get("token_embd.weight") or 0)
-    # The last `<arch>.nextn_predict_layers` blocks predict tokens ahead for MTP drafting, and llama.cpp
-    # loads their weights only when asked to (llama_model_base::nextn_flags marks them TENSOR_SKIP), which
-    # ELI never is. Counted, a 27B's 430 MB prediction block was planned onto a card that never held it.
+    # The last nextn_predict_layers blocks (MTP drafting) load only when asked for, which ELI never does: not counted.
     nextn = int(head.meta.get(f"{arch}.nextn_predict_layers") or 0)
     for b in range(max(0, blocks - nextn), blocks):
         block[b] = experts[b] = 0

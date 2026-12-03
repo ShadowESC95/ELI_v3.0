@@ -18,21 +18,14 @@ def detect_available_ram_gb() -> float:
 
 
 _MIN_CTX = 4096
-# A proportion of measured memory, not a size band: a machine with twice the
-# RAM gets twice the allowance, with no thresholds to fall between.
+# A proportion of measured memory, not a size band: no thresholds to fall between.
 _RAM_FRACTION_FOR_CTX = 0.25
 
 
 def _ctx_ceiling_for_ram(ram_gb: float, size_gb: float, train_ctx: int = 0,
                          model_path: Optional[str] = None) -> int:
-    """Largest context this machine's RAM can hold for a model this size.
-
-    The per-token cost comes from hardware_profile._kv_cache_mb — the same
-    measured KV arithmetic the loader uses — rather than a constant invented
-    here. An earlier draft of this function DID invent one, and it implied an
-    18k context on an 8GB machine. A model's own trained window is the only
-    honest ceiling above that (0: unknown, RAM alone sets it).
-    """
+    """Largest context this machine's RAM can hold for a model this size, from the loader's own KV
+    arithmetic (hardware_profile._kv_cache_mb), capped by the model's trained window (0: unknown)."""
     try:
         from eli.core.hardware_profile import _kv_cache_mb, _layers_for_size, model_cost
         layers = _layers_for_size(float(size_gb))
@@ -41,9 +34,7 @@ def _ctx_ceiling_for_ram(ram_gb: float, size_gb: float, train_ctx: int = 0,
         return _MIN_CTX
     if mb_per_token <= 0:
         return _MIN_CTX
-    # ram_gb is AVAILABLE headroom — subtract model weights + runtime reserve first,
-    # then size KV from what remains. Ignoring model size over-estimates ctx on
-    # low-RAM CPU-only hosts (e.g. integrated-GPU laptops with ~4–8 GB RAM).
+    # ram_gb is AVAILABLE headroom: model weights and the runtime reserve come off first, then KV is sized from the rest.
     _model_mb = max(0.0, float(size_gb)) * 1024.0 * 1.08
     _runtime_mb = 512.0
     _net_mb = max(0.0, float(ram_gb) * 1024.0 - _model_mb - _runtime_mb)
@@ -63,13 +54,8 @@ _TRAIN_CTX_CACHE: dict = {}
 
 
 def _gguf_metadata_ctx(model_path: str) -> int:
-    """Read the model's REAL trained context (`<arch>.context_length`) from the GGUF
-    header via a cheap vocab-only load. Cached per path; returns 0 if unavailable.
-
-    This is the authoritative source — the filename table below is wrong both ways
-    (it missed eli-finetuned-phi3's 4096 and phi-4's 16384, sending ELI's loader to
-    32768 → failed GPU loads → CPU-garbage). Model-agnostic: any GGUF carries this.
-    """
+    """The model's REAL trained context (`<arch>.context_length`) from the GGUF header via a cheap
+    vocab-only load; cached per path, 0 if unavailable. Model-agnostic: any GGUF carries it."""
     key = str(model_path)
     if key in _TRAIN_CTX_CACHE:
         return _TRAIN_CTX_CACHE[key]
@@ -155,30 +141,13 @@ def max_tokens_from_ctx(n_ctx: int) -> int:
 
 
 def resize_budgets_to_effective_ctx(effective_ctx: int) -> Dict[str, Any]:
-    """Re-derive max_tokens + mode_presets from the context that ACTUALLY loaded.
-
-    `max_tokens` and `mode_presets` are computed here from the tuner's recommended
-    n_ctx and written to the canonical settings keys. But the tuner's n_ctx is only
-    a recommendation — the loader is free to override it and routinely does, because
-    the two use opposite reduction rules: the tuner cuts ctx to fit the KV budget
-    while holding GPU layers, and `smart_fit_config` sheds layers and batch first,
-    cutting ctx last. n_ctx itself is protected from that mismatch (it stays the
-    user's, with the tuner's value filed under hw_profile_n_ctx); the budgets
-    derived FROM it were not.
-
-    Observed live at 2.1.82: the tuner derived the five reasoning modes from
-    ctx=4096 while the model ran at ctx=10384, so every mode planned against less
-    than half the context that was pinned — 2 self-consistency samples and 2 tree
-    branches instead of 3, under a 2048-token ceiling instead of 5192.
-
-    Called after the load settles, when the effective ctx is known. Returns the
-    settings delta actually written; {} when nothing needed to change.
-    """
+    """Re-derive max_tokens + mode_presets from the context that ACTUALLY loaded (the loader's fit can
+    differ from the tuner's n_ctx). Called after the load settles; returns the settings delta written,
+    {} when nothing needed to change."""
     ctx = int(effective_ctx or 0)
     if ctx <= 0:
         return {}
-    # The model attends no further than it was trained to, whatever context was built for it:
-    # budgets sized from a context past that were budgets for tokens the model is never given.
+    # Budgets stop at the model's trained context, whatever context was built for it.
     try:
         from eli.cognition.gguf_inference import current_context_limit
         limit = int(current_context_limit() or 0)
@@ -202,18 +171,13 @@ def resize_budgets_to_effective_ctx(effective_ctx: int) -> Dict[str, Any]:
     if not delta:
         return {}
 
-    # Only what changed is saved: the whole load_settings() view handed back wrote every default,
-    # every one-session environment override and every derived value into the file.
-    # mode_presets_ctx records what the budgets were sized against, so a later reader can tell
-    # whether they still match the running context without recomputing.
+    # Only what changed is saved; mode_presets_ctx records the context the budgets were sized against.
     _save({**delta, "mode_presets_ctx": ctx})
     return delta
 
 
 def mode_presets(n_ctx: int, max_tokens: int) -> Dict[str, Dict[str, Any]]:
-    # Model-agnostic capability scaling: a bigger model gets more samples, wider and deeper search
-    # and larger stage budgets. tier_scale() is 1.0 for the current small model and rises (medium
-    # 1.5, large 2.5, frontier 4.0) as a larger GGUF loads.
+    # tier_scale() is 1.0 for the small model and rises (1.5, 2.5, 4.0) as a larger GGUF loads.
     try:
         from eli.core.model_tier import tier_scale as _ts
         _scale = float(_ts())
@@ -232,10 +196,7 @@ def mode_presets(n_ctx: int, max_tokens: int) -> Dict[str, Dict[str, Any]]:
 
     return {
         "quick": {
-            # No output ceiling. "quick" means one pass with minimal retrieval, not a cut-short answer, and
-            # max_tokens is a ceiling anyway. These were a flat 1024/3072 while every other preset scaled,
-            # so a 30B model got a 7B budget. The real limit is applied per call in
-            # gguf_inference._fit_generation_budget.
+            # No output ceiling per mode: the real limit is applied per call (gguf_inference._fit_generation_budget).
             "max_tokens": max_tokens,
             "passes": 1,
             "memory_depth": "minimal",

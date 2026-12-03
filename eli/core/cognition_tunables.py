@@ -3,14 +3,8 @@
 Single source of truth: the GUI (Advanced Settings → Cognition) renders a control
 for every entry here, and the cognition code reads the live value via
 `get_tunable()` / `snapshot()`. All values persist to settings.json (via
-`eli.core.config`) and are clamped to safe ranges. Changing a value takes effect
-on the NEXT request — no restart needed — because the cognition paths read it at
-call time.
-
-Why this exists: the knowledge-gathering limits (how many memory facts, KG chars,
-rerank depth, the synthesis prompt cap) were hardcoded. Exposing them gives the
-user full control + visibility, and lets the limits scale up together with a
-larger-context local model.
+`eli.core.config`) and are clamped to safe ranges; a change takes effect on the
+NEXT request, as the cognition paths read it at call time.
 """
 from __future__ import annotations
 
@@ -30,12 +24,9 @@ class Tunable:
     group: str = "Knowledge gathering"
 
 
-# Pools (the "recalled" counts) are search breadth: only the "shown" counts and
-# per-item characters reach the prompt, and context_budget trims the memory block
-# to the loaded model's window, so a wider pool costs a ranking pass, not context.
-# Raised 2026-10-03; the maxima leave room for tier scaling on large models.
+# Pools (the "recalled" counts) are search breadth: only the "shown" counts and per-item characters reach the prompt, trimmed to the model's window.
 TUNABLES: List[Tunable] = [
-    # ── Background jobs ─────────────────────────────────────────────────────
+    # ── Background jobs ──
     Tunable("cog.jobs_kept_days", "Jobs · days kept on record",
             "How long finished background jobs stay on record across restarts.", 30, 1, 365, 1, "Background jobs"),
     Tunable("cog.jobs_in_hand_hours", "Jobs · hours a job counts as work in hand",
@@ -53,7 +44,7 @@ TUNABLES: List[Tunable] = [
             "How many jobs \"check jobs\" lists.", 15, 1, 200, 1, "Background jobs"),
     Tunable("cog.job_line_chars", "Jobs · characters per job line",
             "How much of a job's outcome is shown on its line.", 200, 40, 2000, 20, "Background jobs"),
-    # ── Model context budget ────────────────────────────────────────────────
+    # ── Model context budget ──
     Tunable(
         "cog.synth_max_prompt_chars", "Synthesis prompt cap (characters)",
         "Hard ceiling on the characters fed to the model for ONE answer. Higher = "
@@ -62,7 +53,7 @@ TUNABLES: List[Tunable] = [
         "The env var ELI_SYNTH_MAX_PROMPT_CHARS overrides this when set.",
         28000, 0, 80000, 1000, "Model context budget"),
 
-    # ── Memory agent gathering ──────────────────────────────────────────────
+    # ── Memory agent gathering ──
     Tunable("cog.mem_semantic_recall", "Memory · semantic facts recalled",
             "How many durable facts the memory agent pulls from the vector/FTS "
             "store per query (the search pool).", 40, 1, 200, 1, "Memory gathering"),
@@ -116,7 +107,7 @@ TUNABLES: List[Tunable] = [
             "Recent observations and session summaries the insight agent reads.",
             10, 0, 60, 1, "Memory gathering"),
 
-    # ── Knowledge graph ─────────────────────────────────────────────────────
+    # ── Knowledge graph ──
     Tunable("cog.kg_max_chars", "Knowledge graph · context (characters)",
             "Characters of knowledge-graph facts placed into the prompt.",
             3200, 0, 16000, 100, "Knowledge graph"),
@@ -129,13 +120,13 @@ TUNABLES: List[Tunable] = [
             "and chains followed per entity in the multi-hop pass.",
             8, 1, 40, 1, "Knowledge graph"),
 
-    # ── Files and folders named in a message ───────────────────────────────
+    # ── Files and folders named in a message ──
     Tunable("cog.named_paths_chars", "Named folders · listing (characters)",
             "Characters of folder listing placed into the prompt when a message names "
             "a file or folder by its path. 0 leaves the listing out.",
             1800, 0, 12000, 100, "Knowledge gathering"),
 
-    # ── Retrieval pipeline (full 12-stage, standard mode) ───────────────────
+    # ── Retrieval pipeline (full 12-stage, standard mode) ──
     Tunable("cog.orch_keyword_limit", "Pipeline · keyword search limit",
             "FTS5 keyword hits retrieved in the full pipeline (standard mode; "
             "deeper modes multiply it by their mode budget).",
@@ -149,12 +140,12 @@ TUNABLES: List[Tunable] = [
             "the retrievers), how many top hits are kept for the prompt.",
             24, 1, 160, 1, "Retrieval pipeline"),
 
-    # ── Personal-memory report ──────────────────────────────────────────────
+    # ── Personal-memory report ──
     Tunable("cog.personal_facts_max", "“What do you know about me” · max facts",
             "Maximum facts listed in the personal-memory report (verbatim, not "
             "synthesised).", 60, 1, 400, 1, "Personal memory report"),
 
-    # ── Per-reasoning-mode agent time budgets (% of base agent timeouts) ──────
+    # ── Per-reasoning-mode agent time budgets (% of base agent timeouts) ──
     Tunable("cog.mode_budget_quick", "Mode budget · Quick (%)",
             "Agent time-budget for Quick mode as a % of base. Lower = faster/cheaper.",
             100, 25, 300, 5, "Reasoning-mode budgets"),
@@ -171,14 +162,14 @@ TUNABLES: List[Tunable] = [
             "Agent time-budget for Expert mode (% of base) — maximum rigor.",
             250, 25, 600, 5, "Reasoning-mode budgets"),
 
-    # ── Background deepening ─────────────────────────────────────────────────
+    # ── Background deepening ──
     Tunable("cog.background_deepen", "Background deepening (0=off, 1=on)",
             "When a Quick answer is poorly grounded on a checkable factual turn, "
             "keep gathering on a background thread and surface a better answer in "
             "the Proactive panel. 0 disables. (env ELI_BACKGROUND_DEEPEN=0 also off.)",
             1, 0, 1, 1, "Reasoning-mode budgets"),
 
-    # ── Auto-scaling for bigger models (model-tier aware) ────────────────────
+    # ── Auto-scaling for bigger models (model-tier aware) ──
     Tunable("cog.synth_cap_auto", "Synthesis cap: auto-scale to model (0/1)",
             "When on, the synthesis prompt cap is derived from the loaded model's "
             "context window × its capability tier (never below the fixed cap), so "
@@ -190,9 +181,7 @@ TUNABLES: List[Tunable] = [
             "clamped to each limit's max). 0 = use the fixed limits.",
             1, 0, 1, 1, "Auto-scaling (model tier)"),
 
-    # Emotional awareness: how readily ELI decides you're in a sustained mood and how forward it is
-    # about it. Defaults match cognition/emotion_timeline.py so nothing changes until touched.
-    # Conservative on purpose, a wrong "you seem upset" costs more than a missed one.
+    # Emotional awareness: defaults match cognition/emotion_timeline.py; conservative, as a wrong "you seem upset" costs more than a missed one.
     Tunable("cog.emotion_enabled", "Emotional awareness on (0/1)",
             "Master switch. When off ELI still adapts its tone to the current turn, "
             "but keeps no emotional history and never raises your mood unprompted.",
@@ -257,10 +246,7 @@ _GATHER_COUNT_KEYS = (
 )
 
 
-# Quick mode answers in one pass and the prompt is most of its latency: on a 35B MoE
-# with its experts in RAM, ~9.5k prompt tokens took ~2 minutes before the first word
-# (live, 2026-10-03, after these counts were raised). Quick keeps a lean prompt; the
-# deeper modes get the full counts. The pools (what retrieval searches) are not capped.
+# Quick mode's latency is mostly its prompt: it keeps a lean prompt, the deeper modes get the full counts (the pools are not capped).
 _QUICK_PROMPT_COUNTS = {"cog.mem_recent_turns": 8, "cog.rerank_top_k": 12,
                         "cog.mem_semantic_shown": 12, "cog.mem_conv_shown": 8}
 
@@ -279,13 +265,8 @@ def prompt_count(key: str, reasoning_mode: object = None, snap: Dict[str, int] =
 
 
 def snapshot() -> Dict[str, int]:
-    """All tunables in ONE settings read — use on the hot path (per request).
-
-    When `cog.gather_auto_scale` is on (default) and the loaded model is a larger
-    tier, the count-based gather limits are scaled by the tier factor (clamped to
-    each tunable's max), so a bigger brain automatically gathers more. For the
-    current small model the factor is 1.0 → values are unchanged.
-    """
+    """All tunables in ONE settings read (use on the hot path). With `cog.gather_auto_scale` on, the
+    count-based gather limits scale with the loaded model's tier (clamped to each tunable's max)."""
     out: Dict[str, int] = {}
     try:
         from eli.core.runtime_settings import load_settings as _ls

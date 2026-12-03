@@ -1,23 +1,9 @@
 """Shared SQLite pragmas — WAL with a portable-safe fallback.
 
-Write-Ahead Logging is a concurrency/throughput optimisation, NOT a correctness
-requirement. It relies on shared-memory (`-shm`) and POSIX byte-range locking that
-several filesystems do NOT provide:
-
-  * NTFS / exFAT / FAT (a dual-boot machine's data partition, a USB stick)
-  * network mounts (NFS, CIFS/SMB)
-  * some FUSE / overlay setups
-
-On those, ``PRAGMA journal_mode=WAL`` reports ``SQLITE_READONLY`` ("attempt to
-write a readonly database") even though the file and its directory are writable —
-a normal rollback-journal (DELETE) connection works fine in the very same folder.
-This bit a user who extracted the portable Linux build under ``~/Downloads`` on a
-non-ext4 partition: every WAL-backed store failed while the rollback-journal
-stores beside them succeeded.
-
-``apply_pragmas`` tries WAL and silently falls back to DELETE when the filesystem
-rejects it, so ELI stays fully functional everywhere. Import-light and dependency
--free on purpose: the many DB modules that need it must not pull in heavy imports.
+WAL needs shared memory and POSIX byte-range locks that NTFS/exFAT/FAT, network mounts and some
+FUSE/overlay setups lack: there it fails with ``SQLITE_READONLY`` on a writable file.
+``apply_pragmas`` falls back to DELETE, so ELI works everywhere. Import-light on purpose: many
+DB modules use it.
 """
 from __future__ import annotations
 
@@ -26,8 +12,7 @@ import sqlite3
 
 log = logging.getLogger(__name__)
 
-# Remember filesystems we have already downgraded so the warning fires once, not
-# on every connection.
+# Filesystems already downgraded, so the warning fires once, not on every connection.
 _wal_unsupported: set[str] = set()
 # Databases already proven writable in WAL. The proof takes the write lock: once per
 # database, not per connection.
@@ -50,9 +35,7 @@ def apply_pragmas(conn: sqlite3.Connection, *, db_path: str | None = None,
     Returns the journal mode actually in effect ("wal" or "delete"). Never raises
     on a filesystem that rejects WAL — that is the whole point.
     """
-    # Set synchronous first: it applies in any journal mode, and NORMAL before the WAL write-probe
-    # makes that probe's COMMIT fsync-free on a healthy WAL system, so it stays cheap on the hot
-    # path.
+    # synchronous first: it applies in any journal mode, and NORMAL keeps the WAL write-probe's COMMIT fsync-free.
     if synchronous:
         try:
             conn.execute(f"PRAGMA synchronous={synchronous};")
@@ -121,9 +104,7 @@ def _fallback_to_delete(conn: sqlite3.Connection, db_path: str | None,
     try:
         conn.execute("PRAGMA journal_mode=DELETE;")
     except sqlite3.OperationalError:
-        # Even DELETE refused — genuinely read-only medium. Leave it; the caller's
-        # own error handling / init_data.store_blocker() surfaces an actionable
-        # message rather than a bare traceback.
+        # Even DELETE refused: a read-only medium, left for the caller (init_data.store_blocker()) to report.
         log.debug("could not set journal_mode=DELETE either for %s", key, exc_info=True)
 
 

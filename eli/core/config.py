@@ -104,8 +104,7 @@ def get_gguf_model_path() -> Optional[str]:
     try:
         from eli.core.paths import PATHS
         model = PATHS.model
-        # none configured is None: str(None) read as a file named "None", whose folder was the one ELI
-        # was started in, and vision searched every folder under the home for GGUFs before the window opened
+        # none configured is None: str(None) would read as a file named "None"
         return str(model) if model else None
     except Exception:
         return None
@@ -162,23 +161,27 @@ def get_eli_persona() -> str:
 
 
 # ---------- Generation parameters ----------
-# A value the settings cannot give falls back to the one defaults table (runtime_settings.DEFAULTS):
-# these getters carried figures of their own (0.55, 0.9, 1.15, 2048) that differed from it.
+# A value the settings cannot give falls back to the one defaults table (runtime_settings.DEFAULTS).
 
-def get_temperature() -> float:
-    cur = get("temperature", None)
+def _setting_or_env(key: str, env_names: tuple, kind):
+    """The setting `key`, else the first of `env_names` set, else the default; each read as `kind`."""
+    cur = get(key, None)
     if cur is not None:
         try:
-            return float(cur)
+            return kind(cur)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-    env = os.getenv("ELI_TEMP") or os.getenv("ELI_TEMPERATURE")
+    env = os.getenv(env_names[0]) or os.getenv(env_names[1])
     if env:
         try:
-            return float(env)
+            return kind(env)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-    return float(_RS_DEFAULTS["temperature"])
+    return kind(_RS_DEFAULTS[key])
+
+
+def get_temperature() -> float:
+    return _setting_or_env("temperature", ("ELI_TEMP", "ELI_TEMPERATURE"), float)
 
 
 def get_top_p() -> float:
@@ -194,19 +197,7 @@ def get_repeat_penalty() -> float:
 
 
 def get_num_predict() -> int:
-    cur = get("max_tokens", None)
-    if cur is not None:
-        try:
-            return int(cur)
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-    env = os.getenv("ELI_NUM_PREDICT") or os.getenv("ELI_MAX_TOKENS")
-    if env:
-        try:
-            return int(env)
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-    return int(_RS_DEFAULTS["max_tokens"])
+    return _setting_or_env("max_tokens", ("ELI_NUM_PREDICT", "ELI_MAX_TOKENS"), int)
 
 
 # ---------- Threads ----------

@@ -1,14 +1,7 @@
-"""First-run data initialiser — build ELI's FULL database architecture up front.
+"""First-run data initialiser: build every table of every store up front, with no personal rows.
 
-Goal: a fresh install is *complete and runnable at full efficiency* with no manual
-fix-up, while staying a true blank slate — **every table across every store exists,
-but no personal memories/profile/history are written**. Running ELI then only adds
-the user's own data on top.
-
-This is deliberately idempotent (every creator uses ``CREATE TABLE IF NOT EXISTS``)
-and side-effect-free: it constructs the schema owners and closes them; it never
-inserts conversation turns, memories, habits, or profile facts. Safe to call from
-the installer AND on every boot.
+Idempotent (every creator uses ``CREATE TABLE IF NOT EXISTS``) and safe to call from the installer
+and on every boot; running ELI then only adds the user's own data.
 
 Stores covered (see eli/core/paths.py for locations):
   • user.sqlite3         — memory, conversations, habits, patterns, user_model,
@@ -56,9 +49,7 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
         return "data/config/cache/models dirs ready"
     _step("paths", _paths)
 
-    # 0b) Repair stores left unwritable by an earlier root/sudo run BEFORE any
-    #     store opens one. Several stores share user.sqlite3, so leaving this to
-    #     whichever connects first would make recovery order-dependent.
+    # 0b) Repair stores left unwritable by a root/sudo run before any store opens one (several share user.sqlite3).
     def _repair():
         from pathlib import Path
         from eli.core.paths import db_dir
@@ -68,9 +59,7 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
         return "; ".join(fixed) if fixed else "all stores writable"
     _step("writability", _repair)
 
-    # 0c) Blank DB templates: schema-only SQLite files shipped in git and frozen bundles
-    # (config/templates/db/). When artifacts/db/ is empty, copy them before live schema init so every
-    # install type follows install.sh's path. Never any personal rows (seed_template_dbs.py clears them).
+    # 0c) Blank schema-only DB templates (config/templates/db/) are copied into an empty artifacts/db/ before live schema init.
     def _seed_templates():
         import shutil
         from pathlib import Path
@@ -125,9 +114,7 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
         return "kg_entities, kg_relations"
     _step("user.knowledge_graph", _kg)
 
-    # 4) system_index.sqlite3 (apps, executables, recent files, dirs) is filled on a fresh install
-    # so "open <app>" works out of the box. Regenerable environment data, not personal memory.
-    # Scanned only when empty, which also heals a schema-only index.
+    # 4) system_index.sqlite3 (regenerable environment data) is filled on a fresh install so "open <app>" works; scanned only when empty.
     def _sysindex():
         from eli.memory.system_index import SystemIndex
         idx = SystemIndex()  # ensures schema
@@ -158,9 +145,7 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
         return "agent_dispatches, agent_metrics"
     _step("agent", _agent)
 
-    # 7) user.sqlite3 news cache schema (news_articles + FTS) and reflections. Constructing
-    # NewsFetcher only ensures the schema and does no fetching, so a fresh install has the table up
-    # front.
+    # 7) user.sqlite3 news cache schema (news_articles + FTS) and reflections; constructing NewsFetcher fetches nothing.
     def _news():
         from eli.tools.news.news_fetcher import NewsFetcher
         NewsFetcher()  # __init__ → _ensure_db(): news_articles, news_fts, triggers
@@ -182,9 +167,7 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
         return "runtime_events"
     _step("user.runtime_events", _events)
 
-    # 9) persona.auto.txt — runtime overlay seeded from template when absent.
-    #    Git ignores the live file; CI and fresh clones need it for router/eval
-    #    cases that resolve known ELI cognition files (persona.auto.txt).
+    # 9) persona.auto.txt — runtime overlay seeded from the template when absent (git ignores the live file).
     def _persona_overlay():
         from eli.core.paths import persona_auto_path
         dest = persona_auto_path()
@@ -203,17 +186,9 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
 
 
 def store_blocker() -> str | None:
-    """Return an actionable message when the database directory is unusable.
-
-    ``eli.memory`` repairs the recoverable cases in place (a read-only mode bit,
-    root-owned ``-wal``/``-shm`` sidecars from a ``sudo`` install). What it cannot
-    repair is a database DIRECTORY the current user has no write access to —
-    typically the whole install tree left owned by root. That used to surface as a
-    bare ``sqlite3.OperationalError`` traceback from deep inside a GUI module
-    import, which tells the user nothing about the cause or the fix.
-
-    Returns None when everything is writable, which is the normal case.
-    """
+    """An actionable message when the database directory is unusable (one the current user cannot
+    write, typically an install tree left owned by root), or None when everything is writable.
+    ``eli.memory`` repairs the recoverable cases in place."""
     import logging
     from pathlib import Path
     _log = logging.getLogger("eli.init_data")
@@ -249,13 +224,9 @@ _BOOTSTRAPPED = False
 
 
 def bootstrap_once(verbose: bool = False) -> None:
-    """Idempotent, run-at-most-once-per-process initialiser for the app entry
-    points. The installer calls ``init_data`` directly, but a launch that did NOT
-    go through ``install.sh`` (a copied tree, the prebuilt portable bundle, or a
-    bare ``eli`` console-script run) would otherwise never build the full schema
-    or populate the machine inventory. Calling this at boot makes "complete and
-    runnable on first launch" true regardless of how ELI was started, and
-    self-heals an install whose index was left schema-only. Never raises."""
+    """Idempotent, run-at-most-once-per-process initialiser for the app entry points, so a launch
+    that did not go through ``install.sh`` still builds the full schema and machine inventory.
+    Never raises."""
     global _BOOTSTRAPPED
     if _BOOTSTRAPPED:
         return
