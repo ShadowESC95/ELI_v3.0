@@ -1,8 +1,7 @@
 """Optional UI grounding backends — 100% local by default.
 
 Precision click and computer-use agents run in-process against local GGUF
-models discovered under models/. No HTTP URLs, no cloud — unless the user
-has explicitly enabled the Net toggle AND allow_remote_grounding (off by default).
+models discovered under models/. No HTTP URLs, no cloud.
 
 Architecture:
   A) Precision: screenshot + query → local grounding model → (x,y) box → click
