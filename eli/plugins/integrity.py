@@ -85,7 +85,7 @@ def _save_publishers(pubs: Dict[str, Dict[str, Any]]) -> None:
          "publishers": pubs}, indent=2))
 
 
-# The marketplace's own signing identity ships with ELI; ELI_MARKETPLACE_PUBLISHER_KEY overrides it (docs/MARKETPLACE.md).
+# The marketplace's own signing identity; ELI_MARKETPLACE_PUBLISHER_KEY overrides it.
 OFFICIAL_PUBLISHER_ID = "eli-marketplace"
 OFFICIAL_PUBLISHER_KEY = "EDziNM24LH45Cn8OzuKS2SJQJp3QiT8B7DWXQX17hVY="
 
@@ -241,7 +241,7 @@ def assess(data: bytes, listing: Dict[str, Any]) -> Dict[str, Any]:
             "warnings": warnings}
 
 
-# Release statements: the signed record of a listing's checksum, permissions, dependencies and launch command for one id and version; display text is left out.
+# Release statements: the signed record of what decides what runs, for one id and version.
 
 RELEASE_STATEMENT_VERSION = 1
 

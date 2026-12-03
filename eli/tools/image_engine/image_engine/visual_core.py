@@ -1148,7 +1148,7 @@ class DiffusionBackend:
         dtype = torch.float16 if device == "cuda" else torch.float32
 
         self.pipe = DiffusionPipeline.from_pretrained(model, torch_dtype=dtype, use_safetensors=True)
-        # Low VRAM: SSD-1B in fp16 does not sit resident on an 8GB card, so model CPU offload and VAE tiling (the caller unloads the chat LLM first).
+        # Low VRAM: model CPU offload and VAE tiling (the caller unloads the chat LLM first).
         if device == "cuda":
             try:
                 self.pipe.enable_model_cpu_offload()

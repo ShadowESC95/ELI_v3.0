@@ -205,7 +205,7 @@ def probe(entry: Dict[str, Any], *, timeout: Optional[float] = None) -> Dict[str
     env.update(e.get("env") or {})
     argv = [rt["found"]] + list(e.get("args") or [])
 
-    # Kernel containment: no `network` permission, no network namespace; read-only filesystem with $HOME masked except declared paths.
+    # Kernel containment: no `network` permission, no network; $HOME masked except declared paths.
     allow_network = "network" in (e.get("permissions") or [])
     read_paths = list(e.get("read_paths") or [])
     write_paths = list(e.get("write_paths") or [])

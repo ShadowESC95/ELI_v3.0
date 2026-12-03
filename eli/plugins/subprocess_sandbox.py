@@ -27,7 +27,7 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-# No RLIMIT_NPROC (per-user: it broke bubblewrap's clone) or RLIMIT_AS (JITs reserve huge address space); these only cap runaways.
+# No RLIMIT_NPROC (per-user: broke bubblewrap) or RLIMIT_AS (JITs); these only cap runaways.
 DEFAULT_RLIMITS = {
     "cpu_seconds": 3600,
     "open_files": 4096,

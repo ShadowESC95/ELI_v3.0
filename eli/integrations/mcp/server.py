@@ -23,7 +23,7 @@ log = get_logger(__name__)
 
 _PROTOCOL_VERSION = "2024-11-05"
 
-# Read-only actions any MCP client may call (declared open=True in effectors/registry.py); the rest need the control opt-in.
+# Read-only actions any MCP client may call; the rest need the control opt-in.
 _OPEN_ACTIONS = Declared("open")
 
 

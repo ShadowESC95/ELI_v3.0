@@ -120,7 +120,7 @@ CAPABILITIES: Dict[str, Dict[str, Any]] = {
 
 ALL_CAPABILITIES = tuple(CAPABILITIES)
 
-# Enforced at runtime: network, files and programs by sandbox.py's audit hooks; memory, model, clipboard, screen, microphone and camera at ELI's entry points (sandbox.enforce). The rest are declarations only.
+# Enforced at runtime by sandbox.py's audit hooks and ELI's entry points; the rest are declarations.
 ENFORCED_CAPABILITIES = frozenset({"network", "filesystem_read", "filesystem_write", "process_exec",
                                    "memory_read", "memory_write", "model_access", "clipboard",
                                    "screen_capture", "microphone", "camera"})

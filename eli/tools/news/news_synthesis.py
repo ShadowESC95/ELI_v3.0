@@ -283,7 +283,7 @@ def build_morning_digest(hours: int = 24) -> Dict[str, Any]:
     }
 
 
-# Noise about how the user works with ELI, not subjects they want news about (interests come from the user's own profile).
+# Noise about how the user works with ELI, not subjects they want news about.
 _INTEREST_NOISE = {
     "eli", "sqlite", "gguf", "runtime", "memory", "recall", "debugging", "debug",
     "tuning", "tune", "parameters", "parameter", "system", "systems", "code",
@@ -405,7 +405,7 @@ def interest_news_block(user_id=None, max_items: int = 4) -> str:
     except Exception:
         return ""
 
-    # The terms are the user's own words: matched against what came in, never sent out; the general feeds are fetched with nothing of the user's.
+    # The terms are the user's own words: matched against what came in, never sent out.
     try:
         fetch_news()                        # populate store (gated; no-op offline)
     except Exception:
@@ -455,7 +455,7 @@ def interest_news_block(user_id=None, max_items: int = 4) -> str:
     return "\n".join(lines)
 
 
-# Ad-hoc news briefing: a bounded read, half top stories across domains and half matched to the user's interests, no timestamps.
+# Ad-hoc news briefing: half top stories across domains, half matched to the user's interests.
 
 def _one_sentence_gist(summary: str, max_sentences: int = 1, cap: int = 240) -> str:
     """First sentence(s) of an article summary, whitespace-collapsed and capped."""
@@ -523,7 +523,7 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
 
     topic = str(topic or "").strip()
     fetcher = NewsFetcher()
-    # Whether the refresh brought anything live: offline, the read comes from the cache, and the synthesis must say how old it is.
+    # Whether the refresh brought anything live: offline, the synthesis says how old the cache is.
     try:
         from eli.core.config import network_allowed as _net_allowed
         _online = bool(_net_allowed())
@@ -710,7 +710,7 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
             "ELI'S NEWS BRIEF:"
         )
 
-    # Freshness disclosure: offline, or when the newest selected item is 2+ days old, a mandatory disclosure forbids calling any story today's.
+    # Freshness disclosure: offline or 2+ days stale, no story may be called today's.
     def _newest_dt(items):
         newest = None
         for a in items:
@@ -788,7 +788,7 @@ def synthesise_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
     try:
         from eli.cognition.inference_broker import get_broker
         broker = get_broker()
-        # Load the model first if needed (the canonical loader, idempotent): broker.infer raises before triggering a load.
+        # Load the model first if needed: broker.infer raises before triggering a load.
         if not broker.gguf_ready:
             try:
                 from eli.cognition import gguf_inference as _gi

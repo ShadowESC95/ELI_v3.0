@@ -30,7 +30,7 @@ def project_root() -> Path:
     physical = _physical_project_root()
 
     env_root_raw = os.getenv("ELI_PROJECT_ROOT", "").strip()
-    # Frozen builds: trust ELI_PROJECT_ROOT (pinned in-process by the bundle's runtime hook), or artifacts land on the read-only mount.
+    # Frozen builds: trust ELI_PROJECT_ROOT (pinned by the bundle's runtime hook).
     import sys as _sys
     if getattr(_sys, "frozen", False) and env_root_raw:
         return Path(env_root_raw).expanduser().resolve()

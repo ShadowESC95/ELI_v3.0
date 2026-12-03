@@ -154,7 +154,7 @@ def _open_in_browser(url: str) -> bool:
         return False
 
 
-# Safe search: every provider is asked for strict filtering, and results are screened again by host (not keywords) in _web_search_results.
+# Safe search: strict filtering asked of every provider, results screened again by host.
 
 def _safe_search_enabled() -> bool:
     try:

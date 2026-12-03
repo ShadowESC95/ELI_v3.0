@@ -395,7 +395,7 @@ def generate_images(
 
     out_dir = str((Path(args.out).expanduser().resolve() if args.out else output_dir().resolve()))
 
-    # Diffusion VRAM swap: the chat LLM is unloaded around a diffusion job (both do not fit an 8GB GPU); missing weights are reported, not replaced by a procedural image.
+    # Diffusion VRAM swap: the chat LLM is unloaded around a diffusion job; missing weights are reported.
     from eli.tools.image_engine.image_engine import visual_core as _vc
     _use_diffusion = (args.backend == "diffusion") or (args.backend == "auto" and bool(args.model))
     if _use_diffusion and args.model and not _vc.weights_present(args.model):

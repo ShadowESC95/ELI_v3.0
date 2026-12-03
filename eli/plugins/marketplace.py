@@ -379,14 +379,14 @@ def browse(*, refresh: bool = True, timeout: float = 10) -> Dict[str, Any]:
             m["purchase"] = sale
             m["price"] = sale["price"]
             m["currency"] = sale["currency"]
-            # The release signature covers the listing's checksum, permissions and dependencies; the file is checked at install.
+            # The release signature covers checksum, permissions and dependencies; the file is checked at install.
             release = integrity.verify_release(raw)
             m["trust"] = integrity.trust_state(raw, curated=bool(reg.get("curated")),
                                                release=release)
             m["trust_label"] = integrity.TRUST_LABELS[m["trust"]]
             m["official"] = m["trust"] == integrity.TRUST_OFFICIAL
             m["compatible"] = compatibility(raw)
-            # A registry may list MCP servers beside plugins; they install differently, so the kind travels with the listing.
+            # A registry may list MCP servers too; they install differently, so the kind travels with the listing.
             m["kind"] = integrity.listing_kind(raw)
             if m["kind"] == "mcp":
                 m["mcp"] = raw.get("mcp") or {}
@@ -468,7 +468,7 @@ def preview_install(listing: Dict[str, Any], *, timeout: float = 30) -> Dict[str
     m = check["manifest"]
     registry = str(listing.get("registry") or "")
 
-    # Only a plugin installs here: an MCP server is configured (install_mcp), a bundle or integration has its own installer.
+    # Only a plugin installs here: an MCP server is configured (install_mcp).
     kind = integrity.listing_kind(listing)
     if kind != "plugin":
         where = commerce(listing)["purchase_url"] or str(listing.get("homepage") or "")
@@ -531,7 +531,7 @@ def preview_install(listing: Dict[str, Any], *, timeout: float = 30) -> Dict[str
         return {"ok": False, "stage": "integrity", "integrity": verdict,
                 "problems": verdict["warnings"], "warnings": []}
 
-    # A curated listing must carry a valid release signature from the registry's key (it covers checksum, permissions, dependencies); unsigned there is tampering.
+    # A curated listing must carry a valid release signature from the registry's key.
     curated = is_curated(registry)
     if curated:
         refused = _curation_refusal(m["name"], listing, verdict.get("release") or {})
@@ -697,7 +697,7 @@ def install(listing: Dict[str, Any], *,
         return {"ok": False, "stage": "write",
                 "problems": [f"Could not write the plugin: {exc}"], "warnings": []}
 
-    # Installed disabled with no permissions; the flag goes straight to state, since get_manager() would import the new module.
+    # Installed disabled; the flag goes straight to state, since get_manager() would import the module.
     try:
         from eli.plugins.manager import _load_state, _save_state
         state = _load_state()

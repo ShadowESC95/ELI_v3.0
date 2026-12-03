@@ -48,7 +48,7 @@ def _same_but_for_the_date(path: Path, text: str) -> bool:
         return False
     return _DATE_LINE.sub(r"\1\2", old) == _DATE_LINE.sub(r"\1\2", text)
 
-# action -> (category, description, [phrases]), kept by the action registry (eli/execution/effectors/registry.py), which explains the facet keywords below.
+# action -> (category, description, [phrases]); facets are explained in effectors/registry.py.
 from eli.execution.effectors import registry as _registry
 
 _C: "OrderedDict[str, Tuple[str, str, List[str]]]" = _registry.CATALOGUE
@@ -233,7 +233,7 @@ _add("Grounded introspection", "CODE_CHANGES", "Recent code changes", "“what c
 _add("Grounded introspection", "NAME_SOURCE_AUDIT", "Where ELI's knowledge of your name comes from", "“how do you know my name”", shown="quick", direct=True)
 _add("Grounded introspection", "REASONING_MODE_STATUS", "Current reasoning mode", "“what reasoning mode are you in”", shown="quick", direct=True, open=True)
 _add("Grounded introspection", "EXPLAIN_ALL_REASONING_MODES", "Describe all 5 reasoning modes", "“explain all your reasoning modes”", shown="quick", open=True)
-# The documented phrase must reach SELF_REPORT (the claims suite checks it); a bare "what have you been working on" is small talk.
+# The documented phrase must reach SELF_REPORT (the claims suite checks it).
 _add("Grounded introspection", "SELF_REPORT", "What ELI has recently done/worked on (code, commits, runtime)", "“what updates have you made recently”", shown="quick", direct=True)
 
 _add("Memory & profile", "MEMORY_STORE", "Store a durable fact", "“remember that my sister's name is Anna”", shown="quick")
