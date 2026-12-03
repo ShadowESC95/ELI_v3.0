@@ -1,29 +1,14 @@
 """
-eli.core.hardware_profile — auto-detect optimal runtime configuration.
+eli.core.hardware_profile — runtime tuning from this machine's free VRAM, RAM and CPU.
 
-Single source of truth for runtime tuning across CLI, GUI, and executor,
-using a free-VRAM-aware hardware profile.
+Fits against FREE VRAM (the desktop and other programs hold some) and reserves the KV cache and
+runtime overhead, so a load that fits does not OOM on the first long prompt.
 
-Free-VRAM aware: queries `nvidia-smi --query-gpu=memory.free` instead
-of memory.total. Critical because the X server, browser, games, etc
-all consume VRAM before ELI launches. Fitting based on total VRAM
-oversubscribes and OOMs.
-
-KV-cache overhead aware: GPU layer count accounts for the KV cache
-(~6KB per token per layer) plus 350MB CUDA runtime overhead. Without
-this, ELI loads "successfully" then OOMs on the first long prompt.
-
-- detect_hardware()       → HardwareProfile (cpu_threads, ram_gb,
-                            available_ram_gb, has_gpu, gpu_name,
-                            free_vram_mb, total_vram_mb)
+- detect_hardware()       → HardwareProfile
 - discover_models()       → list of installed GGUF models
 - recommend(hw, models)   → ModelRecommendation
-- apply_recommendation()  → writes flat keys to config/settings.json
+- apply_recommendation()  → writes flat keys to config/settings.json (never mode_profiles or active_mode)
 - run_benchmark()         → full detect + recommend + return
-
-Writes simple flat keys (model_path, n_ctx, n_gpu_layers, batch_size,
-n_threads, use_mmap, use_mlock, provider) to settings.json. NEVER
-writes mode_profiles or active_mode.
 """
 from __future__ import annotations
 
@@ -55,13 +40,9 @@ _CUDA_OVERHEAD_MB = 350
 
 
 def vram_reserve_mb(*, gpu_integrated: Optional[bool] = None) -> int:
-    """GPU memory to keep free beyond what a load itself takes, in MiB: the operator's own figure
-    (ELI_VRAM_RESERVE_MB), else the most llama.cpp was measured taking after a load on any GPU of this
-    machine (eli/core/load_plan.py, headroom), else 0 until something has been measured. The planner
-    asks per card (load_plan.headroom_mb); this is for the checks that look at the machine as a whole
-    (Whisper's place, the status report). It was a fixed 700 MB (400 on integrated GPUs), measured once
-    on one card: 34-82 MB is what two RTX 2060 SUPER needed. `gpu_integrated` is accepted for older
-    callers and changes nothing: integrated GPUs are measured the same way."""
+    """GPU memory to keep free beyond what a load itself takes, in MiB: ELI_VRAM_RESERVE_MB, else the
+    most llama.cpp was measured taking after a load on any GPU here (load_plan headroom), else 0.
+    For whole-machine checks; the planner asks per card. `gpu_integrated` is accepted and ignored."""
     raw = (os.environ.get("ELI_VRAM_RESERVE_MB") or "").strip()
     if raw.isdigit() and int(raw) > 0:
         return int(raw)
@@ -134,23 +115,9 @@ def model_cost(model_path: Optional[str], *, experts_in_ram: bool = False,
 
 
 def _compute_graph_reserve_mb(n_ctx: int, batch: int = 256) -> float:
-    """Estimate the CUDA compute/graph buffer llama.cpp allocates at DECODE
-    time — separate from model weights and KV cache.
-
-    This buffer scales with context length (attention scratch / KQ buffers)
-    and batch size (activation buffers). It is allocated lazily on the first
-    generation, NOT at load. Failing to reserve it is why a profile could
-    load cleanly and then hard-crash (ggml-cuda.cu CUDA error / core dump)
-    on the first decode: model + KV + 350MB overhead fit, but the compute
-    buffer then pushed total VRAM over the card's limit.
-
-    Reference measurement (8GB card, a ~7B-class full-offload model at 32k ctx
-    / batch 256) needed ~1.2-1.4GB here. The estimate below is model-agnostic:
-    it scales with ctx and batch only, never model identity. Conservative
-    linear estimate (errs slightly high so the chosen ctx/layers stay
-    inference-safe rather than load-safe-only):
-        base 256MB + 24MB per 1K ctx + 1.5MB per batch unit
-    """
+    """Estimate the CUDA compute/graph buffer llama.cpp allocates at the first decode (not at load),
+    apart from weights and KV: base 256MB + 24MB per 1K ctx + 1.5MB per batch unit, model-agnostic
+    and slightly high, so a fitted profile does not crash on its first decode."""
     return 256.0 + (max(0, int(n_ctx)) / 1024.0) * 24.0 + float(max(0, int(batch))) * 1.5
 
 
@@ -197,13 +164,9 @@ class HardwareProfile:
     free_vram_mb: int = 0       # FREE VRAM, not total
     total_vram_mb: int = 0
     vram_gb: float = 0.0        # convenience: free_vram_mb / 1024 (legacy callers)
-    # True when has_gpu=False only because a real GPU PCI device exists that no vendor probe could
-    # read (timeout, missing tool, permissions), as opposed to no GPU at all. has_gpu stays False
-    # either way; reporting code uses this to say which.
+    # True when has_gpu is False only because a real GPU PCI device could not be read by any vendor probe.
     gpu_detection_uncertain: bool = False
-    # Each GPU on its own, as the vendor's tool or the driver reports it: {index, name, vendor,
-    # free_mb, total_mb, integrated}. free_vram_mb / total_vram_mb are their sums. llama.cpp's own
-    # device list (load_plan.devices) is what loads use; this is the view before it is loaded.
+    # Each GPU as the vendor's tool or driver reports it ({index, name, vendor, free_mb, total_mb, integrated}); free_vram_mb / total_vram_mb are their sums.
     gpus: List[Dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -267,23 +230,11 @@ class ModelRecommendation:
 
 def _derive_mode_presets(_base_n_ctx: int, base_max_tokens: int,
                          base_temperature: float) -> Dict[str, Dict[str, Any]]:
-    """Derive per-reasoning-mode parameters from the base hardware-aware tune.
-
-    Each mode gets per-stage `max_tokens`, a `temperature` shaped to the
-    mode's intent (cooler for analytic, warmer for sampling), a `passes`
-    or `samples` count, and a `voice` descriptor that tells the engine
-    how to phrase the system-prompt suffix for that mode. Computed FROM
-    the base ctx, never hard-coded numbers.
-
-    Quick is the reference — full ctx, full max_tokens, single pass.
-    Other modes carve their per-stage budget out of the base so total
-    work fits in one ctx window.
-    """
+    """Per-reasoning-mode parameters (per-stage max_tokens, temperature, passes/samples, voice) derived
+    from the base ctx: Quick is the reference, other modes carve their budget out of it."""
     base_max = max(512, int(base_max_tokens) if base_max_tokens > 0 else 2048)
 
-    # Model-agnostic scaling of the sample/branch counts (per-stage token budgets already follow
-    # base_max). tier_scale() is 1.0 for the current small model and rises for larger ones, so a
-    # stronger model gets more samples instead of the small-model default of 3.
+    # tier_scale() rises above 1.0 for larger models, so a stronger model gets more samples than the default 3.
     try:
         from eli.core.model_tier import tier_scale as _ts
         _scale = float(_ts())
@@ -308,9 +259,7 @@ def _derive_mode_presets(_base_n_ctx: int, base_max_tokens: int,
         },
         "chain_of_thought": {
             "passes": 1,
-            # CoT spends tokens on hidden reasoning before the visible answer, so it needs more than
-            # the base budget (below ~1536 the answer truncates mid-reasoning). Floor there whenever
-            # ctx allows; tiny-ctx machines keep a proportional cap.
+            # CoT needs more than the base budget (below ~1536 the answer truncates mid-reasoning); tiny-ctx machines keep a proportional cap.
             "max_tokens": max(int(base_max * 0.85),
                               min(1536, max(256, int(_base_n_ctx * 0.4)))),
             "temperature": max(0.3, float(base_temperature) - 0.2),
@@ -374,31 +323,16 @@ def _derive_mode_presets(_base_n_ctx: int, base_max_tokens: int,
 
 
 def _external_tool_env() -> Dict[str, str]:
-    """Environment for subprocess calls to a SYSTEM binary (nvidia-smi,
-    rocm-smi, lspci) — never the frozen app's own inherited environment.
-
-    PyInstaller's bootloader points LD_LIBRARY_PATH at the bundle's own
-    _internal/ dir so ELI's bundled .so files take precedence over the
-    system's, and saves the pre-bootloader value in LD_LIBRARY_PATH_ORIG for
-    exactly this situation. Calling a real system binary without restoring it
-    hands that binary the WRONG shared libraries by soname — nvidia-smi can
-    then fail to run at all, which silently falls through to a conservative
-    4096 MB VRAM guess and roughly halves every GPU layer count downstream.
-    Not frozen: LD_LIBRARY_PATH_ORIG is unset and this is a no-op copy.
-    """
+    """Environment for subprocess calls to a SYSTEM binary (nvidia-smi, rocm-smi, lspci): in a frozen
+    app LD_LIBRARY_PATH points at the bundle, so LD_LIBRARY_PATH_ORIG is restored (else nvidia-smi can
+    fail and VRAM falls back to a guess). A plain copy when not frozen."""
     from eli.core.host_env import host_env
     return host_env()
 
 
 def nvidia_smi_path() -> Optional[str]:
-    """Absolute path to nvidia-smi, PATH or not.
-
-    On Windows nvidia-smi is frequently NOT on PATH: the driver drops it in
-    System32 and the CUDA toolkit in its own directory, and a frozen
-    PyInstaller app inherits a different environment again. Calling it by bare
-    name therefore fails on machines that have a perfectly good GPU -- which
-    is precisely how a working NVIDIA card ended up reported as absent.
-    """
+    """Absolute path to nvidia-smi, PATH or not (on Windows it is often only in System32 or the CUDA
+    toolkit's folder)."""
     found = shutil.which("nvidia-smi")
     if found:
         return found
@@ -445,8 +379,7 @@ def _macos_gpus() -> List[tuple]:
         if not name:
             continue
         mb = 0
-        # Discrete cards report VRAM directly; Apple Silicon does not, because
-        # the GPU shares system memory. Report 0 and let the caller decide.
+        # Apple Silicon shares system memory and reports no VRAM: 0, and the caller decides.
         for key in ("spdisplays_vram_shared", "spdisplays_vram", "sppci_vram"):
             val = str(item.get(key) or "").strip()
             if not val:
@@ -603,9 +536,7 @@ def _macos_accelerators() -> Optional[List[Dict[str, Any]]]:
 
 
 def _nvidia_gpu_model_from_proc() -> str:
-    """GPU model name straight from the NVIDIA kernel module's own /proc
-    interface — populated from the hardware itself, independent of the NVML/
-    nvidia-smi userspace library version. Still readable when nvidia-smi fails
+    """GPU model name from the NVIDIA kernel module's /proc interface; readable when nvidia-smi fails
     with a driver/library version mismatch."""
     try:
         for info_file in Path("/proc/driver/nvidia/gpus").glob("*/information"):
@@ -618,11 +549,8 @@ def _nvidia_gpu_model_from_proc() -> str:
 
 
 def _nvidia_driver_loaded() -> bool:
-    """True when the NVIDIA kernel driver is loaded — using kernel-provided signals
-    that exist identically on every Linux distro (Ubuntu/Debian/Arch/Fedora/RHEL/
-    openSUSE), independent of whether nvidia-smi is installed or well-behaved:
-    ``/proc/driver/nvidia/version``, ``/sys/module/nvidia``, or a PCI device whose
-    vendor id is NVIDIA (0x10de)."""
+    """True when the NVIDIA kernel driver is loaded, from kernel signals present on every distro:
+    ``/proc/driver/nvidia/version``, ``/sys/module/nvidia``, or a PCI device with vendor id 0x10de."""
     try:
         if Path("/proc/driver/nvidia/version").is_file() or Path("/sys/module/nvidia").is_dir():
             return True
@@ -798,17 +726,10 @@ def physical_performance_cores() -> int:
 
 
 def recommend_cpu_threads(cpu_threads: Optional[int] = None, *, physical: Optional[int] = None) -> int:
-    """Threads for llama.cpp: the physical performance cores.
-
-    A core running two threads shares its vector units between them, so threads beyond the cores
-    slow llama.cpp down; measured on an i7-8700 (6 cores, 12 threads), the processor wrote 4.37
-    tokens/s at 6 threads, 4.31 at 10 and 3.99 at 12, and with layers on a GPU the count made no
-    difference. With hyper-threads the desktop keeps the second thread of every core; without them
-    one core is left for it.
-
-    `cpu_threads` is the logical CPU count and `physical` the core count; a caller that passes the
-    first without the second has no core count, and the logical count stands for it. With neither,
-    both are read from this machine."""
+    """Threads for llama.cpp: the physical performance cores (threads beyond the cores slow it down).
+    With hyper-threads the desktop keeps each core's second thread; without them one core is left.
+    `cpu_threads` is the logical CPU count and `physical` the core count; given only the first, it
+    stands for the core count; with neither, both are read from this machine."""
     if cpu_threads is None:
         logical = os.cpu_count() or 1
         cores = int(physical or physical_performance_cores())
@@ -899,18 +820,8 @@ def fit_priority() -> str:
 
 
 def _estimate_integrated_vram_mb(ram_gb: float, available_ram_gb: float) -> tuple[int, int]:
-    """Shared-memory budget for iGPU / APU / unified-memory systems.
-
-    Same fraction-of-available-RAM basis as cpu_ram_budget_mb, uncapped.
-    Unified memory on Apple Silicon and AMD APUs ranges from 8GB laptops to
-    64-192GB Mac Studios / workstations; a flat ceiling here used to ignore
-    that entirely (every one of those machines got capped at the same 8192MB
-    GPU-layer budget as an 8GB laptop iGPU), throwing away most of a big
-    unified pool's actual capacity on exactly the hardware whose whole selling
-    point is having one.
-    """
+    """Shared-memory budget for iGPU / APU / unified-memory systems: the same fraction of available RAM as cpu_ram_budget_mb, uncapped."""
     frac = ram_budget_fraction()
-    # Budget from AVAILABLE RAM (same basis as cpu_ram_budget_mb), not installed RAM.
     free_mb = int(max(0.0, float(available_ram_gb or 0)) * 1024.0 * frac)
     return free_mb, free_mb
 
@@ -1032,12 +943,8 @@ def format_gpu_layers_status(
     gpu_name: str = "",
     gpu_vendor: str = "",
 ) -> str:
-    """Human-readable GPU layer count for status bars and hardware panels.
-
-    Reports only layers that are ACTIVE. Fitted-but-unavailable counts belong in
-    the hardware panel / startup dialog — not the live status bar (showing "6 fit,
-    CPU active" while gpu=0 misled Iris Xe users into thinking offload was on).
-    """
+    """Human-readable GPU layer count for status bars: only layers that are ACTIVE (fitted but
+    unavailable counts belong in the hardware panel)."""
     active = max(0, int(active_layers or 0))
     igpu_label = integrated_gpu_label(gpu_name, gpu_vendor) if gpu_integrated else ""
 
@@ -1133,12 +1040,8 @@ def _llama_gpu_offload_available() -> bool:
 
 
 def effective_use_gpu_layers(hw: HardwareProfile, *, force_cpu: bool = False) -> bool:
-    """True when GPU layer offload should be planned (backend active, not CPU-forced).
-
-    iGPU machines without a GPU pack report has_gpu=True but llama-cpp is CPU-only —
-    sizing ctx/layers from shared-memory VRAM then misleads the startup dialog (e.g.
-    ctx=3996 gpu_layers=2 on Iris Xe while the loader runs CPU-only at ctx=8092).
-    """
+    """True when GPU layer offload should be planned (backend active, not CPU-forced); an iGPU
+    without a GPU pack reports has_gpu while llama-cpp runs CPU-only."""
     if force_cpu:
         return False
     if (os.environ.get("ELI_FORCE_GPU_LAYERS") or "").strip() == "0":
@@ -1169,11 +1072,7 @@ def cpu_ram_fit_config(
     kv_quantized: bool = False,
     min_batch: int = 128,
 ) -> tuple[int, int]:
-    """Fit n_ctx and batch for CPU-only inference from live RAM.
-
-    Uses the same smart_fit_config arithmetic as GPU systems so recommendations
-    match what the loader's RAM smart-fit produces — one calculation, not two.
-    """
+    """Fit n_ctx and batch for CPU-only inference from live RAM, with the loader's smart_fit_config arithmetic."""
     budget = cpu_ram_budget_mb(available_ram_gb)
     ctx, _layers, batch = smart_fit_config(
         model_size_gb,
@@ -1194,12 +1093,7 @@ _DETECT_HW_CACHE_TTL_S = 30.0
 
 
 def detect_hardware(*, force: bool = False) -> HardwareProfile:
-    """Probe the host for CPU/RAM/free-VRAM. Reads FREE VRAM from nvidia-smi.
-
-    Results are cached briefly so repeated startup probes (startup dialog,
-    smart-fit, status bar) do not re-run nvidia-smi/lspci/sysfs or spam logs.
-    Pass ``force=True`` to bypass the cache.
-    """
+    """Probe the host for CPU/RAM/free VRAM; cached briefly, ``force=True`` bypasses the cache."""
     global _DETECT_HW_CACHE
     now = time.monotonic()
     if not force and _DETECT_HW_CACHE is not None:
@@ -1330,10 +1224,8 @@ def process_vram_mb(pid: Optional[int] = None) -> Optional[float]:
 
 def cold_free_vram_mb(hw: "HardwareProfile") -> Optional[int]:
     """The free VRAM there would be with this process's models unloaded, measured, or None when it
-    cannot be: what is free now plus what this process holds, as the driver reports it (NVIDIA on any
-    OS, AMD on Linux); else what was free just before this process loaded its model (the load plan's
-    own reading, on whatever backend and OS llama.cpp runs). A fixed share for the display server took
-    the place of both: what other programs hold on the card is neither ELI's nor freed by unloading."""
+    cannot be: free now plus what this process holds (NVIDIA on any OS, AMD on Linux), else what was
+    free just before this process loaded its model (the load plan's own reading)."""
     total = int(hw.total_vram_mb or 0)
     own = process_vram_mb()
     if own is not None:
@@ -1376,7 +1268,7 @@ def _nvidia_cards(timeout: float = 6.0) -> Optional[List[Dict[str, Any]]]:
              "--format=csv,noheader,nounits"],
             timeout=timeout, capture_output=True, text=True, check=False, env=_external_tool_env())
     except subprocess.TimeoutExpired:
-        # a busy machine or driver, not a fault: one line, where a traceback was printed for each try
+        # a busy machine or driver, not a fault
         log.debug("nvidia-smi did not answer within %.0f s; the cards are read again at the next ask", timeout)
         return None
     except Exception:
@@ -1404,10 +1296,7 @@ def _nvidia_cards(timeout: float = 6.0) -> Optional[List[Dict[str, Any]]]:
     return cards or None
 
 
-# An AMD APU's amdgpu "VRAM" is the firmware carve-out from system memory (none, or a few dozen MB, when
-# the firmware leaves it to the driver); a discrete card has its own. Firmware can also set a carve-out
-# of 512 MB or more, which this cannot tell from a small discrete card; llama.cpp's own device type
-# decides at load (eli/core/load_plan.py).
+# An AMD APU's amdgpu "VRAM" is a small firmware carve-out; a larger one looks like a small discrete card, so llama.cpp's device type decides at load.
 _AMD_APU_CARVEOUT_MAX_BYTES = 64 * 1_048_576
 
 
@@ -1550,21 +1439,18 @@ def _apply_cards(hw: HardwareProfile, cards: List[Dict[str, Any]]) -> bool:
 
 
 def get_live_gpu_telemetry() -> Dict[str, Any]:
-    """The one place every caller asks "what are my GPUs doing right now": names, memory and, where
-    the vendor's tool or driver says, use, temperature and power — for every card, every vendor and
-    every OS. Eight call sites used to run nvidia-smi themselves and read its first line.
+    """What every GPU is doing right now: names, memory and, where the vendor's tool or driver says,
+    use, temperature and power, for every card, vendor and OS.
 
-    Sources, per vendor: nvidia-smi (NVIDIA, any OS); the amdgpu kernel driver's counters (AMD on
-    Linux, no ROCm needed), else rocm-smi; and for every other GPU — Intel, Apple, AMD on Windows,
-    anything llama.cpp drives through Vulkan, Metal, HIP or SYCL — llama.cpp's own device list
-    when it is loaded, else the adapters detect_hardware() found (memory only, estimated where the
-    OS gives no free figure).
+    Sources: nvidia-smi (NVIDIA, any OS); the amdgpu driver's counters, else rocm-smi (AMD on Linux);
+    for every other GPU llama.cpp's own device list when it is loaded, else the adapters
+    detect_hardware() found (memory only, estimated where the OS gives no free figure).
 
     Always returns a dict (never raises): {ok, name, vendor, estimated, total_mb, free_mb, used_mb,
     util_pct, temp_c, power_w, power_limit_w, driver, devices, live_probe_failed}. Several GPUs:
     memory and power are their sums, use and temperature the busiest card's, `devices` each card.
-    What no source supplies is None, not made up. live_probe_failed: the vendor's live tool exists
-    but its call failed, so the figures are detect_hardware()'s."""
+    What no source supplies is None. live_probe_failed: the vendor's live tool exists but its call
+    failed, so the figures are detect_hardware()'s."""
     out: Dict[str, Any] = {
         "ok": False, "name": "", "vendor": "", "estimated": False,
         "total_mb": None, "free_mb": None, "used_mb": None,
@@ -1815,20 +1701,10 @@ def _detect_hardware_impl() -> HardwareProfile:
     hw.cpu_threads = multiprocessing.cpu_count()
     hw.cpu_cores = physical_performance_cores()
 
-    # RAM total + available — binary GiB, matching free_vram_mb/total_vram_mb below and
-    # every model-size figure (mem_units.py): the psutil path used to divide by decimal
-    # 1e9 while this same function's /proc/meminfo fallback already divided by binary
-    # 1_048_576, so which branch ran changed the number for identical physical RAM.
+    # Binary GiB, like free_vram_mb/total_vram_mb and every model-size figure (mem_units.py).
     hw.ram_gb, hw.available_ram_gb = system_ram_gib()
 
-    # Reserve room for ELI's own always-on support models — the STT model and the
-    # memory/RAG embedder — both load once at startup and stay resident all session,
-    # independent of whichever chat model the user picks. A capacity check that runs
-    # before them (the startup dialog's tuning pass fires before the engine and its
-    # embedder exist) would otherwise size the chat model, and an MoE model's expert
-    # split, off RAM that's about to be spoken for. If they've already loaded by the
-    # time this runs, `available` above already reflects it and this double-reserves
-    # a few hundred MB — the safe direction of error (conservative, never overcommits).
+    # Reserve room for the always-resident STT model and embedder: a check run before they load would size the chat model off RAM about to be taken.
     try:
         from eli.perception.local_whisper_stt import resident_footprint_gib as _whisper_gib
         hw.available_ram_gb = max(0.0, hw.available_ram_gb - _whisper_gib())
@@ -1840,10 +1716,7 @@ def _detect_hardware_impl() -> HardwareProfile:
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-    # Every GPU, any vendor, any OS. Each source is read by one function that get_live_gpu_telemetry()
-    # shares, and a model uses the discrete cards, or the integrated ones when there is no discrete
-    # one (llama.cpp's rule). Free memory, not total: the desktop, a browser or another model's
-    # server already hold some of it.
+    # Every GPU, any vendor, any OS; free memory, not total. A model uses the discrete cards, else the integrated ones (llama.cpp's rule).
     _apply_cards(hw, _nvidia_cards(timeout=15) or [])
 
     # nvidia-smi missing or broken but the driver loaded: name from /proc, memory left to llama.cpp
@@ -1896,9 +1769,7 @@ def _detect_hardware_impl() -> HardwareProfile:
         log.info("[HW] %s GPU: %s (~%d MB shared-memory budget, Vulkan=%s)",
                  hw.gpu_vendor, hw.gpu_name, hw.free_vram_mb, hw.vulkan_available)
 
-    # Last resort before concluding "no GPU": a real GPU PCI device may be in /sys/class/drm that
-    # every vendor probe failed to characterise (unrecognised subvendor, a driver not exposing the
-    # sysfs files, permissions).
+    # Last resort: a real GPU PCI device in /sys/class/drm that every vendor probe failed to characterise.
     if not hw.has_gpu and _linux_drm_gpus():
         hw.gpu_detection_uncertain = True
 
@@ -1913,11 +1784,8 @@ def _detect_hardware_impl() -> HardwareProfile:
 
 
 def _is_embedder_path(path: Path) -> bool:
-    """Heuristic: paths under `models/embeddings/` or names containing
-    embed-only signatures are NOT chat models and must never be selected
-    as the main GGUF by `recommend()`. Reported 2026-05-11 — the
-    profiler picked `nomic-embed-text-v1.5.Q4_K_M.gguf` as the chat model
-    and broke the next launch."""
+    """Heuristic: paths under `models/embeddings/` or names with embed-only signatures are not chat
+    models and must never be picked as the main GGUF by `recommend()`."""
     name = path.name.lower()
     parts = {p.lower() for p in path.parts}
     if "embeddings" in parts or "embedding" in parts:
@@ -1929,17 +1797,9 @@ def _is_embedder_path(path: Path) -> bool:
 
 def discover_models(models_dir: Optional[Path] = None,
                     include_embedders: bool = False) -> List[Dict[str, Any]]:
-    """Find chat-suitable GGUF models on disk.
-
-    Recursive; finds `models/gguf/base/*` etc. By default embedders are
-    excluded from the result — they are not chat models and must never be
-    selected as the main model by `recommend()`. Pass `include_embedders=True`
-    when callers genuinely want every .gguf on disk (e.g. a diagnostic
-    inventory)."""
+    """Find chat-suitable GGUF models on disk, recursively; embedders are left out unless `include_embedders=True`."""
     if models_dir is None:
-        # Every model folder (eli/core/model_folders): ELI's own, the folders of the models the
-        # settings name, the loaded model's and the ones the user named. Only <root>/models was
-        # searched, so a model kept anywhere else was "no model" to the recommendation.
+        # Every model folder (eli/core/model_folders): ELI's own, the settings' models' folders, the loaded model's and the user's.
         from eli.core.model_folders import model_folders
         out_all: List[Dict[str, Any]] = []
         for folder in model_folders():
@@ -1972,17 +1832,8 @@ def discover_models(models_dir: Optional[Path] = None,
 def _gpu_layers_for_model(size_gb: float, free_vram_mb: int, n_ctx: int,
                           kv_quantized: bool = False,
                           model_path: Optional[str] = None) -> int:
-    """Compute n_gpu_layers from FREE VRAM minus KV-cache and CUDA overhead.
-
-    When kv_quantized=True, the KV cache is the quantized type ELI loads (q8_0, about half of
-    fp16), letting a longer n_ctx fit on the same GPU.
-
-    Returns ALL_GPU_LAYERS (-1, llama.cpp's every layer) if the entire model fits (it used to return
-    99, which is not above every
-    real-world 7–70B model's layer count and avoids the 9999 sentinel that
-    _eli_requested_runtime_from_kwargs() treats as an uncalibrated user value).
-    Returns 0 if no GPU or insufficient VRAM, or a partial layer count otherwise.
-    """
+    """n_gpu_layers from FREE VRAM minus the KV cache (q8_0 when `kv_quantized`) and overhead:
+    ALL_GPU_LAYERS (-1) when the whole model fits, 0 without a GPU or room, else a partial count."""
     if free_vram_mb <= 0:
         return 0
     cost = model_cost(model_path, kv_quantized=kv_quantized)
@@ -1996,9 +1847,7 @@ def _gpu_layers_for_model(size_gb: float, free_vram_mb: int, n_ctx: int,
         return ALL_GPU_LAYERS if n > blocks else n
     total_layers = layers_for_model(model_path, size_gb)
     kv_mb = _kv_cache_mb(n_ctx, total_layers, quant=kv_quantized)
-    # Reserve the decode-time compute/graph buffer too, not just model+KV+overhead.
-    # Without this, full offload (every layer) gets chosen at max ctx, loads fine, then
-    # OOMs on the first decode when the compute buffer is allocated.
+    # Reserve the decode-time compute/graph buffer too: it is allocated at the first decode, not at load.
     compute_mb = _compute_graph_reserve_mb(n_ctx)
     available_for_model = free_vram_mb - kv_mb - _CUDA_OVERHEAD_MB - compute_mb
     mb_per_layer = (size_gb * 1024) / max(1, total_layers + 2)
@@ -2011,16 +1860,9 @@ def _gpu_layers_for_model(size_gb: float, free_vram_mb: int, n_ctx: int,
 
 
 def describe_gpu_layers(n_gpu_layers: Optional[int], total_layers: Optional[int] = None) -> str:
-    """Render a gpu_layers value for a human to read.
-
-    -1 (or anything >= the model's real layer count) is llama.cpp's own
-    convention for "offload every layer there is" — not a literal count
-    layers. Printed raw next to the actual, usually much lower, layer count
-    used elsewhere in the same panel (e.g. a 40-layer MoE fit), it reads as a
-    conflicting, higher number rather than the same "everything that fits"
-    outcome restated. Every user-facing gpu_layers string should go through
-    this rather than an f-string embedding the raw int.
-    """
+    """Render a gpu_layers value for a human: -1 (or anything >= the model's layer count) is
+    llama.cpp's "every layer there is", not a count. Every user-facing gpu_layers string goes
+    through this rather than embedding the raw int."""
     if n_gpu_layers is None:
         return "unset"
     n = int(n_gpu_layers)
@@ -2169,8 +2011,6 @@ def _smart_fit_max_gpu(
     """Max GPU: shrink ctx/batch before shedding layers; pack VRAM with layers."""
     ctx = max(min_ctx, int(user_ctx))
     batch = max(min_batch, int(user_batch))
-    # See _smart_fit_balanced: the operator's layer count is a ceiling the
-    # backfill loop below must not exceed, same reasoning as ctx/batch above.
     ceiling = _layer_ceiling(total, user_gpu_layers)
     layers = ceiling
 
@@ -2217,8 +2057,6 @@ def _smart_fit_max_ctx(
     """Max context: preserve ctx via CPU/RAM spill; add GPU layers only if ctx stays."""
     ctx = max(min_ctx, int(user_ctx))
     batch = max(min_batch, int(user_batch))
-    # See _smart_fit_balanced: the operator's layer count is a ceiling the
-    # backfill loop below must not exceed, same reasoning as ctx/batch above.
     ceiling = _layer_ceiling(total, user_gpu_layers)
     layers = ceiling
 
@@ -2266,8 +2104,6 @@ def _clamp_fit_to_ram_budget(
 
     priority = normalize_fit_priority(priority)
     step = max(1, total // 10)
-    # Same ceiling as the VRAM-only fit functions: never grow layers past what
-    # the operator asked for just because RAM/VRAM headroom allows it.
     ceiling = _layer_ceiling(total, user_gpu_layers)
 
     for _ in range(128):
@@ -2284,9 +2120,7 @@ def _clamp_fit_to_ram_budget(
             layers = ALL_GPU_LAYERS if real >= total else real
             continue
 
-        # With any layer on the GPU the spill is weights only, so ctx and batch cannot change it,
-        # and the weights are memory-mapped, so a shortfall is paged from disk rather than fatal.
-        # Shrinking ctx here only threw away the operator's context for nothing.
+        # With any layer on the GPU the spill is memory-mapped weights only: ctx and batch cannot change it, and a shortfall pages from disk.
         if real > 0:
             break
 
@@ -2343,23 +2177,14 @@ def smart_fit_config(
     moe_resident_gb: Optional[float] = None,
     kv_cache_type: Optional[str] = None,
 ) -> tuple[int, int, int]:
-    """VRAM-only smart loader fit (backward compatible).
+    """VRAM-only smart loader fit (balanced / max_gpu / max_ctx reduction order); for joint
+    VRAM+RAM planning use ``unified_fit_config``.
 
-    Dispatches to balanced / max_gpu / max_ctx reduction order. For joint
-    VRAM+RAM planning on discrete GPUs, use ``unified_fit_config``.
-
-    ``user_gpu_layers``, when given, is a CEILING: the fit may reduce it to
-    make the request fit, but will never hand back more layers than the
-    operator asked for. Omit it (as every older caller does) to keep the
-    old behaviour of backfilling spare VRAM up to the model's full layer count.
-
-    ``moe_resident_gb``, when given, is the real GPU-resident weight size for a
-    mixture-of-experts model under expert offload (everything except expert
-    tensors, which stay in RAM regardless of layer count — see
-    ``eli.core.moe_offload``). The per-layer VRAM cost is sized from this
-    instead of the full file size; the layer-count CEILING still comes from
-    the model's real total layer count (``total_layers`` / ``model_path``),
-    which is unaffected. Omit it for ordinary dense models.
+    ``user_gpu_layers``, when given, is a CEILING: the fit may reduce it, never exceed it; omitted,
+    spare VRAM is backfilled up to the model's full layer count. ``moe_resident_gb`` is the
+    GPU-resident weight size of a mixture-of-experts model under expert offload
+    (``eli.core.moe_offload``): the per-layer cost is sized from it, the layer ceiling still from
+    the model's real layer count.
     """
     total = int(total_layers or layers_for_model(model_path, model_size_gb))
     budget = max(0, int(free_vram_mb) - int(reserve_mb))
@@ -2407,22 +2232,13 @@ def unified_fit_config(
     moe_resident_gb: Optional[float] = None,
     kv_cache_type: Optional[str] = None,
 ) -> tuple[int, int, int]:
-    """Joint VRAM + RAM planner for every OS and GPU class.
+    """Joint VRAM + RAM planner for every OS and GPU class: a discrete GPU sizes layers from free
+    VRAM and checks the CPU spill against the RAM budget; integrated / CPU-only budgets from
+    available RAM.
 
-    • Discrete GPU — sizes layers from free VRAM, then verifies CPU spill fits
-      the RAM budget (startup slider). Raising RAM % allows more CPU spill so
-      mid-tier cards can supercharge context without OOM.
-    • Integrated / CPU-only — budgets from available RAM (same math as before).
-
-    ``user_gpu_layers``, when given, caps every fallback this function can
-    produce — it will reduce that value to fit, never grow it. See
-    ``smart_fit_config`` for why this matters.
-
-    ``moe_resident_gb``, when given, is passed straight through to
-    ``smart_fit_config`` — see its docstring. With a readable model file both
-    the VRAM fit and the RAM clamp use its tensor sizes (``model_cost``).
-
-    ``kv_cache_type`` is the cache type asked for; it is sized as the one that loads for it
+    ``user_gpu_layers`` caps every fallback (reduced to fit, never grown); ``moe_resident_gb`` goes
+    to ``smart_fit_config``; with a readable model file both fits use its tensor sizes
+    (``model_cost``). ``kv_cache_type`` is sized as the type that loads for it
     (gguf_sizes.effective_cache_type).
     """
     total = int(total_layers or layers_for_model(model_path, model_size_gb))
@@ -2647,11 +2463,9 @@ def kv_cache_quantized(
     use_gpu: bool,
     target_ctx: Optional[int] = None,
 ) -> bool:
-    """Quantize the KV cache only when memory, not the model, limits the context: an fp16 cache
-    in the memory left after the weights holds less than the context wanted (the operator's
-    target_ctx, else the auto target). Replaces a card-size rule (q4_0 below 12000 MB) that
-    quantized a model whose fp16 cache fitted easily and left a 16 GB card at fp16 when it did
-    not. Unknown either way: fp16, llama.cpp's default."""
+    """Quantize the KV cache only when memory, not the model, limits the context: an fp16 cache in
+    the memory left after the weights holds less than the context wanted (the operator's target_ctx,
+    else the auto target). Unknown either way: fp16, llama.cpp's default."""
     wanted, cap = _auto_ctx_limits(
         model_path, model_size_gb, free_vram_mb=free_vram_mb, available_ram_gb=available_ram_gb,
         use_gpu=use_gpu, kv_cache_type="f16")
@@ -2662,10 +2476,8 @@ def kv_cache_quantized(
 def _rest_fits_in_ram(m: Dict[str, Any], gpu_layers: int, n_ctx: int, kv_quantized: bool,
                       hw: HardwareProfile, batch: int) -> bool:
     """Whether what model `m` leaves on the processor with `gpu_layers` on the GPU fits the RAM budget
-    (cpu_ram_budget_mb) at the smallest context it would load with. A GPU that shares the system's
-    memory takes its layers out of the same RAM, so there the whole model has to fit. Any layer on
-    the GPU was enough: with several models on disk, the largest was chosen whatever was left over,
-    an 18 GB model on an 8 GB laptop with an integrated GPU."""
+    (cpu_ram_budget_mb) at the smallest context it would load with; with a GPU that shares system
+    memory, the whole model has to fit."""
     total = layers_for_model(m["path"], m["size_gb"])
     on_gpu = 0 if hw.gpu_integrated else _fit_layers_real(gpu_layers, total)
     need = _estimate_cpu_spill_mb(m["size_gb"], total, on_gpu, n_ctx, batch, kv_quantized=kv_quantized,
@@ -2676,16 +2488,11 @@ def _rest_fits_in_ram(m: Dict[str, Any], gpu_layers: int, n_ctx: int, kv_quantiz
 def recommend(hw: Optional[HardwareProfile] = None,
               models: Optional[List[Dict[str, Any]]] = None,
               user_ctx: Optional[int] = None) -> ModelRecommendation:
-    """Generate optimal model + parameter recommendation for this hardware.
+    """Optimal model + parameter recommendation for this hardware: the largest model that fits free
+    VRAM (after KV cache and overhead), or available RAM with no GPU.
 
-    Picks the largest model that fits within free VRAM (after KV cache +
-    CUDA overhead) OR within available RAM if no GPU.
-
-    ``user_ctx`` (when > 0) is the user's EXPLICITLY chosen context window —
-    it anchors n_ctx instead of the auto target, and the VRAM refinement
-    below only ever REDUCES it to fit (never inflates, never silently replaces).
-    This is what makes "what you type is what loads" hold: the chosen value wins,
-    and is only trimmed on a real VRAM constraint (and the reasoning log says so).
+    ``user_ctx`` (> 0) is the user's explicit context window: it anchors n_ctx, and the VRAM
+    refinement only ever reduces it to fit (the reasoning log says so).
     """
     if hw is None:
         hw = detect_hardware()
@@ -2758,14 +2565,11 @@ def recommend(hw: Optional[HardwareProfile] = None,
         rec.reasoning.append("No GGUF models found: download one, or choose an Ollama model as the provider.")
         return rec
 
-    # One model to tune for (the startup window's choice): the plan the loader will use, so the
-    # recommendation and the load are the same numbers.
+    # One model to tune for: the loader's own plan, so the recommendation and the load are the same numbers.
     if len(models) == 1 and use_gpu_layers and _recommend_from_plan(rec, hw, models[0], user_ctx):
         return rec
 
-    # KV-cache quantization: only when memory, not the model, limits the context. q8_0 holds
-    # nearly twice the context of fp16 in the same memory and answers the same; q4_0 does not
-    # (gguf_sizes.QUANTIZED_CACHE).
+    # KV quantization only when memory, not the model, limits the context (q8_0 holds about twice fp16's context; gguf_sizes.QUANTIZED_CACHE).
     from eli.core.gguf_sizes import QUANTIZED_CACHE as _kv_quantized_type
     _kv_m = max(models, key=lambda m: m["size_gb"]) if models else None
     rec.cache_type_k = _kv_quantized_type if (_kv_m and kv_cache_quantized(
@@ -2781,9 +2585,7 @@ def recommend(hw: Optional[HardwareProfile] = None,
     else:
         rec.reasoning.append("KV cache: fp16 (it fits the context in the memory left after the weights)")
 
-    # Context window: on GPU systems drive ctx from the VRAM KV budget, not RAM (available RAM
-    # fluctuates and gave ctx=2048 on a machine that handles 18K+). Start from the model's full
-    # training window and let the VRAM refinement below set the ceiling. CPU-only is RAM-bound.
+    # GPU systems drive ctx from the VRAM KV budget, starting at the model's training window; CPU-only is RAM-bound.
     _ctx_grain = 2048
     if user_ctx and int(user_ctx) > 0:
         rec.n_ctx = int(user_ctx)                  # what was typed, not rounded to the auto grain
@@ -2807,8 +2609,7 @@ def recommend(hw: Optional[HardwareProfile] = None,
             f"ram={hw.ram_gb:.1f}GB available={hw.available_ram_gb:.1f}GB)"
         )
 
-    # Pick the largest model that actually fits, given the chosen ctx and
-    # KV-quantization regime.
+    # Pick the largest model that fits the chosen ctx and KV quantization.
     models_sorted = sorted(models, key=lambda m: m["size_gb"])
     chosen = None
     chosen_layers = 0
@@ -2845,18 +2646,14 @@ def recommend(hw: Optional[HardwareProfile] = None,
             f"Falling back to smallest: {chosen['name']} ({chosen['size_gb']:.1f}GB)"
         )
 
-    # If the largest-model attempt found 0 GPU layers at this ctx, retry smaller-model first: ctx is
-    # so big the KV cache eats VRAM. recommend() should give something usable on GPU whenever one
-    # exists.
+    # 0 GPU layers for the largest model at this ctx: retry smaller models first (the KV cache eats the VRAM).
 
     rec.model_path = chosen["path"]
     rec.model_name = chosen["name"]
     rec.model_size_gb = chosen["size_gb"]
     rec.n_gpu_layers = chosen_layers
 
-    # One fit, not two. This recommendation is shown to the operator and stored as the hw_profile_*
-    # fallback, so it has to predict what the loader does. The old blocks cut ctx to pay for layers,
-    # while smart_fit_config keeps ctx and sheds layers, so the tuner and the load disagreed.
+    # One fit, the loader's (smart_fit_config keeps ctx and sheds layers): this recommendation must predict the load.
     import os as _os_fit
     _env_target_batch = int(_os_fit.environ.get("ELI_TARGET_BATCH", "0") or "0")
     _fit_batch_in = (
@@ -2868,10 +2665,7 @@ def recommend(hw: Optional[HardwareProfile] = None,
     if hw.gpu_integrated:
         _fit_batch_in = min(_fit_batch_in, _igpu_min_batch)
 
-    _pre_fit_ctx = rec.n_ctx  # the MoE re-fit below must start from this, not the naive
-                               # fit's (possibly needlessly shrunk) result — captured
-                               # unconditionally since the MoE block can run even when
-                               # use_gpu_layers is False (GPU present, backend not active)
+    _pre_fit_ctx = rec.n_ctx  # the MoE re-fit starts from this, not from the dense fit's result
     _dense_fit_line = None
     if use_gpu_layers:
         _total_layers_est = layers_for_model(chosen["path"], chosen["size_gb"])
@@ -2937,20 +2731,10 @@ def recommend(hw: Optional[HardwareProfile] = None,
     total_layers = layers_for_model(chosen["path"], chosen["size_gb"])
     _full_offload = chosen_layers >= total_layers
 
-    # The loader (and the GUI's own loader) may push a mixture-of-experts model onto more layers
-    # than a naive split would, since expert tensors stay in RAM regardless of layer count and the
-    # non-expert ("core") per-layer footprint is much smaller than the full file size. That real
-    # core-layer fit is decided BEFORE the recommendation is built, so the number this panel shows
-    # (rec.n_gpu_layers, also what gets saved as the canonical pin) is the one that actually loads
-    # — a MEASURED fit against moe_resident_gb, not an unconditional "always all layers" assertion
-    # (which had no fallback for a machine where even the core weights don't fit).
+    # An MoE model's core (non-expert) layers are fitted against moe_resident_gb before the recommendation is built, so rec.n_gpu_layers is what loads.
     _moe_plan = None
     if use_gpu_layers and not _full_offload:
-        # Gated on use_gpu_layers (not chosen_layers > 0): a dense fit that already gave up
-        # entirely (0 layers, VRAM too small for the full file) is exactly the case MoE offload
-        # exists to rescue. But NOT when use_gpu_layers is False (GPU present with free VRAM yet
-        # the llama.cpp backend isn't active) — offloading anything there, MoE or not, isn't
-        # actually usable, matching the dense-fit branch's own CPU-only decision above.
+        # Gated on use_gpu_layers, not chosen_layers > 0: a dense fit of 0 layers is what MoE offload rescues, but an inactive backend can use no offload.
         try:
             from eli.core import moe_offload as _moe_hw
             _moe_plan = _moe_hw.plan(
@@ -2977,8 +2761,7 @@ def recommend(hw: Optional[HardwareProfile] = None,
     _rec_cost = model_cost(chosen["path"], experts_in_ram=bool(_moe_plan), kv_quantized=kv_q)
     if _moe_plan:
         if _dense_fit_line is not None:
-            # Read as "only 8 layers load" (live, 2026-10-03). It's the whole-layer
-            # calculation, superseded for an MoE model by the line below.
+            # The whole-layer calculation, superseded for an MoE model by the line below.
             rec.reasoning[_dense_fit_line] += (
                 " — whole-layer fit, experts included; NOT used for this mixture-of-experts "
                 "model (see the next line)")
@@ -2994,8 +2777,7 @@ def recommend(hw: Optional[HardwareProfile] = None,
             f"all layers on GPU (free VRAM sufficient)"
         )
     elif chosen_layers > 0:
-        # Report the KV size actually budgeted, honouring kv_q: the figure in this line and the
-        # one the fit reserves are the same call.
+        # The KV size actually budgeted, honouring kv_q (the same call the fit reserves with).
         rec.reasoning.append(
             f"Model: {chosen['name']} ({chosen['size_gb']:.2f}GB) — "
             f"{chosen_layers}/{total_layers} layers on GPU "
@@ -3016,9 +2798,7 @@ def recommend(hw: Optional[HardwareProfile] = None,
                 f"Model: {chosen['name']} ({chosen['size_gb']:.2f}GB) — CPU only"
             )
 
-    # Batch size. The operator's target (startup dialog -> ELI_TARGET_BATCH) is the request; only
-    # the VRAM-headroom pass below may reduce it, same as ctx and layers. It used to be overwritten
-    # from the offload ratio (a dialog set to 512 stored 128). No target means the heuristic default.
+    # Batch: the operator's target (ELI_TARGET_BATCH) is the request, only reduced by the VRAM-headroom pass; else the heuristic default.
     if _env_target_batch > 0:
         rec.batch_size = max(_igpu_min_batch, int(_env_target_batch))
         rec.reasoning.append(
@@ -3036,17 +2816,13 @@ def recommend(hw: Optional[HardwareProfile] = None,
         _raw_b = int(128 + _offload * (512 - 128))
         rec.batch_size = max(128, (_raw_b // 64) * 64)
 
-    # VRAM headroom check: llama.cpp compute buffers (rope, attention, graph workspace) use VRAM
-    # beyond model + KV. On 8 GB cards with full offload and long ctx that leaves too little for
-    # batch=512 (about 750 MB needed on 7B models, empirically).
+    # VRAM headroom: llama.cpp compute buffers need VRAM beyond model + KV (about 750 MB at batch 512 on 7B models).
     if hw.has_gpu and hw.free_vram_mb > 0 and chosen_layers > 0 and rec.batch_size > 128:
         _kv_at_ctx = _kv_cache_mb(rec.n_ctx, total_layers, quant=kv_q, cost=_rec_cost)
         if _rec_cost is not None:
             _gpu_model_for_batch = _rec_cost.gpu_weights_mb(chosen_layers)
         elif _moe_plan:
-            # chosen_layers reads "all of them" here, but most of that is expert tensors kept in
-            # RAM — sizing the compute-headroom check off the full model would see a huge deficit
-            # that isn't real and needlessly crush the batch size.
+            # Most of an MoE model's layers are expert tensors kept in RAM: size the headroom off the resident part.
             _gpu_model_for_batch = float(_moe_plan["resident_gb"]) * 1024.0
         else:
             _offload_f = min(1.0, chosen_layers / max(1, total_layers))
@@ -3055,14 +2831,10 @@ def recommend(hw: Optional[HardwareProfile] = None,
                              - _gpu_model_for_batch
                              - _kv_at_ctx
                              - float(_CUDA_OVERHEAD_MB))
-        # Pick the largest batch whose decode-time compute buffer fits the remaining headroom plus a
-        # margin. The buffer grows with ctx and batch, so the old fixed thresholds under-estimated at
-        # long ctx and OOMed on first decode. _compute_graph_reserve_mb errs high on purpose.
+        # The largest batch whose decode-time compute buffer fits the headroom plus a margin (_compute_graph_reserve_mb errs high).
         _SAFETY_MARGIN_MB = 400.0
         _safe_batch = _igpu_min_batch
-        # The operator's own value leads the ladder: a target above 512 was
-        # previously unreachable because the list started there, so a deliberate
-        # 768 was silently served as 512 even on a card with room for it.
+        # The operator's own value leads the ladder, so a target above 512 is reachable.
         _batch_candidates = sorted(
             {int(rec.batch_size), 512, 448, 384, 320, 256, 192, 128, _igpu_min_batch},
             reverse=True,
@@ -3083,10 +2855,6 @@ def recommend(hw: Optional[HardwareProfile] = None,
             )
             rec.batch_size = _safe_batch
 
-    # ELI_TARGET_BATCH is applied as the anchor where batch is chosen above, not as
-    # a late cap: capping there could only ever LOWER the value, so a target higher
-    # than the offload heuristic was unreachable and the setting looked ignored.
-
     # Adreno Vulkan in llama.cpp is unstable above batch 32 on Snapdragon laptops.
     if hw.gpu_vendor == "qualcomm" and chosen_layers > 0 and rec.batch_size > 32:
         rec.reasoning.append(f"batch capped {rec.batch_size}→32 — Adreno Vulkan stability limit")
@@ -3099,16 +2867,13 @@ def recommend(hw: Optional[HardwareProfile] = None,
 def _finish_recommendation(rec: ModelRecommendation, chosen: Dict[str, Any], hw: HardwareProfile) -> None:
     """What every recommendation ends with: memory mapping, the reply ceiling and the reasoning-mode
     budgets, from the context it settled on."""
-    # mmap lets the OS page weights from disk. mlock pins the whole model in RAM: only when this
-    # model fits the RAM ELI may use and the OS lock limit allows it (it was "16 GB or more").
+    # mmap pages weights from disk; mlock only when the model fits the RAM ELI may use and the OS lock limit allows it.
     rec.use_mmap = True
     rec.use_mlock = mlock_holds(chosen["size_gb"], hw.available_ram_gb)
     rec.max_tokens = -1   # unlimited — use full remaining context
     rec.temperature = 0.7
 
-    # Per-reasoning-mode presets derived from the base tune: Quick is the reference and each other
-    # mode carves a stage budget. The base max_tokens is the larger of the configured cap and a
-    # ctx-scaled ceiling; `-1` (unlimited) uses n_ctx/4 capped at 4096.
+    # Per-mode presets from the base tune; base max_tokens is the larger of the configured cap and a ctx-scaled ceiling (-1: n_ctx/4, at most 4096).
     _max_for_derivation = (
         rec.max_tokens
         if rec.max_tokens > 0
@@ -3165,11 +2930,9 @@ def _recommend_from_plan(rec: ModelRecommendation, hw: HardwareProfile, chosen: 
 def apply_recommendation(rec: ModelRecommendation) -> Dict[str, Any]:
     """Write the recommendation to the settings, and say what was written.
 
-    Hardware-computed runtime-tune values (n_ctx, n_gpu_layers, batch_size) are written to
-    hw_profile_* keys only, with the cache types the fit assumed. The user's own settings
-    (temperature, the reply ceiling, the reasoning-mode budgets, the provider) are theirs and are
-    not touched. The model is written only when the recommendation found one: with no model in any
-    model folder the recommendation's path is empty, and writing it wiped the user's choice.
+    Runtime-tune values (n_ctx, n_gpu_layers, batch_size) go to hw_profile_* keys only, with the
+    cache types the fit assumed; the user's own settings are not touched, and the model is written
+    only when the recommendation found one.
 
     Returns {ok, written: {key: value}, model_written, error?}.
     """
@@ -3206,9 +2969,7 @@ def run_benchmark() -> Dict[str, Any]:
     }
 
 
-# Hardware-profile authority: the profiler is the source of truth. At startup, settings above
-# what recommend() would give here are re-applied. Only the runtime tune (n_ctx, n_gpu_layers,
-# batch) changes, never the model; swap suggestions are a warning banner, never auto-applied.
+# Hardware-profile authority: only the runtime tune is ever rewritten, never the model; swap suggestions are a warning banner.
 
 def compute_hardware_fingerprint(hw: HardwareProfile) -> str:
     """Stable short hash of the machine's identifying hardware traits.
@@ -3287,15 +3048,9 @@ def _user_model_path_is_valid(settings: Dict[str, Any]) -> bool:
 
 
 def enforce_hardware_authority(*, force: bool = False) -> Dict[str, Any]:
-    """Validate that settings.json reflects what the profiler would produce
-    on this hardware. If hardware fingerprint changed OR runtime-tune
-    settings are above profiler-recommended bounds, rewrite ONLY the
-    runtime-tune fields (n_ctx, n_gpu_layers, batch_size, cache_type_k/v).
-
-    The user's explicit model_path is PRESERVED unless it's missing,
-    non-existent on disk, or has accidentally been pointed at an embedder
-    (bug found 2026-05-11 — discover_models picked nomic-embed as the chat
-    model). In that case the profiler's recommendation is written.
+    """Rewrite the runtime tune (hw_profile_* keys, cache types, mmap/mlock, mode presets) when the
+    hardware fingerprint changed, the model path is invalid, or `force`. The user's model_path is
+    kept unless it is missing, gone from disk or an embedder.
 
     Returns:
         {ok, rewritten, reason, fingerprint, previous_fingerprint, banner, warnings}
@@ -3311,9 +3066,7 @@ def enforce_hardware_authority(*, force: bool = False) -> Dict[str, Any]:
 
     hw = detect_hardware()
 
-    # If this process already has a GGUF loaded, live free_vram_mb is artificially small (the model
-    # is eating its own budget) and gave n_gpu_layers -> 1. The recommendation is made for the free
-    # VRAM there would be with no model of ELI's loaded, measured (cold_free_vram_mb).
+    # With a model of this process loaded, live free VRAM is small: recommend for the cold free VRAM (cold_free_vram_mb).
     try:
         from eli.cognition import gguf_inference as _gi_check
         _loaded = bool(getattr(_gi_check, "_llm", None))
@@ -3331,11 +3084,10 @@ def enforce_hardware_authority(*, force: bool = False) -> Dict[str, Any]:
     fingerprint = compute_hardware_fingerprint(hw)
     previous_fp = settings.get("hardware_fingerprint")
 
-    # Discover ONLY chat-suitable models for the recommendation.
     models = discover_models()
     rec = recommend(hw, models)
 
-    # Model-quant advisory (never auto-swap; spec directive — flag only).
+    # Model-quant advisory: flag only, never auto-swap.
     try:
         active_quant = _model_quant_label(str(settings.get("model_path", "")))
         if active_quant.startswith("q3") and hw.has_gpu and hw.total_vram_mb < 4500:
@@ -3347,9 +3099,7 @@ def enforce_hardware_authority(*, force: bool = False) -> Dict[str, Any]:
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-    # _settings_out_of_bounds is advisory only — it no longer triggers a
-    # rewrite.  The user's n_ctx / n_gpu_layers / batch_size are theirs to set
-    # and are never auto-overwritten by the profiler.
+    # Advisory only: the user's n_ctx / n_gpu_layers / batch_size are never overwritten by the profiler.
     _oob = _settings_out_of_bounds(settings, rec)
     if _oob:
         try:
@@ -3363,8 +3113,6 @@ def enforce_hardware_authority(*, force: bool = False) -> Dict[str, Any]:
     fingerprint_changed = (previous_fp is not None and previous_fp != fingerprint)
     model_invalid = not _user_model_path_is_valid(settings)
 
-    # Only proceed if something actually warrants writing:
-    # new hardware fingerprint, invalid model path, or explicit force.
     if not force and not fingerprint_changed and not model_invalid:
         return {
             "ok": True, "rewritten": False, "reason": "",
@@ -3381,17 +3129,13 @@ def enforce_hardware_authority(*, force: bool = False) -> Dict[str, Any]:
     else:
         primary_reason = "forced re-apply"
 
-    # Track what changes (hw_profile_* keys + model_path when invalid).
     before = {k: settings.get(k) for k in (
         "hw_profile_n_ctx", "hw_profile_n_gpu_layers", "hw_profile_batch_size", "model_path"
     )}
-    # Only the keys written here go to the file: the whole load_settings() view handed back wrote
-    # every default and every one-session environment override into it.
+    # Only the keys written here go to the file, not the whole load_settings() view.
     new_settings: Dict[str, Any] = {}
 
-    # Hardware-computed recommendation stored under hw_profile_* only.
-    # n_ctx / n_gpu_layers / batch_size (canonical keys) are NOT touched —
-    # they belong to the user and load_model() uses them for attempt 1.
+    # The recommendation goes under hw_profile_* only; the canonical keys are the user's.
     new_settings["hw_profile_n_ctx"] = int(rec.n_ctx)
     new_settings["hw_profile_n_gpu_layers"] = int(rec.n_gpu_layers)
     new_settings["hw_profile_batch_size"] = int(rec.batch_size)
@@ -3402,8 +3146,7 @@ def enforce_hardware_authority(*, force: bool = False) -> Dict[str, Any]:
     if rec.mode_presets:
         new_settings["mode_presets"] = dict(rec.mode_presets)
 
-    # Model path: preserve user selection unless it was invalid, and then only for a model the
-    # recommendation found (an empty path is no choice, and it wiped the user's).
+    # Model path: only replaced when invalid, and only by a model the recommendation found.
     if model_invalid and str(rec.model_path or "").strip():
         new_settings["model_path"] = rec.model_path
         new_settings["bundled_model_path"] = rec.model_path
@@ -3443,7 +3186,6 @@ def enforce_hardware_authority(*, force: bool = False) -> Dict[str, Any]:
     }
 
 
-# CLI entry point
 if __name__ == "__main__":
     bench = run_benchmark()
     print(json.dumps(bench, indent=2))

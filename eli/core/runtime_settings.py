@@ -43,8 +43,7 @@ _MODEL_PATH_KEYS = {
 
 
 def _settings_file() -> Path:
-    # 1. Explicit file overrides (dev, tests, portable installs).
-    # ELI_SETTINGS_FILE is canonical; ELI_SETTINGS_PATH is a compatibility alias.
+    # 1. Explicit file overrides; ELI_SETTINGS_FILE is canonical, ELI_SETTINGS_PATH an alias.
     env = os.environ.get("ELI_SETTINGS_FILE") or os.environ.get("ELI_SETTINGS_PATH")
     if env:
         return Path(env).expanduser().resolve()
@@ -54,8 +53,7 @@ def _settings_file() -> Path:
     if config_dir:
         return (Path(config_dir).expanduser().resolve() / "settings.json").resolve()
 
-    # 3. Canonical: project-relative in dev mode, platformdirs user_config otherwise.
-    # This is resolved once by core.paths; do not second-guess it here.
+    # 3. Canonical: resolved once by core.paths.
     try:
         return (get_paths().config_dir / "settings.json").resolve()
     except Exception:
@@ -65,8 +63,7 @@ def _settings_file() -> Path:
     return (PROJECT_ROOT / "config" / "settings.json").resolve()
 
 
-# n_ctx 0 is "auto": sized for the model in use on this machine when it is read
-# (config.get_gguf_n_ctx). A fixed number here was every new user's "setting".
+# n_ctx 0 is "auto": sized for the model in use when it is read (config.get_gguf_n_ctx).
 AUTO_N_CTX: int = 0
 
 # Canonical keys. Legacy duplicates (`gpu_layers`, `cpu_threads`) are migrated
@@ -110,9 +107,7 @@ DEFAULTS: Dict[str, Any] = {
     # zero GPU layers; GPU tries offload when a backend is present.
     "compute_mode": "auto",
     "moe_expert_offload": "auto",
-    # Which model the pinned n_gpu_layers was chosen for. A layer count is absolute: 7 layers is a
-    # sensible slice of a 15.66GB model on 8GB and crippling for a 4GB model whose 32 layers all fit.
-    # Empty means unknown provenance, treated as not pinned for this model.
+    # Which model the pinned n_gpu_layers was chosen for (a layer count is absolute); empty is treated as not pinned.
     "n_gpu_layers_model": "",
     "n_gpu_layers_source": "",
     # 0 = auto (recommend_cpu_threads)
@@ -152,16 +147,13 @@ DEFAULTS: Dict[str, Any] = {
     "device_custom_names": {},
     "mic_enabled": False,
     "auto_save": True,
-    # The session log ELI can read back ("the issues in your terminal logs"): kept in ELI's own data
-    # folder, rotating, local only. Off, ELI could not see a line of what the terminal showed.
+    # The session log ELI can read back: in ELI's own data folder, rotating, local only.
     "log_to_file": True,
     "auto_load": True,
     "first_run_complete": False,
     "theme": "dark",
     "searxng_url": "",
-    # Gaze dwell-click (accessibility): rest your gaze on a target and it clicks, a hands-free and
-    # voice-free path. Off by default (auto-click is intrusive); turn on in Settings or by voice
-    # ("enable gaze clicking"). Needs gaze calibrated and running.
+    # Gaze dwell-click (accessibility): off by default; needs gaze calibrated and running.
     "gaze_dwell_click": False,
     "gaze_dwell_seconds": 1.0,      # hold your gaze this long before it clicks
     "gaze_dwell_radius": 60,        # px the gaze may wander and still count as "held"
@@ -196,18 +188,12 @@ DEFAULTS: Dict[str, Any] = {
     # Co-resident (no model swap) — big latency win; enable once 8GB VRAM fit
     # is confirmed with both models loaded.
     "vision_fast_no_swap": False,
-    # Co-resident vision: load the fast (Moondream) model before the text model and keep it
-    # resident so glances need no swap (~3.5s). The text model is then sized to the VRAM left
-    # (smart_fit_config: layers -> batch -> ctx). Default off, a bad fit degrades, never strands.
+    # Co-resident vision: load the fast model first and keep it resident; the text model is sized to the VRAM left.
     "vision_coresident": False,
-    # Fuse OCR (exact text) + Moondream (visual gist) with the text model into an
-    # accurate, grounded screen description — compensates for Moondream's
-    # inability to read dense UI text. Evidence-only; never invents.
+    # Fuse OCR (exact text) and the fast model's visual gist with the text model into a grounded screen description.
     "vision_fuse_with_text_model": True,
     "vision_default_prompt": "",
-    # Ambient vision: periodic screen glances for rolling awareness. OFF by
-    # default — with the hot-swap model each glance briefly unloads the text
-    # model, so keep the interval generous (seconds).
+    # Ambient vision: periodic screen glances; off by default, as each glance briefly unloads the text model with hot-swap.
     "ambient_vision_enabled": False,
     "ambient_vision_interval": 300,
 
@@ -234,47 +220,10 @@ _LEGACY_ALL_GPU_LAYERS = 99
 
 
 def pinned_gpu_layers_for_model(model_path, settings=None, current_ctx=None):
-    """The user's pinned n_gpu_layers -- but only if it applies to THIS model
-    AT THIS CONTEXT WINDOW.
-
-    n_gpu_layers is an ABSOLUTE count, so a number chosen for one model means
-    something entirely different on the next: 7 layers is a reasonable slice of a
-    15.66GB 27B on 8GB of VRAM, and a crippling one for a 4GB model whose 32
-    layers all fit in VRAM. Nothing recorded which model a pin came from, so it
-    followed the user across model swaps and silently stranded them on the CPU
-    while the tuner -- which had measured the right answer -- stood down.
-
-    The same is true across ctx changes on the SAME model, and it is not
-    hypothetical: n_gpu_layers is only ever a valid ceiling as a measurement
-    of "what fits", and KV cache for every layer lives on GPU regardless of
-    offload, so it scales with ctx directly -- a count measured at ctx=2048
-    can mean "7 layers fit with room to spare" and, unchanged, become "only 2
-    layers actually fit" the moment ctx grows to 12200, because the KV cache
-    for the OTHER 46 layers is now eating VRAM the small-ctx measurement never
-    had to account for. Before n_gpu_layers was enforced as a ceiling this was
-    harmless (the loader silently recomputed a fresh number regardless of what
-    was "requested"); once it IS enforced (see hardware_profile.smart_fit_config's
-    user_gpu_layers), blindly reusing a small-ctx pin at a much larger ctx
-    forces batch and ctx itself to be crushed far harder than necessary to
-    squeeze under a ceiling that was never actually calibrated for the ctx
-    now in play. So the pin is invalidated -- exactly like a model mismatch --
-    whenever the ctx it was measured at is on record and differs from the
-    ctx about to be used; the tuner then measures fresh, for THIS ctx, same as
-    a model swap already does.
-
-    Returns None when the pin does not apply, meaning "let the tuner measure".
-
-    "All layers" (ALL_GPU_LAYERS, llama.cpp's -1) is
-    deliberately exempt: it is a POLICY rather than a measurement, it is correct
-    on every model and every ctx, and the loader already reduces it to fit.
-    Treating it as stale would quietly downgrade "try them all, then fall
-    back" into "use the fallback", which is a different and worse behaviour
-    on capable hardware.
-
-    Lives here, not in the GUI, because the desktop app is not the only loader:
-    the server/API path (and the mobile client riding the same /v1) resolves the
-    same setting and needs the same answer.
-    """
+    """The user's pinned n_gpu_layers, but only when it was chosen for THIS model AT THIS context
+    window (a layer count is absolute, and the KV cache grows with ctx); None means "let the tuner
+    measure". "All layers" (ALL_GPU_LAYERS, -1) is a policy, not a measurement, and always applies.
+    Lives here because the server/API path resolves the same setting."""
     s = settings if settings is not None else (load_settings() or {})
     try:
         pin = int(s.get("n_gpu_layers") or 0)
@@ -284,9 +233,7 @@ def pinned_gpu_layers_for_model(model_path, settings=None, current_ctx=None):
         return None
     if pin < 0:
         return ALL_GPU_LAYERS
-    # A count the tuner wrote is a measurement, not the operator's choice. Treating it as a pin
-    # made one low reading (RAM briefly short) cap every later launch. Older files carry no
-    # source, so a pin identical to the tuner's mirror is taken to be the tuner's.
+    # A count the tuner wrote is a measurement, not a pin; a pin identical to the tuner's mirror is taken as the tuner's.
     source = str(s.get("n_gpu_layers_source") or "").strip().lower()
     if source == "tuner":
         return None
@@ -311,19 +258,8 @@ def pinned_gpu_layers_for_model(model_path, settings=None, current_ctx=None):
 
 
 def model_identity_key(model_path) -> str:
-    """Comparable identity for a model file, portable across the three OSes.
-
-    os.path.basename alone was wrong twice over for a redistributed app:
-
-      * It splits on the HOST separator, so a Windows path that reached a POSIX
-        reader (a synced settings file, a config written elsewhere) came back
-        whole and never matched. Both separators are handled here regardless of
-        the running OS.
-      * It is case-SENSITIVE, while NTFS and the default macOS filesystem are
-        not. "Phi3.gguf" and "phi3.gguf" are the same file to those users, and
-        comparing them exactly silently discarded a pin the user had just set --
-        on every single load.
-    """
+    """Comparable identity for a model file on every OS: either path separator, case-folded (NTFS and
+    the default macOS filesystem are case-insensitive)."""
     raw = str(model_path or "").strip().replace("\\", "/")
     return raw.rsplit("/", 1)[-1].strip().casefold()
 
@@ -390,9 +326,7 @@ BOOL_KEYS = {"use_mmap", "use_mlock", "auto_speak", "mic_enabled",
 
 _MIGRATION_LOGGED = False
 _HEAL_LOGGED = False
-# True when the last load found the settings file but couldn't parse it, so defaults were used
-# silently. Different from a first run with no file. Anything that shows settings should check
-# settings_file_was_corrupt_on_last_load() instead of presenting defaults as read from disk.
+# True when the last load found the settings file unparseable and used defaults (settings_file_was_corrupt_on_last_load()).
 _LAST_LOAD_SETTINGS_FILE_CORRUPT = False
 
 
@@ -440,22 +374,15 @@ def _session_log_on(out: Dict[str, Any]) -> None:
 
 
 def _moe_on_to_auto(out: Dict[str, Any]) -> None:
-    """The start-up window offered "On — experts in RAM, all layers on the GPU", "usually much
-    faster", and saved "on", which kept the experts of every layer in RAM whatever the GPUs had free:
-    a 35B model used 2.7 GB of 13 GB free VRAM and answered in 148 s where auto took 52 s. What that
-    text described is auto (every layer on the GPUs, the experts of only as many layers in RAM as the
-    memory requires); keeping every layer's experts in RAM is now its own choice, "all"."""
+    """A saved moe "on" (offered as "experts in RAM, all layers on the GPU") becomes "auto", which is
+    what that text described; every layer's experts in RAM is now its own choice, "all"."""
     if str(out.get("moe_expert_offload") or "").strip().lower() == "on":
         out["moe_expert_offload"] = "auto"
 
 
 def _tuned_layer_pins_not_typed(out: Dict[str, Any]) -> None:
-    """A GPU-layer count saved as the user's ("n_gpu_layers_source": "user") by an older build was
-    whatever the Settings box held when a model was tuned, and the box held the tuner's last number:
-    a count planned while the previous model still filled the cards came back at every launch as a
-    ceiling (21 of 42 layers with 14 GB free). Such a count cannot be told from one the user typed,
-    so it is kept as the tuner's: the planner fits what the cards hold, and a number typed from now
-    on is saved as the user's."""
+    """A GPU-layer count an older build saved as the user's was the tuner's last number in the
+    Settings box: it is kept as the tuner's, so the planner fits what the cards hold."""
     if str(out.get("n_gpu_layers_source") or "").strip().lower() == "user":
         out["n_gpu_layers_source"] = "tuner"
 
@@ -526,8 +453,7 @@ def _model_folders_for(settings: Dict[str, Any]) -> list:
         return []
 
 
-# Stale values already searched for in this process, with the folders they were searched in: a
-# path that is nowhere is not searched for again on every settings read until a folder is added.
+# Stale values already searched for, with the folders searched: not searched again until a folder is added.
 _HEAL_MISSES: set = set()
 
 
@@ -636,19 +562,14 @@ def _load_settings_unsanitized(*, apply_env_overlay: bool = True) -> Dict[str, A
                 settings_file, exc,
             )
 
-    # Migrate legacy keys in-memory, and persist the cleaned file when there is a saved one. Reading
-    # settings that were never saved wrote a settings file (a tool or a test run from a checkout
-    # wrote its config/settings.json), and a file that could not be read was replaced by one holding
-    # only the revision count: the saved configuration the warning above speaks of was gone.
+    # Migrate legacy keys in memory; the cleaned file is persisted only over a saved, readable one.
     migrated_data, migrated_keys = _bring_up_to_date(raw)
     if migrated_keys and raw:
         try:
             settings_file.parent.mkdir(parents=True, exist_ok=True)
             from eli.core.secure_io import secure_write_text as _secure_write
             with _FILE_LOCK:
-                # Over the file it read only. One written since (a save, which holds this lock, or an
-                # edit) is newer, and the next read brings it up to date: written back regardless, a
-                # read on another thread put the old file back over a voice just chosen.
+                # Only over the file it read: one written since is newer, and the next read brings it up to date.
                 if settings_file.read_text(encoding="utf-8") == read_text:
                     _secure_write(settings_file, json.dumps(migrated_data, indent=2, ensure_ascii=False), mode=0o600)
             if not _MIGRATION_LOGGED:
@@ -677,7 +598,6 @@ def _load_settings_unsanitized(*, apply_env_overlay: bool = True) -> Dict[str, A
             if val not in (None, ""):
                 settings[key] = _coerce_value(key, val)
 
-    # Canonical coercion (no more dual-key fallbacks)
     settings["n_threads"] = int(settings.get("n_threads", DEFAULTS["n_threads"]))
     settings["n_gpu_layers"] = int(settings.get("n_gpu_layers", DEFAULTS["n_gpu_layers"]))
     for _key in ("n_gpu_layers", "vision_n_gpu_layers", "vision_fast_n_gpu_layers"):
@@ -733,8 +653,7 @@ def _harden_perms(path) -> None:
         log.debug("suppressed exception", exc_info=True)
 
 
-# One read-merge-write of the settings file at a time: two threads saving different keys each read
-# the file, and the second write dropped the first one's keys.
+# One read-merge-write of the settings file at a time: concurrent saves of different keys dropped each other's.
 _FILE_LOCK = threading.RLock()
 
 
@@ -751,8 +670,7 @@ def save_settings(settings: Dict[str, Any]) -> None:
 def _save_settings_locked(settings: Dict[str, Any]) -> None:
     settings_file = _settings_file()
 
-    # Start from whatever is on disk (NOT defaults — so we don't reintroduce defaults
-    # into the file if the user has never touched them).
+    # Start from what is on disk, not defaults, so defaults are not written into the file.
     existing: Dict[str, Any] = {}
     if settings_file.exists():
         try:
@@ -762,20 +680,16 @@ def _save_settings_locked(settings: Dict[str, Any]) -> None:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-    # Migrate anything legacy in existing first
     existing, _ = _bring_up_to_date(existing)
 
-    # Apply caller updates
     for k, v in settings.items():
         if k in LEGACY_KEY_MIGRATIONS:
-            # If caller passed a legacy key, fold it silently
             existing[LEGACY_KEY_MIGRATIONS[k]] = v
         else:
             existing[k] = v
 
     existing = _portable_settings_for_storage(existing)
 
-    # Final coercion on canonical keys
     if "n_threads" in existing:
         try: existing["n_threads"] = int(existing["n_threads"])
         except Exception: pass
@@ -786,14 +700,10 @@ def _save_settings_locked(settings: Dict[str, Any]) -> None:
             log.debug("suppressed exception", exc_info=True)
 
     settings_file.parent.mkdir(parents=True, exist_ok=True)
-    # settings may hold secrets (broker passwords, tokens) — born-0600 atomic
-    # write, never world-readable for any instant. See eli.core.secure_io.
     from eli.core.secure_io import secure_write_text as _secure_write
     _secure_write(settings_file, json.dumps(existing, indent=2, ensure_ascii=False), mode=0o600)
 
-    # Keep process env in sync with the just-saved model path. Without this,
-    # get_model_path() keeps returning the previous GGUF via ELI_GGUF_MODEL_PATH
-    # that the GUI pinned at first load, and settings "model swaps" are no-ops.
+    # Keep the process env in sync with the saved model path, or get_model_path() keeps the GGUF pinned at first load.
     try:
         apply_env(dict(existing))
     except Exception:
@@ -801,12 +711,7 @@ def _save_settings_locked(settings: Dict[str, Any]) -> None:
 
 
 def load_settings_from_disk() -> Dict[str, Any]:
-    """Load settings.json without letting process model-path env vars win.
-
-    Use this when the caller needs the *saved* selection (e.g. reload after a
-    settings swap). Normal load_settings() still honours ELI_GGUF_MODEL_PATH for
-    explicit shell/CLI overrides.
-    """
+    """Load settings.json without letting process model-path env vars win (the *saved* selection)."""
     return load_settings(apply_env_overlay=False)
 
 
@@ -893,7 +798,6 @@ def _resolve_gpu_split(s):
     sm = str(s.get("split_mode", "") or "").strip()
     if ts:
         return ts, main_gpu, sm
-    # No explicit split — look for an enabled profile in the gpu_profiles file.
     try:
         candidates = []
         envp = (os.environ.get("ELI_GPU_PROFILES_FILE") or str(s.get("gpu_profiles_file", "") or "")).strip()
@@ -975,10 +879,7 @@ def apply_env(settings=None):
     return s
 
 # --- ELI portability runtime path guard: BEGIN ---
-# The settings that name this install itself, and the ones that name a part of it (its databases,
-# its state files). A copied install brings the old machine's absolute values for these, which are
-# moved onto this install when they are read. Every other path in the settings is the user's own
-# choice (a model, a model folder, a project folder, a GPU profile file) and is kept as given.
+# A copied install's absolute values for these keys are moved onto this install; other paths are the user's own choice.
 _ROOT_KEYS = ("project_root", "root", "base_dir", "base_path")
 _INSTALL_PATH_KEYS = (
     "artifacts_dir", "config_dir", "runtime_snapshot", "state", "user_profile", "world_model",
@@ -987,19 +888,9 @@ _INSTALL_PATH_KEYS = (
 
 
 def _eli_runtime_physical_project_root():
-    """
-    Resolve this install's project root from this file's physical location.
-
-    This deliberately does not trust ELI_PROJECT_ROOT because copied installs
-    can inherit stale environment variables from the source/developer machine.
-
-    Frozen builds are the one exception: there the physical location is the
-    read-only PyInstaller bundle (_internal / AppImage mount) and
-    ELI_PROJECT_ROOT is pinned in-process by the bundle's own runtime hook
-    (not inherited from a shell), pointing at the per-user ELI_v3 root.
-    Anchoring on the bundle made this guard strip the correct root and sent
-    every PROJECT_ROOT-relative write to the read-only mount.
-    """
+    """This install's project root from this file's physical location, not ELI_PROJECT_ROOT (copied
+    installs inherit stale environment variables). Frozen builds use ELI_PROJECT_ROOT, which the
+    bundle's runtime hook pins to the per-user root (the bundle itself is read-only)."""
     import os
     import sys
     from pathlib import Path
@@ -1052,8 +943,7 @@ def _eli_runtime_external_path_to_current_install(candidate, root):
         "models", "blueprints", "reports", "test_reports",
     }
 
-    # The last of the install's own top folders on the way to the file: the first one could be a
-    # folder of the same name above the old install (a home folder's own 'eli' or 'models').
+    # The last of the install's own top folders on the way to the file (the first could be a same-named folder above the old install).
     for i in range(len(parts) - 2, -1, -1):
         if parts[i] in project_tops:
             try:
@@ -1100,9 +990,7 @@ def _eli_runtime_sanitize_path_string(key: str, value: str):
     model_key = "model" in key_l
 
     if model_key:
-        # A model the user chose outside ELI's folder (a download, another drive) is theirs to keep:
-        # only a path that no longer exists here is stale. Clearing every outside path wiped a
-        # browsed-to model from the settings at the next load.
+        # A model the user chose outside ELI's folder is theirs to keep: only a path that no longer exists here is stale.
         if allow_external_models or resolved.is_file() or resolved.is_dir():
             return str(resolved)
 
@@ -1128,9 +1016,7 @@ def _eli_runtime_sanitize_path_string(key: str, value: str):
 def _inside_another_eli_tree(path) -> bool:
     """Whether a path is an ELI install other than this one (a folder holding the `eli` package,
     eli.core.paths._is_eli_root) or lies in one of the folders it keeps its state in
-    (paths.INSTALL_STATE_FOLDERS). Anything under such a folder counted: a test's or an eval's sandbox in
-    a temp folder that happens to sit inside an ELI tree lost its config folder at the first settings
-    read, and the engine wrote the owner id into this checkout's config/user_id."""
+    (paths.INSTALL_STATE_FOLDERS)."""
     from eli.core.paths import INSTALL_STATE_FOLDERS, _is_eli_root
     state = {folder for _key, folder in INSTALL_STATE_FOLDERS}
     for parent in (path, *path.parents):
@@ -1144,11 +1030,8 @@ def _inside_another_eli_tree(path) -> bool:
 def _eli_runtime_clear_stale_env_paths():
     """
     Remove stale env path overrides: ones a copied install inherited that point into another ELI
-    install. A folder outside every install (a launcher's per-user root, a test's or an eval's
-    sandbox, made or yet to be made) is set on purpose and kept: every path outside this install was
-    removed, so a process started with its stores in a temp folder had its config and artifacts sent
-    back into the checkout at its first settings read (the OS simulation wrote the checkout's audit key).
-    External model paths remain allowed only when ELI_ALLOW_EXTERNAL_MODEL_PATHS=1.
+    install. A folder outside every install (a launcher's root, a test's sandbox) is set on purpose and
+    kept. External model paths remain allowed only when ELI_ALLOW_EXTERNAL_MODEL_PATHS=1.
     """
     import os
     from pathlib import Path
@@ -1214,9 +1097,7 @@ _STALE_ENV_CHECKED = False
 def _eli_portability_load_settings(*args, **kwargs):
     global _STALE_ENV_CHECKED
     if not _STALE_ENV_CHECKED:
-        # What a copied install inherits is there when the process starts. A path set since, by ELI
-        # or by a test, was set on purpose: removed by whichever thread read the settings next, it
-        # sent a test's config writes into the project's own config folder.
+        # Only what a copied install inherits at process start: a path set since, by ELI or a test, was set on purpose.
         _STALE_ENV_CHECKED = True
         _eli_runtime_clear_stale_env_paths()
     settings = _load_settings_unsanitized(*args, **kwargs)
@@ -1224,10 +1105,7 @@ def _eli_portability_load_settings(*args, **kwargs):
         str(os.environ.get("ELI_SETTINGS_FILE") or os.environ.get("ELI_SETTINGS_PATH") or "").strip()
     )
     if not explicit_settings_file and isinstance(settings, dict):
-        # Only the settings that name a part of this install are moved onto it. Every key whose
-        # name merely contained 'model', 'dir', 'file' and the like went through here as one path:
-        # the model folder list (several folders joined) and any folder or file the user chose
-        # outside the install were blanked at every read, and the next save made it permanent.
+        # Only the settings that name a part of this install are moved onto it; the user's own folders and files are kept.
         for key in _INSTALL_PATH_KEYS:
             val = settings.get(key)
             if isinstance(val, str) and val.strip():
@@ -1246,8 +1124,7 @@ def _eli_portability_load_settings(*args, **kwargs):
     return settings
 # --- ELI portability runtime path guard: END ---
 
-# Final portability wrapper. It lives at EOF so no earlier load_settings() implementation or env
-# overlay can bypass it.
+# Final portability wrapper, at EOF so no earlier load_settings() or env overlay can bypass it.
 try:
     _eli_load_settings_before_final_portability_wrapper = _eli_portability_load_settings
 except NameError:
