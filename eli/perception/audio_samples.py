@@ -1,14 +1,8 @@
 """Audio as samples: read a sound file into one channel at the rate a consumer needs.
 
-One place for what three modules did on their own (the wake word and the voice profile each had
-the same resampler), and what two more needed:
-
-  * speech recognition: faster-whisper decodes a file with PyAV, whose argument list changed under
-    it (PyAV 18 dropped `metadata_errors`, which faster-whisper 1.2.1 still passes), and every
-    transcription in the packaged app failed; and PyAV's wheels carry x264 (GPL), so no release
-    carries PyAV at all. Handed samples at 16 kHz faster-whisper never opens a file.
-  * playback: a USB headset's ALSA device took only its own rate, and opening it at the voice's
-    22,050 Hz failed ("Invalid sample rate").
+  * speech recognition: faster-whisper is handed 16 kHz samples and never opens a file (it opens
+    files with PyAV, which no release carries: its wheels hold x264, under the GPL);
+  * playback: some devices (a USB headset's ALSA device) take only their own rate.
 """
 from __future__ import annotations
 

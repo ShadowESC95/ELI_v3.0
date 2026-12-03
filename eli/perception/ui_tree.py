@@ -1,31 +1,12 @@
 """Accessibility-tree UI targeting (Linux / AT-SPI).
 
-Why this exists
----------------
-`screen_locator` finds things on screen by OCR: screenshot → pytesseract word boxes →
-fuzzy text match → click the centre point. That works on anything that renders text,
-which is its real strength, but it is blind to everything that makes a UI a UI:
+OCR (`screen_locator`) cannot tell a button named "Save" from the word in a changelog, see a disabled
+control or an icon-only toolbar, or confirm a click did anything; AT-SPI exposes the real widget tree
+(role, name, bounds, state, actions). `screen_locator` tries this first and falls back to OCR, as
+coverage is uneven (Electron often needs `--force-renderer-accessibility`, some Qt apps expose almost
+nothing). Every entry point degrades to an empty result rather than raising.
 
-* it cannot tell a **button** named "Save" from the word "Save" in a changelog;
-* it cannot see whether a control is **disabled**, checked, or focused;
-* icon-only toolbars and custom-drawn widgets are invisible to it;
-* it clicks a **coordinate**, so a window moving between locate and click mis-clicks;
-* and it can never confirm the click did anything — the same "claimed without
-  verifying" failure mode that has bitten this codebase repeatedly.
-
-AT-SPI exposes the real widget tree: role, name, bounds, state, and the actions a
-control advertises. Asking for "the button named Save" either resolves or does not.
-
-Scope and honesty
------------------
-This is a **strategy**, not a replacement. Coverage is uneven in the wild — GTK is
-good, Electron often needs `--force-renderer-accessibility`, some Qt apps expose
-almost nothing — so `screen_locator` tries this first and falls back to OCR. Every
-entry point degrades to an empty result rather than raising, so a machine without
-AT-SPI (or a Wayland session that restricts it) behaves exactly as before.
-
-Returns the same Box shape `screen_locator` already produces (`text/x/y/w/h/cx/cy`
-plus extras), so nothing downstream needs to know which strategy answered.
+Returns the same Box shape `screen_locator` produces (`text/x/y/w/h/cx/cy` plus extras).
 """
 from __future__ import annotations
 
@@ -44,9 +25,7 @@ log = get_logger(__name__)
 
 Box = Dict[str, Any]
 
-# Roles worth treating as "actionable" when the caller wants to click something.
-# Deliberately narrow: matching a label or a whole panel by name is how you click the
-# wrong thing with great confidence.
+# Roles worth treating as "actionable" for a click; deliberately narrow (a label or a panel matched by name is the wrong target).
 ACTIONABLE_ROLES = {
     "push button", "button", "toggle button", "check box", "radio button",
     "menu item", "check menu item", "radio menu item", "menu", "list item",
@@ -54,8 +33,7 @@ ACTIONABLE_ROLES = {
     "slider", "tree item", "table cell", "icon",
 }
 
-# Hard cap on tree walking. An accessibility tree can be enormous (a browser exposes
-# every DOM node), and this runs on a user-facing "click X" path.
+# Hard cap on tree walking: a browser exposes every DOM node, and this runs on a user-facing "click X" path.
 _MAX_NODES = 4000
 _MAX_DEPTH = 24
 
@@ -66,9 +44,7 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", str(text or "").strip().lower())
 
 
-# A bundled Python (the AppImage) cannot load the distro's PyGObject: its `_gi` extension is built for the system
-# interpreter, and mixing them fails with a circular import. The system interpreter can read this same file, so the
-# work is done there and the result comes back as JSON.
+# A bundled Python (the AppImage) cannot load the distro's PyGObject (`_gi` is built for the system interpreter): the system interpreter runs this file and returns JSON.
 _SYSTEM_PYTHON = "/usr/bin/python3"
 _INPROC_ENV = "ELI_UI_TREE_INPROC"
 _HELPER = r"""
@@ -93,9 +69,8 @@ _system_probe: Optional[bool] = None
 
 def _no_accessibility_bus() -> str:
     """Why AT-SPI cannot be reached in this session, or "" when it can. Asked before anything touches the
-    accessibility bus: with no graphical session or no session bus to find it on, Atspi.init() aborts the
-    whole process (SIGABRT in _atspi_bus). The system-python probe died that way in a test run and the
-    desktop's crash dialog came up; on a headless or SSH session every click by name would have done the same."""
+    accessibility bus: with no graphical session or session bus, Atspi.init() aborts the whole process
+    (SIGABRT in _atspi_bus)."""
     import sys
     if not sys.platform.startswith("linux"):
         return "AT-SPI is the Linux accessibility bus"
@@ -140,12 +115,8 @@ def available() -> bool:
 
 
 def unavailable_reason() -> str:
-    """Why the backend is unusable, or "" when it is fine.
-
-    Exposed because a bare False is what made an entire class of failures in this
-    codebase undiagnosable — a caller could not tell "not installed" from "installed
-    but broken". When this Python cannot load the bindings but the system's can, it is usable.
-    """
+    """Why the backend is unusable, or "" when it is fine (tells "not installed" from "installed but
+    broken"). When this Python cannot load the bindings but the system's can, it is usable."""
     if _atspi() is not None or _system_available():
         return ""
     return _UNAVAILABLE_REASON
@@ -162,18 +133,10 @@ def _system_gi_bases() -> tuple:
 
 
 def _system_gi_path() -> Optional[str]:
-    """Where the distro keeps a PyGObject this Python can load, when the venv has no copy.
-
-    PyGObject cannot be pip-installed without gobject-introspection dev headers, so
-    on a normal desktop it exists ONLY in the system interpreter's dist-packages.
-    ELI runs from a venv, which by default cannot see it — so the accessibility
-    backend would report "not installed" on a machine where AT-SPI works perfectly.
-    Only a folder whose compiled gi/_gi part is built for this interpreter is used: the shared
-    /usr/lib/python3/dist-packages holds the one for the system's Python, and adding it to a 3.12
-    bundle on a 3.14 system failed on gi's compiled part and left a foreign folder on the path.
-    A frozen build never takes it (its own libraries would meet the system's); the system-Python
-    helper serves it instead.
-    """
+    """Where the distro keeps a PyGObject this Python can load, when the venv has no copy (PyGObject
+    cannot be pip-installed without gobject-introspection headers). Only a folder whose compiled gi/_gi
+    part is built for this interpreter is used. A frozen build never takes it; the system-Python helper
+    serves it instead."""
     global _SYSTEM_GI_NOTE
     from importlib.machinery import EXTENSION_SUFFIXES
     from pathlib import Path as _P
@@ -310,12 +273,8 @@ def _walk(node, query: str, out: List[Box], seen: List[int], depth: int = 0) -> 
 
 def find(query: str, *, actionable_only: bool = True, max_matches: int = 8,
          min_score: float = 0.5) -> List[Box]:
-    """Accessible widgets whose name matches `query`, best first.
-
-    `actionable_only` keeps the result to things a click means something for — a
-    label reading "Save" is not the Save button, and clicking it is the confident
-    wrong answer OCR would give.
-    """
+    """Accessible widgets whose name matches `query`, best first. `actionable_only` keeps the result
+    to things a click means something for (a label reading "Save" is not the Save button)."""
     atspi = _atspi()
     if atspi is None:
         if not _system_available():
@@ -351,12 +310,8 @@ def find(query: str, *, actionable_only: bool = True, max_matches: int = 8,
 
 
 def invoke(box: Box) -> Dict[str, Any]:
-    """Activate a widget through its OWN action, not a synthetic click at a point.
-
-    This is the capability OCR cannot have. A coordinate click races window motion,
-    can land on an overlay, and reports success whether or not anything happened.
-    `do_action` targets the widget itself and tells us whether it ran.
-    """
+    """Activate a widget through its OWN action, not a synthetic click at a point: `do_action`
+    targets the widget itself and says whether it ran."""
     node = box.get("_node") if isinstance(box, dict) else None
     if node is None and isinstance(box, dict) and box.get("_via") == "system-python":
         res = _via_system_python({"op": "invoke", "text": box.get("text"), "role": box.get("role"),

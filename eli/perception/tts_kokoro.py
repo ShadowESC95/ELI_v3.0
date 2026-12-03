@@ -10,9 +10,7 @@ guessed here instead (_OovFallback):
 - any other word is guessed by a CRF model trained on the CMU pronouncing dictionary (rhasspy's
   gruut, MIT), whose IPA is mapped onto Kokoro's phoneme set.
 
-On a held-out set (misaki's gold words the CRF never saw) that order made 19.5% phoneme errors;
-the CRF alone 21.0%, OpenPhonemizer 18.0% (it needs PyTorch, about 1 GB, for a fallback), and
-reading every word letter by letter 126.6%.
+On a held-out set that order made 19.5% phoneme errors, near OpenPhonemizer's 18.0% without its PyTorch.
 
 The files (the ONNX model, the voices, spaCy's small English tagger that misaki tags words with,
 and the CRF model) are fetched once, pinned and checksum-checked, by eli/runtime/voice_assets.py;

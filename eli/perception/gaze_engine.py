@@ -39,8 +39,7 @@ from typing import Any, Dict, Optional
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
-# ── gaze_core location ────────────────────────────────────────────────────────
-# The kit lives in experimental/; inject it once, lazily.
+# ── gaze_core location: the kit lives in experimental/, injected once, lazily ──
 _GAZE_CORE_CANDIDATES: list[Path] = [
     Path(__file__).resolve().parents[2] / "experimental" / "eli_ar_avatar_kit" / "eli_gaze_core",
 ]
@@ -63,7 +62,7 @@ def _inject_gaze_core() -> bool:
     return False
 
 
-# ── Cross-platform state/config paths (platformdirs via eli.core.paths) ──────
+# ── Cross-platform state/config paths (eli.core.paths) ──
 def _gaze_state_dir() -> Path:
     from eli.core.paths import data_dir
     base = Path(data_dir())
@@ -88,7 +87,7 @@ def needs_calibration() -> bool:
     return not get_calibration_path().exists()
 
 
-# ── Singleton daemon ──────────────────────────────────────────────────────────
+# ── Singleton daemon ──
 
 class _GazeEngineService:
     """Singleton background thread managing gaze capture and state writes."""
@@ -176,13 +175,11 @@ class _GazeEngineService:
             "camera": self._camera,
         }
 
-    # ── background loop ───────────────────────────────────────────────────────
+    # ── background loop ──
 
     def _dwell_config(self) -> Dict[str, Any]:
-        """Read dwell-click settings (opt-in; sensible defaults). Dwell-click is the
-        hands-free AND voice-free path: rest your gaze on a target and it clicks there —
-        for users who can operate neither a mouse nor voice. Off by default because an
-        always-on auto-click is intrusive; a person who needs it turns it on and stays on."""
+        """Dwell-click settings (opt-in): rest your gaze on a target and it clicks there, a hands-free and
+        voice-free path; off by default, as an always-on auto-click is intrusive."""
         try:
             from eli.core.runtime_settings import load_settings
             s = load_settings() or {}
@@ -239,8 +236,7 @@ class _GazeEngineService:
         last_write = 0.0
         WRITE_INTERVAL = 0.10  # 10 Hz state writes
 
-        # Dwell-click state (accessibility). Config is cached + refreshed every 2s so toggling
-        # the setting takes effect quickly without a file read on every frame.
+        # Dwell-click state; its config is refreshed every 2s, not read on every frame.
         _dwell_anchor: Optional[tuple] = None
         _dwell_start = 0.0
         _last_dwell_click = 0.0
@@ -292,9 +288,7 @@ class _GazeEngineService:
                     }
                     self._last_payload = payload
 
-                    # ── Dwell-click: hold your gaze on a spot and it clicks there — the
-                    # hands-free AND voice-free path. Opt-in, calibrated + confident only, with
-                    # a cooldown so it can't machine-gun. Resets after a click (must re-dwell).
+                    # Dwell-click: opt-in, calibrated and confident only, with a cooldown; resets after a click.
                     if now - _dcfg_ts >= 2.0:
                         _dcfg = self._dwell_config()
                         _dcfg_ts = now
@@ -327,7 +321,7 @@ class _GazeEngineService:
 _service = _GazeEngineService()
 
 
-# ── Module-level public API ───────────────────────────────────────────────────
+# ── Module-level public API ──
 
 def start_gaze_engine(camera: str | int = "auto") -> Dict[str, Any]:
     return _service.start(camera=camera)

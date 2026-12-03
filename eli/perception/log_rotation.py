@@ -1,27 +1,16 @@
 """
 Conversation log rotation for ELI.
 
-Problems this solves:
-  1. JSONL files grow unbounded (96MB in 4 days observed)
-  2. datetime.utcnow() is deprecated in Python 3.12+, removed in 3.13
-  3. No archival or size-based rotation
-
 Policy:
-  - Max file size: 50MB per daily JSONL (configurable via ELI_CONVLOG_MAX_MB)
-  - Retention: 30 days of daily files (configurable via ELI_CONVLOG_RETAIN_DAYS)
-  - Archives: files older than retain_days are gzip-compressed into convlog_archive/
-  - On size limit: current day's file is rotated with timestamp suffix
+  - Max file size: 50MB per daily JSONL (ELI_CONVLOG_MAX_MB); past it, the day's file is rotated
+    with a timestamp suffix
+  - Retention: 30 days of daily files (ELI_CONVLOG_RETAIN_DAYS); older files are gzip-compressed
+    into convlog_archive/
 
-Usage (drop-in replacement for the logging functions in executor_enhanced.py):
-
+Usage:
     from eli.perception.log_rotation import convlog_append, convlog_rotate_old
-
-    # Replace _convlog_append() calls with convlog_append()
     convlog_append("user", "Hello ELI")
-    convlog_append("assistant", "Hello")
-
-    # Call once at startup to compress old files
-    convlog_rotate_old()
+    convlog_rotate_old()   # once at startup
 """
 from __future__ import annotations
 
@@ -34,7 +23,7 @@ from pathlib import Path
 from typing import Optional
 
 
-# ── Config ────────────────────────────────────────────────────
+# ── Config ──
 
 def _max_bytes() -> int:
     mb = int(os.environ.get("ELI_CONVLOG_MAX_MB", "50"))
@@ -45,12 +34,10 @@ def _retain_days() -> int:
     return int(os.environ.get("ELI_CONVLOG_RETAIN_DAYS", "30"))
 
 
-# ── Path helpers ──────────────────────────────────────────────
+# ── Path helpers ──
 
 def _conversations_dir() -> Optional[Path]:
-    # Single source of truth for the conversation-log directory so writers and readers
-    # (learning/dataset_builder) never diverge across install layouts. Falls back to the
-    # artifacts_dir computation if the helper is unavailable (both give data_dir()/conversations).
+    # One source for the conversation-log folder, so writers and learning/dataset_builder agree: data_dir()/conversations.
     try:
         from eli.core.paths import conversations_dir
         d = conversations_dir()
@@ -83,7 +70,7 @@ def _today_path() -> Optional[Path]:
     return d / fn
 
 
-# ── Core write function (replaces _convlog_append) ────────────
+# ── Core write function ──
 
 def convlog_append(role: str, text: str, meta: Optional[dict] = None) -> None:
     """
@@ -97,7 +84,6 @@ def convlog_append(role: str, text: str, meta: Optional[dict] = None) -> None:
         return
 
     try:
-        # Rotate if too large
         if path.exists() and path.stat().st_size >= _max_bytes():
             _rotate_current(path)
 
@@ -127,7 +113,7 @@ def _rotate_current(path: Path) -> None:
         pass
 
 
-# ── Archival (call at startup) ────────────────────────────────
+# ── Archival (call at startup) ──
 
 def convlog_rotate_old(dry_run: bool = False) -> dict:
     """
@@ -163,7 +149,6 @@ def convlog_rotate_old(dry_run: bool = False) -> dict:
 
         age_days = (now - file_date).days
 
-        # Skip today
         if age_days == 0:
             continue
 

@@ -6,10 +6,8 @@ reference clip, offline, and Qwen3-TTS (Apache-2.0) speaks it on a GPU with room
 (tts_qwen3); elsewhere the caller speaks with the default voice, with a clear one-line
 reason. tts_router resolves a voice named ``clone:<name>`` through here.
 
-The module keeps its name from the engine it once held: Coqui XTTS-v2, whose model is under
-the Coqui Public Model License (non-commercial). ELI agreed to that licence on the user's
-behalf (COQUI_TOS_AGREED) and fetched the model wherever coqui-tts was installed; a product
-sold under its own licence may not, so v3 carries no XTTS-v2 code any more.
+The module keeps its name from the engine it once held, Coqui XTTS-v2, whose model licence is
+non-commercial; v3 carries no XTTS-v2 code.
 """
 from __future__ import annotations
 

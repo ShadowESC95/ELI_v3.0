@@ -18,7 +18,6 @@ def analyze_csv_file(path: str, out_md: str, max_rows: int = 2000) -> Dict[str, 
     if not p.exists():
         return {"ok": False, "error": "not_found", "path": str(p)}
 
-    # Read with basic robustness
     try:
         df = pd.read_csv(p, nrows=int(max_rows))
         read_mode = "csv"
@@ -32,11 +31,9 @@ def analyze_csv_file(path: str, out_md: str, max_rows: int = 2000) -> Dict[str, 
     artifacts_dir = outp.parent / f"analyze_csv_{time.strftime('%Y%m%d_%H%M%S')}"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
 
-    # Basic profile
     shape = [int(df.shape[0]), int(df.shape[1])]
     cols = [str(c) for c in df.columns.tolist()]
 
-    # per-column summary
     summary = {}
     for c in df.columns:
         s = df[c]
@@ -46,7 +43,6 @@ def analyze_csv_file(path: str, out_md: str, max_rows: int = 2000) -> Dict[str, 
         except Exception:
             pass
 
-        # numeric stats if applicable
         try:
             if pd.api.types.is_numeric_dtype(s):
                 finite = pd.to_numeric(s, errors="coerce").dropna()
@@ -57,7 +53,6 @@ def analyze_csv_file(path: str, out_md: str, max_rows: int = 2000) -> Dict[str, 
         except Exception:
             pass
 
-        # top values
         try:
             vc = s.astype(str).value_counts().head(10)
             info["top_values"] = [{"value": k, "count": int(v)} for k, v in vc.items()]
@@ -79,7 +74,6 @@ def analyze_csv_file(path: str, out_md: str, max_rows: int = 2000) -> Dict[str, 
 
     (artifacts_dir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
-    # Write markdown
     md = []
     md.append(f"# CSV analysis: `{p.name}`\n\n")
     md.append(f"- Read mode: `{read_mode}`\n")

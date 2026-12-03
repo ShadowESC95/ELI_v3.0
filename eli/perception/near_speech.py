@@ -1,26 +1,16 @@
 """Sound at the microphone that the machine's own output does not explain: someone speaking over
 the music, a television or ELI's own voice, whatever application plays it on the default sink.
 
-The mic hears the music through the speakers, often louder than the person talking to ELI. Their
-voice cannot be told from the music by its loudness (on synthetic fixtures an energy rise needed
-the voice about 3 dB above the music), but the music is known: it is what the default sink plays,
-read from the sink's monitor (OutputTap). The music's share at the mic is learnt band by band
-(how the room carries each band, through a short adaptive filter over band energies, so the
-speakers' and the mic's clocks may drift apart), and a frame is near speech when the mic holds
-clearly more than that share in the speech bands. On synthetic fixtures (rap-like vocals over
-drums, bass and chords through a speaker and a reverberant room, the mic's clock 80 ppm off)
-this found 67 of 100 utterances at 6 dB below the music and 83 at 3 dB below, where loudness
-alone found none, with 2 false onsets in 4 minutes of music alone; tests/test_stt_noise_self_heal.py
-builds smaller ones.
+The music is known: it is what the default sink plays, read from the sink's monitor (OutputTap). Its
+share at the mic is learnt band by band (a short adaptive filter over band energies, tolerant of the
+speakers' and mic's clocks drifting apart), and a frame is near speech when the mic holds clearly
+more than that share in the speech bands (tests/test_stt_noise_self_heal.py builds fixtures).
 
-audio_stt feeds the mic's samples as they are captured. Its onsets tell the user speaking over
-ELI's voice (BargeIn, conversation mode) and the start of a conversation turn over the media; they
-do not lower the media outside a conversation, where only the wake word does: a television's own
-dialogue on the sink is speech too, and on fixtures of two people talking (tests/_audio_fixtures)
-this found 2 to 84 onsets a minute of it alone. audible() says whether any application's sound is
-playing on the sink where the mic hears it, for the listener's decisions that depend on the media.
-Nothing here plays, records or changes a volume: OutputTap runs the system's own recorder (parec or
-pw-record) on the monitor, which leaves routing and volumes as they are.
+audio_stt feeds the mic's samples as they are captured. Onsets tell the user speaking over ELI's
+voice (BargeIn, conversation mode) and the start of a conversation turn over the media; outside a
+conversation they lower nothing (a television's own dialogue is speech too). audible() says whether
+any application's sound plays where the mic hears it. Nothing here plays, records or changes a
+volume: OutputTap runs the system's own recorder (parec or pw-record) on the monitor.
 """
 from __future__ import annotations
 
@@ -52,9 +42,7 @@ NEED_FRAMES = 6               # for 6 frames running (96 ms)
 SETTLE_S = 2.0                # after the output's level changes, its old level's tail dies away first
 RELAG_EVERY_S = 5.0           # the delay is measured again this often while nobody speaks
 MU_LEARN, MU_TRACK = 0.5, 0.05
-# The output is playing while its last sound is younger than the time the detector lets it take to
-# reach the mic and die away there (the delays searched plus the room's tail), and sound is anything
-# above one step of the tap's 16-bit samples: the quietest it can carry.
+# The output is playing while its last sound is younger than ECHO_SPAN_S (the delays searched plus the room's tail); sound is anything above one 16-bit step.
 ECHO_SPAN_S = MAX_LAG_S + TAPS * HOP_S
 SILENT_RMS = 1.0 / 32768.0
 
@@ -238,9 +226,7 @@ class NearSpeech:
         est = np.sum(self._w * r, axis=1)
         score = float(np.mean(np.maximum(np.log((x + 1e-12) / (est + self._floor + 1e-12)), 0.0)))
         if self._frozen or now < self._hold_until:
-            # ELI holds the output lowered, or just changed its level: nothing is judged (there is
-            # nothing more to do) and nothing learnt (the room is the same: the share learnt before
-            # holds when the level is back)
+            # ELI holds the output lowered, or just changed its level: nothing is judged and nothing learnt (the share learnt before holds when the level is back)
             return False
         first = self._learnt < int(LEARN_S / HOP_S)     # the music's share not known yet
         quiet = self._stats is None or score < self._stats[0] + Z * self._stats[1]

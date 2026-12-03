@@ -46,17 +46,6 @@ def _setting(key: str, default: str = "") -> str:
         return default
 
 
-def _remote_allowed() -> bool:
-    """True only when user opted into network AND remote grounding."""
-    if not bool(_setting("allow_remote_grounding", "false").lower() in ("1", "true", "yes")):
-        return False
-    try:
-        from eli.core import netguard
-        return not netguard.should_block_network()
-    except Exception:
-        return False
-
-
 def configured_precision_backend() -> str:
     raw = _setting("ui_ground_backend", "none").lower()
     if raw in ("none", "", "off"):
@@ -87,38 +76,31 @@ def configured_agent_backend() -> str:
     return resolved if resolved in _AGENT_BACKENDS else ""
 
 
-def _discover_ground_model_path() -> str:
-    explicit = _setting("ui_ground_model_path")
+def _discover_model_path(setting: str, hints: tuple, what: str) -> str:
+    """The file the setting names, else the first GGUF under models_dir() whose name holds a hint."""
+    explicit = _setting(setting)
     if explicit and Path(explicit).expanduser().is_file():
         return str(Path(explicit).expanduser().resolve())
     try:
         from eli.core.paths import models_dir
         root = Path(models_dir())
-        hints = ("ground", "phi-ground", "os-atlas", "uground", "ui-ground")
         for gguf in sorted(root.rglob("*.gguf")):
             name = gguf.name.lower()
             if any(h in name for h in hints):
                 return str(gguf.resolve())
     except Exception:
-        log.debug("ground model discovery failed", exc_info=True)
+        log.debug("%s model discovery failed", what, exc_info=True)
     return ""
+
+
+def _discover_ground_model_path() -> str:
+    return _discover_model_path("ui_ground_model_path",
+                                ("ground", "phi-ground", "os-atlas", "uground", "ui-ground"), "ground")
 
 
 def _discover_agent_model_path() -> str:
-    explicit = _setting("computer_use_model_path")
-    if explicit and Path(explicit).expanduser().is_file():
-        return str(Path(explicit).expanduser().resolve())
-    try:
-        from eli.core.paths import models_dir
-        root = Path(models_dir())
-        hints = ("ui-tars", "uitars", "tars-2", "computer-use", "computer_use")
-        for gguf in sorted(root.rglob("*.gguf")):
-            name = gguf.name.lower()
-            if any(h in name for h in hints):
-                return str(gguf.resolve())
-    except Exception:
-        log.debug("agent model discovery failed", exc_info=True)
-    return ""
+    return _discover_model_path("computer_use_model_path",
+                                ("ui-tars", "uitars", "tars-2", "computer-use", "computer_use"), "agent")
 
 
 def _parse_boxes(payload: Any) -> list[dict[str, Any]]:

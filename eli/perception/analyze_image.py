@@ -21,9 +21,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
+# ── Helpers ──
 
 def _ocr_text(path: Path, max_chars: int = 2000) -> str:
     """The image's text through the one OCR helper (screen_locator.ocr_text_from_image), which has
@@ -58,9 +56,7 @@ def _pil_info(path: Path) -> Dict[str, Any]:
         }
 
 
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
+# ── Public API ──
 
 def analyze_image_file(
     path: str,
@@ -110,7 +106,6 @@ def analyze_image_file(
         json.dumps(report, indent=2), encoding="utf-8"
     )
 
-    # Build Markdown
     md: list[str] = []
     md.append(f"# Image analysis: `{p.name}`\n\n")
     md.append(f"- **Format**: {report['format']}  \n")
@@ -131,9 +126,7 @@ def analyze_image_file(
     return report
 
 
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
+# ── CLI ──
 
 if __name__ == "__main__":
     import argparse

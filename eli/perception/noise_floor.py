@@ -13,11 +13,6 @@ loudest stretch a television or a music bed made; it rises with the room and com
 goes quiet. A voice is heard by level alone when it is louder than that; over ELI's own music
 near_speech tells it from the music instead.
 
-It replaces a fixed starting threshold (1200), a switch for SpeechRecognition's own dynamic
-threshold, a recalibration every 60 silent cycles and a self-heal that raised the gate after three
-captures ran to their cap: a capture that ran to its cap with no words in it is room, so the gate
-measured from the room is already above it on the next cycle.
-
 The same robust rule finds the onset of speech over a background it has learnt (onset): ELI's own
 voice at the mic, for barge-in when the sink's output cannot be compared (near_speech), or the room.
 """

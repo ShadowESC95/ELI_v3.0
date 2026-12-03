@@ -367,9 +367,7 @@ def locate_on_screen(
     max_matches: int = 8,
     min_score: float = 0.50,
 ) -> Dict[str, Any]:
-    # Strategy 1: the accessibility tree (Linux/AT-SPI). OCR can't tell a "Save" button from the
-    # word "Save", can't see a disabled control, and clicks coordinates that may have moved. AT-SPI
-    # gives the real widget. Skipped quietly when unavailable, OCR below is the fallback.
+    # Strategy 1: the accessibility tree (Linux/AT-SPI), the real widget; skipped quietly when unavailable, OCR below is the fallback.
     try:
         from eli.perception import ui_tree as _ui
         if _ui.available():
@@ -386,8 +384,7 @@ def locate_on_screen(
                     "text": _top.get("text") or "",
                 }
                 if click:
-                    # Invoke the widget's OWN action where it has one: a coordinate
-                    # click races window motion and reports success regardless.
+                    # Invoke the widget's OWN action where it has one (a coordinate click races window motion).
                     _inv = _ui.invoke(_top)
                     if _inv.get("ok"):
                         _res["clicked"] = True
@@ -408,9 +405,7 @@ def locate_on_screen(
         log.debug("screen_locator: accessibility strategy failed; falling back to OCR",
                   exc_info=True)
 
-    # ── Strategy 1.5: precision VL grounding (optional) ───────────────────────
-    # Phi-Ground / OS-Atlas / UGround / HTTP endpoint — returns pixel boxes for
-    # icon-only or non-AT-SPI UI. Skipped silently when not configured.
+    # ── Strategy 1.5: precision VL grounding (optional): pixel boxes for icon-only or non-AT-SPI UI ──
     try:
         from eli.perception.ui_ground import configured_precision_backend, locate_with_precision_backend
         if configured_precision_backend():
@@ -449,7 +444,7 @@ def locate_on_screen(
         log.debug("screen_locator: vl_ground strategy failed; falling back to OCR",
                   exc_info=True)
 
-    # ── Strategy 2: OCR (unchanged) ──────────────────────────────────────────
+    # ── Strategy 2: OCR ──
     from eli.perception.os_controller import take_screenshot
 
     screenshot = take_screenshot(region=region, keep=False)
@@ -465,9 +460,7 @@ def locate_on_screen(
             "response": f"Screenshot failed before locating '{query}': {error}",
         }
     result = locate_in_image(path, query, lang=lang, psm=psm, max_matches=max_matches, min_score=min_score)
-    # Optionally CLICK the top match — this turns "find X on screen" into real screen
-    # control: find-and-click any visible item by its label (a general way to drive the
-    # UI by name). No-fake-actions: only mark clicked=True if the click actually ran.
+    # Optionally CLICK the top match; clicked=True only if the click actually ran.
     if click:
         matches = result.get("matches") or []
         top = matches[0] if matches else None

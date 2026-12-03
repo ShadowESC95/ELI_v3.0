@@ -22,9 +22,7 @@ class VoiceWorker:
         t.start()
 
     def _run(self, text: str):
-        # Read the flag once while holding the lock. If interrupt() fires after this, the long
-        # speak_if_enabled call still runs; that's the inherent trade-off of non-blocking TTS
-        # dispatch. The flag is reset to False when we finish so the next speak() is clean.
+        # Read the flag once under the lock: an interrupt() after this lets the running speak finish (non-blocking TTS); the flag is reset at the end.
         with self._lock:
             active = self._active
         if active:

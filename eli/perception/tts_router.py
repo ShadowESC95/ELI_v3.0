@@ -34,24 +34,19 @@ from eli.perception import tts_kokoro as _kokoro
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
-# ELI's default voice (Kokoro's one A-graded voice); a saved voice of the earlier engine is mapped
-# onto its nearest Kokoro voice (tts_kokoro.voice_for_legacy).
+# ELI's default voice (Kokoro's one A-graded voice); a voice saved for the earlier engine maps onto its nearest Kokoro voice (tts_kokoro.voice_for_legacy).
 _DEFAULT_VOICE = _kokoro.DEFAULT_VOICE
 _SYSTEM_VOICE_PREFIX = "sys:"
 
-# Delivery: the tone palette's values (eli/cognition/emotion_palette). Kokoro takes a speed, the
-# palette's pace (length_scale, >1 slower) inverted; the pause after each sentence is added between
-# the sentences; pitch is shifted afterwards (_apply_tone_pitch). noise_scale and noise_w (the
-# earlier engine's variation controls) have no Kokoro counterpart.
+# Delivery from the tone palette (eli/cognition/emotion_palette): Kokoro takes the inverted pace as speed, pauses go between sentences, pitch is shifted afterwards (_apply_tone_pitch).
 _PROSODY_DEFAULTS = {k: v for k, v in _NEUTRAL_VOICE.items() if k != "pitch"}
 
 
 def _prosody() -> Dict[str, float]:
     """The delivery for the next reply: the neutral defaults, the saved tts_<key> settings, the current
-    tone (tone_adaptor), then ELI_TTS_<KEY> from the environment. The owner's saved pace ("speak
-    slower") is kept under any tone, as its share of the neutral pace: the tone's values replaced it,
-    neutral's own pace included, so a saved pace was never heard. {} when ELI_TTS_PROSODY=0 (the
-    engine's own pace). Never raises."""
+    tone (tone_adaptor), then ELI_TTS_<KEY> from the environment. The owner's saved pace is kept under
+    any tone, as its share of the neutral pace. {} when ELI_TTS_PROSODY=0 (the engine's own pace).
+    Never raises."""
     if os.environ.get("ELI_TTS_PROSODY", "1").strip().lower() in {"0", "false", "no", "off"}:
         return {}
     vals: Dict[str, Any] = dict(_PROSODY_DEFAULTS)
@@ -66,8 +61,7 @@ def _prosody() -> Dict[str, float]:
         saved_pace = s.get("tts_length_scale")
     except Exception:
         log.debug("[TTS] prosody settings read failed", exc_info=True)
-    # Emotional delivery: the current tone overrides the base pace and sentence pause so ELI's VOICE
-    # carries the emotion: slow with long pauses for sad, fast with short ones for ecstatic.
+    # Emotional delivery: the current tone sets the pace and sentence pause (slow with long pauses for sad, fast for ecstatic).
     try:
         from eli.cognition import tone_adaptor
         tone = tone_adaptor.voice_prosody() or {}
@@ -143,9 +137,7 @@ class Playback:
 
 _LAST_PLAYBACK: Dict[str, Any] = {}
 
-# PortAudio's ALSA devices that are the sound server itself (its ALSA plugin). "default" and
-# "sysdefault" reach the server only through that plugin, which lists itself under these names; a
-# "default" without them is the card's own mixing, on the hardware the server holds.
+# PortAudio's ALSA devices that are the sound server itself (its ALSA plugin); a "default" without them is the card's own mixing.
 _SERVER_PCM_NAMES = ("pipewire", "pulse")
 # Lip-sync reads the voice's loudness this often (seconds): about a video frame and a half.
 _AMPLITUDE_BLOCK_S = 0.04
@@ -159,9 +151,7 @@ def last_playback() -> Dict[str, Any]:
 def _portaudio_output(sd) -> Optional[tuple]:
     """(device, name) of the PortAudio output that plays through the desktop's sound server; device
     None is PortAudio's own default. None when no listed device does: then the system's player
-    (platform_compat) plays, through the server. A raw ALSA card the server holds is never chosen:
-    it refused to open while music played ("Device unavailable") and took the voice silently
-    otherwise, in a build whose PortAudio listed only the cards."""
+    (platform_compat) plays, through the server. A raw ALSA card the server holds is never chosen."""
     from eli.utils.platform_compat import sound_server
     server = sound_server()
     if server == "macos":
@@ -276,8 +266,7 @@ def _play_wav_blocking(wav_path, *, post_play_tail: float | None = None) -> Play
                     if _es is not None:
                         _es.set_amplitude(_loudness(chunk))
 
-                # The device's own rate from the start: a device that takes only that (a USB headset's ALSA
-                # device refused 22,050 Hz) failed first on every reply, three ALSA errors each time.
+                # The device's own rate from the start: some devices (a USB headset's ALSA device) take only that.
                 info = _sd.query_devices(device) if device is not None else _sd.query_devices(kind="output")
                 _dev_sr = int(info["default_samplerate"] or 0)
                 rate = int(sr)
@@ -363,7 +352,7 @@ def _log_played(what: str, size: int, played) -> None:
         log.warning(f"{what} bytes={size} NOT played: {getattr(played, 'detail', '') or 'playback failed'}")
 
 
-# Enumerating system voices is done OUT OF PROCESS on purpose — see below.
+# Enumerating system voices is done OUT OF PROCESS (see _list_system_voices).
 _SYSTEM_VOICES_CACHE: "list[str] | None" = None
 
 _ENUM_SNIPPET = (
@@ -381,17 +370,11 @@ _ENUM_SNIPPET = (
 
 
 def _list_system_voices(refresh: bool = False) -> list[str]:
-    """OS-installed voices via pyttsx3 (SAPI on Windows, NSS on macOS, espeak on
-    Linux), prefixed ``sys:``.
+    """OS-installed voices via pyttsx3 (SAPI on Windows, NSS on macOS, espeak on Linux), prefixed
+    ``sys:``, cached for the process.
 
-    Runs in a SUBPROCESS, deliberately. espeak-ng has a fixed ``N_VOICES_LIST``
-    of 350; on a box with more installed voice/variant combinations than that,
-    ``espeak_ListVoices`` walks off the end of the array and corrupts the heap —
-    "double free or corruption (!prev)" then ``abort()``. That is a native crash,
-    so a Python ``except`` around it catches NOTHING: it took the whole GUI down
-    mid-session (observed on Linux with a large voice set installed). Isolating
-    the enumeration means the worst case is an empty list from a dead child
-    instead of ELI core-dumping. Result is cached for the process.
+    Runs in a SUBPROCESS: espeak-ng's fixed voice list (350) overflows on a machine with more voices
+    installed and aborts the process natively, which no ``except`` catches.
     """
     global _SYSTEM_VOICES_CACHE
     if _SYSTEM_VOICES_CACHE is not None and not refresh:
@@ -399,10 +382,7 @@ def _list_system_voices(refresh: bool = False) -> list[str]:
 
     out: list[str] = []
     try:
-        # Probe the binding in-process first. Importing pyttsx3 is safe (the espeak overflow is in
-        # init()/getProperty(), not import), and it keeps the child honest: if the caller has no real
-        # pyttsx3 (absent, or a stub in the mocked test lane) there are no system voices, and we must
-        # not shell out to a fresh interpreter that bypasses the stub and reports the host's voices.
+        # Probe the binding in-process first (importing pyttsx3 is safe): with no real pyttsx3 (absent, or a test stub) there are no system voices.
         import pyttsx3 as _p3
         if type(_p3).__name__ == "MagicMock" or type(getattr(_p3, "init", None)).__name__ == "MagicMock":
             _SYSTEM_VOICES_CACHE = []
@@ -423,8 +403,7 @@ def _list_system_voices(refresh: bool = False) -> list[str]:
                 if vid:
                     out.append(f"{_SYSTEM_VOICE_PREFIX}{vid}")
         else:
-            # Negative return code = killed by a signal (SIGABRT/SIGSEGV) — the
-            # espeak overflow above. Report it; do not retry in-process.
+            # Negative return code = killed by a signal (the espeak overflow): reported, never retried in-process.
             log.debug("[TTS] system-voice enumeration exited %s (native crash "
                       "isolated in the child — no system voices listed)",
                       proc.returncode)
@@ -554,8 +533,7 @@ def kokoro_voice(voice_name: str) -> str:
     return _kokoro.voice_id(voice_name) or _kokoro.voice_for_legacy(voice_name) or _DEFAULT_VOICE
 
 
-# The voice ELI wrote into every settings file as its default before the Kokoro voice (runtime_settings),
-# so a saved one is no choice of the user's: it reads as no voice chosen, and the engine's default speaks.
+# The default voice ELI once wrote into every settings file: saved, it reads as no voice chosen.
 _RETIRED_DEFAULT_VOICES = frozenset({"en_US-amy-medium"})
 
 
@@ -594,10 +572,10 @@ def _natural_default() -> str:
 
 
 def get_active_voice() -> str:
-    """The voice that speaks: ELI_TTS_VOICE, else the saved tts_voice (a voice saved for the earlier
-    engine maps onto its nearest Kokoro voice; the default it wrote for everyone counts as none), else the
-    engine's default: Qwen3-TTS's natural voice when the engine is 'auto' or 'natural' and this machine's
-    GPU runs it, Kokoro's otherwise."""
+    """The voice that speaks: ELI_TTS_VOICE, else the saved tts_voice (one saved for the earlier engine
+    maps onto its nearest Kokoro voice; the old written default counts as none), else the engine's
+    default: Qwen3-TTS's natural voice when the engine is 'auto' or 'natural' and this machine's GPU
+    runs it, Kokoro's otherwise."""
     env = (os.environ.get("ELI_TTS_VOICE", "") or os.environ.get("ELI_PIPER_VOICE", "")).strip()
     chosen = env
     if not chosen:
@@ -641,9 +619,8 @@ _UNAVAILABLE_SAID: Dict[str, str] = {}
 
 def set_active_voice(voice_name: str) -> Dict[str, Any]:
     """Persist the selected voice to settings. A natural or cloned voice that cannot speak here is
-    kept as chosen and said so once, plainly, with what it needs (voice_availability); Kokoro's
-    default speaks meanwhile. That was found only in a warning, and every reply fell back silently.
-    Returns voice_availability(voice_name)."""
+    kept as chosen and said so once, with what it needs (voice_availability); Kokoro's default speaks
+    meanwhile. Returns voice_availability(voice_name)."""
     os.environ["ELI_TTS_VOICE"] = voice_name
     try:
         from eli.core.runtime_settings import save_settings
@@ -660,16 +637,13 @@ def set_active_voice(voice_name: str) -> Dict[str, Any]:
     return avail
 
 
-# ── a voice for the reply's language (eli/perception/reply_language) ─────────
-# The languages Qwen3-TTS speaks (its model cards).
+# ── a voice for the reply's language (eli/perception/reply_language); the languages Qwen3-TTS speaks ──
 _QWEN_LANGUAGES = frozenset({"zh", "en", "ja", "ko", "de", "fr", "ru", "pt", "es", "it"})
 _SPD_PREFIX = "sys:spd:"
 _SYSTEM_BY_LANGUAGE: Optional[Dict[str, List[str]]] = None
 _NO_VOICE_SAID: set = set()
 
-# The operating system's own voices with the languages they speak, read OUT OF PROCESS like the voice list
-# above (_list_system_voices): one "id<TAB>language" line each. SAPI names a language by its Windows LCID
-# (hex), NSSpeechSynthesizer by a locale.
+# The OS voices with their languages, read OUT OF PROCESS like the voice list: one "id<TAB>language" line each (SAPI's LCID in hex, NSSpeechSynthesizer's locale).
 _LANG_SNIPPET = (
     "import locale, pyttsx3\n"
     "e = pyttsx3.init()\n"
@@ -877,11 +851,7 @@ def _tts_chunks(text, max_chars=None):
     return chunks
 
 
-# Neural-voice fallback state (observable, not silent). A `natural:` / `clone:` voice that
-# couldn't synthesise fell through to the default voice with no log line, so Settings said "Active
-# voice: natural:sophia" while every reply was the default voice, and a user who dropped in a clip
-# couldn't tell the clone was registered but unused. Record why so the panel and console match
-# the speakers.
+# Neural-voice fallback state: why a `natural:` / `clone:` voice fell back to the default, so the panel and console match the speakers.
 _NEURAL_FALLBACK: Dict[str, Any] = {"active": False, "requested": "", "reason": ""}
 
 
@@ -940,10 +910,8 @@ def _eli_tts_visible_text(text) -> str:
 
 
 def _eli_tts_is_unspeakable(text) -> bool:
-    """True for degenerate output that must never be spoken — empty, too short,
-    punctuation-only, or a leading-symbol stub ('-', '-Auto', '-Auto/G 5/').
-    Speaking these is meaningless (the earlier engine crashed on a lone '-',
-    '# channels not specified'). Mirrors the engine fragment guard so '34G',
+    """True for degenerate output that must never be spoken: empty, too short, punctuation-only, or a
+    leading-symbol stub ('-', '-Auto', '-Auto/G 5/'). Mirrors the engine fragment guard, so '34G',
     'No.', 'Volume down' remain speakable."""
     s = str(text or "").strip()
     if len(s) < 2:
@@ -998,7 +966,7 @@ def _speaking_lock():
     return _Path(_os.environ.get("ELI_TTS_SPEAKING_LOCK") or temp_path("tts_speaking.lock"))
 
 
-# ── one voice: replies are heard one after another ──────────────────────────
+# ── one voice: replies are heard one after another ──
 class _Turn:
     """One reply's place in the voice's queue: its number (the order it was given in), `cut` once it
     is stopped (before or while it is heard), and `stop`, what silences it (a SpeechStream's own
@@ -1010,11 +978,9 @@ class _Turn:
 
 
 class OneVoice:
-    """ELI has one voice. Every reply, whatever path speaks it (a reply read aloud, a voice
-    command's answer, a prompt, conversation mode's stream), is heard after the ones given before
-    it, whole, in the order they were given. Each reply started a player of its own, so when
-    several queued messages were answered in a row, a reply's speech began while the one before
-    was still speaking and two replies were read out at once, sentence by sentence in turn.
+    """ELI has one voice. Every reply, whatever path speaks it (a reply read aloud, a voice command's
+    answer, a prompt, conversation mode's stream), is heard after the ones given before it, whole, in
+    the order they were given.
 
     take() a turn when the reply is given (in the giver's thread, so the order is theirs), wait()
     until it is its turn (False when it was stopped first), done() once it has been heard. drop()
@@ -1132,15 +1098,14 @@ def _run_tts(text: str, voice_name: str | None = None) -> bool:
 
 
 def _speak_now(text: str, voice_name: str | None = None) -> bool:
-    # Mark the avatar "speaking" for the whole synth+play so the face lip-syncs;
-    # cleared in every exit path. Best-effort — never let it block TTS.
+    # The avatar is "speaking" for the whole synth+play, so the face lip-syncs; cleared on every exit, best-effort.
     try:
         from eli.cognition import expression_state as _es
         _es.set_speaking(True)
     except Exception:
         _es = None
         log.debug("[TTS] speaking-state set failed", exc_info=True)
-    # Held for the whole reply, every sentence and every voice (it was once set per chunk by one engine alone).
+    # Held for the whole reply, every sentence and every voice.
     _lock = _speaking_lock()
     try:
         _lock.write_text(str(__import__("os").getpid()), encoding="utf-8")
@@ -1321,8 +1286,7 @@ def _run_tts_impl(text: str, voice_name: str | None = None) -> bool:
     import os as _os
 
     active = voice_for_reply(text, voice_name or get_active_voice())
-    # Character (char:) / cloned (clone:) / natural neural (natural:) voice → render via
-    # synthesize_wav (which owns the effect chain / Qwen3-TTS + fallback), then play the WAV.
+    # Character / cloned / natural voices render via synthesize_wav (effect chain, Qwen3-TTS and its fallback), then play the WAV.
     if str(active).startswith(("char:", "clone:", "natural:")):
         wav = synthesize_wav(text, voice_name=active)
         return _play_wav_bytes(wav) if wav else False
@@ -1367,8 +1331,7 @@ def _run_tts_impl(text: str, voice_name: str | None = None) -> bool:
             )
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # The default is unlimited. If the operator explicitly sets a cap, log it
-        # but do not silently pretend the spoken response was complete.
+        # The default is unlimited; an operator's explicit cap is logged, not passed off as the whole reply.
         chunks = chunks[:max_chunks]
 
     voice = kokoro_voice(active)
@@ -1409,9 +1372,7 @@ def _run_tts_impl(text: str, voice_name: str | None = None) -> bool:
 def speak(text: str, voice_name: str | None = None) -> bool:
     """Speak `text` on a thread of its own, after the replies given before it (OneVoice: its turn is
     taken here, so replies are heard in the order speak was called); True when speech was started.
-    Text with nothing to say (blank, punctuation, a fragment) starts nothing and returns False: it
-    returned True, as if speaking, because blank text is shown as "..." and that was handed on for
-    _run_tts to refuse."""
+    Text with nothing to say (blank, punctuation, a fragment) starts nothing and returns False."""
     text = _eli_tts_visible_text(text)
     clean = str(text or "").strip()
     if not clean or _eli_tts_is_unspeakable(clean):
@@ -1456,8 +1417,7 @@ def speak_text(text: str, *, voice: str | None = None, **_unused) -> dict:
             "error": "" if ok else (getattr(ok, "detail", "") or "the reply was not played")}
 
 
-# ── Synthesise to WAV bytes (no host playback) — powers browser voice ───────
-# The browser plays the audio itself, so the host must NOT play it here.
+# ── Synthesise to WAV bytes for the browser, which plays the audio itself (no host playback) ──
 
 def _concat_wavs(wavs: list[bytes]) -> Optional[bytes]:
     """Concatenate same-format WAV chunks into a single WAV (PCM frame splice)."""
@@ -1568,8 +1528,7 @@ def synthesize_wav(text: str, voice_name: str | None = None) -> Optional[bytes]:
     if _eli_tts_is_unspeakable(text):
         return None
     active = voice_for_reply(text, voice_name or get_active_voice())
-    # Natural neural voice (natural:<id>): Qwen3-TTS's built-in speaker on a GPU with room for it,
-    # steered by the tone; else the default voice.
+    # Natural neural voice (natural:<id>): Qwen3-TTS's built-in speaker on a GPU with room for it, steered by the tone; else the default voice.
     if str(active).startswith("natural:"):
         try:
             from eli.perception import tts_qwen3
@@ -1581,8 +1540,7 @@ def synthesize_wav(text: str, voice_name: str | None = None) -> Optional[bytes]:
             log.debug("[TTS_WAV] Qwen3-TTS natural voice failed", exc_info=True)
         _note_neural_fallback(active)
         active = _DEFAULT_VOICE
-    # Cloned voice (clone:<name>): Qwen3-TTS from the reference recording on a GPU with room for it;
-    # it returns None when it cannot, and the default voice speaks.
+    # Cloned voice (clone:<name>): Qwen3-TTS from the reference recording on a GPU with room; None when it cannot, and the default voice speaks.
     if str(active).startswith("clone:"):
         spec = None
         try:
@@ -1602,8 +1560,7 @@ def synthesize_wav(text: str, voice_name: str | None = None) -> Optional[bytes]:
             log.debug("[TTS_WAV] Qwen3-TTS clone failed", exc_info=True)
         _note_neural_fallback(active)
         active = _DEFAULT_VOICE
-    # Style voice (char:calm, char:robotic, …): render its base Kokoro voice, then run its ffmpeg
-    # effect chain over the result.
+    # Style voice (char:calm, char:robotic, …): its base Kokoro voice, then its ffmpeg effect chain.
     if str(active).startswith("char:"):
         try:
             from eli.perception import voice_fx

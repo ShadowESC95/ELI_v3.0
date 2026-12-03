@@ -165,10 +165,6 @@ def list_speakers() -> List[Dict[str, Any]]:
     return sorted(out, key=lambda x: str(x.get("name") or ""))
 
 
-def get_speaker(speaker_id: str) -> Optional[Dict[str, Any]]:
-    return (_load_registry().get("speakers") or {}).get(str(speaker_id or ""))
-
-
 def _update_centroid(speaker_id: str, vec: np.ndarray) -> None:
     reg = _load_registry()
     speakers = reg.setdefault("speakers", {})
@@ -226,7 +222,6 @@ def enroll_speaker(
     except Exception:
         log.debug("speaker enrollment wav save skipped", exc_info=True)
 
-    # Activate this speaker
     set_active_speaker(sid, user_id=uid, name=display, confidence=1.0)
     try:
         from eli.kernel.state import set_active_user_id

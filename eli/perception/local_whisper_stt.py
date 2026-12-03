@@ -174,14 +174,8 @@ def whisper_cache_ready(
 
 
 def resident_footprint_gib() -> float:
-    """On-disk size of the cached whisper model, as a RAM-reservation proxy.
-
-    Whisper loads once at startup and stays resident for the whole session (CPU or GPU
-    depending on device). A hardware-capacity check run before it loads — the startup
-    dialog's tuning pass, before the engine and its support models exist — undercounts
-    what's actually committed unless this is reserved explicitly rather than relying on
-    load order. 0.0 if the cache isn't there yet (nothing to reserve for).
-    """
+    """On-disk size of the cached whisper model, standing for the RAM it holds all session (reserved
+    explicitly by checks run before it loads); 0.0 if it is not cached yet."""
     try:
         model = _env("ELI_WHISPER_MODEL", _setting(STT_MODEL_SETTING) or "small.en")
         root = Path(_resolve_model_dir(_env("ELI_WHISPER_MODEL_DIR", "models/whisper")))
@@ -240,22 +234,15 @@ def _resolve_model_dir(raw: str) -> str:
 
 
 def _model_settings():
-    # small.en, not base.en: base.en mis-transcribes real speech ("hair with stings") and accuracy
-    # follows model size, so small.en is the floor. To still recover VRAM for the 7B's GPU layers,
-    # keep STT on GPU in int8_float16 rather than a smaller model. ELI_WHISPER_MODEL overrides
-    # (base.en/tiny.en faster, medium.en more accurate).
+    # small.en is the floor (base.en mis-transcribes real speech); ELI_WHISPER_MODEL overrides.
     model = _env("ELI_WHISPER_MODEL", _setting(STT_MODEL_SETTING) or "small.en")
     model_dir = _resolve_model_dir(_env("ELI_WHISPER_MODEL_DIR", "models/whisper"))
-    # Prefer GPU for speed, get_model() falls back to CPU if CUDA fails. ELI_WHISPER_DEVICE=cpu
-    # forces CPU. int8_float16 on GPU: about half the VRAM of float16 at equal WER.
-    # VRAM-aware default: on the GPU only when the card holds the language model and this whisper
-    # model both (measured). An explicit ELI_WHISPER_DEVICE wins.
+    # GPU (int8_float16) only when the card holds the language model and this whisper model both (measured), else CPU; ELI_WHISPER_DEVICE wins.
     _explicit_device = (os.environ.get("ELI_WHISPER_DEVICE", "") or "").strip().lower()
     if _explicit_device:
         device = _explicit_device
     else:
-        # decided once per model: whisper's own memory, once loaded, would otherwise turn the answer
-        # round on the next call and reload it on the other device
+        # decided once per model, so whisper's own memory does not flip the answer and reload it
         if model not in _DEVICE_DECIDED:
             _DEVICE_DECIDED[model] = "cuda" if _gpu_room_for_whisper(model, model_dir) else "cpu"
         device = _DEVICE_DECIDED[model]
@@ -263,9 +250,7 @@ def _model_settings():
         "ELI_WHISPER_COMPUTE_TYPE", "int8_float16" if device == "cuda" else "int8")
     local_only = _env("ELI_WHISPER_LOCAL_ONLY", "0").lower() in {"1", "true", "yes", "on"}
 
-    # Offline by default: when Net is off, force local-only so faster-whisper loads the cached model
-    # instead of validating against huggingface.co, which the network failsafe blocks (OfflineError
-    # on every transcription). The model lives in download_root; no network is needed.
+    # Offline by default: local-only, so faster-whisper loads the cached model without asking huggingface.co.
     if not local_only:
         try:
             from eli.core.netguard import should_block_network
@@ -297,17 +282,13 @@ def get_model():
         return _MODEL
 
     with _MODEL_LOCK:
-        # Re-check after acquiring lock (another thread may have loaded it). A load runs whole under
-        # this lock, so a second caller waits here and then finds the model, or loads it itself.
+        # Re-check under the lock: a load runs whole under it, so a second caller finds the model or loads it itself.
         if _MODEL is not None and _MODEL_KEY == key:
             return _MODEL
 
         _MODEL_LOADING = True
         _MODEL_READY.clear()
-        # Everything that can fail is inside the try, so the flags are reset whatever happens: the
-        # import and the offline-cache check used to sit before it, and after one such failure every
-        # later transcription waited five minutes on a load that was never running, with whisper
-        # reported as "loading" for good.
+        # Everything that can fail is inside the try, so the loading flags are reset whatever happens.
         try:
             WhisperModel = faster_whisper().WhisperModel
 
@@ -329,8 +310,7 @@ def get_model():
                 )
                 log.debug(f"[LOCAL_STT] faster-whisper ready on {device}")
             except Exception as _stt_dev_err:
-                # GPU load failed/OOM'd — fall back to CPU and remember, so
-                # the rest of the session stays on CPU (no repeated OOMs).
+                # GPU load failed: CPU for the rest of the session.
                 if str(device).lower() == "cuda":
                     _CUDA_FAILED = True
                     log.debug(
@@ -404,10 +384,9 @@ def preload_model() -> bool:
 
 def _audio_for_whisper(path):
     """The recording as 16 kHz mono samples, which faster-whisper takes without opening the file
-    itself. It opens files with PyAV, which no release carries (its FFmpeg holds x264, under the GPL;
-    and PyAV 18 refused the argument faster-whisper 1.2.1 passes, so every transcription in the 2.5.11
-    packaged app failed): ELI decodes the file (audio_samples.read_mono), and one it cannot read raises,
-    saying what would read it."""
+    itself (it opens files with PyAV, which no release carries: its FFmpeg holds x264, under the GPL).
+    ELI decodes the file (audio_samples.read_mono); one it cannot read raises, saying what would read
+    it."""
     from eli.perception.audio_samples import SPEECH_RATE, read_mono
     return read_mono(path, SPEECH_RATE)[0]
 
@@ -444,8 +423,7 @@ def _gather_hints() -> None:
     for name in names:
         if name.lower() in (w.lower() for w in words):
             continue
-        # The whole name, said: the search matches any one of its words anywhere ("world" took in a game
-        # called "... World of ...", "files" took in "profiles"), and nearly every app became a hint.
+        # The whole name, said (one of its words anywhere matched nearly every app).
         said = re.compile(rf"(?<![\w]){re.escape(name)}(?![\w])", re.I)
         try:
             hits = mem.search_conversations(name, limit=None, match_all=True)
@@ -485,9 +463,7 @@ def _do_transcribe(model, audio, language: str | None) -> str:
         audio if _is_samples(audio) else _audio_for_whisper(audio),
         language=language,
         hotwords=hints or None,
-        # beam_size=5 (faster-whisper's default) restores sentence punctuation
-        # (. , ? !) that greedy beam_size=1 suppresses, and improves accuracy.
-        # condition_on_previous_text stays False to avoid Whisper repetition loops.
+        # beam_size=5 keeps sentence punctuation and accuracy; condition_on_previous_text stays False (repetition loops).
         beam_size=5,
         vad_filter=True,
         condition_on_previous_text=False,

@@ -139,7 +139,6 @@ def _do_glance() -> None:
         if not (ok or _fok):
             _state["last_skip_reason"] = f"vision unavailable: {reason}"
             return
-        # Capture the screen.
         try:
             from eli.perception.os_controller import take_screenshot
             ss = take_screenshot(region="full", keep=False)
@@ -176,15 +175,12 @@ def _do_glance() -> None:
 def _run() -> None:
     log.debug("[AMBIENT_VISION] loop started")
     _state["running"] = True
-    # Start the clock now so the first glance waits a full interval. Otherwise (last_glance=0) it
-    # fires on toggle-on and collides with startup or an on-demand "what's on my screen",
-    # serialising two slow model swaps.
+    # Start the clock now, so the first glance waits a full interval instead of colliding with startup or an on-demand glance.
     last_glance = time.time()
     try:
         while not _stop_event.is_set():
             # Re-read the toggle every cycle so it can be flipped at runtime.
             if not _enabled():
-                # Idle wait; cheap.
                 _stop_event.wait(5)
                 continue
             now = time.time()

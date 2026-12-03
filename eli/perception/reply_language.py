@@ -6,9 +6,8 @@ script's language. A reply in the Latin script is English unless fewer than half
 words (misaki's English dictionaries, which the Kokoro voice already carries) and langdetect (Apache-2.0,
 a port of Google's language-detection) names another language.
 
-Measured on 318 English phrases from ELI's capability table and 30 replies in six other languages:
-langdetect alone took 64 of the English phrases for another language even at a 0.999 probability; with
-the dictionary share it took one ("gguf errors") and found 24 of the 30.
+On ELI's capability phrases the dictionary share cut langdetect's false non-English calls from 64 of
+318 to one.
 """
 from __future__ import annotations
 

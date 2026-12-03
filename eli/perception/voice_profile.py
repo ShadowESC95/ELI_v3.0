@@ -1,26 +1,14 @@
 #!/usr/bin/env python3
-"""Voice profile + prosody — the foundation for tone/emotion detection.
+"""Voice profile + prosody: HOW the user said something (pitch, energy, rate, intonation), the base
+for tone/emotion and question-vs-statement; separate from wake-word detection (`wakeword.py`).
+numpy only, no external model.
 
-This is deliberately SEPARATE from wake-word detection (`wakeword.py`). The wake
-word is "did the user say the trigger phrase?"; this is "HOW did the user say it?"
-— pitch, energy, rate, intonation — which is what tone/emotion (happy, angry,
-excited) and question-vs-statement are built on.
-
-What's real today (no external model, numpy only):
-  • analyze_prosody()      — per-clip F0 (pitch) track, energy, voiced ratio, rate,
-                             and terminal-pitch slope, all from autocorrelation.
-  • question_or_statement()— rising terminal pitch ⇒ question (a genuinely useful,
-                             working cue).
-  • build_profile()        — a personal baseline (mean/std pitch, energy, rate) from
-                             "train my voice" samples, so later tone calls are scored
-                             RELATIVE to how this user normally speaks.
-
-Scaffolded for later (clear extension points, marked TODO):
-  • classify_tone()        — returns prosody-derived AROUSAL (calm↔excited/angry) and
-                             the question/statement cue now; the categorical emotion
-                             label stays "neutral" until a small classifier is trained
-                             on LABELLED samples (e.g. "train my voice" prompting the
-                             user to say a line happy / angry / excited / neutral).
+  • analyze_prosody()       — per-clip F0 track, energy, voiced ratio, rate and terminal-pitch slope.
+  • question_or_statement() — rising terminal pitch ⇒ question.
+  • build_profile()         — a personal baseline from "train my voice" samples, so tone is scored
+                              relative to how this user normally speaks.
+  • classify_tone()         — prosody-derived arousal, the question/statement cue, and the emotion
+                              the classifier trained on labelled samples gives.
 """
 from __future__ import annotations
 import json
@@ -249,10 +237,8 @@ def _emotion_model_path(user_id: str | None = None) -> Path:
 
 
 def train_emotion_classifier(user_id: str | None = None) -> Dict[str, Any]:
-    """Train a nearest-centroid emotion classifier on the labelled clips. Robust for
-    the small data a quick enrollment yields (no overfitting); upgradeable to a real
-    NN later without touching callers. Stores per-dim normalisation + a centroid per
-    emotion."""
+    """Train the emotion classifier on the labelled clips: per-dim normalisation and, per emotion, a
+    centroid and a spread."""
     try:
         import soundfile as sf
     except Exception as e:
@@ -288,9 +274,7 @@ def train_emotion_classifier(user_id: str | None = None) -> Dict[str, Any]:
     for lab in uniq:
         rows = Xn[[i for i, l in enumerate(labels) if l == lab]]
         centroids[lab] = rows.mean(axis=0).tolist()
-        # each class's own variance per feature, shrunk toward the whole set's (which is 1 after
-        # normalisation) by as many pseudo-samples as there are features: a class of one or two
-        # clips does not get a spread of nought, a class of many keeps its own shape
+        # each class's own variance per feature, shrunk toward the whole set's by as many pseudo-samples as there are features
         own = rows.var(axis=0) if len(rows) > 1 else np.zeros(dim, dtype=np.float32)
         n = float(len(rows))
         spread[lab] = ((n * own + dim * np.ones(dim, dtype=np.float32)) / (n + dim)).tolist()
@@ -320,11 +304,10 @@ def _chi_square_quantile(dim: int, z: float = 2.326) -> float:
 
 
 def _classify_emotion(prosody: Dict[str, Any], user_id: str | None = None) -> Tuple[str, float]:
-    """The learned emotion the clip most probably is, and how probably. Each emotion is a Gaussian
-    with its own spread per feature (Mahalanobis distance, not plain Euclidean); the confidence is
-    the posterior share of the best, with the classes' sizes as the prior. A clip that is far from
-    every learned emotion is none of them: ("neutral", 0.0), rather than the least unlike one.
-    Models trained before spreads were kept are read as spherical (spread 1), as they were."""
+    """The learned emotion the clip most probably is, and how probably: each emotion a Gaussian with
+    its own spread per feature (Mahalanobis distance); the confidence is the posterior share of the
+    best, with the classes' sizes as the prior. A clip far from every learned emotion is ("neutral",
+    0.0). Models without spreads are read as spherical (spread 1)."""
     m = _load_emotion_model(user_id)
     if not m or not prosody.get("ok"):
         return ("neutral", 0.0)
@@ -464,8 +447,7 @@ def build_profile(user_id: str | None = None) -> Dict[str, Any]:
         "voiced_ratio": _m("voiced_ratio"),
     }
     _profile_path(uid).write_text(json.dumps(profile, indent=2))
-    # Also (re)train the labelled-emotion classifier if labelled samples exist, so a
-    # single "train my voice" session builds the baseline AND the emotion model.
+    # (Re)train the labelled-emotion classifier too, so one "train my voice" session builds the baseline and the emotion model.
     try:
         em = train_emotion_classifier(uid)
         profile["emotion_model"] = em
@@ -480,8 +462,3 @@ def get_profile(user_id: str | None = None) -> Dict[str, Any]:
         return json.loads(_profile_path(uid).read_text())
     except Exception:
         return {}
-
-
-def has_profile(user_id: str | None = None) -> bool:
-    uid = _resolve_user_id(user_id)
-    return _profile_path(uid).exists()

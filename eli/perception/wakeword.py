@@ -1,21 +1,13 @@
 #!/usr/bin/env python3
 """Self-trained, fully-local wake-word detector (openWakeWord features + a custom head).
 
-100% local, no account, no third-party service, and no unavailable pre-trained
-model: ELI trains its OWN "computer"/"eli" detector using its OWN voice (Kokoro) to
-synthesise the wake phrase across many voices/speeds, then MIXES those positives
-with music/noise at random SNRs — that augmentation is what makes the detector
-robust *over* background music, which is the whole point. Features come from
-openWakeWord's open melspectrogram→embedding extractor; the trained part is a tiny
-classifier head we own.
+ELI trains its own "computer"/"eli" detector: its own voice (Kokoro) synthesises the wake phrase
+across voices and speeds, mixed with music/noise at random SNRs so the detector holds up over
+background music. Features come from openWakeWord's melspectrogram→embedding extractor; the classifier
+head is ELI's.
 
-Pipeline:
-  synth positives (Kokoro) + augment (mix noise) + negatives → openWakeWord
-  embeddings → train a small torch head → save → stream-detect in the mic loop.
-
-The mic loop falls back to the existing transcription matcher whenever no trained
-model is present, so this can never break voice. Train with the WAKE_TRAIN action
-("train the wake word") or `python -m eli.perception.wakeword`.
+The mic loop falls back to the transcription matcher whenever no trained model is present. Train with
+the WAKE_TRAIN action ("train the wake word") or `python -m eli.perception.wakeword`.
 """
 from __future__ import annotations
 import os
@@ -51,11 +43,8 @@ def _config_path() -> Path:
 
 
 def get_wake_phrases() -> List[str]:
-    """The user's configured wake phrase(s), or the defaults. Any phrase the user
-    sets ("change the wake word to athena") is persisted here and used by both the
-    acoustic model (trained on it) and the transcription matcher. Reading them writes nothing: the
-    defaults were written out on the first read, so building the window wrote a wake_config.json into
-    the models folder (a test's into the checkout's)."""
+    """The user's configured wake phrase(s), or the defaults, used by both the acoustic model and the
+    transcription matcher. Reading them writes nothing."""
     path = _config_path()
     if not path.is_file():
         return list(_DEFAULT_PHRASES)
@@ -141,7 +130,7 @@ def is_trained() -> bool:
     return _head_path().exists() and _meta_path().exists()
 
 
-# ── audio helpers ────────────────────────────────────────────────────────────
+# ── audio helpers ──
 from eli.perception.audio_samples import resample as _resample  # noqa: E402  (one resampler for ELI)
 
 
@@ -177,7 +166,7 @@ def _mix_snr(sig: np.ndarray, noise: np.ndarray, snr_db: float) -> np.ndarray:
     return (out / peak * 0.97).astype(np.float32) if peak > 1.0 else out.astype(np.float32)
 
 
-# ── openWakeWord feature extractor (lazy singleton) ──────────────────────────
+# ── openWakeWord feature extractor (lazy singleton) ──
 # The two models AudioFeatures runs are ELI's own (wake_features/, built by packaging/wake_features.py):
 # the log-mel frontend, built from its definition, and Google's speech_embedding/1 (Apache-2.0),
 # converted from Google's own release. The copies inside the openwakeword package fall under its note
@@ -219,11 +208,7 @@ def _embed(clips_int16: np.ndarray) -> np.ndarray:
     return emb
 
 
-def _flat_dim_from(emb: np.ndarray) -> int:
-    return int(emb.shape[1] * emb.shape[2])
-
-
-# ── tiny custom head ─────────────────────────────────────────────────────────
+# ── tiny custom head ──
 def _build_head(in_dim: int):
     import torch.nn as nn
     return nn.Sequential(
@@ -236,7 +221,7 @@ def _build_head(in_dim: int):
 
 
 
-# ── synthesis of positives / negatives with ELI's own voices (Kokoro) ──────
+# ── synthesis of positives / negatives with ELI's own voices (Kokoro) ──
 def _synth(text: str, voice: str, speed: float = 1.0) -> Optional[np.ndarray]:
     """Synthesise text → float32 16k clip, or None on failure."""
     try:
@@ -301,8 +286,7 @@ def _noise_beds() -> List[np.ndarray]:
                     log.debug("suppressed exception", exc_info=True)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-    # synthetic noise (always available): white, pink (power falling as 1/f, shaped in the
-    # spectrum) and brown (1/f², the running sum of white noise; what used to be called pink here)
+    # synthetic noise: white, pink (1/f) and brown (1/f²)
     rng = np.random.default_rng(0)
     white = rng.standard_normal(SR * 4).astype(np.float32) * 0.3
     spectrum = np.fft.rfft(rng.standard_normal(SR * 4))
@@ -349,9 +333,7 @@ def train_model(phrases: Optional[List[str]] = None, *, per_voice_speeds=(0.87, 
                     continue
                 _add_positive(_fix_len(clip), augment_per_clip)
 
-    # Real-mic ENROLLMENT positives (the user's actual voice/room/mic). Weighted
-    # heavily — repeated with extra augmentation — so the model locks onto how the
-    # user actually says the wake word, which is what matters at real-mic time.
+    # Real-mic enrollment positives (the user's own voice, room and mic), weighted heavily.
     enrolled = _load_enrolled()
     for clip in enrolled:
         for _ in range(3):                       # repeat the clean real sample
@@ -395,9 +377,7 @@ def train_model(phrases: Optional[List[str]] = None, *, per_voice_speeds=(0.87, 
         head.eval()
         return head
 
-    # The threshold is chosen on scores from heads that never saw the clip they score (five-fold,
-    # the usual way), not on the training fit, which is optimistic about both sides; then one head
-    # is trained on everything.
+    # The threshold is set on out-of-fold scores (five-fold), then one head is trained on everything.
     held = np.zeros(len(y), dtype=np.float32)
     fold_of = np.arange(len(y)) % FOLDS
     for k in range(FOLDS):
@@ -432,7 +412,7 @@ def train_model(phrases: Optional[List[str]] = None, *, per_voice_speeds=(0.87, 
             "threshold": thr, "pos_p5": p_lo, "neg_p95": n_hi}
 
 
-# ── streaming detector ───────────────────────────────────────────────────────
+# ── streaming detector ──
 class WakeDetector:
     def __init__(self):
         import torch
@@ -450,8 +430,7 @@ class WakeDetector:
         """Max wake score over 1.5s windows sliding across the given int16 clip."""
         x = np.asarray(audio_int16, dtype=np.int16).ravel()
         if len(x) < CLIP_N:
-            # centred, as every clip it was trained on is (_fix_len): padded at the end, a bare wake
-            # word sat where no training clip had one
+            # centred, as every training clip is (_fix_len)
             x = _to_int16(_fix_len(x.astype(np.float32) / 32768.0))
         wins = []
         step = SR // 2
@@ -482,10 +461,7 @@ class WakeDetector:
         return self.score_audio(audio_int16) >= self.threshold_for(known_voice)
 
 
-# ── learning from use ────────────────────────────────────────────────────────
-# Each wake the owner confirmed (the wake word was heard and the command after it acted on) keeps
-# its clip, and the room it was said in as a noise bed; once the real clips have grown enough since
-# the last training, the detector is trained again in the background.
+# ── learning from use: each confirmed wake keeps its clip and its room as a noise bed; enough new clips retrain in the background ──
 _TRAINING = threading.Lock()
 
 

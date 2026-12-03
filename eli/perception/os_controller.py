@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
 """
-Cross-platform OS controller for ELI.
-
-Linux desktop integrations still use native tools when available, but Windows
-and macOS now get platform-aware screenshot, volume, keyboard, and clipboard
-fallbacks instead of falling through to Linux-only binaries.
+Cross-platform OS controller for ELI: native tools on Linux desktops, and platform-aware screenshot,
+volume, keyboard and clipboard paths on Windows and macOS.
 """
 
 import os
@@ -23,12 +20,7 @@ from eli.system.portable_app_control import display_server as _display_server
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
-# ----------------------------------------------------------------------
-# Environment detection
-# ----------------------------------------------------------------------
-# One rule for the session type (eli.system.portable_app_control.display_server): XDG_SESSION_TYPE,
-# then WAYLAND_DISPLAY, then DISPLAY. Read alone and defaulted to x11, a Wayland session started
-# without XDG_SESSION_TYPE was driven with the X11 tools.
+# ── Environment detection: one rule for the session type (eli.system.portable_app_control.display_server) ──
 SESSION_TYPE = _display_server()
 DESKTOP = os.environ.get('XDG_CURRENT_DESKTOP', '').lower()
 IS_WAYLAND = SESSION_TYPE == 'wayland'
@@ -137,9 +129,7 @@ def latest_screenshot(since: Optional[float] = None, folders: Optional[list] = N
     return best
 
 
-# ----------------------------------------------------------------------
-# How long each way of capturing may take: measured on this desktop
-# ----------------------------------------------------------------------
+# ── How long each way of capturing may take: measured on this desktop ──
 FIRST_TRY_CEILING_S = 120.0
 """The longest ELI waits for a way of capturing it has not seen work on this desktop, and the bound
 on one whole capture. The desktop's portal may be showing its own permission question and an area
@@ -282,9 +272,7 @@ def _capture_with_imagegrab(path: str) -> Dict[str, Any]:
     return _outcome("Pillow", "ok", took) if _written(path) else _outcome("Pillow", "failed", took, "no picture came back")
 
 
-# ----------------------------------------------------------------------
-# The desktop portal (xdg-desktop-portal): asked and answered on one D-Bus connection
-# ----------------------------------------------------------------------
+# ── The desktop portal (xdg-desktop-portal): asked and answered on one D-Bus connection ──
 PORTAL_BUS = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
 _PORTAL_REQUEST = "org.freedesktop.portal.Request"
@@ -310,11 +298,8 @@ def _request_path(unique_name: str, token: str) -> str:
 def portal_request(interface: str, method: str, signature: str, body: list, options: Dict[str, Any],
                    *, limit: float) -> Dict[str, Any]:
     """Ask the desktop portal for something and wait for its answer, on ONE D-Bus connection in this
-    process. The portal sends its Response signal to the connection that made the request, on the
-    Request object named from that connection and the handle_token, so the match for it is set up
-    on the same connection before the call goes out (as ELI VR's portal bridge does). Asking with a
-    `gdbus call` process and listening with a separate `gdbus monitor` never heard the answer: every
-    screen read on GNOME waited 90 s and failed although the portal had taken the picture.
+    process: the portal answers the connection that asked, so the match for its Response is set up on
+    that connection before the call goes out.
 
     `options` maps option names to dbus_fast Variants; handle_token is added here. Returns
     {"status": "answered" | "timeout" | "refused" | "unavailable", "code": the portal's response
@@ -522,8 +507,7 @@ def _without_windows(path: str, way: str, attempts: list, *, keep: bool) -> Dict
     """A macOS capture taken while screen recording is refused: the desktop picture without its windows.
     A screenshot the user asked for is kept and the reply says why the windows are missing, and what to
     do; one ELI took to read the screen is no reading of it, so it is removed and the capture fails with
-    that reason. It was returned as a good capture with the reason in a "note" nobody showed: the
-    screen's analysis described the desktop picture, and the Screen tab showed it as the screen."""
+    that reason."""
     if keep:
         result = _saved(path)
         result.update(way=way, attempts=attempts, note=_SCREEN_RECORDING_REFUSED)
@@ -564,9 +548,7 @@ def _capture_windows_area(path: str, limit: float) -> Dict[str, Any]:
     return _outcome(way, "timeout", time.monotonic() - started, f"no area was snipped within {limit:.0f} s", limit=limit)
 
 
-# ----------------------------------------------------------------------
-# Screenshot — every OS, every Linux desktop (X11 and Wayland)
-# ----------------------------------------------------------------------
+# ── Screenshot: every OS, every Linux desktop (X11 and Wayland) ──
 _PORTAL_BACKENDS = (("gnome", "xdg-desktop-portal-gnome"), ("kde", "xdg-desktop-portal-kde"),
                     ("hyprland", "xdg-desktop-portal-hyprland"), ("sway", "xdg-desktop-portal-wlr"),
                     ("river", "xdg-desktop-portal-wlr"), ("wayfire", "xdg-desktop-portal-wlr"),
@@ -743,9 +725,7 @@ def _collect_late_portal_picture(asked_at: Optional[float], path: str, *, keep_a
     return False
 
 
-# ----------------------------------------------------------------------
-# Volume control – wpctl (Wayland) then pactl (X11)
-# ----------------------------------------------------------------------
+# ── Volume control: pactl, wpctl when pactl is missing ──
 def get_volume() -> Optional[int]:
     """Get current volume percentage (0-100)."""
     portable = platform.get_volume()
@@ -850,16 +830,12 @@ def set_volume(level: Optional[int] = None, direction: Optional[str] = None, del
 
     return {"ok": False, "error": "No volume control tool found (install pulseaudio-utils: sudo apt install pulseaudio-utils)", "content": "Volume control failed", "response": "Volume control failed"}
 
-# ----------------------------------------------------------------------
-# Keyboard simulation – ydotool (Wayland) then xdotool (X11)
-# ----------------------------------------------------------------------
+# ── Keyboard simulation: ydotool (Wayland), xdotool (X11) ──
 def press_key(key: str) -> Dict[str, Any]:
     """Simulate a key press."""
     key_raw = (key or "").strip()
     if "+" in key_raw.strip("+"):
-        # A combination goes through the one key presser (platform.key_press), which names each key
-        # as this OS does (Command for "cmdorctrl" on macOS) and fails on a key it has no name for.
-        # This branch had its own: pyautogui first on Linux too, and the Windows key for "super" on a Mac.
+        # A combination goes through the one key presser (platform.key_press), which names each key as this OS does.
         shown = "+".join(platform.key_combo(key_raw))
         if platform.key_press(key_raw):
             return {"ok": True, "content": f"Pressed {shown}", "response": f"Pressed {shown}"}
@@ -1020,9 +996,7 @@ def type_text(text: str) -> Dict[str, Any]:
             log.debug("suppressed exception", exc_info=True)
     return {"ok": False, "error": "No keyboard simulation tool found", "content": f"Failed to type", "response": f"Failed to type"}
 
-# ----------------------------------------------------------------------
-# CLIPBOARD – finally fixed: no timeouts, foreground mode for wl-copy
-# ----------------------------------------------------------------------
+# ── Clipboard: no timeouts, wl-copy in the foreground ──
 def set_clipboard(text: str) -> Dict[str, Any]:
     """Set clipboard content with platform-native fallbacks."""
     if platform.copy_to_clipboard(text):

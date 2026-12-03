@@ -1,10 +1,9 @@
 """Qwen3-TTS's worker: runs inside the isolated runtime ELI makes for it (eli/perception/qwen3_runtime.py),
 never in ELI's own environment.
 
-qwen-tts 0.1.1 needs transformers 4.57.3 and accelerate 1.12.0; ELI's own environment carries newer ones
-(its lock), on which qwen-tts does not import, and with five fixes still never reaches its end token. So the model
-runs in a Python of its own, with exactly the versions it was made for, and ELI talks to it one JSON line
-at a time over stdin and stdout:
+qwen-tts 0.1.1 needs transformers 4.57.3 and accelerate 1.12.0, older than ELI's own (its lock), so the
+model runs in a Python of its own with exactly those versions, and ELI talks to it one JSON line at a
+time over stdin and stdout:
 
     {"op": "load", "kind": "custom"|"base", "path": <model folder>, "device": "cuda:0"}
     {"op": "custom", "text", "speaker", "language", "instruct", "out": <wav path>}

@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
 """
-eli_tools.analyze_pdfs
+eli.perception.analyze_pdfs: a dependency-light PDF analysis helper.
 
-A robust, dependency-light PDF analysis helper.
-
-One PDF at a time (ANALYZE_PDF): text extracted with pypdf (or PyPDF2), cut into chunks. A folder is read
-through the document index instead (eli/runtime/folder_analysis.py).
-
-This module is intentionally "boring": predictable, testable, and doesn’t pretend
-to do OCR unless explicitly wired to an OCR backend.
+One PDF at a time (ANALYZE_PDF): text extracted with pypdf (or PyPDF2), cut into chunks, with no OCR.
+A folder is read through the document index instead (eli/runtime/folder_analysis.py).
 """
 
 from __future__ import annotations

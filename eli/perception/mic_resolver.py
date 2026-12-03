@@ -1,35 +1,14 @@
 """
-ELI microphone resolver — pick a capture device that actually delivers audio,
-for any user on any machine, with a Bluetooth or wired mic, with no manual
-configuration.
+ELI microphone resolver: pick a capture device that actually delivers audio, on any machine, with a
+Bluetooth or wired mic, with no manual configuration.
 
-Why this exists
----------------
-"Just use the OS default input" is not enough in the wild:
+The OS default input is often a stale or phantom device, the raw ALSA ``default`` PCM can block on
+read, and probing in-process can segfault the interpreter. So candidates are probed actively, each
+in a short-lived subprocess bounded by a timeout. PortAudio inputs are ranked first (USB and
+headset/Bluetooth mics ahead of built-in/webcam/virtual routes; the OS default breaks ties); Linux
+also tries Pulse/PipeWire sources (``PULSE_SOURCE`` pin) after direct hardware.
 
-* On Linux/PipeWire+Pulse the default *source* is frequently a stale or phantom
-  device — e.g. a Bluetooth headset that disconnected but is still registered as
-  default. Opening it blocks forever and never delivers frames.
-* The raw ALSA ``default`` PCM is often wired through dead JACK/virtual PCMs and
-  blocks on read.
-* Probing audio devices in-process is unsafe: opening some ALSA plugin PCMs (or
-  abandoning a blocked PortAudio stream) can segfault the interpreter.
-
-Strategy
---------
-Resolve a *working* device by actively probing candidates, each probe isolated
-in a short-lived **subprocess** (so a hang or segfault cannot take ELI down) and
-bounded by a timeout (so a dead device cannot stall startup). An active read is
-both the correct liveness signal (a suspended PipeWire source resumes within
-~1s when actually read) and far faster than recording-to-file.
-
-On **every** platform, PortAudio inputs are ranked before probing: USB and
-headset/Bluetooth mics (AirPods, Turtle Beach Chat, Trust USB, …) ahead of
-built-in/webcam/virtual routes; the OS default breaks ties but does not override
-a better-ranked live device. Linux additionally tries Pulse/PipeWire sources
-(``PULSE_SOURCE`` pin) after direct hardware when the ``pulse`` wrapper is needed.
-
-Result is cached while the mic choice stays the same. Honors ``ELI_MIC_DEVICE_INDEX`` (explicit
+The result is cached while the mic choice stays the same. Honors ``ELI_MIC_DEVICE_INDEX`` (explicit
 override, no probing) and ``ELI_MIC_AUTORESOLVE=0`` (disable, use OS default).
 """
 from __future__ import annotations
@@ -72,8 +51,6 @@ class CaptureChoice:
 
 _CACHED: Optional[CaptureChoice] = None
 # The mic choice the cached result was resolved for: the variables that pick a capture device.
-# Cached for the process alone, a mic chosen afterwards (another device index, another Pulse source,
-# autoresolve switched) kept getting the device resolved before it.
 _CHOICE_VARS = ("ELI_MIC_DEVICE_INDEX", "ELI_MIC_PULSE_SOURCE", "ELI_MIC_AUTORESOLVE", "PULSE_SOURCE")
 _CACHED_FOR: Optional[Tuple[str, ...]] = None
 
@@ -84,13 +61,8 @@ def _mic_choice() -> Tuple[str, ...]:
 
 @contextlib.contextmanager
 def _quiet_alsa():
-    """Silence the ALSA/JACK stderr storm PortAudio emits while enumerating devices.
-
-    Constructing ``pyaudio.PyAudio()`` on Linux probes every ALSA plugin and the JACK
-    server, printing dozens of ``Unknown PCM``/``jack server is not running`` lines each
-    time — pure noise that makes a healthy launch look broken. Redirect fd 2 for the
-    duration; always restored, and a no-op if the dup fails.
-    """
+    """Silence the ALSA/JACK stderr noise PortAudio prints while enumerating devices: fd 2 is
+    redirected for the duration, always restored, and a no-op if the dup fails."""
     saved = None
     devnull = None
     try:
@@ -138,17 +110,9 @@ def _device_name_at(index: Optional[int]) -> Optional[str]:
 
 
 def live_device_index(choice: "CaptureChoice") -> Optional[int]:
-    """Re-resolve ``choice`` to an index valid in THIS process, by device name.
-
-    PortAudio indices are NOT stable across ``PyAudio()`` instances on Linux: the list
-    is rebuilt each time and shifts with whichever ALSA/JACK plugins happen to
-    initialise. The resolver probed with one instance (e.g. 'pulse' at 14 of 19) and the
-    caller opens with another (which may only see 10) — handing the raw integer over
-    then blows up with "Device index out of range" and silently falls back to the OS
-    default, which can be a completely different microphone. Look the NAME up freshly
-    against the enumeration the caller will actually use; fall back to the stored index
-    only when the name can't be found (or was never captured).
-    """
+    """Re-resolve ``choice`` to an index valid in THIS process, by device name: PortAudio indices
+    shift between ``PyAudio()`` instances, and a stale one can open a different microphone. The stored
+    index only when the name cannot be found (or was never captured)."""
     name = getattr(choice, "device_name", None)
     idx = choice.device_index
     if not name:
@@ -234,20 +198,6 @@ def _pulse_device_index() -> Optional[int]:
             except Exception:
                 log.debug("mic_resolver: PyAudio.terminate() failed", exc_info=True)
     return None
-
-
-def _input_device_indices() -> List[Tuple[int, str]]:
-    """All PortAudio input devices as (index, name), default first (legacy helper)."""
-    default_idx, devices = _enumerate_input_devices()
-    if default_idx is None:
-        return devices
-    out: List[Tuple[int, str]] = []
-    default_name = next((nm for i, nm in devices if i == default_idx), "")
-    out.append((default_idx, default_name))
-    for idx, nm in devices:
-        if idx != default_idx:
-            out.append((idx, nm))
-    return out
 
 
 def _enumerate_input_devices() -> Tuple[Optional[int], List[Tuple[int, str]]]:
@@ -414,11 +364,6 @@ def _rank_capture_name(name: str, *, is_os_default: bool = False) -> tuple:
     return (5, tie, n)
 
 
-def _rank_hardware_name(name: str) -> tuple:
-    """Backward-compatible alias for Linux-focused tests."""
-    return _rank_capture_name(name)
-
-
 def _portaudio_candidates(*, exclude_pulse_wrapper: bool = True) -> List[Tuple[Optional[int], Optional[str], str, Optional[str]]]:
     """Ranked PortAudio inputs on every OS — USB/headset/Bluetooth before built-in/webcam/virtual."""
     default_idx, devices = _enumerate_input_devices()
@@ -511,8 +456,7 @@ def resolve_capture(force: bool = False) -> CaptureChoice:
     cands = _candidates()[:limit]
     for device_index, pulse_source, label, device_name in cands:
         if _probe(device_index, pulse_source, timeout):
-            # The NAME came from the same enumeration as the index (see _candidates);
-            # re-looking it up here would race the very instability we guard against.
+            # The NAME came from the same enumeration as the index (_candidates): no re-lookup here.
             _CACHED = CaptureChoice(device_index, pulse_source, f"probed live: {label}",
                                     device_name=device_name)
             log.info(
@@ -524,8 +468,7 @@ def resolve_capture(force: bool = False) -> CaptureChoice:
             )
             return _CACHED
 
-    # 4) Nothing probed live — fall back to OS default; the STT calibration
-    #    watchdog prevents a hang, and diagnostics will flag the dead mic.
+    # 4) Nothing probed live: the OS default (the STT calibration watchdog prevents a hang; diagnostics flag the dead mic).
     _CACHED = CaptureChoice(None, None, "no live capture device found; using OS default")
     log.warning(
         "[MIC] No input device delivered audio during probing. Falling back to the OS "
@@ -570,11 +513,7 @@ def _run_probe(device_arg: str, source_arg: str) -> int:
 
     min_rms = int(os.environ.get("ELI_MIC_PROBE_MIN_RMS", "50"))
 
-    # Every other PyAudio construction here runs under _quiet_alsa(); this startup probe didn't,
-    # so the ALSA/JACK enumeration storm (dmix, "Unknown PCM cards.pcm.rear", "jack server is not
-    # running") hit the console every launch and made a healthy boot look broken. The verdict is on
-    # stdout, so silencing fd 2 hides only the noise. Construction is inside the try too, it can
-    # raise, and used to do so outside any handler.
+    # Under _quiet_alsa() like every other PyAudio construction (the verdict is on stdout); construction is inside the try, as it can raise.
     p = None
     try:
         with _quiet_alsa():

@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
 """
-ELI local vision — true image understanding via a local GGUF vision-language
-model (default: Qwen2.5-VL-7B), run through llama-cpp-python's multimodal
-chat handler.
+ELI local vision — image understanding via a local GGUF vision-language model, run through
+llama-cpp-python's multimodal chat handler, with no network at inference time.
 
-100% local, no network at inference time. Because a 7B VL model will not
-co-reside with the 7B text model on an 8GB GPU, this module HOT-SWAPS: it
-unloads the text model, loads the VL model, runs the vision call, then always
-restores the text model (even on failure). The whole swap holds the shared
-gguf_inference LLM lock so no text-generation call can race a half-loaded GPU.
+A VL model and the text model do not co-reside on a small GPU, so this module HOT-SWAPS: it unloads
+the text model, loads the VL model, runs the vision call, then always restores the text model (even
+on failure), holding the shared gguf_inference LLM lock for the whole swap.
 
 Public API:
     vision_settings()                  -> dict of vision config
@@ -33,14 +30,7 @@ except Exception:  # pragma: no cover
     log = logging.getLogger("eli.vision")
 
 
-# Vision model resolution, no model name or size hardcoded. Priority: env (ELI_VISION_MODEL/
-# _MMPROJ and the FAST pair), then settings.json, then discovery: any GGUF with a paired
-# mmproj/clip projector is a VL model, largest pair primary, smallest is the fast glance.
-# Pairing needs real filename affinity, so an unrelated projector is never paired; unresolved
-# means an honest "not configured" and an install hint. The chat handler is resolved per model.
-
-# Quant/format/role tokens that carry no model-identity signal — ignored when
-# matching a projector to its base model.
+# Vision model resolution, no model name or size hardcoded: env (ELI_VISION_MODEL/_MMPROJ and the FAST pair), then settings.json, then discovery (any GGUF with a paired projector; largest primary, smallest the fast glance). Quant/format/role tokens below carry no model identity when matching a projector.
 _GENERIC_TOKENS = frozenset({
     "f16", "f32", "bf16", "fp16", "q2", "q3", "q4", "q5", "q6", "q8",
     "k", "m", "s", "l", "xl", "xs", "0", "1",
@@ -113,10 +103,7 @@ def _discover_vl_pairs(models_dir):
 def _candidate_model_dirs():
     """Every folder ELI looks in for models (eli/core/model_folders: its own, the folders of the
     models the settings name and of the one loaded, the folders the user named), each once."""
-    # The one list only (eli/core/model_folders: the loaded model's folder and the settings' among them,
-    # anchored to ELI's root, never the home or what holds it). The model path's own folder and a bare
-    # "models" were added here as well, and both resolved against the folder ELI was started in: with
-    # the model gone, its path read "None", and the home folder was searched for GGUFs at start-up.
+    # The one folder list only (eli/core/model_folders), never the home or what holds it.
     dirs = []
     try:
         from eli.core.model_folders import model_folders
@@ -167,9 +154,7 @@ def _discovered_pairs():
     return _discovery_cache
 
 
-# Architecture / filename → llama-cpp chat-handler class. Architecture wins when
-# readable; filename hints remain as last resort. Overridable via
-# `vision_chat_handler`. Most specific hints first.
+# Architecture / filename → llama-cpp chat-handler class: architecture wins when readable; overridable via `vision_chat_handler`; most specific hints first.
 _HANDLER_ARCH = {
     "qwen2vl": "Qwen25VLChatHandler",
     "qwen2.5vl": "Qwen25VLChatHandler",
@@ -199,8 +184,7 @@ _HANDLER_HINTS = (
     ("llava",          "Llava15ChatHandler"),
 )
 
-# Generic fallback when no hint matches — Llava 1.5 is the most widely-shared
-# multimodal GGUF chat format.
+# Generic fallback when no hint matches: Llava 1.5, the most widely shared multimodal GGUF chat format.
 _DEFAULT_HANDLER = "Llava15ChatHandler"
 
 
@@ -209,8 +193,7 @@ def _resolve_handler_class(model_path: str, explicit: str = ""):
     config override → architecture → filename → generic. Returns (cls, name)."""
     from llama_cpp import llama_chat_format as _lcf
     name = (explicit or "").strip()
-    # The generic handler reads the model's own template and projector, so it fits a vision model
-    # released after this was written. The named ones are for a build without it.
+    # The generic handler reads the model's own template and projector; the named ones are for a build without it.
     if not name and hasattr(_lcf, "MTMDChatHandler"):
         name = "MTMDChatHandler"
     if not name:
@@ -246,8 +229,7 @@ _DEFAULT_PROMPT = (
     "factual. Do not invent anything you cannot actually see."
 )
 
-# Example repo shown in the install hint ONLY as a worked example — ELI works
-# with any VL GGUF + projector, this is not a required model.
+# Example repo for the install hint only: ELI works with any VL GGUF + projector.
 _EXAMPLE_HF_REPO = "unsloth/Qwen2.5-VL-7B-Instruct-GGUF"
 
 
@@ -297,20 +279,16 @@ def vision_settings() -> Dict[str, Any]:
         "mmproj_path": mmproj,
         "chat_handler": chat_handler,
         "n_ctx": _as_int(_cfg("vision_n_ctx", 4096), 4096),
-        # All layers on GPU by default — the text model is unloaded first, so the
-        # ~7GB freed is enough for a 7B Q4 VL + clip. Lower if you hit OOM.
+        # All layers on GPU by default: the text model is unloaded first.
         "n_gpu_layers": _as_int(_cfg("vision_n_gpu_layers", -1), -1),       # -1: every layer
         "n_batch": _as_int(_cfg("vision_n_batch", 256), 256),
-        # Downscale large screenshots before vision: a 4K/dual-monitor grab is thousands of image
-        # tokens (3840x1440 is ~4000), which overflows the context and can crash the clip encoder. The
-        # longest side is capped to this many pixels; exact text is still covered by the full-resolution
-        # OCR pass alongside.
+        # Downscale large screenshots (a 4K grab is thousands of image tokens and can crash the clip encoder); OCR covers exact text at full resolution.
         "max_image_px": _as_int(_cfg("vision_max_image_px", 1280), 1280),
         "max_tokens": _as_int(_cfg("vision_max_tokens", 512), 512),
         "temperature": float(_cfg("vision_temperature", 0.2) or 0.2),
         "repeat_penalty": float(_cfg("vision_repeat_penalty", 1.3) or 1.3),
         "default_prompt": str(_cfg("vision_default_prompt", _DEFAULT_PROMPT) or _DEFAULT_PROMPT),
-        # --- Fast glance model (Moondream) ---
+        # Fast glance model (Moondream)
         "fast_enabled": bool(_cfg("vision_fast_enabled", True)),
         "fast_model_path": _resolve("ELI_VISION_FAST_MODEL", "vision_fast_model_path",
                                     disc_fast[0] if disc_fast else None),
@@ -319,9 +297,7 @@ def vision_settings() -> Dict[str, Any]:
         "fast_chat_handler": fast_chat_handler,
         "fast_n_ctx": _as_int(_cfg("vision_fast_n_ctx", 2048), 2048),
         "fast_n_gpu_layers": _as_int(_cfg("vision_fast_n_gpu_layers", -1), -1),
-        # Co-resident mode: keep the text model loaded and run Moondream alongside it (no ~15s
-        # text-model reload per glance). Off by default until the VRAM fit is confirmed on this 8GB
-        # GPU; when false, fast glances hot-swap like the primary model.
+        # Co-resident mode: keep the text model loaded and run the fast model alongside it (no reload per glance); off by default, else fast glances hot-swap too.
         "fast_no_swap": bool(_cfg("vision_fast_no_swap", False)),
     }
 
@@ -351,12 +327,8 @@ def vision_available() -> Tuple[bool, str]:
 
 
 def fast_vision_available() -> Tuple[bool, str]:
-    """Return (available, reason) for the local Moondream fast-glance model.
-
-    Local-only: requires the Moondream GGUF + mmproj files to exist on disk.
-    No network, no API — same constructor-with-local-path path as the primary
-    model.
-    """
+    """(available, reason) for the local fast-glance model: its GGUF + mmproj files must exist on
+    disk; no network, no API."""
     s = vision_settings()
     if not s["enabled"] or not s["fast_enabled"]:
         return False, "Fast vision is disabled."
@@ -455,15 +427,9 @@ _mtmd_cpu_patched = False
 
 
 def _force_cpu_clip() -> None:
-    """Force the mtmd/clip vision context onto CPU.
-
-    llama-cpp-python hardcodes `ctx_params.use_gpu = True` for the vision
-    encoder (llama_chat_format.py), and on some CUDA GPUs (e.g. compute
-    capability 7.5) that CUDA path segfaults inside `mtmd_helper_eval_chunk_single`.
-    Running the vision encoder on CPU avoids the crash; the language decoder
-    still runs on GPU via n_gpu_layers. We patch the params right before the
-    native init so we don't depend on copying the handler's __init__ body.
-    """
+    """Force the mtmd/clip vision context onto CPU: llama-cpp-python hardcodes `use_gpu = True` for
+    the vision encoder, whose CUDA path segfaults on some GPUs (compute capability 7.5). The language
+    decoder still runs on GPU; the params are patched right before the native init."""
     global _mtmd_cpu_patched
     if _mtmd_cpu_patched:
         return
@@ -488,13 +454,12 @@ def _force_cpu_clip() -> None:
 def _load_vl(settings: Dict[str, Any], fast: bool = False):
     from llama_cpp import Llama
 
-    # Vision encoder on CPU by default — GPU clip segfaults on this build/GPU.
+    # Vision encoder on CPU by default (GPU clip segfaults on some builds/GPUs).
     if not bool(_cfg("vision_clip_on_gpu", False)):
         _force_cpu_clip()
 
     if fast:
-        # Local glance model — constructor takes a local clip file; never
-        # from_pretrained (the only thing that would hit the network).
+        # Local glance model: the constructor takes a local clip file, never from_pretrained (the network).
         model = _abs(settings["fast_model_path"])
         mmproj = _abs(settings["fast_mmproj_path"])
         n_ctx = int(settings["fast_n_ctx"])
@@ -529,16 +494,13 @@ def _close_vl(llm) -> None:
         pass
 
 
-# --- Co-resident fast model: loaded once (before the text model) and kept ---
+# Co-resident fast model: loaded once, before the text model, and kept
 _resident_fast_vl = None
 
 
 def load_resident_fast_model() -> Tuple[bool, str]:
-    """Load the fast (Moondream) model once and keep it resident in VRAM.
-
-    Called BEFORE the text model so the autotuner/cap sizes the 7B to the
-    remainder. Idempotent. 100% local — no network. Returns (ok, reason).
-    """
+    """Load the fast model once and keep it resident in VRAM, BEFORE the text model so the autotuner
+    sizes the text model to the remainder. Idempotent, local only. Returns (ok, reason)."""
     global _resident_fast_vl
     if _resident_fast_vl is not None:
         return True, "already resident"
@@ -563,10 +525,6 @@ def unload_resident_fast_model() -> None:
         _resident_fast_vl = None
 
 
-def resident_fast_loaded() -> bool:
-    return _resident_fast_vl is not None
-
-
 def describe_image(
     image_path: str,
     prompt: Optional[str] = None,
@@ -577,11 +535,9 @@ def describe_image(
     """
     Run a local VL model on an image and return a description.
 
-    prefer_fast=True uses the small Moondream model when available (for ambient
-    glances / quick "what's on my screen"), falling back to the primary model.
-    Both are 100% local GGUF — no API, no network at inference. Hot-swaps the
-    text model out and back, unless the fast model is in co-resident (no-swap)
-    mode. Returns {ok, text, error, model, elapsed, swapped}.
+    prefer_fast=True uses the small fast model when available (ambient glances, quick "what's on my
+    screen"), else the primary model. Hot-swaps the text model out and back unless the fast model is
+    co-resident. Returns {ok, text, error, model, elapsed, swapped}.
     """
     started = time.time()
     image_path = _abs(image_path)
@@ -607,22 +563,18 @@ def describe_image(
             return {"ok": False, "text": "", "error": reason, "hint": install_hint(),
                     "swapped": False}
 
-    # If the fast model is already resident (co-resident mode), reuse it: no
-    # load, no swap, no close — just infer. This is the ~3.5s path.
+    # A resident fast model (co-resident mode) is reused: no load, no swap, no close.
     use_resident = bool(use_fast and _resident_fast_vl is not None)
     no_swap = bool(use_resident or (use_fast and settings.get("fast_no_swap")))
     if use_fast:
-        # Moondream is tuned for SHORT, direct queries — long ELI-voice prompts
-        # confuse it. Use a terse native prompt; OCR + the text-model fusion
-        # supply the accurate detail it can't resolve.
+        # The fast model is tuned for short, direct queries: a terse native prompt; OCR and the text model supply the detail.
         prompt = str(_cfg("vision_fast_prompt", "Describe what is shown in this image in one or two sentences.")).strip()
     else:
         prompt = (prompt or settings["default_prompt"]).strip()
     max_tokens = int(max_tokens or settings["max_tokens"])
     _model_path = settings["fast_model_path"] if use_fast else settings["model_path"]
 
-    # Coordinate with the text model: hold the shared LLM lock for the whole
-    # swap so no text-generation call reaches a half-loaded GPU.
+    # Hold the shared LLM lock for the whole swap, so no text call reaches a half-loaded GPU.
     try:
         from eli.cognition import gguf_inference as gi
     except Exception as e:
@@ -649,9 +601,7 @@ def describe_image(
             messages=messages,
             max_tokens=max_tokens,
             temperature=float(settings["temperature"]),
-            # Curb repetition loops: on a repetitive screen (e.g. a terminal of
-            # identical lines) low-temp VL output can latch onto one phrase and
-            # repeat it for the whole budget. repeat_penalty + top_k break that.
+            # Curb repetition loops on repetitive screens: repeat_penalty + top_k.
             repeat_penalty=float(settings.get("repeat_penalty", 1.3)),
             top_p=0.9,
             top_k=40,
@@ -670,9 +620,7 @@ def describe_image(
         except Exception:
             text_was_loaded = False
         try:
-            # Free VRAM held by the text model before loading VL — UNLESS the
-            # fast model runs co-resident (no_swap), in which case both fit and
-            # we skip the costly text-model unload/reload entirely.
+            # Free the text model's VRAM before loading VL, unless the fast model runs co-resident.
             if not no_swap:
                 try:
                     gi.unload_model()
@@ -702,12 +650,7 @@ def describe_image(
     else:
         result = _run()
 
-    # Restore the text model only if we actually swapped it out (in co-resident, no_swap, mode it was
-    # never unloaded), and only once the llama.cpp lock is let go. Its loader first places the
-    # embedder, which takes the vector store's embed lock; an embed running meanwhile holds that lock
-    # and waits for the llama.cpp lock, so restoring under it froze both threads for good. Out here
-    # the order is the embedder's own: embed lock, then llama.cpp lock. A text call that came in
-    # first has loaded it already, and load_model then hands that one back.
+    # Restore the text model only if it was swapped out, and only after the llama.cpp lock is let go (its loader takes the embed lock first; restoring under the llama.cpp lock could deadlock with an embed).
     if text_was_loaded and swapped:
         for attempt in range(2):
             try:

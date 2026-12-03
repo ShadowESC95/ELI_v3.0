@@ -29,9 +29,7 @@ log = logging.getLogger(__name__)
 
 CHAR_PREFIX = "char:"
 
-# Built-in character presets. `filters` is a raw ffmpeg -af chain (pitch in semitones, speed a
-# tempo multiplier). `base` is the ideal Kokoro voice, `fallback` an ordered list of stand-ins,
-# each gender-matched; the effect chain carries the personality.
+# `base` is the ideal Kokoro voice, `fallback` an ordered list of gender-matched stand-ins; the effect chain carries the personality.
 _MALE_FALLBACKS = ["bm_george", "bm_fable", "am_michael", "am_fenrir", "am_puck"]
 _FEMALE_FALLBACKS = ["af_heart", "af_bella", "bf_emma", "af_nicole"]
 # Built-in voice styles: each preset is a Kokoro voice (Apache-2.0) plus an ffmpeg effect chain.
@@ -169,20 +167,6 @@ def save_preset(name: str, spec: Dict[str, Any]) -> Dict[str, Any]:
     existing[key] = base
     p.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
     return {"ok": True, "name": key, "id": CHAR_PREFIX + key, "spec": base}
-
-
-def delete_preset(name: str) -> Dict[str, Any]:
-    key = str(name or "").lower().replace(CHAR_PREFIX, "", 1).strip()
-    p = _presets_path()
-    try:
-        existing = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
-    except Exception:
-        existing = {}
-    if key in existing:
-        existing.pop(key, None)
-        p.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
-        return {"ok": True, "name": key, "reverted_to_builtin": key in _BUILTIN}
-    return {"ok": False, "error": f"no user preset '{key}'"}
 
 
 def _wav_sample_rate(wav_bytes: bytes) -> int:

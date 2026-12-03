@@ -1,5 +1,5 @@
 """
-ELI Audio STT — safer, dependency-aware version.
+ELI Audio STT.
 
 Exports:
 - get_audio_stt()
@@ -7,21 +7,16 @@ Exports:
 - stop_audio_listening()
 - listen_for_command(timeout=5)
 
-Key fixes:
-- Bare wake word arms a guarded-command window instead of being emitted as chat
-- Guarded commands (open/run/delete/etc.) require wake word unless wake is disabled
-- Safe direct commands (pause/play/volume/etc.) work without wake word
-- Short ambient garbage is ignored instead of being forwarded into the LLM
-- Repeated phrase collapse for cases like: "open spotify open spotify open spotify"
-- Single listener thread / single microphone context; no nested microphone reuse
-- Clear diagnostics when SpeechRecognition / PyAudio are unavailable
+A bare wake word arms a guarded-command window; guarded commands (open/run/delete...) need the wake
+word unless it is disabled, safe direct ones (pause/play/volume...) do not. Short ambient garbage is
+ignored, repeated phrases collapse, one listener thread holds the microphone, and a missing
+SpeechRecognition / PyAudio is reported clearly.
 """
 from __future__ import annotations
 
 import os
 
-# libpulse reads PULSE_SOURCE, not ELI_MIC_PULSE_SOURCE — map early so frozen
-# builds and v2.3.30 docs that used the ELI_* name still work.
+# libpulse reads PULSE_SOURCE, not ELI_MIC_PULSE_SOURCE: map it early.
 _ps = os.environ.get("ELI_MIC_PULSE_SOURCE", "").strip()
 if _ps and not os.environ.get("PULSE_SOURCE", "").strip():
     os.environ["PULSE_SOURCE"] = _ps
@@ -36,19 +31,14 @@ import time
 from collections import deque
 from typing import Callable, Optional
 
-# numpy is required by the acoustic wake-word scoring and tone classification
-# paths; guarded so a missing numpy degrades those features instead of
-# breaking STT entirely (their call sites already catch exceptions).
+# numpy is optional here: wake-word scoring and tone classification degrade without it.
 try:
     import numpy as np
 except Exception:  # pragma: no cover
     np = None
 
 
-# When the wake word is heard, lower playback volume while the user speaks the command, restore
-# it after dispatch, and suppress the assistant/media echo the mic hears afterwards. Doesn't
-# change mic device selection, the STT backend (Whisper, Google, Vosk), sample rate or
-# recognizer model.
+# On the wake word, lower playback while the user speaks, restore it after dispatch, and drop the echo the mic hears.
 
 import os as _eli_os
 import re as _eli_re
@@ -74,7 +64,7 @@ def _eli_run_quiet(argv, timeout=1.5):
 
 
 def _eli_get_sink_volume_snapshot():
-    # Prefer wpctl because your system is PipeWire.
+    # wpctl first (PipeWire)
     ok, out = _eli_run_quiet(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=1.0)
     if ok and out:
         return ("wpctl", out)
@@ -197,8 +187,7 @@ def _eli_put_back(snapshot):
         return
 
     if backend == "pactl":
-        # "Volume: front-left: 42598 /  65% / -11.23 dB, ...": the level was left ducked for good where
-        # only pactl answered
+        # pactl's "Volume: front-left: 42598 /  65% / ..." form
         m = _eli_re.search(r"(\d+)%", str(raw))
         if m:
             _eli_run_quiet(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{m.group(1)}%"], timeout=1.0)
@@ -340,10 +329,7 @@ WAKE_WORDS = [
 ]
 
 
-# Echo cancellation: a private PipeWire client process running PipeWire's own echo canceller in
-# monitor mode, so what the default sink plays (ELI's voice, its music, anything) is taken out of the
-# microphone. It publishes one extra source for ELI alone; nothing of the desktop's is changed, and
-# it goes when ELI goes (it is ELI's child, told to end with it).
+# Echo cancellation: a private PipeWire client runs the webrtc canceller in monitor mode and publishes one clean source for ELI alone; the desktop is unchanged and it ends with ELI.
 AEC_SOURCE = "eli_echo_cancelled"
 _AEC = {"proc": None, "reason": "", "pinned": False}
 
@@ -430,10 +416,7 @@ def _unload_echo_cancel() -> None:
         log.debug("[AUDIO_AEC] echo cancellation stopped")
 
 
-# Where ELI runs no echo canceller. Windows and macOS cancel echo only for a program that opens the
-# microphone through their own voice processing (Windows' communications streams, macOS's
-# voice-processing audio unit); ELI reads it through PortAudio, which asks for neither. The status said
-# the cancellation there was "the system's own" while none ran.
+# No echo canceller on Windows or macOS: their voice processing serves only programs that ask for it, and PortAudio does not.
 _NO_CANCELLER_HERE = "none runs on Windows or macOS: ELI's voice and music are not taken out of what the microphone hears"
 
 
@@ -450,13 +433,8 @@ def echo_cancel_state() -> dict:
 def ensure_echo_cancel() -> bool:
     """Take what the default sink plays out of the microphone, where the sound server allows it
     without changing the desktop: PipeWire's echo canceller in monitor mode, in a client process of
-    ELI's own (pipewire -c), its clean source read by ELI alone (PULSE_SOURCE for this process).
-
-    The earlier way loaded PulseAudio's module-echo-cancel into the server: it cancels only what is
-    played into its own sink, and every application plays to the default sink, so it cancelled
-    nothing of ELI's voice or music; making its sink the default would have changed the desktop
-    for every program, and left it so after a crash. On PulseAudio without PipeWire that is still the
-    only way, so it is not done there (echo_cancel_state says why).
+    ELI's own (pipewire -c), its clean source read by ELI alone (PULSE_SOURCE for this process). Not
+    on PulseAudio without PipeWire (echo_cancel_state says why).
 
     On with Settings ▸ Audio (stt_echo_cancel) or ELI_STT_ECHO_CANCEL=1. True when it runs."""
     from eli.utils import platform_compat as _pc
@@ -559,8 +537,7 @@ MAIN_TIMEOUT = float(os.environ.get("ELI_STT_MAIN_TIMEOUT", "1.2"))
 ARMED_MAIN_TIMEOUT = float(os.environ.get("ELI_STT_ARMED_MAIN_TIMEOUT", "4.0"))
 PHRASE_TIME_LIMIT = float(os.environ.get("ELI_STT_PHRASE_TIME_LIMIT", "6.0"))
 WAKE_ARM_TIMEOUT = float(os.environ.get("ELI_STT_WAKE_ARM_TIMEOUT", "18.0"))
-# Shorter pause when unarmed — wake word is one word, safe-direct is 1-3 words.
-# 0.20s of silence is enough to know a short command ended.
+# Shorter pause when unarmed: a wake word or safe-direct command is 1-3 words.
 UNARMED_PAUSE_S = float(os.environ.get("ELI_STT_UNARMED_PAUSE", "0.20"))
 WAKE_DEBOUNCE_S = float(os.environ.get("ELI_STT_WAKE_DEBOUNCE", "0.7"))
 ELI_DISABLE_WAKE_WORD = os.environ.get("ELI_DISABLE_WAKE_WORD", "0").lower() in ("1", "true", "yes", "on")
@@ -571,13 +548,8 @@ def _allow_direct_chat() -> bool:
 ALLOW_DIRECT_CHAT_WITHOUT_WAKE = _allow_direct_chat()  # kept for backwards compat
 MIN_DIRECT_CHAT_WORDS = int(os.environ.get("ELI_STT_MIN_DIRECT_CHAT_WORDS", "2"))
 
-# Most-recently-created STT instance, so a chat action (WAKE_ENROLL) can drive
-# wake-word enrollment through the already-running mic loop (no second device).
+# Most recent STT instance, so WAKE_ENROLL can drive enrollment through the running mic loop.
 _ACTIVE_STT = None
-
-
-def get_active_stt():
-    return _ACTIVE_STT
 
 
 def _require_running_stt():
@@ -615,9 +587,7 @@ def begin_wake_enrollment(n: int = 5) -> dict:
             "message": f"Listening — say \"{ph}\" {n} times (pause between each); I'll retrain automatically."}
 
 
-# Emotion prompts: the user says the SAME neutral line in each feeling, so the
-# classifier learns prosody (not words). Extend by adding to voice_profile.EMOTIONS
-# + a line here. The first rep of each gives the full cue; reps say "again".
+# Emotion prompts: the same neutral line in each feeling, so the classifier learns prosody, not words.
 _EMOTION_CUES = {
     "neutral": "In your normal voice, say: the meeting is at noon.",
     "happy":   "Now happily, like good news: the meeting is at noon!",
@@ -784,21 +754,15 @@ def begin_speaker_enrollment(name: str = "", n: int = 4, *, include_emotions: bo
         "message": f"Enrolling speaker '{display}' — {n} voice samples{em_note}.",
     }
 
-# Hard override: require wake word for ALL safe-direct commands regardless of media state.
-# Default off — media-aware gating in classify() handles the speaker-bleed case dynamically.
-# Set ELI_STT_REQUIRE_WAKE_FOR_SAFE_DIRECT=1 to force wake word even in silence.
+# Hard override: wake word for ALL safe-direct commands (ELI_STT_REQUIRE_WAKE_FOR_SAFE_DIRECT=1); off, classify() gates by media state.
 REQUIRE_WAKE_FOR_SAFE_DIRECT = os.environ.get(
     "ELI_STT_REQUIRE_WAKE_FOR_SAFE_DIRECT", "0"
 ).lower() in ("1", "true", "yes", "on")
 
-# Per-cycle ambient chatter ("Listening...", "Heard ...", "ignored — no wake word", echo/music
-# drops) floods the CLI and buries real logs. Hidden unless ELI_STT_VERBOSE=1; real
-# command-lifecycle events (wake word detected, Command, armed) always show.
+# Per-cycle ambient chatter is logged only with ELI_STT_VERBOSE=1; command-lifecycle events always show.
 _STT_VERBOSE = os.environ.get("ELI_STT_VERBOSE", "0").lower() in ("1", "true", "yes", "on")
 
-# The speech gate is set by the room (noise_floor.NoiseFloor), measured every chunk, unless the
-# owner sets a number of their own (Settings ▸ Audio: Automatic sensitivity off, or
-# ELI_STT_SENSITIVITY=manual with ELI_STT_ENERGY_THRESHOLD).
+# The speech gate follows the room (noise_floor.NoiseFloor) unless the owner sets a number (Automatic sensitivity off, or ELI_STT_SENSITIVITY=manual).
 def _manual_gate() -> Optional[float]:
     """The speech gate the owner set by hand, or None for the automatic one."""
     env = os.environ.get("ELI_STT_SENSITIVITY", "").strip().lower()
@@ -859,9 +823,7 @@ def _collapse_repeated_phrase(text: str, *, strip_punctuation: bool = True) -> s
         if reps >= 2 and i == n:
             return " ".join(chunk)
 
-    # Leading-loop bleed: "X X X Y" where X repeats 3+ times then a tail follows.
-    # Almost always music/speaker bleed picking up a chorus + a different snippet.
-    # Drop the repeated portion; keep the tail (it's most likely the real command).
+    # Leading-loop bleed ("X X X Y"): usually music; drop the repeats, keep the tail.
     for size in range(1, min(4, n // 3) + 1):
         chunk = words[:size]
         i = 0
@@ -885,9 +847,7 @@ def _collapse_repeated_phrase(text: str, *, strip_punctuation: bool = True) -> s
 
 
 
-# Fast command alias resolution. Whisper/base.en often mangles very short commands (almost no
-# linguistic context). This layer is deliberately tiny and only rewrites observed short-command
-# mishears before VoiceGate/router classification.
+# Fast command alias resolution: rewrites only observed short-command mishears, before VoiceGate/router classification.
 def _eli_fast_command_alias(text: str) -> str:
     raw = str(text or "")
     t = " ".join(raw.lower().replace("-", " ").replace("_", " ").split())
@@ -922,14 +882,7 @@ def _word_count(text: str) -> int:
     return len(_cleanup(text).split())
 
 
-# ── what the OS says is playing (Windows, macOS) ─────────────────────────────────────────
-# Those systems have no output tap here and no playerctl: the OS's own media session says what plays
-# (integrations.media.system_session.info), read by a program each time (PowerShell's WinRT bridge on
-# Windows, osascript on macOS) that takes far longer than the listening path may wait. So it is read
-# on a thread of its own while ELI listens, and the listening path takes the answer last read. Reads
-# start one listener interval apart (the live wake check's, the most often anything asks: every
-# wakeword.LIVE_STEP_N samples), or, when longer, the time the last read took over _SESSION_READ_SHARE,
-# so reading never takes more than that share of the time.
+# ── what the OS says is playing (Windows, macOS): read on a thread of its own while ELI listens, taking at most _SESSION_READ_SHARE of the time ──
 _SESSION_READ_SHARE = 0.1           # at most a tenth of the time spent reading the media session
 
 
@@ -984,11 +937,9 @@ _OS_MEDIA = _OsMediaSession()
 # Safe-direct media wake-word guard
 def _eli_media_probably_audible() -> bool:
     """Whether sound is playing where the microphone hears it, so lyrics or a television's dialogue
-    may be taken for the owner (bare media controls then need the wake word). Read from the default
-    sink's monitor where the listener reads it (near_speech: every application's sound, whether or
-    not it is a media player the desktop knows of, and only when the mic hears it); on Windows and
-    macOS from the OS's media session (_OsMediaSession); elsewhere from the desktop's media players
-    (playerctl), which knew only the players that report themselves."""
+    may be taken for the owner (bare media controls then need the wake word): the default sink's
+    monitor (near_speech), the OS's media session on Windows and macOS (_OsMediaSession), else the
+    desktop's media players (playerctl)."""
     if os.environ.get("ELI_STT_REQUIRE_WAKE_FOR_BARE_MEDIA", "1").lower() in {"0", "false", "no", "off"}:
         return False
     stt = _ACTIVE_STT
@@ -1050,8 +1001,7 @@ def _is_safe_direct(text: str) -> bool:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-    # Known local app opens may bypass wake.
-    # Arbitrary "open X" stays guarded, because ambient media can say "open ...".
+    # Known local apps may open without the wake word; an arbitrary "open X" stays guarded (media can say it).
     m = re.fullmatch(r"(?:open|launch|start)\s+(.+)", t)
     if m and m.group(1).strip() in _SAFE_FAST_APP_TARGETS:
         return True
@@ -1111,22 +1061,6 @@ def stt_diagnostics() -> dict:
         out["wake_model_trained"] = False
         out["wake_phrase_error"] = repr(exc)
     return out
-
-
-def process_transcript(text: str):
-    try:
-        from eli.execution.router_enhanced import route
-        from eli.execution.executor_enhanced import execute
-        intent = route(text)
-        return execute(intent.get("action") or "CHAT", intent.get("args") or {"message": text})
-    except Exception as e:
-        return {
-            "ok": False,
-            "action": "VOICE_ROUTE",
-            "error": str(e),
-            "content": "Voice routing failed",
-            "response": "Voice routing failed",
-        }
 
 
 # Bare command verbs that need a target — if heard alone, wait for more
@@ -1189,9 +1123,7 @@ _BARE_MEDIA_SERVICE_PLAY_FRAGMENTS = {
 }
 
 
-# Media phrases often arrive split across STT chunks:
-#   "play blood runs cold" + "by jedi mind tricks on spotify"
-# Do not dispatch ambiguous play-search fragments immediately.
+# Media phrases often arrive split across STT chunks: ambiguous play-search fragments wait.
 def _is_potentially_incomplete_media_play(text: str) -> bool:
     t = _eli_media_voice_alias(text or "")
     if not t:
@@ -1214,16 +1146,12 @@ def _is_potentially_incomplete_media_play(text: str) -> bool:
     if t.endswith((" by", " on", " from", " album by", " song by")):
         return True
 
-    # If there is no explicit service, hold it so the user can finish: "by artist on spotify". This
-    # prevents accidental YouTube launches. VoiceGate.release_due hands it on as it stands once the
-    # user's turn is over.
+    # No explicit service: hold it so the user can finish; VoiceGate.release_due hands it on when their turn is over.
     return True
 
 
 
-# Media voice alias and pending-command guard, before VoiceGate. Fixes short media-service fragments
-# Whisper regularly mangles: "algezera on you" -> "al jazeera on youtube", "open alt-0 on youtube"
-# -> "open al jazeera on youtube", "party ... on spot" -> "party ... on spotify".
+# Media voice aliases for service fragments Whisper mangles ("algezera on you" -> "al jazeera on youtube").
 def _media_voice_alias_legacy(text: str) -> str:
     t = _cleanup(text)
     if not t:
@@ -1234,9 +1162,7 @@ def _media_voice_alias_legacy(text: str) -> str:
     t = re.sub(r"^played\s+", "play ", t)
     t = re.sub(r"^opens\s+", "open ", t)
 
-    # "put" -> "play" when it looks like a media search (Whisper often hears "play" as "put" / "put
-    # our" / "put a"). Only when followed by a filler article that signals the original was "play";
-    # a bare "put X" may be a real system command.
+    # "put our/a/the X" -> "play X" (a mishear); a bare "put X" may be a real command.
     t = re.sub(r"^put\s+(?:our|a|the)\s+", "play ", t)
     # Also rewrite "put X on spotify/youtube/yt/mpv" unconditionally.
     t = re.sub(
@@ -1245,8 +1171,7 @@ def _media_voice_alias_legacy(text: str) -> str:
         t,
     )
 
-    # Al Jazeera is a brutal one for Whisper/base.en.
-    # Keep this intentionally narrow to command/media phrases.
+    # Al Jazeera, kept narrow to command/media phrases.
     alj_patterns = [
         r"al\s*jazeera",
         r"al\s*jazerra",
@@ -1271,9 +1196,7 @@ def _media_voice_alias_legacy(text: str) -> str:
     for pat in alj_patterns:
         t = re.sub(rf"\b{pat}\b", "al jazeera", t)
 
-    # Service aliases: strip junk after a clear service fragment at the end. Rewrite a trailing
-    # "on you[tube]" / "on spot[ify]" only when the text is a media-play command, otherwise ordinary
-    # talk ("checking up on you", "turned on your network") was corrupted into "...youtube".
+    # A trailing "on you[tube]" / "on spot[ify]" is rewritten only in a media-play command, never in ordinary talk.
     _looks_media_cmd = bool(re.match(
         r"^(play|pay|played|put|open|opens|listen|watch|stream|queue)\b", t
     )) or " play " in f" {t} "
@@ -1289,9 +1212,7 @@ def _media_voice_alias_legacy(text: str) -> str:
             t,
         )
 
-    # Standalone service fragment completion used after pending media command.
-    # Only unambiguous service words — bare "you"/"your" are normal speech and
-    # must never be auto-completed to YouTube.
+    # Standalone service fragment after a pending media command: unambiguous words only (never a bare "you").
     if t in {"youtub", "youtube", "you tube", "yt"}:
         return "on youtube"
     if t in {"spot", "spott", "spot of", "spot of f", "spot if i", "spotify", "spodify", "spotif"}:
@@ -1335,9 +1256,7 @@ def _eli_pending_media_can_complete(prefix: str, fragment: str) -> bool:
     return bool(f)
 
 
-# Internal-prompt echo phrases. When ELI's TTS reads internal prompt content into the mic (or the
-# LLM emits scaffolding), STT can capture phrases like "the situation brief and conversation
-# history" and try to dispatch them. They're unlikely in real speech; drop them before routing.
+# Internal-prompt echo phrases (TTS reading prompt content into the mic): dropped before routing.
 _INTERNAL_PROMPT_ECHO_RE = re.compile(
     r"\b("
     r"situation\s+brief|"
@@ -1387,9 +1306,7 @@ def speaking_lock_held(path) -> bool:
 # What the STT voice profile learns from: the utterances the voice gate takes as the owner's.
 _VOICE_PROFILE_SOURCE = "accepted utterances"
 
-# Speech at the mic that the output does not explain (near_speech): the user speaking over ELI's
-# voice, a conversation turn starting over the media, any application's sound heard at the mic.
-# ELI_STT_ONSET_DUCK=0 turns it off (its name is from when it lowered the media at every onset).
+# Speech at the mic that the output does not explain (near_speech); ELI_STT_ONSET_DUCK=0 turns it off.
 _ONSET_DUCK = os.environ.get("ELI_STT_ONSET_DUCK", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
@@ -1403,13 +1320,10 @@ _DUCK_LOCK = threading.Lock()
 
 
 class _ContinuousMic:
-    """The microphone read without a break. The listen loop reads nothing while Whisper transcribes
-    the last capture, and the capture device's small buffer overran meanwhile: what was said then
-    ("computer, tell me the time" said in one go, the command while the wake word was being read)
-    was lost. A thread reads every chunk as it is captured, hands it to `on_chunk(data, t_end)`
-    (near speech, in real time), and keeps it for the loop's read(); flush() drops what the loop
-    must not hear (ELI's own voice while it spoke), all of it or what came before a moment (the user
-    spoke over ELI then: that is kept for the loop)."""
+    """The microphone read without a break, so nothing said while Whisper transcribes is lost to a
+    buffer overrun. A thread reads every chunk, hands it to `on_chunk(data, t_end)` (near speech, in
+    real time) and keeps it for the loop's read(); flush() drops what the loop must not hear (ELI's
+    own voice), all of it or what came before a moment."""
 
     def __init__(self, stream, chunk: int, width: int, on_chunk=None):
         self._stream, self._chunk, self._width = stream, int(chunk), int(width)
@@ -1572,8 +1486,7 @@ class VoiceGate:
     def release_due(self) -> Optional[str]:
         """The held command, to be handed on as it stands now (the router then chooses the service):
         when the words after it could not complete it, when the user has been quiet past their
-        end-of-turn gap, or when the armed window has closed. None while it may still be finished.
-        A held "play some jazz" was never released before: it waited for good."""
+        end-of-turn gap, or when the armed window has closed. None while it may still be finished."""
         if self._released:
             held, self._released = self._released, ""
             return held
@@ -1674,8 +1587,7 @@ class VoiceGate:
         if self.armed():
             if self._pending_prefix:
                 if not _eli_pending_media_can_complete(self._pending_prefix, text):
-                    # The words after it do not finish it: the held command goes on as it stands
-                    # (release_due) and the fragment is dropped, as before.
+                    # The words after it do not finish it: the held command goes on as it stands (release_due) and the fragment is dropped.
                     print(f"🧯 [AUDIO] Dropped non-completing fragment for pending command: '{self._pending_prefix}' + '{text}'")
                     self._released = self._pending_prefix
                     self.clear()
@@ -1683,9 +1595,7 @@ class VoiceGate:
                 self._continuations = (self._continuations
                                        + [time.monotonic() - self._pending_started])[-self.CONTINUATIONS_KEPT:]
 
-                # If the user re-said the full command (text already self-contained and
-                # complete), use text directly rather than prepending the pending prefix
-                # — prevents duplication like "play veridian play veridian on spotify".
+                # The user re-said the full command: use it rather than prepending the pending prefix (no "play veridian play veridian on spotify").
                 _pref_verb = self._pending_prefix.split()[0] if self._pending_prefix else ""
                 if _pref_verb and text.startswith(_pref_verb + " ") and not _is_potentially_incomplete_media_play(text):
                     combined = _eli_media_voice_alias(text)
@@ -1698,8 +1608,7 @@ class VoiceGate:
                     self._hold(combined)              # still mid-sentence: wait for the rest
                     return "arm_incomplete", None, None
                 return "dispatch", combined, None
-            # In conversation a guarded command still needs the wake word ("computer, delete it"):
-            # a television or another person is in the room as well.
+            # In conversation a guarded command still needs the wake word (a television or another person may be in the room).
             if self._conversing and _is_guarded_command(text):
                 return "guarded_without_wake", None, None
             # Check if this utterance itself is an incomplete command
@@ -1712,9 +1621,7 @@ class VoiceGate:
             self.clear()
             return "dispatch", text, None
 
-        # Safe direct commands (play/pause/next/volume/etc.) dispatch without wake
-        # when the room is quiet. When media is playing, speaker bleed from Netflix
-        # / Spotify lyrics can trigger false pauses — require wake (or armed window).
+        # Safe direct commands dispatch without the wake word in a quiet room; with media playing, speaker bleed needs the wake word (or the armed window).
         if _is_safe_direct(text):
             if REQUIRE_WAKE_FOR_SAFE_DIRECT:
                 return "ignore_unarmed", None, None
@@ -1726,8 +1633,7 @@ class VoiceGate:
         if _is_guarded_command(text):
             return "guarded_without_wake", None, None
 
-        # Free-form direct chat without wake is optional. Use a minimum word count
-        # so ambient snippets like "mot" or single-noise blips do not trigger the LLM.
+        # Free-form direct chat without the wake word is optional, with a minimum word count against ambient blips.
         if _allow_direct_chat():
             if _word_count(text) >= MIN_DIRECT_CHAT_WORDS:
                 return "dispatch", text, None
@@ -1737,22 +1643,14 @@ class VoiceGate:
 
 
 def _resolve_input_device_index() -> Optional[int]:
-    """Resolve a capture device that actually delivers audio.
-
-    Delegates to :mod:`eli.perception.mic_resolver`, which probes candidate
-    devices (Bluetooth or wired, any platform) in isolated subprocesses and, on
-    Linux, pins ELI's process to a working Pulse/PipeWire source via
-    ``PULSE_SOURCE`` when the system default source is dead. Honours
-    ``ELI_MIC_DEVICE_INDEX`` and ``ELI_MIC_AUTORESOLVE``.
-
-    Returns the PortAudio device index (or None for the OS default) and applies
-    any required ``PULSE_SOURCE`` pin as a side effect.
-    """
+    """Resolve a capture device that actually delivers audio (eli.perception.mic_resolver probes the
+    candidates in isolated subprocesses and, on Linux, pins ``PULSE_SOURCE`` when the default source
+    is dead). Honours ``ELI_MIC_DEVICE_INDEX`` and ``ELI_MIC_AUTORESOLVE``. Returns the PortAudio
+    device index (None for the OS default)."""
     try:
         from eli.perception.mic_resolver import resolve_capture, live_device_index
     except Exception:
-        # Resolver unavailable — fall back to OS default; the calibration
-        # watchdog below still guarantees startup cannot hang.
+        # Resolver unavailable: the OS default; the calibration watchdog still keeps startup from hanging.
         return None
     try:
         choice = resolve_capture()
@@ -1764,13 +1662,10 @@ def _resolve_input_device_index() -> Optional[int]:
         os.environ["PULSE_SOURCE"] = pulse_override
         log.debug(f"[AUDIO] PULSE_SOURCE override → {pulse_override}")
     elif choice.pulse_source:
-        # Pin this process (and the PortAudio stream it opens) to the chosen
-        # source without touching the system-wide default.
+        # Pin this process (and its PortAudio stream) to the chosen source, not the system default.
         os.environ["PULSE_SOURCE"] = choice.pulse_source
         log.debug(f"[AUDIO] PULSE_SOURCE pinned → {choice.pulse_source}")
-    # Re-resolve by name against the enumeration this process will open with: PortAudio indices
-    # shift between PyAudio instances, so the probed index can be out of range here and silently
-    # fall back to a different microphone. See mic_resolver.live_device_index.
+    # Re-resolve by name: PortAudio indices shift between PyAudio instances (mic_resolver.live_device_index).
     try:
         index = live_device_index(choice)
     except Exception:
@@ -1792,45 +1687,32 @@ class ELIAudioSTT:
             )
 
         self.recognizer = sr.Recognizer()
-
-        # Wake-word enrollment state (capture the user's own voice through the
-        # existing mic loop — no second microphone, no device conflict).
-        self._enroll_remaining = 0
         self._enroll_target = 0
-        # Generic mic-capture script (wake enrollment, voice training, labelled emotion: one
-        # mechanism). Each step is {"prompt": spoken cue, "sink": callable(int16, sr)}; captured
-        # clips advance through the script and a 'done' callback runs after the last.
+        # Generic mic-capture script (wake enrollment, voice training, labelled emotion): steps of {"prompt", "sink": callable(int16, sr)}, then a 'done' callback.
         self._capture_steps: list = []
         self._capture_idx = 0
         self._capture_done = None
         global _ACTIVE_STT
         _ACTIVE_STT = self
         _merge_custom_wake_words()
-        # Before any device is resolved: AEC publishes its own cleaned-up source, so it
-        # has to exist first or the resolver would pin the raw, bleed-carrying one.
+        # Before any device is resolved: AEC publishes its cleaned source, which the resolver must find.
         ensure_echo_cancel()
 
-        # When SpeechRecognition takes speech to have started and stopped. The energy gate is the
-        # room's (noise_floor, measured every chunk the mic delivers); the configured start is used
-        # only until the room has been heard for non_speaking_duration.
+        # The energy gate is the room's (noise_floor, every chunk); the configured start holds only until the room has been heard.
         self.recognizer.energy_threshold = float(os.environ.get("ELI_STT_ENERGY_THRESHOLD", "1200"))
         self.recognizer.dynamic_energy_threshold = False
         self.recognizer.pause_threshold = float(os.environ.get("ELI_STT_PAUSE_THRESHOLD", "1.20"))
         self.recognizer.non_speaking_duration = float(
             os.environ.get("ELI_STT_NON_SPEAKING_DURATION", "0.35")
         )
-        # Minimum sustained duration (seconds) of above-threshold audio before it
-        # counts as a phrase. 0.2s is enough to distinguish a real word from a
-        # brief transient; 0.5s was silently dropping short commands like "next".
+        # Minimum sustained above-threshold audio for a phrase: 0.2s tells a word from a transient without dropping "next".
         self.recognizer.phrase_threshold = float(os.environ.get("ELI_STT_PHRASE_THRESHOLD", "0.2"))
         from eli.perception.noise_floor import NoiseFloor
         self._floor = NoiseFloor()
         self._gate_manual = _manual_gate()
 
         device_index = _resolve_input_device_index()
-        # Every sr.Microphone() builds its own PyAudio instance, and PortAudio prints
-        # ~50 lines of ALSA/JACK probe noise each time — a healthy launch looked like a
-        # wall of errors. Silence fd 2 for the construction only; always restored.
+        # Every sr.Microphone() builds a PyAudio instance and PortAudio prints its ALSA/JACK probe noise: fd 2 silenced for the construction only.
         _suppress_alsa()
         try:
             if device_index is not None:
@@ -1857,8 +1739,7 @@ class ELIAudioSTT:
         self._eli_ignore_until = 0.0
         self._eli_ignore_reason = ""
 
-        # Voice profile state: the level and length of the owner's speech (the diagnostics, and the
-        # level the wake clips are checked against).
+        # Voice profile: the level and length of the owner's speech (diagnostics, and the level wake clips are checked against).
         self._voice_profile = self._load_voice_profile()
         self._voice_profile_uid = self._voice_profile_user_id()
         log.debug(
@@ -1883,8 +1764,7 @@ class ELIAudioSTT:
                 _restore_stderr()
             rms = _aop.rms(buf, source.SAMPLE_WIDTH) if buf else 0
             manual = getattr(self, "_gate_manual", None)
-            # the gate as it is: a number set by hand, or the room's, which is not known yet here (the
-            # configured start, which it printed as "threshold", holds only until the room is heard)
+            # the gate as it is: a number set by hand, or the room's (not known yet here)
             gate = (f"gate={manual:.0f} (set by hand)" if manual else
                     f"gate=automatic (from the room's level once it has been heard; "
                     f"{self.recognizer.energy_threshold:.0f} until then)")
@@ -1902,7 +1782,7 @@ class ELIAudioSTT:
         except Exception:
             log.debug("[AUDIO] Mic verify failed", exc_info=True)
 
-    # ── Hearing the owner over ELI's own media ───────────────────────────
+    # ── Hearing the owner over ELI's own media ──
     def _start_near_speech(self) -> None:
         """Read what the default sink plays (near_speech.OutputTap: every application's sound) so
         speech the output does not explain can be told from it at the mic, and the listener knows
@@ -1933,7 +1813,7 @@ class ELIAudioSTT:
             x = resample(x, rate, 16000)
         near.reference(x, t_end)
 
-    # ── Conversation mode: no wake word for each turn, and the user may speak over ELI ────────────
+    # ── Conversation mode: no wake word for each turn, and the user may speak over ELI ──
     def set_conversing(self, on: bool, on_barge_in: Optional[Callable[[float], None]] = None,
                        on_barge_in_empty: Optional[Callable[[], None]] = None) -> None:
         """Conversation mode on or off. On, every turn is for ELI (VoiceGate.set_conversing) and
@@ -1992,11 +1872,10 @@ class ELIAudioSTT:
         return bool(last and last[0] > 0 and time.monotonic() - last[0] < drain)
 
     def _on_mic_chunk(self, data: bytes, rate: int, t_end: float) -> None:
-        """Every chunk as it is captured: its level for the room's gate (noise_floor), the wake word
-        as it is said (_hear_for_wake), then speech the output does not explain (near_speech): the
-        user speaking over ELI, and in conversation mode the start of their turn, which lowers the
-        media as the wake word does outside one. Outside a conversation an onset changes nothing:
-        it lowered the media at every one, and a television's own dialogue made dozens a minute."""
+        """Every chunk as it is captured: its level for the room's gate (noise_floor), the wake word as
+        it is said (_hear_for_wake), then speech the output does not explain (near_speech): the user
+        speaking over ELI, and in conversation mode the start of their turn, which lowers the media.
+        Outside a conversation an onset changes nothing."""
         if np is None or not data:
             return
         pcm = np.frombuffer(data[: len(data) // 2 * 2], dtype="<i2")
@@ -2031,8 +1910,7 @@ class ELIAudioSTT:
         if onsets and self._voice_gate.conversing:
             threading.Thread(target=self._duck_for_turn, daemon=True, name="eli-turn-duck").start()
 
-    # ── The wake word learnt from use (wakeword.learn: clips of confirmed wakes, the rooms they were
-    # said in, and training again once enough have gathered) ────────────────────────────────────
+    # ── The wake word learnt from use (wakeword.learn: confirmed wake clips and their rooms, retrained once enough gather) ──
     def _keep_room(self, x, t_end: float) -> None:
         """The last _MIC_BACKLOG_S of what the mic heard, ELI's own voice left out: the room a wake
         word was said in, for the wake detector's noise beds."""
@@ -2161,7 +2039,7 @@ class ELIAudioSTT:
         if not gate.armed() or (gate.conversing and not gate._pending_prefix):
             self._restore_duck(why)
 
-    # ── the wake word as it is said: the fast acoustic model on the live microphone ───────────
+    # ── the wake word as it is said: the fast acoustic model on the live microphone ──
     def _hear_for_wake(self, x, t_end: float) -> None:
         """The trained wake model (wakeword) scores the live microphone, a window of its own length
         every half window (its own step), so the media goes down as the wake word is said, not
@@ -2199,7 +2077,6 @@ class ELIAudioSTT:
             from eli.perception import wakeword as _ww
             det = _ww.get_detector()
             if det is not None and det.is_wake(window):
-                self._live_wake_at = t_end
                 self._duck("the wake word, heard by the acoustic model as it was said")
         except Exception:
             log.debug("[WAKE] the live wake check failed", exc_info=True)
@@ -2218,7 +2095,7 @@ class ELIAudioSTT:
         if near is not None:
             near.output_changed(lowered=False)
 
-    # ── Voice profile learning ───────────────────────────────────────────
+    # ── Voice profile learning ──
     def _voice_profile_user_id(self) -> str:
         try:
             from eli.perception.speaker_id import get_active_speaker
@@ -2318,11 +2195,9 @@ class ELIAudioSTT:
         return out
 
     def _learn_voice(self, audio) -> None:
-        """An utterance the gate took as the owner's (the wake word, a command it sent on) goes into
-        the voice profile, unless what the mic heard was more than the voice: ELI's media playing, or
-        a room clearly louder than the quietest it has been heard (noise_floor). Its level then
-        measures the music: learnt from every capture, the profile's 95 samples averaged 9,129 RMS,
-        the level measured for the music alone (9,544)."""
+        """An utterance the gate took as the owner's goes into the voice profile, unless the mic heard
+        more than the voice: ELI's media playing, or a room clearly louder than its quietest
+        (noise_floor), whose level would measure the music."""
         if audio is None:
             return
         floor = getattr(self, "_floor", None)
@@ -2398,17 +2273,11 @@ class ELIAudioSTT:
                                short_pause, long_pause, long_after):
         """speech_recognition's listen() with a DURATION-ADAPTIVE end-of-phrase pause.
 
-        Faithful copy of sr.Recognizer._listen (sr 3.16) — same energy detection,
-        non-speaking trimming, phrase cap, and WaitTimeoutError, without its dynamic threshold (the
-        room's gate is set before each capture, noise_floor) — with ONE change: the silence required
-        to END a phrase grows once the utterance gets long. Each pause the user makes and then goes
-        on from is told to the voice gate (note_inner_pause), which sets `short_pause` from them.
-          • a short command finalises after `short_pause`s of silence (snappy — no
-            more 1.4 s wait between commands);
-          • a long dictated prompt that has been speaking for `long_after`s needs
-            `long_pause`s of silence before it ends, so a natural mid-sentence pause
-            no longer cuts it off.
-        Stock listen() can't do this because it reads pause_threshold once per phrase.
+        A copy of sr.Recognizer._listen (sr 3.16) without its dynamic threshold (the room's gate is set
+        before each capture), with ONE change: the silence needed to END a phrase grows once the
+        utterance gets long. A short command finalises after `short_pause`s of silence (set from the
+        pauses the user makes inside a turn, note_inner_pause); one spoken for `long_after`s needs
+        `long_pause`s, so a natural mid-sentence pause does not cut it off.
         """
         import audioop as _audioop, collections as _collections, math as _math
         import speech_recognition as _sr
@@ -2458,8 +2327,7 @@ class ELIAudioSTT:
                     pause_count = 0
                 else:
                     pause_count += 1
-                # ── the only behavioural change vs sr: the pause needed to END the
-                # phrase depends on how long the user has been speaking.
+                # ── the only behavioural change from sr: the pause that ENDS the phrase depends on how long the user has spoken ──
                 speech_elapsed = elapsed_time - phrase_start_time
                 cur_pause_count = long_count if speech_elapsed >= long_after else short_count
                 if pause_count > cur_pause_count:
@@ -2560,8 +2428,7 @@ class ELIAudioSTT:
         # Restore output after command dispatch.
         self._restore_duck("command dispatched")
 
-        # Short post-command gate so ELI/media output does not immediately get
-        # re-transcribed as the next user command.
+        # Short post-command gate, so ELI/media output is not transcribed as the next command.
         try:
             gate_s = float(__import__("os").environ.get("ELI_STT_POST_COMMAND_ECHO_GATE", "0.5"))
         except Exception:
@@ -2571,16 +2438,13 @@ class ELIAudioSTT:
         log.debug(f"[AUDIO_ECHO_GATE] ignoring mic for {gate_s:.1f}s after command dispatch")
 
     def _act_on_transcript(self, transcript: str, audio=None) -> None:
-        """What a heard utterance does: the echo and bleed gates, then the voice gate, and on a
-        dispatch the command the gate chose is handed on: the wake word taken off, a held "play X"
-        joined to the "on spotify" that finished it, an alias repaired. The raw latest utterance went
-        on instead, so "play X" + "on spotify" reached the router as "on spotify" alone. `audio`, the
-        capture, goes into the voice profile when the gate takes it as the owner's (_learn_voice)."""
+        """What a heard utterance does: the echo and bleed gates, then the voice gate; on a dispatch the
+        command the gate chose goes on (wake word removed, a held "play X" joined to the "on spotify"
+        that finished it, an alias repaired). `audio` goes into the voice profile when the gate takes
+        it as the owner's (_learn_voice)."""
         transcript_display = _eli_fast_command_alias(transcript)
         transcript_route = _collapse_repeated_phrase(transcript_display, strip_punctuation=True)
-        # Speaker-bleed filter: when media is audible and the transcript
-        # looks like a song-loop capture (high token-repetition density),
-        # drop it. Real commands rarely have >60% repetition.
+        # Speaker-bleed filter: with media audible, a song-loop capture (>60% token repetition) is dropped.
         try:
             _words = transcript_route.split()
             if len(_words) >= 4 and _eli_media_probably_audible():
@@ -2625,8 +2489,7 @@ class ELIAudioSTT:
 
         self.audio_queue.put(transcript_display)
 
-        # A command held for its service ("play some jazz", waiting for "on spotify") goes on as it
-        # stands once its time is up, and before anything said later is acted on.
+        # A held command whose time is up goes on as it stands, before anything said later.
         self._emit_released()
         action, payload, wake = self._voice_gate.classify(transcript_route)
         self._emit_released()
@@ -2639,8 +2502,7 @@ class ELIAudioSTT:
             if wake and action in ("arm", "dispatch"):
                 self._pending_wake = self._wake_candidate(audio, span)
 
-        # Lowered (at the wake word, or at the start of a conversation turn) and nothing for ELI
-        # followed (arm → arm_incomplete → the user went silent, or speech that was not to ELI): back up.
+        # Lowered at the wake word or a conversation turn's start, and nothing for ELI followed: back up.
         if action not in ("arm", "arm_incomplete", "dispatch"):
             self._turn_came_to_nothing("no command followed")
 
@@ -2649,8 +2511,7 @@ class ELIAudioSTT:
             print("🎧 [AUDIO] Guarded command window armed")
             self._learn_voice(audio)
             try:
-                # Lowered once: a re-arm (the wake word said twice) or a duck as the wake word was
-                # said must NOT overwrite the level to put back with the lowered one.
+                # Lowered once: a re-arm or a duck as the wake word was said must not overwrite the level to put back.
                 self._duck("the wake word, read in the transcript")
             except Exception as e:
                 log.debug(f"[AUDIO_DUCK][ERROR] {e}")
@@ -2667,9 +2528,7 @@ class ELIAudioSTT:
 
         if action == "ignore_unarmed":
             _vprint("🫥 [AUDIO] ignored — no wake word", flush=True)
-            # _vprint is stdout-only and off unless ELI_STT_VERBOSE=1, so a correctly heard command dropped
-            # for lack of a wake word left no trace, indistinguishable from a dead microphone (which is how
-            # a working mic got reported broken).
+            # A heard command dropped for lack of a wake word leaves a trace (_vprint is off unless ELI_STT_VERBOSE=1), so it is not taken for a dead mic.
             _now_hint = time.monotonic()
             if _now_hint - getattr(self, "_last_wake_hint_ts", 0.0) >= 45.0:
                 _pw = primary_wake_word()
@@ -2698,15 +2557,13 @@ class ELIAudioSTT:
             return
 
         if action == "dispatch" and payload:
-            # A command the decoder was not sure of is not carried out or chatted about: the
-            # window opens again so it can just be said again.
+            # A command the decoder was not sure of is not acted on: the window opens again to say it again.
             from eli.perception.local_whisper_stt import heard_clearly
             if not heard_clearly(transcript_display):
                 print(f"❓ [AUDIO] not sure of what was said: {transcript_display!r}; say it again",
                       flush=True)
                 self._voice_gate.arm()
-                # said again over lowered media: the wake word and a command in one breath were
-                # heard over it at full level, which is why the decoder was not sure
+                # said again over lowered media (heard over full-level media, the decoder was unsure)
                 self._duck("a command not heard clearly, to be said again")
                 _unclear = getattr(self, "on_unclear", None)
                 if callable(_unclear):
@@ -2734,8 +2591,7 @@ class ELIAudioSTT:
                 self._hear_continuously(source)
 
                 from eli.core.paths import temp_path as _temp_path
-                # Must match tts_router's lock default (same process writes it there,
-                # reads it here) — this version's own name in the portable temp dir.
+                # Must match tts_router's lock default: this version's own name in the portable temp dir.
                 _speaking_lock_path = os.environ.get("ELI_TTS_SPEAKING_LOCK") or str(
                     _temp_path("tts_speaking.lock")
                 )
@@ -2749,9 +2605,7 @@ class ELIAudioSTT:
                         log.debug("suppressed exception", exc_info=True)
                     return speaking_lock_held(_speaking_lock_path)
 
-                # Background TTS monitor. listen() blocks up to phrase_time_limit so the _eli_is_speaking()
-                # guard never runs and TTS audio comes back as a transcript. A daemon thread polls the speaking
-                # lock every 0.1s, so after listen() returns we can tell if TTS overlapped and drop the echo.
+                # Background TTS monitor: listen() blocks, so a daemon thread polls the speaking lock every 0.1s to tell whether TTS overlapped the capture.
                 import threading as _threading
                 _tts_mon_last: list[float] = [0.0]   # shared: last seen active (monotonic)
                 _tts_mon_stop = _threading.Event()
@@ -2777,9 +2631,7 @@ class ELIAudioSTT:
 
                 while self.is_listening and not self._stop_event.is_set():
                     try:
-                        # Hard-pause mic capture while ELI's TTS is actively
-                        # speaking. Without this, the mic transcribes ELI's
-                        # own voice and triggers a chain of repeat commands.
+                        # Hard-pause mic capture while ELI's TTS speaks, or the mic transcribes ELI's own voice.
                         if _eli_is_speaking():
                             _tts_mon_last[0] = time.monotonic()
                             # ELI's own voice is not for the mic; what the user said from the moment
@@ -2788,10 +2640,7 @@ class ELIAudioSTT:
                             time.sleep(0.15)
                             continue
 
-                        # Post-TTS drain cooldown: if TTS ended less than _post_tts_drain_s ago,
-                        # skip listen() and let PyAudio's ring buffer cycle out stale TTS frames
-                        # before accepting mic input. Override: ELI_STT_POST_TTS_DRAIN_SEC. Not
-                        # after a barge-in: the user is speaking, and ELI stopped for them.
+                        # Post-TTS drain: shortly after TTS ends, skip listen() so stale frames cycle out (ELI_STT_POST_TTS_DRAIN_SEC); not after a barge-in.
                         if _tts_mon_last[0] > 0 and self._barge_keep_from() is None:
                             _drain_elapsed = time.monotonic() - _tts_mon_last[0]
                             if _drain_elapsed < _post_tts_drain_s:
@@ -2802,13 +2651,9 @@ class ELIAudioSTT:
                         self._listen_count = getattr(self, '_listen_count', 0) + 1
                         if self._listen_count <= 1 or self._listen_count % 20 == 0:
                             _vprint(f"👂 [AUDIO] Listening... (cycle {self._listen_count})")
-                        # Wider pause window while armed (multi-word command): the default
-                        # pause_threshold (1.20s) is set in __init__ and only adjusted when the gate
-                        # is armed so natural pauses don't cut commands short.
+                        # Wider pause window while armed (multi-word command); the default pause_threshold is set in __init__.
                         if self._voice_gate.armed():
-                            # Wider pause window while armed — user is mid-command
-                            # and natural pauses (e.g. "play ... on spotify") must
-                            # not cut the phrase short.
+                            # natural pauses ("play ... on spotify") must not cut the phrase short
                             self.recognizer.pause_threshold = float(
                                 os.environ.get("ELI_STT_ARMED_PAUSE", "1.4")
                             )
@@ -2817,9 +2662,7 @@ class ELIAudioSTT:
                             )
                             _active_phrase_limit = PHRASE_TIME_LIMIT
                         elif _allow_direct_chat():
-                            # Direct listen mode: the user may speak long sentences. 1.5s of silence ends the phrase (short
-                            # enough that "pause" or "next" dispatch promptly in mild noise, long enough not to cut natural
-                            # pauses); a 20s cap guarantees a submit if noise prevents silence detection.
+                            # Direct listen mode: 1.5s of silence ends a phrase; a 20s cap submits even when noise hides the silence.
                             self.recognizer.pause_threshold = float(
                                 os.environ.get("ELI_STT_DIRECT_PAUSE", "1.5")
                             )
@@ -2830,9 +2673,7 @@ class ELIAudioSTT:
                                 os.environ.get("ELI_STT_DIRECT_PHRASE_LIMIT", "20.0")
                             )
                         else:
-                            # Tight pause when unarmed: we only listen for the wake word (1-3 words). 0.30s of silence is
-                            # enough, and a shorter non_speaking_duration and phrase_time_limit shrink the whisper input for
-                            # faster wake detection.
+                            # Tight pause when unarmed (only the wake word, 1-3 words), with shorter non-speaking and phrase limits for faster wake detection.
                             self.recognizer.pause_threshold = UNARMED_PAUSE_S
                             self.recognizer.non_speaking_duration = float(
                                 os.environ.get("ELI_STT_UNARMED_NON_SPEAKING", "0.15")
@@ -2844,16 +2685,12 @@ class ELIAudioSTT:
                         # The gate the room sets now (noise_floor), or the owner's own number.
                         self._apply_gate()
                         _listen_start = time.monotonic()
-                        # After a barge-in the wait is the short one: speech that silenced ELI goes
-                        # on at once, and if none follows ELI should not stay silent for long.
+                        # After a barge-in the wait is the short one: speech that silenced ELI goes on at once.
                         _active_main_timeout = (
                             ARMED_MAIN_TIMEOUT if self._voice_gate.armed() and self._barge_keep_from() is None
                             else MAIN_TIMEOUT
                         )
-                        # Duration-adaptive end-of-phrase pause for command/dictation states. Short commands finish
-                        # after ELI_STT_SHORT_PAUSE (0.5s) of silence; past ELI_STT_LONG_AFTER (12s) it waits
-                        # ELI_STT_LONG_PAUSE (2s) so a mid-sentence pause doesn't cut you off. Falls back to stock
-                        # listen() on error.
+                        # Duration-adaptive end-of-phrase pause: ELI_STT_SHORT_PAUSE (0.5s), past ELI_STT_LONG_AFTER (12s) ELI_STT_LONG_PAUSE (2s); stock listen() on error.
                         _adaptive = os.environ.get("ELI_STT_ADAPTIVE_PAUSE", "1").lower() not in {"0", "false", "no", "off"}
                         _adaptive_state = self._voice_gate.armed() or _allow_direct_chat()
                         _used_limit = _active_phrase_limit   # cap the capture ran under
@@ -2886,8 +2723,7 @@ class ELIAudioSTT:
                         self._emit_released()       # quiet: a held command whose time is up goes on
                         if self._voice_gate.armed() and self._eli_duck_snapshot is not None:
                             self._voice_gate.touch_arm()
-                        # Restore duck if the gate expired while we were waiting
-                        # for the user to speak (covers arm_incomplete → silence → timeout).
+                        # Restore the duck if the gate expired while waiting for the user (arm_incomplete → silence → timeout).
                         if not self._voice_gate.armed():
                             self._pending_wake = None    # no command followed the wake word
                         self._turn_came_to_nothing("gate expired (no speech)")
@@ -2925,9 +2761,7 @@ class ELIAudioSTT:
                     except Exception as e:
                         if not self.is_listening or self._stop_event.is_set():
                             break
-                        # Shared-microphone recovery. listen_once() and calibration `with self.microphone` on the same
-                        # object, and __exit__ sets stream = None under this loop. Every later listen() then raised
-                        # "Audio source must be entered" at full speed and pinned a core. Re-enter the source instead.
+                        # Shared-microphone recovery: another `with self.microphone` exit leaves stream None, so re-enter the source.
                         if getattr(source, "stream", None) is None:
                             try:
                                 source.__enter__()
@@ -2939,8 +2773,7 @@ class ELIAudioSTT:
                                 log.debug(f"[AUDIO] mic re-enter failed: {_reenter_err}")
                                 time.sleep(0.5)
                                 continue
-                        # Rate-limit the generic error so a persistent fault can
-                        # never bury the log (or the disk) again.
+                        # Rate-limit the generic error so a persistent fault cannot flood the log.
                         _now_err = time.monotonic()
                         self._listen_err_count = getattr(self, "_listen_err_count", 0) + 1
                         if _now_err - getattr(self, "_listen_err_last_log", 0.0) >= 5.0:
@@ -2952,16 +2785,12 @@ class ELIAudioSTT:
                         time.sleep(0.1)
                         continue
 
-                    # The fast acoustic model before Whisper: the media goes down at once, while the
-                    # capture is transcribed, rather than once its transcript has been read.
+                    # The fast acoustic model before Whisper: the media goes down while the capture is transcribed.
                     _acoustic_wake = self._acoustic_wake(audio)
                     if _acoustic_wake and _tts_mon_last[0] < _listen_start - 0.2:
                         self._duck("the wake word, heard by the acoustic model in the capture")
                     transcript = self._recognize(audio)
-                    # The capture's span, for the room's gate: marked as the owner's speech, not the
-                    # room, once the voice gate takes it as theirs (_act_on_transcript). A capture
-                    # that ran to its cap never ended in silence: it is the room, whatever words the
-                    # music or the television put in it.
+                    # The capture's span, for the room's gate: marked as the owner's speech once the voice gate takes it; a capture that hit its cap is the room.
                     try:
                         _cap_s = len(audio.get_raw_data()) / float(audio.sample_width * audio.sample_rate)
                     except Exception:
@@ -2969,8 +2798,7 @@ class ELIAudioSTT:
                     self._capture_span = (None if _used_limit and _cap_s >= float(_used_limit) * 0.95
                                           else (_listen_start, time.monotonic()))
 
-                    # The acoustic model heard the wake word: it is put into the transcript, so the
-                    # VoiceGate arms as for a transcribed one, even when Whisper wrote the music instead.
+                    # The acoustic model heard the wake word: it is put into the transcript so the VoiceGate arms, even over music.
                     if _acoustic_wake:
                         _low = (transcript or "").lower()
                         if not any(_low.startswith(_w) for _w in WAKE_WORDS):
@@ -2982,10 +2810,7 @@ class ELIAudioSTT:
                         self._turn_came_to_nothing("nothing was said")
                         continue
 
-                    # TTS window overlap check. The background monitor stamps _tts_mon_last[0] whenever TTS is
-                    # active; if that stamp is at or after _listen_start (0.2s pre-roll tolerance), TTS was playing
-                    # with the mic open and the transcript is ELI's own voice. Drop it and restart the drain
-                    # cooldown so the next listen() waits for fresh frames.
+                    # TTS overlap: a monitor stamp at or after _listen_start (0.2s pre-roll) means the transcript is ELI's own voice; drop it and restart the drain.
                     _barged = self._barge_keep_from() is not None
                     self._barge_at = None                     # what was said over ELI has been heard
                     if _tts_mon_last[0] >= _listen_start - 0.2 and not _barged:
@@ -3021,10 +2846,7 @@ class ELIAudioSTT:
                                 flush=True,
                             )
                             continue
-                    # Mic-capture script (wake enrollment, voice training, emotion). Past the TTS-echo guards this
-                    # is clean user speech: each clip feeds the current step's sink, then the next cue is spoken;
-                    # after the last step the 'done' callback runs in the background (retrain the wake model, build
-                    # the voice/emotion profile). Skips command routing.
+                    # Mic-capture script (enrollment, voice training, emotion): each clean clip feeds the current step's sink, the next cue is spoken, 'done' runs after the last; no command routing.
                     if getattr(self, "_capture_steps", None) and self._capture_idx < len(self._capture_steps):
                         try:
                             _raw = audio.get_raw_data()
@@ -3052,9 +2874,7 @@ class ELIAudioSTT:
                             log.debug(f"[CAPTURE] capture failed: {_cap_err}")
                         continue
 
-                    # Publish the user's vocal tone for cognition in real time: on a genuine command, read
-                    # prosody/emotion from this audio and publish it on a side channel the engine reads to adapt its
-                    # reply (no callback change). Cheap (numpy), best effort.
+                    # Publish the user's vocal tone (prosody/emotion from this audio) on a side channel the engine reads; cheap, best effort.
                     if os.environ.get("ELI_VOICE_TONE", "1").lower() not in {"0", "false", "no", "off"}:
                         try:
                             _raw = audio.get_raw_data()
@@ -3084,8 +2904,7 @@ class ELIAudioSTT:
                         except Exception:
                             log.debug("suppressed exception", exc_info=True)
 
-                    # The voice profile learns from what is taken as the owner's (_act_on_transcript), not
-                    # from every capture: recorded here, it learnt the songs the mic transcribed.
+                    # The voice profile learns only from what is taken as the owner's (_act_on_transcript), not every capture.
                     self._act_on_transcript(transcript, audio)
                     continue
         finally:
@@ -3140,9 +2959,7 @@ def listen_for_command(timeout=5):
     except Exception:
         return ""
 
-# Noise-alias hardening: keep useful normalisation but block dangerous garbage aliases ("valium up"
-# / "value mode" / "follow him up" -> "volume up"). They are common TV/music false positives and
-# must not become commands.
+# Noise-alias hardening: TV/music false positives ("valium up", "follow him up" -> "volume up") never become commands.
 
 _LEGACY_MEDIA_VOICE_ALIAS = globals().get("_media_voice_alias_legacy")
 

@@ -1,31 +1,22 @@
 """A reply spoken while it is being written: clause by clause, the next one rendering while one
 plays, through one output that does not stop between them.
 
-The voice used to wait for the whole reply, then rendered it sentence by sentence: on an i7-8700
-the first sound of a one-sentence reply came 1.2 s after its last word, of a three-sentence one
-3.8 s after (Kokoro renders at about 0.43 of real time). Here the reply's text is fed as the model
-writes it (feed), and the voice starts on its first clause, as soon as what is rendered plays for
-as long as the next piece takes to be written and rendered, at the paces measured so far (a short
-first clause, "Sure,", waits for the next one). While a piece plays, the next one is
-cut as long as the audio already waiting will cover its rendering at the slowest rate measured so
-far (Clauses.take), whole sentences when they are there: more text in one piece is a more natural
-reading, and a join inside a sentence happens only where waiting for the rest would leave a gap.
-Each piece keeps its own closing mark, so a clause cut at a comma is read with a comma's
-continuing tone and pause, not a sentence's fall; the tone's pause follows each sentence.
+The reply's text is fed as the model writes it (feed); the voice starts on its first clause once
+what is rendered will play for as long as the next piece takes to be written and rendered, at the
+paces measured so far. While a piece plays, the next one is cut as long as the waiting audio covers
+its rendering (Clauses.take): whole sentences when they are there, a join inside a sentence only
+where waiting would leave a gap. Each piece keeps its own closing mark, so a clause cut at a comma
+keeps a comma's tone and pause; the tone's pause follows each sentence.
 
 The output (DeviceOutput) is one PortAudio stream through the desktop's sound server for the whole
-reply: pieces are queued into it, a short fade at each join, so nothing is reopened between them.
-pause() holds the place (silence at once, the rest kept), resume() goes on from it, and stop()
-silences it at once and drops the rest; heard() is the reply as far as it was heard, so a turn cut
-off by the user can be recorded as what the user heard. While audio plays the speaking lock is held
-(the microphone's echo guard) and ELI's face moves with the voice's loudness.
+reply, with a short fade at each join. pause() holds the place, resume() goes on from it, stop()
+silences it at once and drops the rest; heard() is the reply as far as it was heard. While audio
+plays the speaking lock is held (the microphone's echo guard) and ELI's face moves with the voice's
+loudness.
 
-A stream is one reply in ELI's one voice (tts_router.OneVoice): its turn is taken when its first text
-comes, and nothing of it plays (and no output is opened) until the replies given before it have been
-heard; it renders its first piece meanwhile. stop() gives its turn up, heard or waiting. A stream
-whose writer has gone (the thread that fed it ended without finish(): a turn that raised mid-reply)
-is finished by itself: what was written is heard, and the voice goes on to the next reply instead of
-waiting for text that will never come.
+A stream is one reply in ELI's one voice (tts_router.OneVoice): nothing of it plays until the replies
+given before it have been heard (it renders its first piece meanwhile); stop() gives its turn up. A
+stream whose writer has gone without finish() finishes by itself.
 """
 from __future__ import annotations
 
@@ -394,7 +385,7 @@ class SpeechStream:
             return self._voice
         return tts_router.voice_for_reply(self._clauses._text(), tts_router.get_active_voice())
 
-    # ── text in ─────────────────────────────────────────────────────────────
+    # ── text in ──
     def feed(self, text: str) -> None:
         if not text:
             return
@@ -412,7 +403,7 @@ class SpeechStream:
             self._cv.notify_all()
         self._ensure_started()
 
-    # ── control ─────────────────────────────────────────────────────────────
+    # ── control ──
     def pause(self) -> None:
         self._hold = True
         q = self._q()
@@ -505,7 +496,7 @@ class SpeechStream:
             return 0.0, float(np.max(ts / np.maximum(ns, 1.0)))
         return float(a), float(b)
 
-    # ── the rendering thread ────────────────────────────────────────────────
+    # ── the rendering thread ──
     def _q(self) -> Optional[_Queue]:
         return getattr(self._out, "q", None) if self._out is not None else None
 
@@ -658,7 +649,7 @@ class SpeechStream:
             if not q.paused and not q.priming:
                 self._set_speaking(True)
 
-    # ── the microphone's echo guard and the face ────────────────────────────
+    # ── the microphone's echo guard and the face ──
     def _set_speaking(self, on: bool) -> None:
         if on == self._lock_held:
             return

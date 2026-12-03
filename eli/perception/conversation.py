@@ -38,9 +38,8 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-STATES = ("off", "listening", "thinking", "speaking", "paused")
 
-# ── what was said, read locally ──────────────────────────────────────────────
+# ── what was said, read locally ──
 _LEAD = r"^(?:(?:okay|ok|so|um|uh|hey|eli|computer|please|now|then|and|just|can you|could you|would you|will you)[\s,]+)*"
 _TAIL = r"(?:[\s,]+(?:please|thanks|thank you|now|then|eli|for me|a bit|a little))*[\s.!?]*$"
 
@@ -164,7 +163,7 @@ def read_control(text: str, *, active: bool) -> Optional[Control]:
     return None
 
 
-# ── the voice's delivery, kept in the settings ───────────────────────────────
+# ── the voice's delivery, kept in the settings ──
 def _pace_step() -> float:
     """How much one "slower" or "faster" changes the pace: half the spread of the paces the tone
     palette itself uses (its slowest and fastest tones)."""
@@ -234,7 +233,7 @@ def delivery_summary() -> str:
     return " · ".join(parts)
 
 
-# ── the conversation ─────────────────────────────────────────────────────────
+# ── the conversation ──
 @dataclass
 class Heard:
     """What a thing heard comes to: a control that was carried out, a turn for ELI, or nothing.
@@ -261,7 +260,7 @@ class Conversation:
         self._barged = False
         self._gaps: List[float] = _load_gaps()
 
-    # ── on, off and the state ───────────────────────────────────────────────
+    # ── on, off and the state ──
     @property
     def active(self) -> bool:
         return self.state != "off"
@@ -308,7 +307,7 @@ class Conversation:
             self._cut()
             self._set("off")
 
-    # ── the idle end, learnt from use ────────────────────────────────────────
+    # ── the idle end, learnt from use ──
     def idle_timeout(self) -> float:
         from eli.perception.audio_stt import WAKE_ARM_TIMEOUT, VoiceGate
         if not self._gaps:
@@ -333,7 +332,7 @@ class Conversation:
             if self.state == "listening":
                 self._quiet_since = self._clock()
 
-    # ── a reply ─────────────────────────────────────────────────────────────
+    # ── a reply ──
     def thinking(self) -> None:
         with self._lock:
             if self.active:
@@ -371,7 +370,7 @@ class Conversation:
             if self.active and not self._streams:
                 self._set("listening")
 
-    # ── the user over ELI ───────────────────────────────────────────────────
+    # ── the user over ELI ──
     def barge_in(self, _t: Optional[float] = None) -> None:
         """Speech began over ELI's voice: silent at once, the rest kept until what was said is known."""
         with self._lock:
@@ -442,7 +441,7 @@ def cut_off_record(heard: str) -> str:
     return f"{heard} … [the user spoke over me here and I stopped]" if heard else ""
 
 
-# ── the answer gaps, kept between runs ───────────────────────────────────────
+# ── the answer gaps, kept between runs ──
 def _load_gaps() -> List[float]:
     try:
         from eli.core.runtime_settings import load_settings
