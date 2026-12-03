@@ -1,5 +1,5 @@
 """
-GGUF inference for ELI, model-agnostic.
+GGUF inference for ELI — model-agnostic.
 
 Formats prompts in the loaded model's own chat template, or its family's format when it has none;
 no model name, size or path is assumed, everything resolves from config/env. KV-cache quantization
@@ -661,7 +661,7 @@ try:
 except Exception:
     _LLM_CALL_LOCK = threading.RLock()
 
-# Foreground preemption: a turn, or a switch/load the person asked for, sets _FG_PRIORITY and background calls yield at the next token (ELI_FG_PREEMPT=0: off).
+# Foreground preemption: a turn or a requested load sets _FG_PRIORITY; background calls yield (ELI_FG_PREEMPT=0: off).
 try:
     from eli.runtime.native_locks import FOREGROUND_WAITING as _FG_PRIORITY, foreground_waiting
 except Exception:
@@ -1055,12 +1055,12 @@ def _requested_and_effective(plan, llm) -> tuple:
     return requested, effective
 
 
-# One load at a time, and a model is handed out only when whole; an unload does not wait for a load, it counts, and a late load closes what it made.
+# One load at a time, handed out only when whole; an unload counts instead of waiting, and a late load closes what it made.
 _LOADING = threading.RLock()
 _HANDING_OVER = threading.Lock()
 _unloads = 0
 
-# Who may load a model: only a user action (start-up choice, Load, settings change, their message); background callers get none. A failed load is remembered per file until the user picks again.
+# Only a user action loads a model; background callers get none. A failed load is remembered per file.
 _FAILED_LOADS: Dict[tuple, str] = {}
 _REFUSALS_SAID: set = set()
 
@@ -1180,7 +1180,7 @@ def load_model(force_reload: bool = False, *, request=None):
     raise RuntimeError("the model was unloaded while it was loading")
 
 
-# Card readings after a model is closed, until two in a row agree (a driver may return memory a moment late): the pause and the most taken.
+# Card readings after a close, until two agree (a driver may free memory late): the pause and the most taken.
 _FREED_POLL_S = 0.25
 _FREED_READINGS = 8
 
@@ -1268,7 +1268,7 @@ def _load_model_now(request=None):
     # Let go of the current model before planning the next, so the plan sees the cards as the new model will.
     _let_go_of_model(count_as_unload=False)
 
-    # Place the embedder before planning, so the plan sees what it holds (vector_store.embedder_placement); after the let-go, as its lock waits for the model's.
+    # Place the embedder before planning so the plan sees what it holds; after the let-go, as its lock waits for the model's.
     if not _native_lock_held_here():
         _place_embedder()
 
@@ -1578,7 +1578,7 @@ def _fit_generation_budget(llm, full_prompt: str, max_tokens):
     return full_prompt, fitted
 
 
-# Model state at the end of a prompt's fixed part, given back to the next prompt that starts the same way (a hybrid model cannot roll its running state back).
+# Model state at the end of a prompt's fixed part, reused by the next prompt that starts the same way.
 _stable_prefix_var: "ContextVar[str]" = ContextVar("eli_stable_prompt_prefix", default="")
 _SAVED_STATES: "OrderedDict[tuple, Dict[str, Any]]" = OrderedDict()
 # The last prompts' tokens by model (id), to find where the next prompt stops matching them
@@ -1702,7 +1702,7 @@ def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
         if _USER_CANCEL.is_set() or (_SHUTDOWN.is_set() and not getattr(_bg_tls, "allow_during_shutdown", False)):
             return "restored" if restored else ""     # a stopped call reads nothing: it stops at once
         if not restored:
-            # An attention cache already holding the start of this prompt is cut back to it; a running state cannot be and is read again.
+            # An attention cache holding this prompt's start is cut back to it; a running state is read again.
             held = list(llm._input_ids[: llm.n_tokens]) if llm.n_tokens else []
             same = min(_common_start(held, whole), wanted[0])
             if same and llm._ctx.kv_cache_seq_rm(-1, same, -1):
@@ -1919,7 +1919,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
     - if requested tokens exceed context window, retry with smaller max_tokens
     `timing` reads llama.cpp's counts when this call has the model and again before it gives it back.
     """
-    # Fit the request to the window before calling (every generation passes here); the retry below covers what an estimate cannot predict.
+    # Fit the request to the window before calling; the retry below covers what an estimate misses.
     _fit_prompt, attempt_max = _fit_generation_budget(llm, full_prompt, max_tokens)
     if _fit_prompt is not full_prompt:
         full_prompt = _fit_prompt
@@ -1989,7 +1989,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                 return False
 
     def _safe_release():
-        # Given back by whoever ends the call (native_locks.CallLock); releasing a lock nobody holds is a bug, logged at error with its trace.
+        # Given back by whoever ends the call (CallLock); releasing a lock nobody holds is logged at error.
         try:
             _LLM_CALL_LOCK.release()
         except RuntimeError:
@@ -2069,7 +2069,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
 
                 if not _native_lock_held_here():
                     return _decode_on_own_thread(_open_stream, _stream_done, _consumer_gone)
-                # This thread already holds the model, so a stream thread would wait for it forever: the reader, this thread, gives it back.
+                # This thread already holds the model: decode here, and the reader (this thread) gives it back.
                 response = _open_stream()
 
                 def _locked_stream():
@@ -2113,7 +2113,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
             last_exc = e
             msg = str(e).lower()
             _code = _decode_error_code(e)
-            # 2 is llama.cpp's "aborted" (Stop, shutdown, a turn taking the model): the cache is fine, so it is neither cleared nor retried here.
+            # 2 is llama.cpp's "aborted" (Stop, shutdown, a turn taking the model): the cache is fine.
             if _code == "2":
                 if not stream and _stopped_mid_call(bg, job):
                     return _nothing()

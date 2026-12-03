@@ -1,4 +1,4 @@
-"""LoRA training pipeline: the DAG that runs the learning stages in order.
+"""LoRA training pipeline — the DAG that chains the standalone learning stages.
 
     preflight → build job (dataset + base validation) → [train] → eval(inspect)
 

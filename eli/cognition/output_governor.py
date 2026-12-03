@@ -759,7 +759,7 @@ def repair_self_user_confusion(text: str) -> str:
     return result
 
 
-# Evidence validator: invented paths, figures, leaked scaffolding, fake PASS/FAIL lines, truncation; strip_silent drops, mark_inline wraps.
+# Evidence validator: invented paths, figures, scaffolding, fake PASS/FAIL lines and truncation.
 
 # The path body ends in a word/slash/hyphen character so trailing punctuation is not captured.
 _PATH_BODY = r"[\w./\-]*[\w/\-]"

@@ -41,7 +41,7 @@ _THINK_EFFORTS = ("reasoning_effort", "thinking_effort")
 _EFFORT_OFF = (0, "none", "minimal", "low")
 _SENT_EFFORT = "\u2063ELI-EFFORT-7f3a\u2063"
 
-# Reasoning markers for templates that write reasoning into the reply (DeepSeek-R1) and for files with none; a template's own pair comes first.
+# Reasoning markers for templates that write them into the reply (DeepSeek-R1) and for files with none.
 DEFAULT_REASONING_MARKERS: Tuple[Tuple[str, str], ...] = (
     ("<think>", "</think>"),
     ("<redacted_thinking>", "</redacted_thinking>"),

@@ -112,7 +112,7 @@ class _MemoryModule(type(_this_module)):
 _this_module.__class__ = _MemoryModule
 
 
-# Association: memories in an endorsed answer are linked (strengthen_links) and recall spreads along strong links; ELI_MEMORY_ASSOCIATION=0 turns it off.
+# Association: memories in an endorsed answer are linked and recall spreads along links (ELI_MEMORY_ASSOCIATION=0: off).
 ASSOCIATION = os.environ.get("ELI_MEMORY_ASSOCIATION", "1").strip() != "0"
 
 # Candidates each recall channel fetches per place in the limit: own records, deleted rows and stale entries are dropped after.
@@ -262,7 +262,7 @@ def _migrate_memory_provenance(conn) -> None:
         log.debug("suppressed exception", exc_info=True)
 
 
-# Storage-policy columns (policy.py): event_ts is when it was said, ts when written; the counts track repeats, recalls and corrections; text_key dedupes.
+# Storage-policy columns (policy.py): event_ts is when said, ts when written; text_key dedupes.
 _POLICY_COLUMNS = [
     ("event_ts", "REAL"),
     ("seen_count", "INTEGER DEFAULT 1"),
@@ -325,7 +325,7 @@ def _ensure_policy_schema(conn) -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_memory_lineage_parent ON memory_lineage(parent_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_memories_origin ON memories(origin)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_memories_user ON memories(user_id)")
-        # Memories that went together into an endorsed answer (strengthen_links), one row per pair (a < b), so the link fades as a memory does.
+        # Memories that went together into an endorsed answer, one row per pair (a < b).
         conn.execute("CREATE TABLE IF NOT EXISTS memory_links (a INTEGER NOT NULL, b INTEGER NOT NULL, "
                      "user_id TEXT NOT NULL DEFAULT '', uses INTEGER NOT NULL DEFAULT 1, first_used REAL, "
                      "last_used REAL, PRIMARY KEY (a, b, user_id))")
@@ -500,7 +500,7 @@ def _jsonify_value(v):
 _jsonify_contract_value = _jsonify_profile_value = _jsonify_value
 
 
-# Observation retention: prune per category keeping the newest, so a flood of ticks cannot evict a real one; throttled by _OBS_PRUNE_EVERY.
+# Observation retention: prune per category keeping the newest, throttled by _OBS_PRUNE_EVERY.
 _OBS_PRUNE_EVERY = 50
 _obs_insert_counts: Dict[str, int] = {}
 
@@ -1241,7 +1241,7 @@ class Memory(metaclass=_MemoryMeta):
             self.db_type = str(dtype)
         else:
             self.db_type = "agent" if self.db_path.name.lower() == "agent.sqlite3" else "user"
-        # Only the canonical store may use the process-global KG and vector singletons, or an isolated one leaks global content into recall.
+        # Only the canonical store may use the process-global KG and vector singletons.
         try:
             self._is_canonical = (self.db_path == _path_from_args(db_path=None, db_type=dtype))
         except Exception:
@@ -1464,7 +1464,7 @@ class Memory(metaclass=_MemoryMeta):
             conn_primary.commit()
         finally:
             conn_primary.close()
-        # Also index in FAISS: best effort (the SQL row is the record), but a failed write must be visible, as semantic recall needs it.
+        # Also index in FAISS: best effort (the SQL row is the record), but a failed write must be visible.
         vector_indexed = False
         try:
             from eli.memory.vector_store import get_vector_store
@@ -1648,7 +1648,7 @@ class Memory(metaclass=_MemoryMeta):
                 cols, alias="", verified_only=verified_only,
             )
 
-            # Each channel overfetches and one ranking (reranker.rerank_candidates) orders them all; keyword_only skips vectors (the orchestrator runs its own).
+            # Each channel overfetches; one ranking orders them all. keyword_only skips vectors (the orchestrator runs its own).
             vector_results = []
             _vector_ran = False
             if not keyword_only:
@@ -1670,7 +1670,7 @@ class Memory(metaclass=_MemoryMeta):
                             })
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
-                # Vector hits get the keyword channels' filters in one query; deleted rows and entries whose text is not the row's drop out.
+                # Vector hits get the keyword filters; deleted rows and stale entries drop out.
                 _vec_ids = [int(v['id']) for v in vector_results if str(v.get('id')).isdigit()]
                 if _vec_ids:
                     try:
@@ -1697,7 +1697,7 @@ class Memory(metaclass=_MemoryMeta):
                 else:
                     vector_results = []
 
-            # Keyword channel: FTS5 beside vectors, content terms in the text column only, candidates by BM25 rank, never by importance.
+            # Keyword channel: FTS5 beside vectors, content terms in the text column, by BM25 rank.
             try:
                 from eli.runtime.reflection import TOPIC_STOPWORDS as _STOP
             except Exception:
@@ -1765,7 +1765,7 @@ class Memory(metaclass=_MemoryMeta):
             from eli.cognition.reranker import fuse_ranked_lists
             out: List[Dict] = fuse_ranked_lists(_channels)
             sort_now = time.time()
-            # Spreading activation: linked memories come with what this recall found, at the link's strength (reranker.rerank_candidates).
+            # Spreading activation: linked memories come with what this recall found, at the link's strength.
             if ASSOCIATION and not keyword_only:
                 try:
                     _spread = self._linked(conn, [r.get("id") for r in out[:limit * _OVERFETCH]], sort_now, _scope_key)
@@ -1828,7 +1828,7 @@ class Memory(metaclass=_MemoryMeta):
                 _filtered.append(_r)
             out = _filtered
 
-            # The user's semantic facts join the candidates for questions about the user, each with its confidence; the ranking places them.
+            # The user's semantic facts join the candidates for questions about the user, each with its confidence.
             _q_low = q.lower()
             _about_user = bool(re.search(r"\b(?:who am i|about me|know me|remember me|my name|my identity)\b", _q_low))
             if _about_user and _has_table(conn, "semantic"):
@@ -1853,7 +1853,7 @@ class Memory(metaclass=_MemoryMeta):
                         })
                 except Exception:
                     log.debug("semantic facts not read", exc_info=True)
-            # KG enrichment, skipped with keyword_only: the orchestrator runs its own kg_search(), and a copy here would be deduped away.
+            # KG enrichment, skipped with keyword_only: the orchestrator runs its own kg_search().
             if not keyword_only and getattr(self, "_is_canonical", True):
                 try:
                     from eli.memory.knowledge_graph import get_knowledge_graph
@@ -1948,7 +1948,7 @@ class Memory(metaclass=_MemoryMeta):
             from eli.cognition.scoring import mmr_select as _mmr
             out = _mmr(_rank(q, out, limit=len(out)), limit, score=_hit_score)
 
-            # The recall log: one row per returned memory, written at once, without the question, kept RECALL_LOG_DAYS; retrieval alone never strengthens a memory.
+            # The recall log: one row per returned memory, without the question; retrieval alone never strengthens a memory.
             try:
                 _rnow = _now_ts()
                 _logged = [int(_h["id"]) for _h in out if str(_h.get("id", "")).isdigit()]
@@ -2785,7 +2785,7 @@ class Memory(metaclass=_MemoryMeta):
                     conn.execute("DELETE FROM thoughts WHERE id = ?", (rid,))
                     report["thoughts"] += 1
         if has("runtime_events"):
-            # The audit chain commits to each row's words, so they go through the ledger's own redaction; an unredactable row stays and is reported.
+            # The audit chain commits to each row's words, so they go through the ledger's redaction.
             from eli.runtime import evidence_ledger as _ledger
             _ledger.ensure_schema(conn)
             # its words or what it was about; a payload (a whole result) only when it holds the memory
@@ -3627,7 +3627,7 @@ class Memory(metaclass=_MemoryMeta):
             return rid
 
 
-        # What the user states about themselves (salience.states_about_user) becomes a durable memory, with claims and relations read from it.
+        # What the user states about themselves becomes a durable memory, with claims and relations read from it.
         if str(role or "").lower() == "user":
             # facts come from the user's own words, never from text they pasted (split_pasted)
             from eli.cognition.correction_patterns import split_pasted
@@ -3996,7 +3996,7 @@ class Memory(metaclass=_MemoryMeta):
 
         conn = self._get_connection()
         try:
-            # A turn matches if ANY keyword is in it (every one with match_all), via the turns' FTS index, a LIKE scan only without one.
+            # A turn matches if ANY keyword is in it (all with match_all), via FTS, LIKE only without one.
             joiner = " AND " if match_all else " OR "
             params: list = []
             if _has_table(conn, "conversation_turns_fts"):
@@ -4005,7 +4005,7 @@ class Memory(metaclass=_MemoryMeta):
             else:
                 conditions = joiner.join("LOWER(COALESCE(content, '')) LIKE ?" for _ in keywords)
                 params.extend(f"%{kw}%" for kw in keywords)
-            # ELI's own past statements are left out by default so a fabrication never becomes truth; include_assistant=True reaches them.
+            # ELI's own past statements are left out by default (include_assistant=True reaches them).
             sql = (
                 f"SELECT timestamp, session_id, user_id, role, content, ts "
                 f"FROM conversation_turns "

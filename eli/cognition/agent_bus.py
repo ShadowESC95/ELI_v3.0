@@ -1063,7 +1063,7 @@ class BusMemoryAgent(_BaseAgent):
                     "⚠ Conflicting memory (prefer the most recent/strongest, do not assert "
                     f"both): {_cl}")
             if recent:
-                # History is oldest-first: keep the newest N and drop the trailing pair so the model repeats neither the live prompt nor its last reply.
+                # Oldest-first: keep the newest N, dropping the live prompt and the model's last reply.
                 turns_to_show = list(recent[-_tn["cog.mem_recent_turns"]:])
                 if turns_to_show and turns_to_show[-1].get("role") == "assistant":
                     turns_to_show = turns_to_show[:-1]  # drop model's last reply
@@ -1079,7 +1079,7 @@ class BusMemoryAgent(_BaseAgent):
                             continue
                     except Exception:
                         _SWLOG.debug("suppressed exception", exc_info=True)
-                    # Cross-session history never includes ELI's own replies (a fabricated one would be recycled); session continuity comes from engine.py.
+                    # Cross-session history never includes ELI's own replies; session continuity comes from engine.py.
                     if str(t.get("role") or "").lower() != "user":
                         continue
                     role = "User"
@@ -2164,7 +2164,7 @@ class AgentBus:
         results: List[AgentResult] = self._run_agents(
             active_agents, user_input, intent, session_id, user_id)
 
-        # Critic-driven converge loop: if retrievers contradict, re-dispatch wider and keep it only if agreement rose; ELI_BUS_CONVERGE=0 disables.
+        # Critic-driven converge loop: on contradiction, re-dispatch wider, kept only if agreement rose (ELI_BUS_CONVERGE=0: off).
         try:
             results = self._maybe_converge(
                 results, active_agents, user_input, intent, session_id, user_id)
@@ -2403,7 +2403,7 @@ class AgentBus:
         def _eff_to(a) -> float:
             return timeouts[id(a)]
 
-        # Each agent runs in its own copy of this turn's context: a pool thread does not inherit it, and its turn facts must reach the turn.
+        # Each agent runs in its own copy of the turn's context, which a pool thread does not inherit.
         futures = {
             self._pool.submit(contextvars.copy_context().run, a.run, user_input, intent, session_id, user_id): a
             for a in layer_agents
@@ -2429,7 +2429,7 @@ class AgentBus:
         for fut, agent in futures.items():
             if agent.name in done:
                 continue
-            # If the outer wait elapses, still collect agents that finished meanwhile; this never waits, so a hung agent still times out.
+            # After the outer wait, still collect agents that finished meanwhile, without waiting.
             if fut.done():
                 try:
                     results.append(fut.result(timeout=0))
@@ -2886,7 +2886,7 @@ class FileCodeAgent(_BaseAgent):
             snippets = []
             files_scanned = 0
 
-            # Repo-first for specific file/symbol queries so the target is not buried under the curated map; seed 14, then the map tops up.
+            # Repo-first for specific file/symbol queries (seed 14), then the curated map tops up.
             if _code_terms or _named_files:
                 try:
                     _seed, _seed_files = _filecode_repo_search(
@@ -3356,7 +3356,7 @@ _apply_runtime_policy_timeouts()
 _DIRECT_ACTIONS: Set[str] = SystemAgent.SYSTEM_ACTIONS | PluginAgent.PLUGIN_ACTIONS
 
 
-# Custom agents load at import from eli/brain/agents/custom/ or eli/cognition/custom/; eli.cognition.agent_trust says what code may load.
+# Custom agents load at import; eli.cognition.agent_trust says what code may load.
 
 
 class SpecAgent(_BaseAgent):

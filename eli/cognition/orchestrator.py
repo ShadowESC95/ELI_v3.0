@@ -1,4 +1,4 @@
-# AgentOrchestrator depends on CognitiveEngine's public contract (parse_intent, assemble_precise_context, generate_*_from_assembled_prompt).
+# AgentOrchestrator depends on CognitiveEngine's public contract (parse_intent, assemble_precise_context, ...).
 
 from __future__ import annotations
 
@@ -243,7 +243,7 @@ class PlannerAgent:
                 **common,
                 "need_keyword":   True,
                 "need_semantic":  True,
-                # Asked about a document: its best passages; otherwise only clearly relevant ones, so a library does not pad every prompt.
+                # Asked about a document: its best passages; otherwise only clearly relevant ones.
                 "need_rag":       docs_indexed,
                 "rag_strict":     not doc_query,
                 "need_kg":        True,
@@ -339,7 +339,7 @@ class OrchestratorMemoryAgent:
         if retrieval_plan.get("need_keyword") or retrieval_plan.get("need_semantic"):
             try:
                 from eli.memory.unified_retrieval import orchestrator_retrieve
-                # recall_memory runs the vector search regardless; need_semantic only decides whether hits are kept, so ask for both and let the thin-evidence check reuse them.
+                # recall_memory runs the vector search regardless, so fetch both and let the thin-evidence check reuse them.
                 _fetch_plan = dict(retrieval_plan)
                 _fetch_plan["need_keyword"] = True
                 _fetch_plan["need_semantic"] = True
@@ -379,7 +379,7 @@ class OrchestratorMemoryAgent:
             kg_hits = self.kg_search(
                 user_input, retrieval_plan.get("kg_limit", 8))
 
-        # Evidence-gap fallback (retrieval.py's _THIN_EVIDENCE): turn on channels the mode plan had off when the turn ran dry; a thin channel is not re-run.
+        # Evidence-gap fallback (_THIN_EVIDENCE): turn on channels the plan had off when the turn ran dry.
         try:
             from eli.memory.retrieval import _THIN_EVIDENCE as _thin_evidence
         except Exception:
@@ -387,7 +387,7 @@ class OrchestratorMemoryAgent:
         _total_hits = len(keyword_hits) + len(semantic_hits) + len(rag_hits) + len(kg_hits)
         if _total_hits < _thin_evidence:
             if not retrieval_plan.get("need_semantic") and _computed_semantic_hits:
-                # Only hits sharing a word with the message: vector scores are relative, so a message matching nothing still has nearest neighbours.
+                # Only hits sharing a word with the message: vector scores are relative, so nonsense still has neighbours.
                 from eli.cognition.scoring import term_overlap as _overlap
                 semantic_hits = [h for h in _computed_semantic_hits
                                  if _overlap(user_input, str(h.get("text") or "")) > 0]
@@ -516,7 +516,7 @@ class OrchestratorMemoryAgent:
             index = getattr(self.engine, "document_rag", None)
             if index:
                 uid = str(getattr(self.engine, "user_id", "") or "")
-                # A file handed over with the message, or named by path in it or the one before, is stored now and searched; what exceeds the agent's allowance is read in the background.
+                # A file handed over or named by path is stored now and searched; what exceeds the allowance is read in the background.
                 from eli.memory.document_index import attached_paths, recent_user_messages, with_what_it_refers_to
                 handed = []
                 said = with_what_it_refers_to(query, recent_user_messages(getattr(self.engine, "memory", None), uid))
@@ -690,7 +690,7 @@ class AgentOrchestrator:
         if not isinstance(user_input, str):
             user_input = str(user_input or "")
 
-        # Grounded remediation pre-intercept: YES/NO confirmations consume pending repair state, and plain application questions are answered (chat=True).
+        # Grounded remediation pre-intercept: YES/NO consume pending repair state; plain app questions are answered.
         if user_input:
             try:
                 from eli.runtime import grounded_remediation as _gr
@@ -725,7 +725,7 @@ class AgentOrchestrator:
 
         wm = OrchestratorContext(user_input=user_input)
         def _eli_orch_complete_final_stage(status: str, note: str = "") -> None:
-            # A complete stage trail (pipeline_trace's S01–S12): unneeded steps are marked skipped, and S11_handoff records the hand-back.
+            # A complete stage trail (S01–S12): unneeded steps marked skipped, S11_handoff the hand-back.
             defaults = {
                 "S06_hyde": "skipped_not_required",
                 "S05_plan": "skipped_not_required",
@@ -1119,7 +1119,7 @@ class AgentOrchestrator:
             self.engine._pending_recall_ids = [int(h["id"]) for h in shown_memories(wm)]
         except Exception:
             log.debug("recalled ids not recorded", exc_info=True)
-        # Each memory shown: the chance it is of use (epistemics, kind recall) and a thought of why it came to mind, both settled with the reply.
+        # Each memory shown: its chance of use and a thought of why it came to mind, settled with the reply.
         try:
             _assess_recalls(user_input, shown_memories(wm))
         except (OSError, ValueError, TypeError, ImportError, LookupError, AttributeError):
@@ -1186,7 +1186,7 @@ class AgentOrchestrator:
                     from eli.kernel.request_context import note_turn_fact as _note_period
                     _note_period("_period_days", sorted(_days))
                     _note_period("_period_window", (float(_stats["since"]), float(_stats["until"])))
-                    # the record of the period is in hand: a reply denying one is held to it (self_claims), with these lines in its place
+                    # the record of the period is in hand: a reply denying one is held to it (self_claims)
                     _note_period("_period_found", bool(_days))
                     _note_period("_period_lines", [ln for ln in str(_period).splitlines()[1:] if ln.strip()][:8])
         except Exception as _pl_err:
@@ -1241,7 +1241,7 @@ class AgentOrchestrator:
         except Exception as _ph_err:
             log.debug(f"[ORCHESTRATOR] S07 persona handoff unavailable: {_ph_err}")
 
-        # Private reasoning modes must hand off to _run_chat_reasoning_loop, or the mode's algorithm never runs; Quick mode is untouched.
+        # Private reasoning modes hand off to _run_chat_reasoning_loop, or their algorithm never runs.
         try:
             from eli.cognition.reasoning_modes import is_private_reasoning_mode as _rm_private_chat
             _chat_is_private = _rm_private_chat(reasoning_mode)

@@ -130,7 +130,7 @@ class CodeAgent:
                     from eli.coding.patches import propose_file_patch
                     dag_cr.patch = propose_file_patch(target_file, dag_cr.code)
                 return dag_cr   # else fall through to single-shot
-            # A self-repair task rarely composes, so the fall-through is common and must not run a second pass on an exhausted budget.
+            # A self-repair task rarely composes: the fall-through must not run a second pass on a spent budget.
             if dag_cr is not None and deadline.expired():
                 return dag_cr
         return self._solve_single(task, language=language, use_tests=use_tests, beam=beam,
@@ -221,7 +221,7 @@ class CodeAgent:
         best = result.best
         solved = result.solved
 
-        # 5) Self-critique: one model review, and if it names issues one more refinement, kept only if it scores no worse. Off via ELI_CODING_CRITIQUE=0.
+        # 5) Self-critique: one review, then one refinement kept only if no worse (ELI_CODING_CRITIQUE=0: off).
         if (best.code.strip() and self.generate is not None
                 and _env_int("ELI_CODING_CRITIQUE", 1)
                 and not deadline.check("critique")):
@@ -243,7 +243,7 @@ class CodeAgent:
         msg = (f"solved (score {best.score:.2f})" if solved
                else f"best effort (score {best.score:.2f}, gate: {best.gate_failed or 'none'})")
 
-        # Solving never writes: a new version of a named file comes back as a proposal for SelfImprovementEngine.apply_patch_set.
+        # Solving never writes: a new version of a named file comes back as a proposal (apply_patch_set).
         patch_result: Optional[Dict[str, Any]] = None
         if target_file is not None and best.code.strip() and language == "python":
             from eli.coding.patches import propose_file_patch
