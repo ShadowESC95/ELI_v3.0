@@ -1,6 +1,6 @@
 # ELI v3 Script & Setup Reference
 
-**Version:** 3.0.184
+**Version:** 3.0.185
 **Repository:** ELI_v3.0  
 
 **Beginner guide:** **[INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md)**

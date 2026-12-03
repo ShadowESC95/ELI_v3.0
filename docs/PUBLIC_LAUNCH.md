@@ -1,11 +1,11 @@
 # ELI v3 — public launch copy-paste
 
-> **Current release: v3.0.184.** What it changed is in its notes on the release page.
+> **Current release: v3.0.185.** What it changed is in its notes on the release page.
 
 ## Links (share these)
 
 - **Repo:** https://github.com/ShadowESC95/ELI_v3.0
-- **Release v3.0.184:** https://github.com/ShadowESC95/ELI_v3.0/releases/tag/v3.0.184
+- **Release v3.0.185:** https://github.com/ShadowESC95/ELI_v3.0/releases/tag/v3.0.185
 - **Mobile companion (optional):** [`clients/mobile/README.md`](../clients/mobile/README.md)
 - **License:** proprietary — the [ELI End User Licence Agreement](../COMMERCIAL_EULA.md) (paid, one-time purchase)
 
@@ -13,15 +13,15 @@
 
 ```bash
 # AppImage (recommended)
-wget https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.184/ELI_v3-3.0.184-x86_64.AppImage
-chmod +x ELI_v3-3.0.184-x86_64.AppImage
-./ELI_v3-3.0.184-x86_64.AppImage
+wget https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.185/ELI_v3-3.0.185-x86_64.AppImage
+chmod +x ELI_v3-3.0.185-x86_64.AppImage
+./ELI_v3-3.0.185-x86_64.AppImage
 ```
 
 ```bash
 # Portable tarball (source + voices)
-wget https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.184/ELI_v3.0-3.0.184-linux-portable.tar.gz
-tar -xzf ELI_v3.0-3.0.184-linux-portable.tar.gz && cd ELI_v3.0-3.0.184-linux-portable
+wget https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.185/ELI_v3.0-3.0.185-linux-portable.tar.gz
+tar -xzf ELI_v3.0-3.0.185-linux-portable.tar.gz && cd ELI_v3.0-3.0.185-linux-portable
 chmod +x ELI_Setup.sh && ./ELI_Setup.sh
 ```
 
@@ -33,19 +33,19 @@ thin client; inference stays on this PC.
 
 ## Easiest install — Windows
 
-1. Download `ELI-Setup-3.0.184.exe` or `ELI_v3-3.0.184-windows-x64.zip` from the release page
+1. Download `ELI-Setup-3.0.185.exe` or `ELI_v3-3.0.185-windows-x64.zip` from the release page
 2. Install or extract → run **ELI**
 3. Set your headset **Chat** mic as the default recording device if voice input is silent
 
 ## Easiest install — macOS (Apple Silicon)
 
-1. Download `ELI_v3-3.0.184-macos-arm64.dmg`
+1. Download `ELI_v3-3.0.185-macos-arm64.dmg`
 2. Drag to Applications → right-click → Open (unsigned)
 3. Grant mic access when prompted; AirPods work when set as system input
 
 ## Hacker News / Reddit one-liner
 
-> **ELI v3.0.184.** Local-first AI assistant: GGUF models on your own GPU or CPU, voice, memory, tools and a desktop GUI, offline by default; optional mobile LAN companion. https://github.com/ShadowESC95/ELI_v3.0/releases/tag/v3.0.184
+> **ELI v3.0.185.** Local-first AI assistant: GGUF models on your own GPU or CPU, voice, memory, tools and a desktop GUI, offline by default; optional mobile LAN companion. https://github.com/ShadowESC95/ELI_v3.0/releases/tag/v3.0.185
 
 ## What to say it is
 

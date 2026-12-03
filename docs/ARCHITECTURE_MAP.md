@@ -1,7 +1,7 @@
 # ELI v3 — architecture map
 
 **Read this before adding anything.** Measured from the **v3** tree at
-3.0.184 — not v2 monolith numbers.
+3.0.185 — not v2 monolith numbers.
 
 > Cognition policy matches v2.3.44+ (gradient
 > orchestrator, shared retrieval, S01–S12). Layout differs: decomposed

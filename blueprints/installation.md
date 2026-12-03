@@ -72,10 +72,10 @@ whichever Python the distro ships is irrelevant) and, since
 packages. Download and run it **directly**:
 
 ```bash
-U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.184
-wget "$U/ELI_v3-3.0.184-x86_64.AppImage"
-chmod +x ELI_v3-3.0.184-x86_64.AppImage
-./ELI_v3-3.0.184-x86_64.AppImage
+U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.185
+wget "$U/ELI_v3-3.0.185-x86_64.AppImage"
+chmod +x ELI_v3-3.0.185-x86_64.AppImage
+./ELI_v3-3.0.185-x86_64.AppImage
 ```
 
 Two fixes worth knowing, both resolved in current builds and verified on a clean Arch VM:
@@ -108,8 +108,8 @@ This works when you run the **`.AppImage` directly** *or* via `--appimage-extrac
 set the `APPIMAGE` path the launcher needs. Force it any time with:
 
 ```bash
-./ELI_v3-3.0.184-x86_64.AppImage --integrate      # add/refresh menu entries
-./ELI_v3-3.0.184-x86_64.AppImage --uninstall       # remove them
+./ELI_v3-3.0.185-x86_64.AppImage --integrate      # add/refresh menu entries
+./ELI_v3-3.0.185-x86_64.AppImage --uninstall       # remove them
 ```
 
 Running the **manually extracted `./squashfs-root/AppRun`** does *not* create menu icons — there's
