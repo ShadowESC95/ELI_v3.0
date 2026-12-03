@@ -303,6 +303,7 @@ import ctypes
 import ctypes.util
 
 from eli.utils.log import get_logger
+from eli.plugins.sandbox import entry_point
 log = get_logger(__name__)
 
 try:
@@ -2239,9 +2240,8 @@ class ELIAudioSTT:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
+    @entry_point("microphone", "listen on the microphone")
     def start_listening(self, callback=None):
-        from eli.plugins.sandbox import enforce
-        enforce("microphone", "listen on the microphone")
         with self._state_lock:
             self.callback = callback
             if self._thread and self._thread.is_alive():
@@ -2951,9 +2951,8 @@ def stop_audio_listening():
     return True
 
 
+@entry_point("microphone", "listen on the microphone")
 def listen_for_command(timeout=5):
-    from eli.plugins.sandbox import enforce
-    enforce("microphone", "listen on the microphone")
     try:
         return get_audio_stt().listen_once(timeout)
     except Exception:

@@ -346,6 +346,19 @@ ENTRY_SRC = (
     "def screen():\n"
     "    from eli.perception.os_controller import take_screenshot\n"
     "    return take_screenshot()\n"
+    "def keys():\n"
+    "    from eli.perception.os_controller import press_key\n"
+    "    return press_key('a')\n"
+    "def notice():\n"
+    "    from eli.utils import platform_compat\n"
+    "    return platform_compat.notify('t', 'm')\n"
+    "def sound():\n"
+    "    from eli.utils import platform_compat\n"
+    "    return platform_compat.play_sound('/nonexistent.wav')\n"
+    "def call(fn, *args):\n"
+    "    return fn(*args)\n"
+    "def write(p):\n"
+    "    open(p, 'w').write('x')\n"
 )
 
 
@@ -376,13 +389,73 @@ def test_a_plugin_reaches_memory_the_model_the_clipboard_and_the_screen_only_as_
     asked the model, read the clipboard and took screenshots in ELI's own process."""
     from eli.memory import Memory
     from eli.plugins import permissions as P
+    _elis_modules_loaded()
     mem = Memory(db_path=tmp_path / "user.sqlite3")
     P.set_prompt_handler(lambda req: P.DENY_ONCE)
     try:
-        for call in (lambda: entry_plugin.memory(mem), entry_plugin.model, entry_plugin.clipboard,
-                     entry_plugin.screen):
-            with pytest.raises(PermissionError):
+        for call, cap in ((lambda: entry_plugin.memory(mem), "memory_read"), (entry_plugin.model, "model_access"),
+                          (entry_plugin.clipboard, "clipboard"), (entry_plugin.screen, "screen_capture")):
+            with pytest.raises(PermissionError, match=f"'{cap}'"):
                 call()
     finally:
         P.set_prompt_handler(None)
     assert isinstance(mem.recall_memory("anything"), list), "ELI's own call passes"
+
+
+def _elis_modules_loaded():
+    """The modules the plugin reaches, loaded by ELI first: a plugin's own first import of one reads its
+    file, which is refused as reading files and would hide which gate a test means to hit."""
+    import eli.cognition.gguf_inference  # noqa: F401
+    import eli.perception.os_controller  # noqa: F401
+    import eli.utils.platform_compat  # noqa: F401
+
+
+def _no_desktop(monkeypatch):
+    """Were a gate missing, the call would reach a helper program: it fails here instead of acting."""
+    import subprocess
+
+    def reached(*a, **k):
+        raise AssertionError(f"reached the desktop: {a[:1]}")
+    monkeypatch.setattr(subprocess, "Popen", reached)
+    monkeypatch.setattr(subprocess, "run", reached)
+    monkeypatch.setitem(sys.modules, "pyautogui", None)
+
+
+def test_input_notifications_and_sound_are_held_to_the_manifest(entry_plugin, monkeypatch):
+    """Mouse and keyboard, notifications and sound were declared but never enforced: a plugin with none of
+    them pressed keys, showed notifications and played sound through ELI's own functions."""
+    _elis_modules_loaded()
+    _no_desktop(monkeypatch)
+    for call, cap in ((entry_plugin.keys, "os_control"), (entry_plugin.notice, "notifications"),
+                      (entry_plugin.sound, "audio_playback")):
+        with pytest.raises(PermissionError, match=f"'{cap}'"):
+            call()
+
+
+def test_one_grant_covers_the_work_of_elis_function_but_not_the_plugins_callbacks(entry_plugin, tmp_path, monkeypatch):
+    """An ELI function a plugin may call (its capability declared and allowed) starts a helper program; that
+    is ELI's work, so 'run other programs' is not asked too. A callback the plugin hands it is the plugin's."""
+    import subprocess
+    from eli.plugins import permissions as P, sandbox
+
+    @sandbox.entry_point("clipboard", "read the clipboard")
+    def elis_function(then=None):
+        subprocess.run([sys.executable, "-c", "pass"], check=True)
+        if then:
+            then()
+        return "done"
+
+    monkeypatch.setitem(sandbox._declared, "entries", {"clipboard"})
+    P.set_prompt_handler(lambda req: P.ALLOW_ONCE)
+    try:
+        assert entry_plugin.call(elis_function) == "done"
+        out = tmp_path / "callback.txt"
+        with pytest.raises(PermissionError, match="filesystem_write"):
+            entry_plugin.call(elis_function, lambda: entry_plugin.write(str(out)))
+        assert not out.exists()
+        with pytest.raises(PermissionError, match="process_exec"):
+            entry_plugin.call(subprocess.run, [sys.executable, "-c", "pass"])
+    finally:
+        P.set_prompt_handler(None)
+        sandbox.reset_session_grants()
+

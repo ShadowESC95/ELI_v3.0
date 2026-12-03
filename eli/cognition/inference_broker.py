@@ -6,6 +6,7 @@ from typing import Optional, Any
 
 
 from eli.utils.log import get_logger
+from eli.plugins.sandbox import entry_point
 log = get_logger(__name__)
 
 _broker: Optional["InferenceBroker"] = None
@@ -495,6 +496,7 @@ class InferenceBroker:
         except Exception:
             return False
 
+    @entry_point("model_access", "ask the language model")
     def infer(
         self,
         prompt: str,
@@ -506,8 +508,6 @@ class InferenceBroker:
         retry: bool = True,
         background: bool = False,
     ) -> str:
-        from eli.plugins.sandbox import enforce
-        enforce("model_access", "ask the language model")
         if not self.gguf_ready:
             raise RuntimeError("GGUF model not ready")
         global _last_foreground_ts, _last_foreground_duration

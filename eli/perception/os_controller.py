@@ -18,6 +18,7 @@ from eli.system.portable_app_control import display_server as _display_server
 
 
 from eli.utils.log import get_logger
+from eli.plugins.sandbox import entry_point
 log = get_logger(__name__)
 
 # ── Environment detection: one rule for the session type (eli.system.portable_app_control.display_server) ──
@@ -634,6 +635,7 @@ def _missing_advice(attempts: list, installed: list) -> str:
     return "; ".join(tips)
 
 
+@entry_point("screen_capture", "take a screenshot")
 def take_screenshot(region: str = "full", *, keep: bool = True) -> Dict[str, Any]:
     """Take a screenshot: region "full" (every screen) or "area" (the user picks one).
     `keep`: a screenshot the user asked for goes to their Pictures folder; one ELI takes to read
@@ -652,8 +654,6 @@ def take_screenshot(region: str = "full", *, keep: bool = True) -> Dict[str, Any
     that never worked here last, each way's time limit comes from its own measured times, and the
     whole capture is bounded by FIRST_TRY_CEILING_S.
     """
-    from eli.plugins.sandbox import enforce
-    enforce("screen_capture", "take a screenshot")
     area = (region or "full").lower() != "full"
     kind = "area" if area else "full"
     path = _screenshot_path("Screenshot_area" if area else "Screenshot", keep=keep)
@@ -831,6 +831,7 @@ def set_volume(level: Optional[int] = None, direction: Optional[str] = None, del
     return {"ok": False, "error": "No volume control tool found (install pulseaudio-utils: sudo apt install pulseaudio-utils)", "content": "Volume control failed", "response": "Volume control failed"}
 
 # ── Keyboard simulation: ydotool (Wayland), xdotool (X11) ──
+@entry_point("os_control", "press a key")
 def press_key(key: str) -> Dict[str, Any]:
     """Simulate a key press."""
     key_raw = (key or "").strip()
@@ -881,6 +882,7 @@ def press_key(key: str) -> Dict[str, Any]:
             log.debug("suppressed exception", exc_info=True)
     return {"ok": False, "error": "No keyboard simulation tool found (install ydotool or xdotool)", "content": f"Failed to press {key}", "response": f"Failed to press {key}"}
 
+@entry_point("os_control", "move the mouse")
 def move_mouse(x: int, y: int) -> Dict[str, Any]:
     """Move the cursor to absolute screen coordinates (pyautogui → xdotool/ydotool)."""
     x, y = int(x), int(y)
@@ -907,6 +909,7 @@ def move_mouse(x: int, y: int) -> Dict[str, Any]:
             "content": "Couldn't move the cursor.", "response": "Couldn't move the cursor."}
 
 
+@entry_point("os_control", "click the mouse")
 def mouse_click(button: str = "left", x: Optional[int] = None, y: Optional[int] = None,
                 double: bool = False) -> Dict[str, Any]:
     """Click (optionally at x,y first). button: left|right|middle."""
@@ -941,6 +944,7 @@ def mouse_click(button: str = "left", x: Optional[int] = None, y: Optional[int] 
             "content": f"Couldn't {_label}.", "response": f"Couldn't {_label}."}
 
 
+@entry_point("os_control", "click where you look")
 def gaze_click(button: str = "left", double: bool = False) -> Dict[str, Any]:
     """Click where the user is LOOKING — move the cursor to the live gaze point
     (from the gaze engine) and click. Requires gaze tracking to be running."""
@@ -970,6 +974,7 @@ def gaze_click(button: str = "left", double: bool = False) -> Dict[str, Any]:
                 "content": "Gaze click failed.", "response": "Gaze click failed."}
 
 
+@entry_point("os_control", "type text")
 def type_text(text: str) -> Dict[str, Any]:
     """Type a string."""
     if platform.type_text(text):

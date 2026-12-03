@@ -120,27 +120,15 @@ CAPABILITIES: Dict[str, Dict[str, Any]] = {
 
 ALL_CAPABILITIES = tuple(CAPABILITIES)
 
-# Enforced at runtime by sandbox.py's audit hooks and ELI's entry points; the rest are declarations.
-ENFORCED_CAPABILITIES = frozenset({"network", "filesystem_read", "filesystem_write", "process_exec",
-                                   "memory_read", "memory_write", "model_access", "clipboard",
-                                   "screen_capture", "microphone", "camera"})
-_NOT_ENFORCED = ("ELI does not enforce this one yet: once the plugin is switched on, nothing stops "
-                 "it doing this, whatever you answer.")
-
-
 def describe(capability: str) -> Dict[str, Any]:
     """Human-readable description of a capability; an unknown one is reported as critical.
 
-    `enforced` says whether ELI stops a plugin that uses it without permission; where it does not,
-    `why_risky` says so too.
+    `enforced`: every capability above is enforced at runtime, by sandbox.py's audit hook on the operation
+    and its entry_point on ELI's own functions; an unknown one is not.
     """
     known = CAPABILITIES.get(capability)
     if known:
-        enforced = capability in ENFORCED_CAPABILITIES
-        out = {"id": capability, **known, "enforced": enforced}
-        if not enforced:
-            out["why_risky"] = f"{known['why_risky']} {_NOT_ENFORCED}"
-        return out
+        return {"id": capability, **known, "enforced": True}
     return {
         "id": capability,
         "title": f"Unrecognised permission: {capability}",

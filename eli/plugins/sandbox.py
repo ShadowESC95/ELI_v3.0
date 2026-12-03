@@ -16,6 +16,7 @@ does not ship with ELI is loaded only while this hook is running (`may_load`).
 """
 from __future__ import annotations
 
+import functools
 import os
 import sys
 import threading
@@ -89,7 +90,7 @@ _declared: Dict[str, Set[str]] = {}          # plugin id -> declared capabilitie
 _frame_cache: Dict[str, Optional[str]] = {}  # code filename -> plugin id or None
 _session_allowed: Set[tuple] = set()         # (plugin, capability) consented this session
 _cache_lock = threading.RLock()
-_acting = threading.local()                  # .plugin: the plugin a handed-off callable runs for
+_acting = threading.local()                  # .plugin: the plugin a handed-off callable runs for; .bounds: entry frames
 
 
 def plugin_trust(plugin_dir: Path) -> Dict[str, object]:
@@ -185,10 +186,10 @@ def _plugin_for_file(filename: str) -> Optional[str]:
     return None
 
 
-def _plugin_in_stack(frame) -> Optional[str]:
-    """The innermost plugin whose code is on this stack, walking every frame. Cached per code
-    filename (a code object's id is reused once it is freed; its file is not)."""
-    while frame is not None:
+def _plugin_in_stack(frame, stop=None) -> Optional[str]:
+    """The innermost plugin whose code is on this stack, walking every frame down to `stop`. Cached per
+    code filename (a code object's id is reused once it is freed; its file is not)."""
+    while frame is not None and frame is not stop:
         filename = frame.f_code.co_filename
         with _cache_lock:
             cached = _frame_cache.get(filename, ...)
@@ -208,9 +209,13 @@ def _attribute(frame=None) -> Optional[str]:
     an atexit hook) is running for."""
     if frame is None:
         frame = sys._getframe(2) if hasattr(sys, "_getframe") else None
-    pid = _plugin_in_stack(frame)
+    bounds = getattr(_acting, "bounds", None)
+    stop = bounds[-1] if bounds else None
+    pid = _plugin_in_stack(frame, stop)
     if pid is not None:
         return pid
+    if stop is not None:
+        return None                 # ELI's work behind an entry point the plugin was let through
     return getattr(_acting, "plugin", None)
 
 
@@ -392,15 +397,31 @@ def refresh() -> None:
         _refresh_roots()
 
 
-def enforce(capability: str, what: str = "") -> None:
-    """For ELI's own entry points that a plugin can call in-process (memory, the model, the
-    clipboard, audio, the screen): when a plugin is behind this call, it must have declared
-    `capability` and the operator must allow it, or PermissionError. ELI's own calls pass."""
-    if not _installed:
-        return
-    plugin = _attribute(sys._getframe(1) if hasattr(sys, "_getframe") else None)
-    if plugin is not None:
-        _require(plugin, capability, what or capability)
+def entry_point(capability: str, what: str = ""):
+    """Decorates ELI's own functions a plugin can call in-process (memory, the model, the clipboard, the
+    screen, the camera, the microphone, input, sound, notifications). A plugin behind the call must have
+    declared `capability` and the operator must allow it, or PermissionError; then the function's own
+    work (a helper program, a device, a database file) is ELI's, so the one grant is enough. Plugin code
+    the function runs back (a callback, an argument's __str__) is still the plugin's. ELI's own calls pass."""
+    def wrap(fn):
+        @functools.wraps(fn)
+        def gated(*args, **kwargs):
+            if not _enforcing:
+                return fn(*args, **kwargs)
+            plugin = _attribute(sys._getframe(1))
+            if plugin is None:
+                return fn(*args, **kwargs)
+            _require(plugin, capability, what or capability)
+            bounds = getattr(_acting, "bounds", None)
+            if bounds is None:
+                bounds = _acting.bounds = []
+            bounds.append(sys._getframe(0))
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                bounds.pop()
+        return gated
+    return wrap
 
 
 def reset_session_grants() -> None:
@@ -420,5 +441,5 @@ def status() -> dict:
         }
 
 
-__all__ = ["install_plugin_sandbox", "refresh", "reset_session_grants", "status", "plugin_trust", "enforce",
+__all__ = ["install_plugin_sandbox", "refresh", "reset_session_grants", "status", "plugin_trust", "entry_point",
            "may_load", "enforcing"]

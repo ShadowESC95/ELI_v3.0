@@ -5,6 +5,7 @@ import shutil
 from typing import Any, Dict
 
 from eli.utils.log import get_logger
+from eli.plugins.sandbox import entry_point
 
 log = get_logger(__name__)
 
@@ -21,6 +22,7 @@ def _h_keyboard(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
 
+@entry_point("os_control", "move and click the mouse")
 def _h_mouse_control(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
     # Nothing below reports success unless a backend actually acted.
     import subprocess as _sp

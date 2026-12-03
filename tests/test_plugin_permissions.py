@@ -135,18 +135,17 @@ def test_risk_of_reports_the_worst():
     assert P.risk_of(["notifications"]) == P.RISK_LOW
 
 
-def test_the_consent_text_says_which_permissions_are_not_enforced():
-    """The dialog asked about every capability but only network, files and programs are stopped at
-    runtime; the rest read as protections they were not."""
-    enforced = ("network", "filesystem_read", "filesystem_write", "process_exec", "memory_read", "memory_write",
-                "model_access", "clipboard", "screen_capture", "microphone", "camera")
+def test_every_permission_the_dialog_asks_about_is_enforced():
+    """Mouse and keyboard, notifications and sound were asked about but never enforced: a plugin did
+    them whatever the answer. Every capability is enforced now (test_plugin_sandbox holds a plugin to
+    each), and one ELI does not know is not."""
     for cap in P.ALL_CAPABILITIES:
-        d = P.describe(cap)
-        if cap in enforced:
-            assert d["enforced"] is True and "does not enforce" not in d["why_risky"]
-        else:
-            assert d["enforced"] is False and "does not enforce" in d["why_risky"]
+        assert P.describe(cap)["enforced"] is True, cap
+    assert P.describe("teleport")["enforced"] is False
     seen = []
     P.set_prompt_handler(lambda req: seen.append(req) or P.DENY_ONCE)
-    P.check("p", "notifications")
-    assert seen and seen[0]["enforced"] is False and "does not enforce" in seen[0]["why_risky"]
+    try:
+        P.check("p", "notifications")
+    finally:
+        P.set_prompt_handler(None)
+    assert seen and seen[0]["enforced"] is True

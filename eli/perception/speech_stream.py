@@ -30,6 +30,7 @@ from typing import Callable, Deque, List, Optional, Tuple
 import numpy as np
 
 from eli.utils.log import get_logger
+from eli.plugins.sandbox import entry_point
 
 log = get_logger(__name__)
 
@@ -223,6 +224,7 @@ class DeviceOutput:
         self.q: Optional[_Queue] = None
         self.latency_s = 0.0
 
+    @entry_point("audio_playback", "play sound")
     def open(self) -> bool:
         try:
             import sounddevice as sd
@@ -281,6 +283,7 @@ class PlayerOutput:
         self.turn = turn
         self._thread: Optional[threading.Thread] = None
 
+    @entry_point("audio_playback", "play sound")
     def open(self) -> bool:
         self._thread = threading.Thread(target=self._run, daemon=True, name="eli-speech-player")
         self._thread.start()

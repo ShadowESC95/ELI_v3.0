@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from eli.core import paths as core_paths
 from eli.core.paths import path_get as _path_value
 from eli.utils.log import get_logger
+from eli.plugins.sandbox import entry_point
 
 log = get_logger(__name__)
 
@@ -907,13 +908,6 @@ def _ensure_conversation_search(conn) -> None:
     except sqlite3.Error as exc:
         log.debug("[MEMORY] conversation search index not created: %s", exc)
 
-def _plugin_may(capability: str, what: str) -> None:
-    """A plugin behind this call must have declared `capability` (eli/plugins/sandbox.enforce, which
-    lets ELI's own calls pass): the memory was open to any plugin running in ELI's process."""
-    from eli.plugins.sandbox import enforce
-    enforce(capability, what)
-
-
 def _is_readonly_error(exc: Exception) -> bool:
     """True for the SQLITE_READONLY family ('attempt to write a readonly database')."""
     return isinstance(exc, sqlite3.OperationalError) and "readonly" in str(exc).lower()
@@ -1366,6 +1360,7 @@ class Memory(metaclass=_MemoryMeta):
         )
         return int(row[0])
 
+    @entry_point("memory_write", "store a memory")
     def store_memory(
         self,
         text: str,
@@ -1385,7 +1380,6 @@ class Memory(metaclass=_MemoryMeta):
             Pass None to have it read from the evidence for it (importance_of).
         user_id : whose memory it is; None reads the turn's own (eli/memory/policy.owner_key).
         """
-        _plugin_may("memory_write", "store a memory")
         t = (text or "").strip()
         if not t:
             return {"ok": False, "error": "empty_text"}
@@ -1601,12 +1595,12 @@ class Memory(metaclass=_MemoryMeta):
         finally:
             conn.close()
 
+    @entry_point("memory_read", "recall memories")
     def recall_memory(self, query, limit=10, keyword_only: bool = False,
                       verified_only: bool = False, tags=None, user_id: Optional[str] = None):
         """What the turn's user has stored that matches `query` (user_id None: the turn's own,
         eli/memory/policy.owner_key). Another user's memories, claims, graph facts and turns never
         come back: every channel below is scoped to them."""
-        _plugin_may("memory_read", "recall memories")
         q = _norm_text(query).strip()
         if not q:
             return []
@@ -2027,8 +2021,8 @@ class Memory(metaclass=_MemoryMeta):
         chances = _policy.retrievable(_policy.compete(acts, likeness))
         return {mid: round(float(c), 4) for mid, c in zip(order, chances)}
 
+    @entry_point("memory_read", "search memories and conversations")
     def search_memory(self, query, limit=10, include_conversations=True, user_id=None, session_id=None):
-        _plugin_may("memory_read", "search memories and conversations")
         _q_lower = query.lower() if query else ""
         _q_lower = str(query or "").lower()
         out = list(self.recall_memory(query, limit=limit))

@@ -32,6 +32,7 @@ from eli.utils.platform_compat import play_wav_with_player as _platform_play_wav
 from eli.cognition.emotion_palette import NEUTRAL_VOICE as _NEUTRAL_VOICE
 from eli.perception import tts_kokoro as _kokoro
 from eli.utils.log import get_logger
+from eli.plugins.sandbox import entry_point
 log = get_logger(__name__)
 
 # ELI's default voice (Kokoro's one A-graded voice); a voice saved for the earlier engine maps onto its nearest Kokoro voice (tts_kokoro.voice_for_legacy).
@@ -198,6 +199,7 @@ def _amplitude_from_samples(data, sr: int, es, stop) -> None:
     es.set_amplitude(0.0)
 
 
+@entry_point("audio_playback", "play sound")
 def _play_wav_blocking(wav_path, *, post_play_tail: float | None = None) -> Playback:
     """Blocking WAV playback through the desktop's sound server, with expression_state amplitude
     for lip-sync: a PortAudio stream on the server's own device when one is listed, the system's
@@ -926,6 +928,7 @@ def _eli_tts_is_unspeakable(text) -> bool:
     return False
 
 
+@entry_point("audio_playback", "speak aloud")
 def _speak_pyttsx3(text: str, voice_name: str) -> bool:
     """Speak via OS TTS (Windows SAPI, macOS NSS, Linux espeak backend in pyttsx3). A `sys:spd:<lang>`
     voice is the desktop's speech-dispatcher, a program of its own (spd-say), in that language."""
@@ -1369,6 +1372,7 @@ def _run_tts_impl(text: str, voice_name: str | None = None) -> bool:
     return played if ok_all else Playback(False, detail=played.detail or "playback failed")
 
 
+@entry_point("audio_playback", "speak aloud")
 def speak(text: str, voice_name: str | None = None) -> bool:
     """Speak `text` on a thread of its own, after the replies given before it (OneVoice: its turn is
     taken here, so replies are heard in the order speak was called); True when speech was started.
@@ -1406,6 +1410,7 @@ def maybe_speak(response, tts_engine=None, enabled: bool = False, voice_name: st
     return None
 
 
+@entry_point("audio_playback", "speak aloud")
 def speak_text(text: str, *, voice: str | None = None, **_unused) -> dict:
     """Speak `text` and wait: {"ok", "backend", "played_through", "error"}. `voice` picks the voice
     (the active one when None); keyword arguments the earlier engine took are accepted and ignored."""

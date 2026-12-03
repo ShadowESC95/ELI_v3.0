@@ -21,6 +21,7 @@ import subprocess
 import threading
 import logging
 from pathlib import Path
+from eli.plugins.sandbox import entry_point
 
 log = logging.getLogger(__name__)
 
@@ -913,6 +914,7 @@ WINDOWS_TOAST_SCRIPT = (
 )
 
 
+@entry_point("notifications", "show a notification")
 def notify(title: str, message: str) -> bool:
     """Show a desktop notification, on every OS: notify-send or the D-Bus notification service on
     Linux, Notification Center on macOS, plyer or a PowerShell toast on Windows."""
@@ -967,10 +969,9 @@ def notify(title: str, message: str) -> bool:
 POWERSHELL_UTF8 = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); "
 
 
+@entry_point("clipboard", "write the clipboard")
 def copy_to_clipboard(text: str) -> bool:
     """Copy text to system clipboard."""
-    from eli.plugins.sandbox import enforce
-    enforce("clipboard", "write the clipboard")
     try:
         if ANDROID:
             if shutil.which("termux-clipboard-set"):
@@ -1016,10 +1017,9 @@ def copy_to_clipboard(text: str) -> bool:
         return False
 
 
+@entry_point("clipboard", "read the clipboard")
 def get_clipboard() -> str:
     """Get text from system clipboard."""
-    from eli.plugins.sandbox import enforce
-    enforce("clipboard", "read the clipboard")
     try:
         if ANDROID:
             if shutil.which("termux-clipboard-get"):
@@ -1395,6 +1395,7 @@ def set_muted(muted: bool) -> bool:
     return False
 
 
+@entry_point("audio_playback", "play a sound")
 def play_sound(path: str | Path) -> bool:
     """Play an audio file. Best-effort cross-platform."""
     path = str(path)
@@ -1434,6 +1435,7 @@ def play_sound(path: str | Path) -> bool:
     return False
 
 
+@entry_point("audio_playback", "play a sound")
 def play_alarm_sound() -> bool:
     """Play the bundled timer/alarm sound cross-platform."""
     from eli.core.paths import bundled_asset_path
@@ -1558,6 +1560,7 @@ def _wav_player_cmd(player: str, path: Path) -> list[str]:
     return [player, str(path)]
 
 
+@entry_point("audio_playback", "play a sound")
 def play_wav_blocking(path: str | Path, *, post_play_tail: float | None = None) -> bool:
     """Play a WAV file and block until playback completes (TTS needs ordered, synchronous playback)."""
     return bool(play_wav_with_player(path, post_play_tail=post_play_tail))
@@ -1573,6 +1576,7 @@ def _wav_seconds(wav: Path) -> float:
         return w.getnframes() / float(w.getframerate() or 1)
 
 
+@entry_point("audio_playback", "play a sound")
 def play_wav_with_player(path: str | Path, *, post_play_tail: float | None = None, stop=None) -> str:
     """play_wav_blocking, saying what played it: the player's name ("pw-play", "winsound", ...),
     or "" when nothing could. `stop` (a threading.Event) cuts it short when it is set: the player is
@@ -1764,6 +1768,7 @@ def windows_keys_script(*vks: int, times: int = 1) -> str:
     )
 
 
+@entry_point("os_control", "press keys")
 def windows_press_keys(*vks: int, times: int = 1) -> bool:
     """Windows: press the virtual keys together (held in order, released in reverse), `times` times,
     as the keyboard would. For what SendKeys cannot send: the Windows key, media and volume keys."""
@@ -1780,6 +1785,7 @@ def windows_press_keys(*vks: int, times: int = 1) -> bool:
         return False
 
 
+@entry_point("os_control", "press a key")
 def key_press(key: str) -> bool:
     """Press one key, or a combination ("ctrl+l", "cmdorctrl+w": PRIMARY_MODIFIER). Native tools
     first on Linux (pyautogui leaks Xlib handles and cannot type under Wayland), pyautogui elsewhere;
@@ -1818,6 +1824,7 @@ def key_press(key: str) -> bool:
     return False
 
 
+@entry_point("os_control", "type text")
 def type_text(text: str) -> bool:
     """Type a string. Native tools first on Linux, pyautogui elsewhere."""
     s = str(text or "")

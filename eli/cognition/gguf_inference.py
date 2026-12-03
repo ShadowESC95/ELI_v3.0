@@ -65,6 +65,7 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 from pathlib import Path
+from eli.plugins.sandbox import entry_point
 from typing import Optional, Dict, Any, Generator, List, Sequence, Union
 
 from llama_cpp import Llama, LlamaGrammar, LogitsProcessorList
@@ -2883,9 +2884,8 @@ def label_budget(field: str, labels: Sequence[str]) -> int:
     return len('{ "%s": "%s" , "confidence": 0.99 }' % (field, "x" * longest))
 
 
+@entry_point("model_access", "ask the language model")
 def chat_completion(*args, **kwargs) -> str:
-    from eli.plugins.sandbox import enforce
-    enforce("model_access", "ask the language model")
     system_prompt, user_prompt, rest = _normalize_call_args(*args, **kwargs)
     if not getattr(_bg_tls, "job", False):
         return _chat_completion_impl(prompt=user_prompt, system=system_prompt, **rest)
@@ -2901,10 +2901,9 @@ def chat_completion(*args, **kwargs) -> str:
             return text
 
 
+@entry_point("model_access", "ask the language model")
 def generate(*args, **kwargs):
     global _llm
-    from eli.plugins.sandbox import enforce
-    enforce("model_access", "ask the language model")
 
     if _llm is None:
         # Auto-reload: a model unloaded (e.g. by a settings save) is brought back rather than failing.
