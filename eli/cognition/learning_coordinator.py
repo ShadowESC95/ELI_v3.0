@@ -72,18 +72,10 @@ def finalize_turn(
     except Exception as exc:
         log.debug(f"[LEARNING] learn_from_result failed: {exc}")
 
-    # 4. Session digest is triggered inside _learn_from_result (every 20 turns)
-    # process() completes whatever a turn skipped; this turn did S12 itself.
+    # 4. The session digest is triggered inside _learn_from_result (every 20 turns); this turn did S12 itself.
     _request_context.note_turn_fact("finalized", True)
 
-    # 5. Task-event capture. The CHAT path (_finalize_chat_result -> _maybe_store_memory)
-    # already does this unconditionally for every chat turn - chat has no real ok/fail
-    # axis to gate on. This is the other, disjoint path (non-streaming/action turns,
-    # per this function's own docstring) - confirmed it never captured task events at
-    # all before this. Gated on ok, unlike the chat path: a failed action turn ("set a
-    # timer" that silently didn't fire) should not be recorded as a decided/done step.
-    # A nested turn's input is a fragment of the user's message (or ELI's own
-    # followthrough clause); the parent captures from the real message.
+    # 5. Task-event capture for non-chat turns, gated on ok; a nested turn's parent captures instead.
     try:
         _nested = bool((_request_context.turn_facts_var.get() or {}).get("parent_request_id"))
         if bool(result.get("ok", True)) and not _nested:

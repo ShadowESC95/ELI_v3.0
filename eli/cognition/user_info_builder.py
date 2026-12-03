@@ -285,8 +285,7 @@ def _gather_user_patterns(conn: sqlite3.Connection, user_id: str | None = None) 
     type_expr = _sql_coalesce_expr(cols, ["pattern_type", "kind", "tags"], "''")
     time_expr = _sql_time_expr(cols)
 
-    # user_patterns is single-user and has no user_id column; requiring one returned nothing and the
-    # user-info synthesis got no pattern evidence. Only scope by user_id when the column exists.
+    # user_patterns may have no user_id column: scope by user_id only when it exists.
     if "user_id" in cols:
         where = "WHERE COALESCE(user_id,'') = ? AND COALESCE(%s, '') != ''" % text_expr
         params = (str(user_id or ""),)
@@ -434,8 +433,7 @@ def _categorise_semantic(semantic: List[Dict[str, Any]]) -> Dict[str, List[str]]
     }
     from eli.cognition.evidence_format import as_of
     for item in semantic:
-        # a fact's own "currently", "recently", "two weeks ago" are as of when it was recorded: read
-        # weeks later they put a trip that was over in the present
+        # a fact's own "currently", "two weeks ago" are as of when it was recorded
         fact = as_of(item["fact"], item.get("created_at"))
         raw_tags = str(item.get("tags") or "")
         if _is_profile_noise(fact, raw_tags):
@@ -566,15 +564,6 @@ def _is_stale(meta: Dict[str, Any], max_age_seconds: int = DEFAULT_INTERVAL_SECO
         return (time.time() - dt.timestamp()) >= max_age_seconds
     except Exception:
         return True
-
-def mark_user_info_dirty(reason: str, details: Dict[str, Any] | None = None) -> None:
-    with _LOCK:
-        meta = _load_meta()
-        meta["dirty"] = True
-        reasons = list(meta.get("dirty_reasons") or [])
-        reasons.append({"ts": _utc_now(), "reason": reason, "details": details or {}})
-        meta["dirty_reasons"] = reasons[-50:]
-        _save_meta(meta)
 
 def refresh_user_info(force: bool = False, reason: str = "manual") -> Dict[str, Any]:
     with _LOCK:

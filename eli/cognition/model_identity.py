@@ -16,8 +16,7 @@ from typing import Any, Mapping, Optional
 
 from eli.cognition.model_output_tokens import detect_template_family_from_embedded
 
-# ``general.architecture`` → chat-template family used by ELI's prompt builders.
-# Keys are lowercase exact architecture strings from GGUF headers.
+# ``general.architecture`` (lowercase, exact) → chat-template family used by ELI's prompt builders.
 ARCHITECTURE_TO_FAMILY: dict[str, str] = {
     # ChatML / Qwen-family
     "qwen": "chatml",
@@ -59,8 +58,7 @@ ARCHITECTURE_TO_FAMILY: dict[str, str] = {
     "glm4moe": "glm",
 }
 
-# Architectures whose *default* chat template enables a thinking channel even
-# when the Jinja is not readable. Keep this narrow — never "any deepseek".
+# Architectures whose default template enables thinking even when the Jinja is unreadable (narrow: never "any deepseek").
 ARCHITECTURE_DEFAULT_THINKING: frozenset[str] = frozenset({
     "smollm3",
     "qwen3",

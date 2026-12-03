@@ -1,6 +1,4 @@
 """
-eli/cognition/thoughts.py
-─────────────────────────
 One shape for a thought of ELI's, wherever it is had and wherever it is shown.
 
 A memory that came to mind, a claim a reply rested on, a sentence read as a command, something ELI
@@ -95,8 +93,7 @@ CREATE TABLE IF NOT EXISTS thoughts (
 CREATE INDEX IF NOT EXISTS idx_thoughts_ts ON thoughts(ts);
 CREATE INDEX IF NOT EXISTS idx_thoughts_ref ON thoughts(ref);
 """
-# The databases whose schema this process has made sure of: each is made sure of once, not on every
-# write, settle and read of a turn.
+# Databases whose schema this process has made sure of, once each.
 _ensured: set = set()
 _COLUMNS = ("id", "ts", "kind", "what", "why_json", "chance", "decision", "reason", "subject", "request_id", "ref",
             "status", "outcome", "how", "settled_at", "user_id", "room")

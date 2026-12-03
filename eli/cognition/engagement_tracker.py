@@ -1,6 +1,4 @@
 """
-eli/cognition/engagement_tracker.py
-==========================================
 Engagement / salience tracker — topic-depth awareness.
 
 Tracks how intellectually engaged the current session is and provides
@@ -86,9 +84,8 @@ class EngagementTracker:
     def __init__(self):
         self._turns: Deque[_TurnRecord] = deque(maxlen=self.WINDOW)
         self._topic_freq: Dict[str, int] = {}
-        self._session_start = time.time()
 
-    # ── Public API ────────────────────────────────────────────────────────────
+    # Public API
 
     def record_turn(self, user_input: str, response_confidence: float = 0.6) -> float:
         """
@@ -116,10 +113,9 @@ class EngagementTracker:
         if n == 1:
             return turns[0].depth
 
-        # Build a linearly-increasing weight vector, then double the last one
-        # so the current turn always gets at least 40 % share.
-        weights = list(range(1, n + 1))       # [1, 2, 3, …, n]
-        weights[-1] = weights[-1] * 2         # current turn gets 2× its linear weight
+        # Linearly increasing weights with the last doubled, so the current turn gets at least 40 %.
+        weights = list(range(1, n + 1))
+        weights[-1] = weights[-1] * 2
         total = sum(weights)
         return sum(t.depth * w for t, w in zip(turns, weights)) / total
 
@@ -144,12 +140,9 @@ class EngagementTracker:
         """
         d = self.session_depth()
 
-        # Current-turn floor: don't let a deep present query be suppressed by
-        # a shallow history.
         if self._turns:
             current_depth = self._turns[-1].depth
-            # Apply a floor: current turn depth contributes at least 50 % to
-            # the effective depth used for mode selection.
+            # the current turn's depth counts at least half
             d = max(d, current_depth * 0.5)
 
         if d >= 0.80:
@@ -192,7 +185,7 @@ class EngagementTracker:
             )
         return f"Session context: {n_turns} exchanges, {depth_label} engagement."
 
-    # ── Internal ──────────────────────────────────────────────────────────────
+    # Internal
 
     def _score_depth(self, text: str) -> Tuple[float, List[str]]:
         """Score query depth and extract topic keywords."""
