@@ -177,6 +177,7 @@ jobs:
           tests/test_smart_fit.py
           tests/test_settings_extended.py
           tests/test_shell_security_gate.py
+          tests/test_plugin_mcp.py
           tests/test_pyproject_packaging.py
           tests/test_device_names.py
           tests/test_install_script.py

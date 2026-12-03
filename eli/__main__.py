@@ -96,7 +96,10 @@ def main() -> int:
     if "--mcp-config" in args:
         import json
         from eli.integrations.mcp.server import connection_config
-        print(json.dumps(connection_config("--allow-control" in args), indent=2))
+        if "--allow-control" in args:
+            print("--allow-control no longer grants anything: choose what MCP clients may do under "
+                  "Extensions ▸ Settings ▸ What MCP clients may do.", file=sys.stderr)
+        print(json.dumps(connection_config(), indent=2))
         return 0
 
     # ── Trust-agent utility ───────────────────────────────────────────────────

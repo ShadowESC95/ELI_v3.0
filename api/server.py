@@ -3761,9 +3761,9 @@ _MCP_PAGE = """<!doctype html>
 <pre>python -m eli.integrations.mcp.server</pre>
       <p class="note">By default a client gets only ELI's read-only status actions: the clock, the
       machine's load and ELI's own state. Everything else, including whatever reads your files,
-      screen, clipboard or memories, waits for <code>ELI_MCP_ALLOW_CONTROL=1</code> (or the switch
-      under Extensions). Handing an external client the mouse, the shell and the self-upgrade path
-      by default would be a poor trade for convenience.</p>
+      screen, clipboard or memories, waits until you grant it, a category at a time or by name, under
+      Extensions ▸ Settings ▸ What MCP clients may do. Each action it runs, and each step of one, is
+      checked against those grants and recorded.</p>
     </div>
   </section>
 </div>
@@ -4125,14 +4125,16 @@ def chat(request: ChatRequest, principal: Principal = Depends(require_member)):
         who = _turn_user(principal)
 
         # The engine is one process-wide instance: the turn runs as this caller, in this session, so
-        # concurrent callers never read or overwrite each other's turn state.
-        result = engine.process(
-            request.message,
-            source=f"api:{_turn_label(who)}",
-            stream=False,
-            user_id=who,
-            session_id=session_id,
-        )
+        # concurrent callers never read or overwrite each other's turn state; its actions are this account's.
+        from eli.runtime import authority_gate as _gate
+        with _gate.acting_for(_gate.API, principal.user_id):
+            result = engine.process(
+                request.message,
+                source=f"api:{_turn_label(who)}",
+                stream=False,
+                user_id=who,
+                session_id=session_id,
+            )
 
         _audit("api_chat", user_id=_turn_label(who), action="CHAT", session_id=session_id)
         return ChatResponse(
@@ -4162,8 +4164,10 @@ def chat_stream(request: ChatRequest, principal: Principal = Depends(require_mem
         yield _frame({"session_id": session_id})
         result = None
         try:
-            result = engine.process(request.message, source=f"api:{_turn_label(who)}", stream=True,
-                                    user_id=who, session_id=session_id)
+            from eli.runtime import authority_gate as _gate
+            with _gate.acting_for(_gate.API, principal.user_id):
+                result = engine.process(request.message, source=f"api:{_turn_label(who)}", stream=True,
+                                        user_id=who, session_id=session_id)
             if isinstance(result, dict):
                 yield _frame({"delta": _extract_response_text(result)})
             elif isinstance(result, str):
@@ -4323,8 +4327,10 @@ def execute(request: ExecuteRequest, principal: Principal = Depends(require_memb
     """Execute a direct ELI command (OPEN_APP, SCREENSHOT, etc.)."""
     try:
         from eli.execution.executor_enhanced import execute as exec_cmd
+        from eli.runtime import authority_gate as _gate
 
-        result = exec_cmd(request.action, request.args)
+        with _gate.acting_for(_gate.API, principal.user_id):
+            result = exec_cmd(request.action, request.args)
 
         ok = bool(result.get("ok", False))
         who = _effective_user(principal, request.user_id)

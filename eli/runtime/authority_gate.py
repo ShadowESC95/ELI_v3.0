@@ -1,39 +1,242 @@
-"""
-authority_gate: an intentional pass-through. Every check() returns allowed=True; action gating
-is upstream in approval_engine and persistence_gate.
+"""The one place that decides whether an action may run, for whoever asks, and that records it.
 
-Caller contract (engine.process() S02 is fail-closed):
-  * check() must return a dict with an explicit boolean "allowed"; a missing key is DENY.
-  * To block, return {"allowed": False, "reason": "<why>"}; the reason is surfaced to the user.
-  * If check() raises, the caller denies privileged/side-effecting actions and lets
-    read-only/conversational actions degrade open.
+Every action passes executor_enhanced._execute_impl, which asks `authorize()`; a step of SEQUENCE or
+MULTI_COMMAND is asked on its own. Who is asking travels with the call (`acting_for`); a call no entry
+point claimed is the owner's (a chat turn, a button, the voice).
+
+  owner  the person at this ELI: any action. Each effector's own checks (the shell allowlist, netguard,
+         paths) still apply.
+  api    an account on ELI's web API (eli.runtime.api_users): as the owner; its endpoints check the role.
+  mcp    another app through ELI's MCP server: the read-only actions, and those the owner granted by
+         catalogue category or by name (`mcp_grants`). An action that only the owner's own words may ask
+         for (the registry's `explicit`), or one in no category, is granted by name only.
+  goal   ELI's own unattended work: approval_engine's class policy; a class it cannot name needs the user's yes.
+
+Decisions go to the signed evidence ledger as "authority" events: every refusal, every decision for a
+caller that is not the owner, and every owner action that changes something. The other authority
+decisions (a plugin's capability, an MCP server let run without containment) go there through `record()`.
+
+Callers of `check()` keep the contract engine.process() S02 relies on: a dict with an explicit boolean
+"allowed"; a missing key is DENY.
 """
 from __future__ import annotations
 
-from typing import Any, Dict
+import os
+import queue
+import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Dict, Iterator, Optional, Tuple
+
+from eli.utils.log import get_logger
+
+log = get_logger(__name__)
+
+OWNER, API, MCP, GOAL = "owner", "api", "mcp", "goal"
+CALLERS = (OWNER, API, MCP, GOAL)
+
+_CALLER: ContextVar[Optional[Tuple[str, str, bool]]] = ContextVar("eli_authority_caller", default=None)
+# A process that serves one kind of caller (the MCP server): its threads start without the context above.
+_PROCESS_CALLER: Optional[Tuple[str, str, bool]] = None
 
 
-def status() -> Dict[str, Any]:
-    # A pass-through hook, not an enforcer: the real gates are approval_engine, persistence_gate and the shell allowlist.
-    return {
-        "ok": True,
-        "module": "authority_gate",
-        "mode": "delegating-stub",
-        "enforced_by": ["approval_engine", "persistence_gate", "security.is_command_allowed"],
-    }
+@contextmanager
+def acting_for(kind: str, who: str = "", *, confirmed: bool = False) -> Iterator[None]:
+    """Actions run inside are `kind`'s (one of CALLERS); `who` names it in the record, `confirmed` is the
+    user's yes to a goal's proposal."""
+    token = _CALLER.set((kind, str(who or ""), bool(confirmed)))
+    try:
+        yield
+    finally:
+        _CALLER.reset(token)
 
 
-def allow(action: str, args: Dict[str, Any] | None = None) -> Dict[str, Any]:
-    return {
-        "ok": True,
-        "allowed": True,
-        "action": action,
-        "args": args or {},
-    }
+@contextmanager
+def serving_as(kind: str, who: str = "") -> Iterator[None]:
+    """While inside, every action in this process is `kind`'s unless an entry point says otherwise: the MCP
+    server's process, whose threads start without acting_for's context."""
+    global _PROCESS_CALLER
+    before, _PROCESS_CALLER = _PROCESS_CALLER, (kind, str(who or ""), False)
+    try:
+        yield
+    finally:
+        _PROCESS_CALLER = before
+
+
+def caller() -> Tuple[str, str, bool]:
+    return _CALLER.get() or _PROCESS_CALLER or (OWNER, "", False)
+
+
+# ── the MCP grants ────────────────────────────────────────────────────────────
+
+def _category(action: str) -> str:
+    from eli.execution.effectors.registry import facets_of
+    about = facets_of(action).get("about")
+    return str(about[0]) if about else ""
+
+
+def mcp_grants() -> Dict[str, list]:
+    """What the owner granted MCP clients: {"categories": [...], "actions": [...]}. ELI_MCP_ALLOW_CONTROL=0
+    takes every grant away in this process; nothing in the environment adds one."""
+    env = os.environ.get("ELI_MCP_ALLOW_CONTROL")
+    if env is not None and env.strip().lower() in {"0", "false", "no", "off"}:
+        return {"categories": [], "actions": []}
+    try:
+        from eli.core.runtime_settings import load_settings
+        raw = (load_settings() or {}).get("mcp_grants") or {}
+    except Exception:
+        log.debug("[AUTHORITY] could not read mcp_grants", exc_info=True)
+        raw = {}
+    return {"categories": sorted({str(c) for c in (raw.get("categories") or [])}),
+            "actions": sorted({str(a).strip().upper() for a in (raw.get("actions") or []) if str(a).strip()})}
+
+
+def mcp_grant_categories() -> Dict[str, list]:
+    """Each catalogue category and the actions a grant of it gives MCP clients: not the read-only ones
+    (always given) and not those only the owner's own words may ask for (granted by name)."""
+    from eli.execution.effectors.registry import facets_of
+    from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
+    out: Dict[str, list] = {}
+    for action in sorted(set(SUPPORTED_ACTIONS)):
+        held = facets_of(action)
+        if held.get("about") and not held.get("open") and not held.get("explicit"):
+            out.setdefault(str(held["about"][0]), []).append(action)
+    return dict(sorted(out.items()))
+
+
+def mcp_may(action: str) -> Tuple[bool, str]:
+    from eli.execution.effectors.registry import Declared, facets_of
+    name = str(action or "").strip().upper()
+    if name in Declared("open"):
+        return True, "a read-only action, open to MCP clients"
+    grants = mcp_grants()
+    if name in grants["actions"]:
+        return True, "granted to MCP clients by name"
+    category = _category(name)
+    if category and category in grants["categories"] and not facets_of(name).get("explicit"):
+        return True, f"granted to MCP clients with the '{category}' category"
+    how = ("only by name: ELI takes it from the owner's own words" if facets_of(name).get("explicit")
+           else f"with the '{category}' category or by name" if category else "by name")
+    return False, (f"{name} is not granted to MCP clients; the owner grants it {how} under "
+                   f"Extensions ▸ Settings ▸ What MCP clients may do")
+
+
+# ── the decision ──────────────────────────────────────────────────────────────
+
+def _goal_may(action: str, confirmed: bool, who: str) -> Dict[str, Any]:
+    from eli.planning.goal_execution import classify_action
+    from eli.planning.proposal_models import ProposalRecord
+    from eli.runtime.approval_engine import evaluate_record
+    rec = evaluate_record(ProposalRecord(kind="goal_execution", payload={"action": action, "goal_id": who},
+                                         source="autonomy_scheduler", action_class=classify_action(action),
+                                         emitter="proactive", requested_by="goal_driven"),
+                          user_confirmed=confirmed)
+    return {"allowed": rec.approval_state == "approved",
+            "needs_confirmation": bool(rec.requires_confirmation), "reason": rec.policy_reason,
+            "action_class": rec.action_class, "state": rec.approval_state}
+
+
+def authorize(action: str, args: Optional[Dict[str, Any]] = None, *, record: bool = True) -> Dict[str, Any]:
+    """May `action` run for the current caller? {allowed, needs_confirmation, reason, caller, who}."""
+    name = str(action or "").strip().upper()
+    kind, who, confirmed = caller()
+    out: Dict[str, Any] = {"ok": True, "action": name, "caller": kind, "who": who, "needs_confirmation": False}
+    try:
+        if kind in (OWNER, API):
+            out.update(allowed=True, reason="the owner's request" if kind == OWNER else "an API account's request")
+        elif kind == MCP:
+            allowed, why = mcp_may(name)
+            out.update(allowed=allowed, reason=why)
+        elif kind == GOAL:
+            out.update(_goal_may(name, confirmed, who))
+        else:
+            out.update(allowed=False, reason=f"'{kind}' is not a caller ELI knows, so nothing runs for it")
+    except Exception as exc:
+        log.warning(f"[AUTHORITY] could not decide {name} for {kind}: {exc}")
+        out.update(allowed=False, reason=f"ELI could not decide whether {name} may run ({exc}), so it did not")
+    if record and (not out["allowed"] or kind != OWNER or _changes_something(name)):
+        _enqueue(kind, who, name, "allowed" if out["allowed"] else
+                 ("needs_confirmation" if out["needs_confirmation"] else "refused"),
+                 str(out.get("reason") or ""), {"args": _brief(args)})
+    return out
 
 
 def check(action: str, args: Dict[str, Any] | None = None) -> Dict[str, Any]:
-    return allow(action, args)
+    """authorize() without a record: an entry point's early answer; _execute_impl records the decision."""
+    return authorize(action, args, record=False)
 
 
-__all__ = ["status", "allow", "check"]
+def refusal(decision: Dict[str, Any]) -> Dict[str, Any]:
+    """The action result for a refused decision."""
+    msg = str(decision.get("reason") or "not allowed")
+    return {"ok": False, "action": decision.get("action"), "error": msg, "content": msg, "response": msg,
+            "blocked": True, "authority": {k: decision.get(k) for k in ("caller", "who", "needs_confirmation")}}
+
+
+def _changes_something(action: str) -> bool:
+    try:
+        from eli.execution.route_contracts import changes_something
+        return bool(changes_something(action))
+    except Exception:
+        return True
+
+
+def _brief(args: Optional[Dict[str, Any]]) -> str:
+    try:
+        return repr(dict(args or {}))[:500]
+    except Exception:
+        return ""
+
+
+# ── the record ────────────────────────────────────────────────────────────────
+
+_queue: "queue.Queue[tuple]" = queue.Queue()
+_writer: Optional[threading.Thread] = None
+_writer_lock = threading.Lock()
+
+
+def record(kind: str, action: str, outcome: str, reason: str, *, subject: str = "",
+           payload: Optional[Dict[str, Any]] = None) -> None:
+    """Write an authority decision made elsewhere (a plugin's capability, an MCP server's containment) to the
+    same record as authorize()'s."""
+    _enqueue(kind, subject, action, outcome, reason, payload or {})
+
+
+def _enqueue(kind: str, who: str, action: str, outcome: str, reason: str, payload: Dict[str, Any]) -> None:
+    global _writer
+    _queue.put((kind, who, action, outcome, reason, payload))
+    with _writer_lock:
+        if _writer is None or not _writer.is_alive():
+            _writer = threading.Thread(target=_write_forever, name="authority-record", daemon=True)
+            _writer.start()
+
+
+def _write_forever() -> None:
+    from eli.runtime.evidence_ledger import record_event
+    while True:
+        kind, who, action, outcome, reason, payload = _queue.get()
+        try:
+            record_event("authority", source=f"authority_gate:{kind}", action=action, subject=who,
+                         content=reason, outcome=outcome, payload=payload,
+                         severity="info" if outcome == "allowed" else "warning", reusable=False)
+        except Exception:
+            log.warning(f"[AUTHORITY] could not record {outcome} {action} for {kind}", exc_info=True)
+        finally:
+            _queue.task_done()
+
+
+def flush() -> None:
+    """Wait until every decision so far is written."""
+    if _writer is not None and _writer.is_alive():
+        _queue.join()
+
+
+def status() -> Dict[str, Any]:
+    return {"ok": True, "module": "authority_gate", "mode": "enforcing", "callers": list(CALLERS),
+            "caller": caller()[0], "mcp_grants": mcp_grants(),
+            "also_enforced_by": ["approval_engine (goal)", "plugins.sandbox (plugin capabilities)",
+                                 "subprocess_sandbox (MCP server containment)", "shell_gate", "netguard"]}
+
+
+__all__ = ["acting_for", "serving_as", "caller", "authorize", "check", "refusal", "record", "flush", "status",
+           "mcp_grants", "mcp_grant_categories", "mcp_may", "OWNER", "API", "MCP", "GOAL", "CALLERS"]

@@ -6033,10 +6033,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             _cmeta["allow_chat_without_evidence"] = True
             intent["meta"] = _cmeta
 
-        # S02: persona lock verify (authority gate), fail-closed: a missing "allowed" key is DENY,
-        # and a gate exception denies privileged/side-effecting actions but lets read-only and
-        # conversational ones degrade open, so a gate bug can't mute ELI. The authority_gate stub always
-        # returns allowed=True today, so behaviour is unchanged.
+        # S02: the authority gate's early answer for whoever is asking (the executor asks it again and records
+        # it). Fail-closed: a missing "allowed" key is DENY, and a gate exception denies privileged/side-effecting
+        # actions but lets read-only and conversational ones degrade open, so a gate bug can't mute ELI.
         try:
             from eli.runtime.authority_gate import check as _gate_check
             _gate_result = _gate_check(action, args)

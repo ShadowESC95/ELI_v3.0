@@ -3310,38 +3310,58 @@ _GENERATIVE_EVIDENCE_ACTIONS = {
 # Dispatcher
 
 
+# Action synonyms the model emits, normalised to the real action.
+_ACTION_ALIASES = {
+    "NEWS_SEARCH": "NEWS_FETCH",
+    "FETCH_NEWS": "NEWS_FETCH",
+    "GET_NEWS": "NEWS_FETCH",
+    "WEBSITE_SEARCH": "WEB_SEARCH",
+    "WEBSITES_SEARCH": "WEB_SEARCH",
+    "SEARCH_WEB": "WEB_SEARCH",
+    "DAILY_REPORT": "MORNING_REPORT",
+    "WEEKLY_REPORT": "MORNING_REPORT",
+    # The resolver often emits these for "list <dir>"; unaliased, the model would invent a listing.
+    "LIST_FILE": "LIST_DIR",
+    "LIST_FILES": "LIST_DIR",
+    "LIST_DIRECTORY": "LIST_DIR",
+    "LIST_CONTENTS": "LIST_DIR",
+    "LS": "LIST_DIR",
+    "CREATE_DOC": "CREATE_DOCUMENT",
+    "WRITE_DOCUMENT": "CREATE_DOCUMENT",
+    # Other names for a script: one generator writes them all (effectors/coding.py).
+    "CREATE_SCRIPT": "GENERATE_SCRIPT",
+    "WRITE_SCRIPT": "GENERATE_SCRIPT",
+    "GENERATE_CODE": "GENERATE_SCRIPT",
+    "WRITE_CODE": "GENERATE_SCRIPT",
+}
+
+
+# The action execute() already asked authority_gate about, so _execute_impl does not ask again for the same call.
+_PRE_AUTHORIZED: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar("eli_pre_authorized", default=None)
+
+
+def _canonical_action(action: Any) -> str:
+    """open_app, OPEN_APP and open-app are one action; a synonym is the action it names."""
+    a = re.sub(r"[\s\-]+", "_", (str(action) if action is not None else "").strip()).upper()
+    return _ACTION_ALIASES.get(a, a)
+
+
+def _authority_refusal(a: str, args: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """None when `a` may run for whoever is asking (eli/runtime/authority_gate), else the refusal to return."""
+    if _PRE_AUTHORIZED.get() == a:
+        _PRE_AUTHORIZED.set(None)              # once: a step this action runs is asked on its own
+        return None
+    from eli.runtime.authority_gate import authorize, refusal
+    decision = authorize(a, args)
+    return None if decision.get("allowed") else refusal(decision)
+
+
 def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     args = args or {}
-    # Normalize action for dispatch (accept open_app, OPEN_APP, open-app, etc.)
-    a = (str(action) if action is not None else "").strip()
-    a = re.sub(r"[\s\-]+", "_", a)
-    a = a.upper()
-
-    # Action synonyms the model emits, normalised to the real action.
-    _ACTION_ALIASES = {
-        "NEWS_SEARCH": "NEWS_FETCH",
-        "FETCH_NEWS": "NEWS_FETCH",
-        "GET_NEWS": "NEWS_FETCH",
-        "WEBSITE_SEARCH": "WEB_SEARCH",
-        "WEBSITES_SEARCH": "WEB_SEARCH",
-        "SEARCH_WEB": "WEB_SEARCH",
-        "DAILY_REPORT": "MORNING_REPORT",
-        "WEEKLY_REPORT": "MORNING_REPORT",
-        # The resolver often emits these for "list <dir>"; unaliased, the model would invent a listing.
-        "LIST_FILE": "LIST_DIR",
-        "LIST_FILES": "LIST_DIR",
-        "LIST_DIRECTORY": "LIST_DIR",
-        "LIST_CONTENTS": "LIST_DIR",
-        "LS": "LIST_DIR",
-        "CREATE_DOC": "CREATE_DOCUMENT",
-        "WRITE_DOCUMENT": "CREATE_DOCUMENT",
-        # Other names for a script: one generator writes them all (effectors/coding.py).
-        "CREATE_SCRIPT": "GENERATE_SCRIPT",
-        "WRITE_SCRIPT": "GENERATE_SCRIPT",
-        "GENERATE_CODE": "GENERATE_SCRIPT",
-        "WRITE_CODE": "GENERATE_SCRIPT",
-    }
-    a = _ACTION_ALIASES.get(a, a)
+    a = _canonical_action(action)
+    refused = _authority_refusal(a, args)
+    if refused is not None:
+        return refused
 
     # Gather evidence before generating (eli/runtime/evidence_planner.py); skipped when _evidence is already there.
     if a in _GENERATIVE_EVIDENCE_ACTIONS and args.get("_evidence") is None:
@@ -4594,18 +4614,25 @@ def execute(action: str, args: Optional[Dict[str, Any]] = None, **kwargs) -> Dic
         args = action.get("args", args) or args
         action = action.get("action", "")
     action = action if isinstance(action, str) else ""
-    a = action.upper().strip()
+    a = _canonical_action(action)
+    refused = _authority_refusal(a, args if isinstance(args, dict) else {})
+    if refused is not None:
+        return refused
 
-    # Pre-dispatch overrides; the outermost execute checks, records and post-dispatches every run once.
-    _override = _action_pre_dispatch(action, args, **kwargs)
-    if _override is not None:
-        return _override
-    # An action is its effector's alone, reached through _execute_impl's registry lookup.
-    merged: Dict[str, Any] = {}
-    if isinstance(args, dict):
-        merged.update(args)
-    merged.update(kwargs or {})
-    res = _execute_impl(action=str(a), args=merged)
+    token = _PRE_AUTHORIZED.set(a)
+    try:
+        # Pre-dispatch overrides; the outermost execute checks, records and post-dispatches every run once.
+        _override = _action_pre_dispatch(action, args, **kwargs)
+        if _override is not None:
+            return _override
+        # An action is its effector's alone, reached through _execute_impl's registry lookup.
+        merged: Dict[str, Any] = {}
+        if isinstance(args, dict):
+            merged.update(args)
+        merged.update(kwargs or {})
+        res = _execute_impl(action=str(a), args=merged)
+    finally:
+        _PRE_AUTHORIZED.reset(token)
     __eli_ret = _normalize_result(res)
     # Normalize LIST_CAPABILITIES top-level content/response (pipeline expects table here)
     try:

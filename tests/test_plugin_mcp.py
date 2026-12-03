@@ -62,14 +62,14 @@ def test_there_is_exactly_one_config_location(cfg):
 
 
 def test_install_verifies_by_real_handshake(cfg, server_script):
-    res = mcp.install_server(_entry(server_script))
+    res = mcp.install_server(_entry(server_script), allow_uncontained=True)
     assert res["ok"], res.get("problems")
     assert res["tool_count"] == 2
     assert {t["name"] for t in res["tools"]} == {"read_file", "list_dir"}
 
 
 def test_installed_server_lands_in_the_config_disabled(cfg, server_script):
-    mcp.install_server(_entry(server_script))
+    mcp.install_server(_entry(server_script), allow_uncontained=True)
     data = json.loads(cfg.read_text())
     assert "demo" in data["mcpServers"]
     assert data["mcpServers"]["demo"]["enabled"] is False, \
@@ -86,7 +86,7 @@ def test_missing_runtime_fails_before_writing_anything(cfg):
 
 def test_a_process_that_is_not_an_mcp_server_is_rejected(cfg):
     res = mcp.install_server(
-        {"id": "notmcp", "transport": "stdio", "command": sys.executable,
+        allow_uncontained=True, entry={"id": "notmcp", "transport": "stdio", "command": sys.executable,
          "args": ["-c", "import time; time.sleep(30)"]}, timeout=3)
     assert res["ok"] is False and res["stage"] == "handshake"
     assert not cfg.exists()
@@ -94,7 +94,7 @@ def test_a_process_that_is_not_an_mcp_server_is_rejected(cfg):
 
 def test_non_json_banner_output_does_not_break_the_handshake(cfg, server_script):
     """Real servers print to stderr and sometimes stdout before speaking JSON-RPC."""
-    assert mcp.install_server(_entry(server_script))["ok"] is True
+    assert mcp.install_server(_entry(server_script), allow_uncontained=True)["ok"] is True
 
 
 def test_config_is_validated(cfg):
@@ -105,14 +105,14 @@ def test_config_is_validated(cfg):
 
 
 def test_doctor_reports_each_server(cfg, server_script):
-    mcp.install_server(_entry(server_script))
+    mcp.install_server(_entry(server_script), allow_uncontained=True)
     d = mcp.doctor(timeout=15)
     assert d["total"] == 1 and d["healthy"] == 1
     assert d["servers"][0]["tools"] == 2
 
 
 def test_enable_disable_and_remove(cfg, server_script):
-    mcp.install_server(_entry(server_script))
+    mcp.install_server(_entry(server_script), allow_uncontained=True)
     assert mcp.set_enabled("demo", True)["ok"]
     assert mcp.get_server("demo")["enabled"] is True
     assert mcp.remove_server("demo")["ok"]
@@ -120,8 +120,8 @@ def test_enable_disable_and_remove(cfg, server_script):
 
 
 def test_previous_config_is_backed_up(cfg, server_script):
-    mcp.install_server(_entry(server_script, "one"))
-    mcp.install_server(_entry(server_script, "two"))
+    mcp.install_server(_entry(server_script, "one"), allow_uncontained=True)
+    mcp.install_server(_entry(server_script, "two"), allow_uncontained=True)
     assert cfg.with_suffix(".json.bak").is_file()
     assert set(json.loads(cfg.read_text())["mcpServers"]) == {"one", "two"}
 
@@ -200,3 +200,199 @@ def test_the_session_sockets_are_masked_in_the_sandbox():
     for d in ("/run/user", "/run/dbus"):
         if os.path.isdir(d):
             assert os.path.realpath(d) in masked, f"{d} is reachable inside the sandbox"
+
+
+# ── a machine that cannot contain a server: it runs only under the user's own exception ──
+
+@pytest.fixture()
+def uncontained_machine(monkeypatch):
+    """This machine's sandbox, as it would be with nothing to contain a child (macOS without sandbox-exec,
+    Windows, Linux without user namespaces)."""
+    from eli.plugins import subprocess_sandbox
+    real = subprocess_sandbox.build_command
+
+    def nothing(argv, **kwargs):
+        plan = real(argv, **kwargs)
+        return {**plan, "argv": [str(a) for a in argv], "applied": [], "contained": False, "isolation": "none",
+                "env": {}, "temp": None, "notes": ["nothing can contain a child process here"]}
+    monkeypatch.setattr(subprocess_sandbox, "build_command", nothing)
+
+
+def test_a_server_eli_cannot_contain_is_not_installed_without_its_own_yes(cfg, server_script, uncontained_machine):
+    """On macOS and Windows a server ran with the user's whole account, after one warning in a log."""
+    res = mcp.install_server(_entry(server_script), verify=True)
+    assert res["ok"] is False and res["stage"] == "containment"
+    assert "Allow without containment" in res["problems"][0]
+    assert not cfg.exists() or "demo" not in json.loads(cfg.read_text())["mcpServers"]
+
+    res = mcp.install_server(_entry(server_script), verify=True, allow_uncontained=True)
+    assert res["ok"] is True, res
+    saved = json.loads(cfg.read_text())["mcpServers"]["demo"]
+    assert saved["uncontained"]["missing"] == ["filesystem", "network"]
+    assert mcp.containment_needed("demo") == ""
+
+
+def test_the_exception_goes_when_the_server_changes_or_is_taken_back(cfg, server_script, uncontained_machine):
+    mcp.install_server(_entry(server_script), verify=True, allow_uncontained=True)
+    data = json.loads(cfg.read_text())
+    data["mcpServers"]["demo"]["args"].append("--something-else")
+    cfg.write_text(json.dumps(data), encoding="utf-8")
+    assert "cannot contain demo" in mcp.containment_needed("demo")
+    assert mcp.allow_uncontained("demo")["needed"] is True and mcp.containment_needed("demo") == ""
+    mcp.revoke_uncontained("demo")
+    assert "cannot contain demo" in mcp.containment_needed("demo")
+
+
+def test_the_live_client_is_held_to_the_same_rule(cfg, server_script, uncontained_machine):
+    from eli.integrations.mcp import client
+    mcp.install_server(_entry(server_script), verify=True, allow_uncontained=True)
+    mcp.set_enabled("demo", True)
+    mcp.revoke_uncontained("demo")
+    client.shutdown_all()
+    res = client.call_tool("demo.read_file", {})
+    assert res["ok"] is False and "cannot contain demo" in res["error"]
+    mcp.allow_uncontained("demo")
+    client.shutdown_all()
+    try:
+        assert client.list_tools(refresh=True), "with the exception it starts"
+    finally:
+        client.shutdown_all()
+
+
+def test_the_exception_is_recorded_with_the_other_authority_decisions(cfg, server_script, uncontained_machine):
+    from eli.runtime import authority_gate, evidence_ledger
+    mcp.install_server(_entry(server_script, sid="recorded"), verify=True, allow_uncontained=True)
+    authority_gate.flush()
+    rows = [r for r in evidence_ledger.recent_events(event_type="authority", action="RUN_MCP_SERVER_UNCONTAINED")
+            if r["subject"] == "recorded"]
+    assert rows and rows[0]["outcome"] == "allowed" and "filesystem and network" in rows[0]["content"]
+
+
+# ── a server that stops answering is stopped, not waited on ──
+
+HANGING_SERVER = textwrap.dedent('''
+    import json, sys, time
+    def send(o):
+        sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+    mode = sys.argv[1]
+    print("about to hang", file=sys.stderr, flush=True)
+    for line in sys.stdin:
+        msg = json.loads(line)
+        m, i = msg.get("method"), msg.get("id")
+        if mode == "silent":
+            time.sleep(3600)
+        if m == "initialize":
+            send({"jsonrpc":"2.0","id":i,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},
+                  "serverInfo":{"name":"hang","version":"0"}}})
+        elif m == "tools/list":
+            send({"jsonrpc":"2.0","id":i,"result":{"tools":[{"name":"wait","description":"never answers"}]}})
+        elif m == "tools/call":
+            time.sleep(3600)
+''')
+
+
+@pytest.fixture()
+def hanging(tmp_path):
+    p = tmp_path / "hang.py"
+    p.write_text(HANGING_SERVER, encoding="utf-8")
+    return p
+
+
+def test_a_tool_call_that_never_answers_is_bounded_and_the_server_stopped(hanging, monkeypatch):
+    """The reader blocked on readline(), so a server that went quiet held ELI past any timeout."""
+    import time
+    from eli.integrations.mcp import client
+    monkeypatch.setattr(client, "_CALL_TIMEOUT_S", 1.0)
+    sess = client.Session("hang", {"command": sys.executable, "args": [str(hanging), "calls"], "enabled": True,
+                                   "uncontained": {}}, start_timeout=10)
+    monkeypatch.setattr(mcp, "containment_refusal", lambda *a: "")
+    assert sess.start(), sess.error
+    proc = sess.proc
+    started = time.monotonic()
+    res = sess.call("wait", {})
+    assert time.monotonic() - started < 6
+    assert res["ok"] is False and "did not answer tools/call within 1s, so it was stopped" in res["error"]
+    assert proc.wait(timeout=5) is not None and not sess.alive()
+
+
+def test_a_server_that_never_answers_the_handshake_fails_in_time_and_says_what_it_printed(cfg, hanging, monkeypatch):
+    """The probe also read the server's stderr to its end, which never came while it was still running."""
+    import time
+    monkeypatch.setattr(mcp, "containment_refusal", lambda *a: "")
+    started = time.monotonic()
+    res = mcp.probe({**_entry(hanging), "args": [str(hanging), "silent"]}, timeout=1.5)
+    assert time.monotonic() - started < 8
+    assert res["ok"] is False and res["stage"] == "handshake"
+    assert "did not answer initialize" in res["problems"][0] and "about to hang" in res["problems"][0]
+
+
+def test_stopping_a_server_ends_what_it_started(tmp_path):
+    """npx's node outlived TerminateProcess on npx: a server's whole tree goes (process group; job object on Windows)."""
+    import subprocess
+    import time
+    from eli.plugins import subprocess_sandbox
+    pid_file = tmp_path / "child.pid"
+    script = tmp_path / "parent.py"
+    script.write_text(textwrap.dedent(f'''
+        import subprocess, sys, time
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3600)"])
+        open({str(pid_file)!r}, "w").write(str(child.pid))
+        time.sleep(3600)
+    '''), encoding="utf-8")
+    proc = subprocess.Popen([sys.executable, str(script)], **(
+        {"preexec_fn": __import__("os").setsid} if sys.platform != "win32" else {}))
+    if sys.platform == "win32":
+        proc.job = subprocess_sandbox._windows_job(proc)
+        assert proc.job, "the job object could not be made"
+    for _ in range(200):
+        if pid_file.exists() and pid_file.read_text().strip():
+            break
+        time.sleep(0.05)
+    child = int(pid_file.read_text())
+    psutil = pytest.importorskip("psutil")
+    assert psutil.pid_exists(child)
+    subprocess_sandbox.terminate_tree(proc)
+    for _ in range(100):
+        if not psutil.pid_exists(child) or psutil.Process(child).status() == psutil.STATUS_ZOMBIE:
+            break
+        time.sleep(0.05)
+    assert not psutil.pid_exists(child) or psutil.Process(child).status() == psutil.STATUS_ZOMBIE
+
+
+def test_a_contained_child_cannot_read_home_write_outside_or_reach_the_network(tmp_path, monkeypatch):
+    """What containment promises, tried by a real child wherever this machine contains fully (bubblewrap
+    on Linux, Seatbelt on macOS)."""
+    import subprocess
+    from eli.plugins import subprocess_sandbox
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "secret.txt").write_text("s3cret", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    plan = subprocess_sandbox.build_command([sys.executable, "-c", "pass"])
+    if plan["isolation"] != "full":
+        pytest.skip("this machine cannot contain a child fully")
+    out = tmp_path / "out"
+    out.mkdir()
+    probe = textwrap.dedent(f'''
+        import socket, sys
+        res = []
+        try:
+            open({str(home / "secret.txt")!r}).read(); res.append("read-home")
+        except OSError:
+            pass
+        try:
+            open({str(tmp_path / "outside.txt")!r}, "w").write("x"); res.append("wrote-outside")
+        except OSError:
+            pass
+        open({str(out / "inside.txt")!r}, "w").write("x")
+        try:
+            s = socket.socket(); s.settimeout(3); s.connect(("1.1.1.1", 80)); res.append("network")
+        except OSError:
+            pass
+        print(",".join(res) or "contained")
+    ''')
+    proc = subprocess_sandbox.popen([sys.executable, "-c", probe], write_paths=[str(out)],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    stdout, stderr = proc.communicate(timeout=60)
+    assert stdout.strip() == "contained", (stdout, stderr[-400:])
+    assert (out / "inside.txt").exists() and not (tmp_path / "outside.txt").exists()

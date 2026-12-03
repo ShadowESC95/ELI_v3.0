@@ -10,15 +10,24 @@ On Linux, bubblewrap (unprivileged, as Flatpak uses):
   * Process: `--unshare-pid`, `--die-with-parent`, `--new-session` (no TIOCSTI keystroke injection).
   * Privilege: `PR_SET_NO_NEW_PRIVS` on every POSIX launch, plus resource limits.
 
-On macOS and Windows only the no-new-privs / rlimit layer applies, and `capabilities()` says so.
+On macOS, Seatbelt (`sandbox-exec`, as Bazel and Chromium use): no IP network unless declared, `$HOME`
+unreadable except the runtime and declared paths, writes only to declared paths and a private temp
+directory, no AppleEvents and no clipboard.
+
+On Windows nothing contains the child; it runs in a job object so it and everything it starts end with
+ELI or when stopped (`terminate_tree`). A plan says how much it isolates (`isolation`: full, network,
+none); an MCP server below full runs only under an exception the user confirmed for it (eli.plugins.mcp).
 """
 from __future__ import annotations
 
+import itertools
 import os
 import platform
 import shutil
+import signal
 import subprocess
 import sys
+import weakref
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -63,6 +72,15 @@ def _unshare_isolates_net(unshare: str) -> bool:
     return _runs([unshare, "-n", "--", "true"])
 
 
+_SEATBELT = "/usr/bin/sandbox-exec"
+_TEMP_IDS = itertools.count(1)
+
+
+def _seatbelt_contains() -> bool:
+    """sandbox-exec is deprecated but present on every macOS; probe that it still applies a profile here."""
+    return os.path.isfile(_SEATBELT) and _runs([_SEATBELT, "-p", "(version 1)(allow default)", "/usr/bin/true"])
+
+
 def capabilities() -> Dict[str, Any]:
     """What this machine can actually enforce. Never optimistic: a sandbox mechanism counts only when
     it has been probed to work here, not merely found on PATH (a runner that forbids namespaces has
@@ -72,12 +90,15 @@ def capabilities() -> Dict[str, Any]:
         shutil.which("bwrap") if (shutil.which("bwrap") and _bwrap_contains(shutil.which("bwrap"))) else None)
     unshare = shutil.which("unshare") if not (system == "Linux") else (
         shutil.which("unshare") if (shutil.which("unshare") and _unshare_isolates_net(shutil.which("unshare"))) else None)
+    seatbelt = _SEATBELT if system == "Darwin" and _seatbelt_contains() else None
     caps = {
         "platform": system,
         "bubblewrap": bool(bwrap),
         "bwrap_path": bwrap,
         "unshare": bool(unshare),
         "unshare_path": unshare,
+        "seatbelt": bool(seatbelt),
+        "seatbelt_path": seatbelt,
         "network_isolation": False,
         "filesystem_isolation": False,
         "no_new_privs": os.name == "posix",
@@ -103,6 +124,13 @@ def capabilities() -> Dict[str, Any]:
             caps["notes"].append(
                 "Neither bubblewrap nor unshare is installed, so a child process "
                 "cannot be contained. Install bubblewrap (bwrap).")
+    elif seatbelt:
+        caps["network_isolation"] = True
+        caps["filesystem_isolation"] = True
+    elif system == "Darwin":
+        caps["notes"].append(
+            "macOS's sandbox-exec could not apply a profile here, so a child process runs with your full "
+            "account privileges and reaches the network freely.")
     else:
         caps["notes"].append(
             f"{system} has no unprivileged sandbox ELI can use. A child process runs "
@@ -225,17 +253,32 @@ def build_command(argv: Sequence[str], *, allow_network: bool = False,
                   cwd: Optional[str] = None) -> Dict[str, Any]:
     """Wrap `argv` in the strongest sandbox this machine supports.
 
-    Returns {argv, applied, notes, contained}. `contained` is False when nothing
-    could be applied — the caller must surface that rather than proceeding quietly.
+    Returns {argv, applied, notes, contained, isolation, env}. `isolation` is "full" (network and
+    filesystem), "network" (network only) or "none"; `contained` is False only for "none". `env` holds
+    variables the launch must set (popen applies them).
     """
     argv = [str(a) for a in argv]
     applied: List[str] = []
     notes: List[str] = []
     caps = capabilities()
 
+    if caps.get("seatbelt_path"):
+        from eli.core.paths import temp_path
+        temp = str(temp_path(f"sandbox-{os.getpid()}-{next(_TEMP_IDS)}"))  # popen makes it
+        profile = _seatbelt_profile(argv, allow_network, read_paths or [], write_paths or [], temp)
+        applied += ["fs:home-unreadable", "fs:writes-declared-only", "apple-events:denied", "clipboard:denied"]
+        if allow_network:
+            notes.append("This program declared the network capability, so it has network access. ELI cannot "
+                         "see what it sends.")
+        else:
+            applied.append("network:isolated")
+        return {"argv": [caps["seatbelt_path"], "-p", profile] + argv, "applied": applied, "notes": notes,
+                "contained": True, "isolation": "full", "env": {"TMPDIR": temp}, "temp": temp}
+
     if platform.system() != "Linux":
         notes.extend(caps["notes"])
-        return {"argv": argv, "applied": applied, "notes": notes, "contained": False}
+        return {"argv": argv, "applied": applied, "notes": notes, "contained": False, "isolation": "none",
+                "env": {}}
 
     bwrap = caps.get("bwrap_path")      # probed: present AND able to contain here
     if bwrap:
@@ -283,7 +326,7 @@ def build_command(argv: Sequence[str], *, allow_network: bool = False,
         applied += ["fs:home-masked", "fs:root-readonly", "proc:pid-namespace",
                     "proc:die-with-parent", "proc:new-session"]
         return {"argv": cmd + ["--"] + argv, "applied": applied, "notes": notes,
-                "contained": True}
+                "contained": True, "isolation": "full", "env": {}}
 
     unshare = caps.get("unshare_path")  # probed: `unshare -n` actually works here
     if unshare and not allow_network:
@@ -291,10 +334,37 @@ def build_command(argv: Sequence[str], *, allow_network: bool = False,
                      "filesystem is not. Install bubblewrap for full containment.")
         applied.append("network:isolated")
         return {"argv": [unshare, "-n", "--"] + argv, "applied": applied,
-                "notes": notes, "contained": True}
+                "notes": notes, "contained": True, "isolation": "network", "env": {}}
 
     notes.extend(caps["notes"])
-    return {"argv": argv, "applied": applied, "notes": notes, "contained": False}
+    return {"argv": argv, "applied": applied, "notes": notes, "contained": False, "isolation": "none", "env": {}}
+
+
+def _sbpl(path: str) -> str:
+    return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _seatbelt_profile(argv: Sequence[str], allow_network: bool, read_paths: Sequence[str],
+                      write_paths: Sequence[str], temp: str) -> str:
+    """A Seatbelt profile (later rules win): everything allowed, then the user's files, the network, writes,
+    AppleEvents and the clipboard taken away, and what the child needs given back."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    rules = ["(version 1)", "(allow default)"]
+    if not allow_network:
+        rules += ["(deny network-outbound (remote ip))", "(deny network-inbound (local ip))",
+                  "(deny network-bind (local ip))"]
+    readable = [p for p in _executable_paths(argv)] + [str(Path(p).expanduser()) for p in (*read_paths, *write_paths)]
+    if home and home != "/":
+        rules.append(f"(deny file-read* (subpath {_sbpl(home)}))")
+        rules += [f"(allow file-read* (subpath {_sbpl(os.path.realpath(p))}))" for p in readable]
+    rules.append('(deny file-write* (subpath "/"))')
+    writable = [os.path.realpath(temp)] + [os.path.realpath(str(Path(p).expanduser())) for p in write_paths]
+    rules += [f"(allow file-write* (subpath {_sbpl(p)}))" for p in writable]
+    rules += ['(allow file-write* (literal "/dev/null") (literal "/dev/zero") (subpath "/dev/fd") '
+              '(regex #"^/dev/tty") (literal "/dev/dtracehelper"))',
+              "(deny appleevent-send)",
+              '(deny mach-lookup (global-name "com.apple.pasteboard.1"))']
+    return "\n".join(rules)
 
 
 # Names that carry a secret ELI holds; not the child's business.
@@ -324,22 +394,114 @@ def popen(argv: Sequence[str], *, allow_network: bool = False,
     plan = build_command(argv, allow_network=allow_network, read_paths=read_paths,
                          write_paths=write_paths, cwd=cwd)
     child_env = scrub_env(env)
+    child_env.update(plan.get("env") or {})
     if not plan["contained"]:
         log.warning("[SANDBOX] launching %s WITHOUT containment: %s",
                     argv[0], "; ".join(plan["notes"]) or "no sandbox available")
     kwargs.setdefault("env", child_env)
+    bwrap = plan["argv"][:1] == [capabilities().get("bwrap_path")]
     if os.name == "posix":
-        kwargs.setdefault("preexec_fn", _make_preexec(not plan["contained"]))
+        # bubblewrap starts its own session (--new-session); any other child leads a process group of its own.
+        kwargs.setdefault("preexec_fn", _make_preexec(not bwrap))
     # bwrap sets its own cwd via --chdir; passing cwd too would fail if masked.
-    if cwd and not plan["contained"]:
+    if cwd and not bwrap:
         kwargs.setdefault("cwd", cwd)
-    return subprocess.Popen(plan["argv"], **kwargs)
+    if plan.get("temp"):
+        os.makedirs(plan["temp"], mode=0o700, exist_ok=True)
+    proc = subprocess.Popen(plan["argv"], **kwargs)
+    proc.sandbox_plan = plan  # type: ignore[attr-defined]
+    if plan.get("temp"):
+        weakref.finalize(proc, shutil.rmtree, plan["temp"], True)
+    if os.name == "nt":
+        proc.job = _windows_job(proc)  # type: ignore[attr-defined]
+    return proc
+
+
+def _windows_job(proc: subprocess.Popen):
+    """A job object that ends the child and everything it starts when it is closed (stop, or ELI exiting:
+    an npx server's node outlived TerminateProcess on npx). None where it cannot be made."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
+        k32.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+        k32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+
+        class _Basic(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                        ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                        ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                        ("SchedulingClass", wintypes.DWORD)]
+
+        class _Io(ctypes.Structure):
+            _fields_ = [(n, ctypes.c_uint64) for n in ("ReadOperationCount", "WriteOperationCount",
+                                                       "OtherOperationCount", "ReadTransferCount",
+                                                       "WriteTransferCount", "OtherTransferCount")]
+
+        class _Extended(ctypes.Structure):
+            _fields_ = [("BasicLimitInformation", _Basic), ("IoInfo", _Io), ("ProcessMemoryLimit", ctypes.c_size_t),
+                        ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                        ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+        job = k32.CreateJobObjectW(None, None)
+        if not job:
+            raise OSError(ctypes.get_last_error(), "CreateJobObjectW")
+        info = _Extended()
+        info.BasicLimitInformation.LimitFlags = 0x2000          # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            raise OSError(ctypes.get_last_error(), "SetInformationJobObject")
+        if not k32.AssignProcessToJobObject(job, wintypes.HANDLE(int(proc._handle))):  # type: ignore[attr-defined]
+            raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject")
+        return job
+    except (OSError, AttributeError, ValueError) as exc:
+        log.warning("[SANDBOX] %s runs outside a job object (%s): stopping it may leave what it started running",
+                    proc.args[0] if isinstance(proc.args, list) else proc.args, exc)
+        return None
+
+
+def terminate_tree(proc: Optional[subprocess.Popen], timeout: float = 5.0) -> None:
+    """Stop a child and everything it started: its job object on Windows, its process group elsewhere
+    (bubblewrap's own children die with it)."""
+    if proc is None:
+        return
+    job = getattr(proc, "job", None)
+    try:
+        if job:
+            import ctypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.TerminateJobObject(job, 1)
+            k32.CloseHandle(job)
+            proc.job = None  # type: ignore[attr-defined]
+        elif os.name == "posix" and proc.poll() is None:
+            try:
+                own_group = os.getpgid(proc.pid) == proc.pid and proc.pid != os.getpgrp()
+            except OSError:
+                own_group = False
+            if own_group:
+                os.killpg(proc.pid, signal.SIGTERM)
+            else:
+                proc.terminate()
+        else:
+            proc.terminate()
+        proc.wait(timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        try:
+            if os.name == "posix" and proc.poll() is None and os.getpgid(proc.pid) == proc.pid:
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()
+            proc.wait(timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            log.warning("[SANDBOX] could not stop %s (pid %s)", proc.args, proc.pid)
 
 
 def describe(allow_network: bool = False) -> str:
     """One paragraph for a consent screen, matching what will actually be applied."""
     caps = capabilities()
-    if not caps["bubblewrap"] and not caps["unshare"]:
+    if not caps["network_isolation"] and not caps["filesystem_isolation"]:
         return ("This program will run with your full account privileges and "
                 "unrestricted network access — ELI has no sandbox available on this "
                 "system.")
@@ -354,4 +516,4 @@ def describe(allow_network: bool = False) -> str:
 
 
 __all__ = ["capabilities", "build_command", "popen", "describe", "scrub_env", "SESSION_ENV",
-           "DEFAULT_RLIMITS"]
+           "DEFAULT_RLIMITS", "terminate_tree"]

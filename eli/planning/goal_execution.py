@@ -174,27 +174,25 @@ def plan_goal(goal) -> Dict[str, Any]:
             "confidence": confidence, "objective": objective}
 
 
-def _approve(action: str, action_class: str, goal_id: str, user_confirmed: bool = False) -> Dict[str, Any]:
-    """Ask the existing approval engine. This module never decides safety itself."""
+def _approve(action: str, goal_id: str, user_confirmed: bool = False) -> Dict[str, Any]:
+    """Ask the one authority gate as ELI's own unattended work (eli/runtime/authority_gate, which applies the
+    approval engine). This module never decides safety itself; a gate that cannot decide refuses."""
     try:
-        from eli.planning.proposal_models import ProposalRecord
-        from eli.runtime.approval_engine import evaluate_record
-        rec = ProposalRecord(
-            kind="goal_execution",
-            payload={"action": action, "goal_id": goal_id},
-            source="autonomy_scheduler",
-            action_class=action_class,
-            emitter="proactive",
-            requested_by="goal_driven",
-        )
-        rec = evaluate_record(rec, user_confirmed=user_confirmed)
-        return {"state": rec.approval_state, "reason": rec.policy_reason,
-                "requires_confirmation": bool(rec.requires_confirmation)}
+        from eli.runtime import authority_gate as gate
+        with gate.acting_for(gate.GOAL, goal_id, confirmed=user_confirmed):
+            decision = gate.check(action)
     except Exception as e:
-        log.debug("goal_execution: approval evaluation failed", exc_info=True)
-        # A gate that cannot be consulted is a gate that refuses.
-        return {"state": "blocked", "reason": f"approval engine unavailable ({e})",
-                "requires_confirmation": True}
+        log.debug("goal_execution: the authority gate failed", exc_info=True)
+        decision = {"allowed": False, "needs_confirmation": False, "reason": f"approval engine unavailable ({e})"}
+    state = ("approved" if decision.get("allowed") else
+             "pending_confirmation" if decision.get("needs_confirmation") else "blocked")
+    if state != "approved":
+        try:
+            gate.record(gate.GOAL, action, state, str(decision.get("reason") or ""), subject=goal_id)
+        except Exception:
+            log.debug("goal_execution: refusal not recorded", exc_info=True)
+    return {"state": state, "reason": str(decision.get("reason") or ""),
+            "requires_confirmation": bool(decision.get("needs_confirmation"))}
 
 
 def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -> Dict[str, Any]:
@@ -222,7 +220,7 @@ def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -
 
     action_class = classify_action(action)
     trace["action_class"] = action_class
-    verdict = _approve(action, action_class, goal_id, user_confirmed=user_confirmed)
+    verdict = _approve(action, goal_id, user_confirmed=user_confirmed)
     trace["approval"] = verdict
     if verdict["state"] != "approved":
         trace["outcome"] = "needs_approval" if verdict["state"] != "blocked" else "blocked"
@@ -236,7 +234,10 @@ def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -
 
     try:
         from eli.execution.executor_enhanced import execute
-        result = execute(action, plan["args"]) or {}
+        from eli.runtime import authority_gate as gate
+        # Run as the goal: the gate asks again of the action and of every step it takes.
+        with gate.acting_for(gate.GOAL, goal_id, confirmed=user_confirmed):
+            result = execute(action, plan["args"]) or {}
     except Exception as e:
         log.debug("goal_execution: %s failed", action, exc_info=True)
         trace["outcome"] = "error"

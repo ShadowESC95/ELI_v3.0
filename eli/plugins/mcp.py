@@ -181,11 +181,67 @@ def _rpc(payload: Dict[str, Any]) -> str:
     return json.dumps(payload, ensure_ascii=False) + "\n"
 
 
-def probe(entry: Dict[str, Any], *, timeout: Optional[float] = None) -> Dict[str, Any]:
-    """Start the server and complete a real MCP handshake.
+def _fingerprint(spec: Dict[str, Any]) -> str:
+    """What an exception to containment was given for: change the program, its arguments, permissions,
+    paths or environment, or move to another OS, and it no longer applies."""
+    import hashlib
+    keep = [str(spec.get("command") or ""), [str(a) for a in (spec.get("args") or [])],
+            sorted(str(x) for x in (spec.get("permissions") or [])),
+            sorted(str(x) for x in (spec.get("read_paths") or [])),
+            sorted(str(x) for x in (spec.get("write_paths") or [])), str(spec.get("cwd") or ""),
+            sorted((str(k), str(v)) for k, v in (spec.get("env") or {}).items()), platform.system()]
+    return hashlib.sha256(json.dumps(keep, sort_keys=True).encode("utf-8")).hexdigest()
 
-    initialize → notifications/initialized → tools/list. Returns the tools the server offers.
-    """
+
+def _missing(plan: Dict[str, Any]) -> List[str]:
+    level = plan.get("isolation") or ("full" if plan.get("contained") else "none")
+    return [] if level == "full" else (["filesystem"] if level == "network" else ["filesystem", "network"])
+
+
+def containment_refusal(name: str, spec: Dict[str, Any], plan: Dict[str, Any]) -> str:
+    """'' when the server may start under `plan` (subprocess_sandbox.build_command), else why not. Below full
+    containment it starts only under an exception the user confirmed for this exact server (allow_uncontained)."""
+    missing = _missing(plan)
+    if not missing:
+        return ""
+    granted = spec.get("uncontained") or {}
+    if granted.get("for") == _fingerprint(spec) and set(missing) <= set(granted.get("missing") or []):
+        return ""
+    notes = "; ".join(plan.get("notes") or []) or "no sandbox is available here"
+    return (f"ELI cannot contain {name} on this machine ({notes}): it would reach your "
+            f"{' and '.join(missing)} with your full account. It runs only if you allow it to run without "
+            f"containment (Extensions ▸ MCP ▸ Allow without containment).")
+
+
+def _uncontained_grant(spec: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
+    return {"for": _fingerprint(spec), "missing": _missing(plan),
+            "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+
+
+def _plan_for(spec: Dict[str, Any]) -> Dict[str, Any]:
+    from eli.plugins import subprocess_sandbox
+    cwd = str(Path(spec["cwd"]).expanduser()) if spec.get("cwd") else None
+    reads = list(spec.get("read_paths") or []) + ([cwd] if cwd else [])
+    argv = [str(spec.get("command") or "")] + [str(a) for a in (spec.get("args") or [])]
+    return subprocess_sandbox.build_command(argv, allow_network="network" in (spec.get("permissions") or []),
+                                            read_paths=reads, write_paths=list(spec.get("write_paths") or []),
+                                            cwd=cwd)
+
+
+def _record_uncontained(server_id: str, grant: Dict[str, Any], outcome: str) -> None:
+    try:
+        from eli.runtime.authority_gate import record
+        record("owner", "RUN_MCP_SERVER_UNCONTAINED", outcome,
+               f"{server_id} may run without {' and '.join(grant.get('missing') or [])} containment"
+               if outcome == "allowed" else f"{server_id}'s exception to containment was taken back",
+               subject=server_id, payload=grant)
+    except Exception:
+        log.warning("[MCP] the containment exception for %s was not recorded", server_id, exc_info=True)
+
+
+def probe(entry: Dict[str, Any], *, timeout: Optional[float] = None) -> Dict[str, Any]:
+    """Start the server and complete a real MCP handshake (initialize → notifications/initialized →
+    tools/list) through the same session the live client uses. Returns the tools the server offers."""
     timeout = start_timeout(timeout)
     check = validate_entry(entry)
     if not check["ok"]:
@@ -201,126 +257,36 @@ def probe(entry: Dict[str, Any], *, timeout: Optional[float] = None) -> Dict[str
     if not rt["ok"]:
         return {"ok": False, "stage": "runtime", "problems": [rt["reason"]], "runtime": rt}
 
-    env = dict(os.environ)
-    env.update(e.get("env") or {})
-    argv = [rt["found"]] + list(e.get("args") or [])
-
-    # Kernel containment: no `network` permission, no network; $HOME masked except declared paths.
-    allow_network = "network" in (e.get("permissions") or [])
-    read_paths = list(e.get("read_paths") or [])
-    write_paths = list(e.get("write_paths") or [])
-    if e.get("cwd"):
-        read_paths.append(str(Path(e["cwd"]).expanduser()))
-
-    proc = None
+    from eli.integrations.mcp.client import Session
+    spec = {**e, "uncontained": entry.get("uncontained") or e.get("uncontained")}
+    sess = Session(str(e.get("id") or "server"), spec, require_enabled=False, start_timeout=timeout,
+                   launch_command=rt["found"])
     try:
-        from eli.plugins import subprocess_sandbox
-        plan = subprocess_sandbox.build_command(
-            argv, allow_network=allow_network, read_paths=read_paths,
-            write_paths=write_paths,
-            cwd=str(Path(e["cwd"]).expanduser()) if e.get("cwd") else None)
-        proc = subprocess_sandbox.popen(
-            argv, allow_network=allow_network, read_paths=read_paths,
-            write_paths=write_paths,
-            cwd=str(Path(e["cwd"]).expanduser()) if e.get("cwd") else None,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, env=env, bufsize=1)
-    except Exception as exc:
-        return {"ok": False, "stage": "launch",
-                "problems": [f"Could not start the server: {exc}"]}
-
-    result: Dict[str, Any] = {"ok": False, "stage": "handshake", "problems": []}
-    try:
-        proc.stdin.write(_rpc({
-            "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {
-                "protocolVersion": PROTOCOL_VERSION,
-                "capabilities": {},
-                "clientInfo": {"name": "ELI", "version": "2"},
-            },
-        }))
-        proc.stdin.flush()
-
-        deadline = time.time() + timeout
-        init = None
-        while time.time() < deadline:
-            line = proc.stdout.readline()
-            if not line:
-                break
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                msg = json.loads(line)
-            except Exception:
-                continue          # servers sometimes print banners before speaking JSON-RPC
-            if msg.get("id") == 1:
-                init = msg
-                break
-
-        if init is None:
-            err = (proc.stderr.read() or "")[:400] if proc.stderr else ""
-            result["problems"].append(
-                "The server did not answer the MCP handshake within "
-                f"{timeout:.0f}s." + (f" It said: {err}" if err else ""))
-            return result
-        if "error" in init:
-            result["problems"].append(f"The server rejected the handshake: {init['error']}")
-            return result
-
-        info = (init.get("result") or {})
-        proc.stdin.write(_rpc({"jsonrpc": "2.0", "method": "notifications/initialized"}))
-        proc.stdin.flush()
-
-        proc.stdin.write(_rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))
-        proc.stdin.flush()
-
-        tools: List[Dict[str, Any]] = []
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            line = proc.stdout.readline()
-            if not line:
-                break
-            try:
-                msg = json.loads(line.strip())
-            except Exception:
-                continue
-            if msg.get("id") == 2:
-                tools = (msg.get("result") or {}).get("tools") or []
-                break
-
+        if not sess.start():
+            said = sess.said()
+            return {"ok": False, "stage": sess.stage or "handshake", "sandbox": sess.sandbox,
+                    "problems": [sess.error + (f" It said: {said}" if said and said not in sess.error else "")]}
         return {
             "ok": True, "stage": "ready",
-            "sandbox": {"contained": plan["contained"], "applied": plan["applied"],
-                        "notes": plan["notes"]},
-            "server_info": info.get("serverInfo") or {},
-            "protocol": info.get("protocolVersion"),
-            "capabilities": info.get("capabilities") or {},
-            "tools": [{"name": t.get("name"), "description": t.get("description", "")}
-                      for t in tools],
-            "tool_count": len(tools),
+            "sandbox": sess.sandbox,
+            "server_info": sess.server_info,
+            "protocol": sess.protocol,
+            "capabilities": sess.capabilities,
+            "tools": [{"name": t.get("name"), "description": t.get("description", "")} for t in sess.tools],
+            "tool_count": len(sess.tools),
             "problems": [],
         }
-    except Exception as exc:
-        result["problems"].append(f"Handshake failed: {exc}")
-        return result
     finally:
-        if proc is not None:
-            try:
-                proc.terminate()
-                proc.wait(timeout=5)
-            except Exception:
-                try:
-                    proc.kill()
-                except Exception:
-                    log.debug("[MCP] could not kill probe process", exc_info=True)
+        sess.stop()
 
 
 # Install / manage
 
-def install_server(entry: Dict[str, Any], *, verify: bool = True,
-                   enable: bool = False, timeout: Optional[float] = None) -> Dict[str, Any]:
-    """Add an MCP server to the one config ELI reads: validate, check the runtime, run the handshake, and only then write."""
+def install_server(entry: Dict[str, Any], *, verify: bool = True, enable: bool = False,
+                   timeout: Optional[float] = None, allow_uncontained: bool = False) -> Dict[str, Any]:
+    """Add an MCP server to the one config ELI reads: validate, check the runtime, run the handshake, and only
+    then write. `allow_uncontained`: the user's own, separate yes to running it below full containment on
+    this machine (the probe fails at stage "containment" without it)."""
     timeout = start_timeout(timeout)
     check = validate_entry(entry)
     if not check["ok"]:
@@ -331,6 +297,13 @@ def install_server(entry: Dict[str, Any], *, verify: bool = True,
     rt = check_runtime(e)
     if not rt["ok"]:
         return {"ok": False, "stage": "runtime", "problems": [rt["reason"]], "runtime": rt}
+
+    grant: Dict[str, Any] = {}
+    if allow_uncontained:
+        plan = _plan_for(e)
+        if _missing(plan):
+            grant = _uncontained_grant(e, plan)
+            e["uncontained"] = grant
 
     probe_result: Dict[str, Any] = {}
     if verify:
@@ -353,6 +326,8 @@ def install_server(entry: Dict[str, Any], *, verify: bool = True,
             "sandbox": probe_result.get("sandbox") or {},
         }
         path = _write(servers)
+    if grant:
+        _record_uncontained(sid, grant, "allowed")
 
     sandbox = probe_result.get("sandbox") or {}
     return {
@@ -376,6 +351,41 @@ def remove_server(server_id: str) -> Dict[str, Any]:
             return {"ok": False, "problems": [f"No MCP server called {server_id!r}."]}
         servers.pop(server_id)
         _write(servers)
+    return {"ok": True, "problems": []}
+
+
+def allow_uncontained(server_id: str) -> Dict[str, Any]:
+    """The user's separate yes to running an installed server below full containment on this machine, as it is
+    configured now. Recorded; void once the server's command, arguments, permissions, paths or environment
+    change."""
+    with _lock:
+        servers = _read()
+        if server_id not in servers:
+            return {"ok": False, "problems": [f"No MCP server called {server_id!r}."]}
+        plan = _plan_for(servers[server_id])
+        if not _missing(plan):
+            return {"ok": True, "problems": [], "needed": False}
+        grant = _uncontained_grant(servers[server_id], plan)
+        servers[server_id]["uncontained"] = grant
+        _write(servers)
+    _record_uncontained(server_id, grant, "allowed")
+    return {"ok": True, "problems": [], "needed": True, "missing": grant["missing"]}
+
+
+def containment_needed(server_id: str) -> str:
+    """'' when the installed server can start here as configured, else why it needs the user's exception."""
+    spec = get_server(server_id)
+    return containment_refusal(server_id, spec, _plan_for(spec)) if spec else ""
+
+
+def revoke_uncontained(server_id: str) -> Dict[str, Any]:
+    with _lock:
+        servers = _read()
+        grant = (servers.get(server_id) or {}).pop("uncontained", None)
+        if grant is None:
+            return {"ok": True, "problems": []}
+        _write(servers)
+    _record_uncontained(server_id, grant, "revoked")
     return {"ok": True, "problems": []}
 
 

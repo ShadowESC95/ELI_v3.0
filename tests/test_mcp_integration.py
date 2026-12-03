@@ -132,6 +132,9 @@ def test_eli_client_talks_to_eli_server_over_stdio(monkeypatch, tmp_path):
         "eli": {"command": sys.executable, "args": [str(launcher)], "enabled": True,
                 "read_paths": [str(_repo_root()), str(tmp_path)]}}}), encoding="utf-8")
     monkeypatch.setattr(mcp_client, "config_path", lambda: cfg)
+    monkeypatch.setenv("ELI_MCP_CONFIG", str(cfg))
+    from eli.plugins.mcp import allow_uncontained
+    allow_uncontained("eli")              # the user's exception where this machine cannot contain it
 
     mcp_client.shutdown_all()
     try:

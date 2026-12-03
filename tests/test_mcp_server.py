@@ -12,6 +12,17 @@ from eli.integrations.mcp import server as srv
 @pytest.fixture(autouse=True)
 def _no_control(monkeypatch):
     monkeypatch.delenv("ELI_MCP_ALLOW_CONTROL", raising=False)
+    monkeypatch.setattr("eli.runtime.authority_gate.mcp_grants", lambda: {"categories": [], "actions": []})
+
+
+def _grant(monkeypatch, categories=(), actions=()):
+    monkeypatch.setattr("eli.runtime.authority_gate.mcp_grants",
+                        lambda: {"categories": list(categories), "actions": [a.upper() for a in actions]})
+
+
+def _open():
+    from eli.execution.effectors.registry import Declared
+    return set(Declared("open"))
 
 
 def _rpc(method, params=None, id_=1):
@@ -41,8 +52,8 @@ def test_tools_list_exposes_real_actions(monkeypatch):
     reply = srv.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     names = {t["name"] for t in reply["result"]["tools"]}
     # every open action is a real one (the list cannot rot into names the executor lacks)
-    assert set(srv._OPEN_ACTIONS) <= set(SUPPORTED_ACTIONS)
-    assert names == set(srv._OPEN_ACTIONS)
+    assert _open() <= set(SUPPORTED_ACTIONS)
+    assert names == _open()
     assert all("inputSchema" in t for t in reply["result"]["tools"])
 
 
@@ -63,7 +74,7 @@ def test_control_actions_are_withheld_by_default(monkeypatch):
         assert action in SUPPORTED_ACTIONS, action
         assert action not in exposed, action
     # and every action not on the open list is withheld, whatever it is named
-    assert exposed == set(SUPPORTED_ACTIONS) & set(srv._OPEN_ACTIONS)
+    assert exposed == set(SUPPORTED_ACTIONS) & _open()
 
 
 def test_a_sequence_cannot_carry_a_withheld_action_through(monkeypatch):
@@ -79,9 +90,55 @@ def test_a_sequence_cannot_carry_a_withheld_action_through(monkeypatch):
     assert called == [], "a composite action must never reach the executor without the opt-in"
 
 
-def test_control_actions_can_be_opted_into(monkeypatch):
+def test_a_granted_category_is_offered_but_not_its_owner_only_actions(monkeypatch):
+    """The opt-in handed a client every action at once; the owner now grants categories, and an action ELI
+    takes only from the owner's own words comes with no category, only by name."""
+    from eli.execution.effectors.registry import facets_of
+    category = facets_of("OPEN_APP")["about"][0]
+    _grant(monkeypatch, categories=[category])
+    exposed = set(srv._exposed_actions())
+    assert "OPEN_APP" in exposed
+    for action in exposed - _open():
+        held = facets_of(action)
+        assert held["about"][0] == category and not held.get("explicit"), action
+    # an action in no category (the mouse-and-screen agent) comes by name only
+    assert not facets_of("COMPUTER_USE").get("about") and "COMPUTER_USE" not in exposed
+    assert facets_of("MEMORY_FORGET").get("explicit"), "an action only the owner's own words may ask for"
+    _grant(monkeypatch, categories=[facets_of("MEMORY_FORGET")["about"][0]])
+    assert "MEMORY_FORGET" not in set(srv._exposed_actions())
+    _grant(monkeypatch, actions=["MEMORY_FORGET"])
+    assert "MEMORY_FORGET" in set(srv._exposed_actions())
+
+
+def test_the_old_switch_grants_nothing_and_zero_takes_every_grant_away(monkeypatch):
+    from eli.runtime import authority_gate as gate
+    monkeypatch.undo()
+    monkeypatch.setattr("eli.core.runtime_settings.load_settings",
+                        lambda: {"mcp_expose_control": True, "mcp_grants": {"actions": ["OPEN_APP"]}})
     monkeypatch.setenv("ELI_MCP_ALLOW_CONTROL", "1")
-    assert "COMPUTER_USE" in set(srv._exposed_actions())
+    assert gate.mcp_grants() == {"categories": [], "actions": ["OPEN_APP"]}
+    assert "COMPUTER_USE" not in set(srv._exposed_actions())
+    monkeypatch.setenv("ELI_MCP_ALLOW_CONTROL", "0")
+    assert gate.mcp_grants() == {"categories": [], "actions": []}
+    assert "OPEN_APP" not in set(srv._exposed_actions())
+
+
+def test_a_granted_sequence_cannot_carry_an_ungranted_step(monkeypatch):
+    """Only the top action was checked, so a client allowed SEQUENCE ran any step inside it. Every step is
+    asked of the authority gate as the MCP client's."""
+    from eli.execution.effectors import registry
+    ran = []
+    monkeypatch.setitem(registry._HANDLERS, "TEST_MARK", lambda a, args: ran.append(a) or {"ok": True})
+    monkeypatch.setattr("eli.execution.executor_enhanced.SUPPORTED_ACTIONS",
+                        set(__import__("eli.execution.executor_enhanced", fromlist=["x"]).SUPPORTED_ACTIONS)
+                        | {"TEST_MARK"}, raising=False)
+    steps = {"steps": [{"action": "TEST_MARK", "args": {}}]}
+    _grant(monkeypatch, actions=["SEQUENCE"])
+    srv.handle({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "SEQUENCE", "arguments": steps}})
+    assert ran == [], "a step the client was not granted never runs"
+    _grant(monkeypatch, actions=["SEQUENCE", "TEST_MARK"])
+    srv.handle({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "SEQUENCE", "arguments": steps}})
+    assert ran == ["TEST_MARK"]
 
 
 def test_calling_a_withheld_action_is_refused_not_executed(monkeypatch):
@@ -115,12 +172,12 @@ def test_serve_loop_ignores_junk_and_answers_json(monkeypatch):
     assert len(replies) == 1 and replies[0]["id"] == 9
 
 
-def test_control_actions_appear_only_when_allowed(monkeypatch):
+def test_control_actions_appear_only_when_granted(monkeypatch):
     monkeypatch.setattr("eli.execution.executor_enhanced.SUPPORTED_ACTIONS",
                         {"TIME", "SHELL_RUN"}, raising=False)
-    monkeypatch.setenv("ELI_MCP_ALLOW_CONTROL", "1")
-    names = {t["name"] for t in _rpc("tools/list")["result"]["tools"]}
-    assert names == {"TIME", "SHELL_RUN"}
+    assert "SHELL_RUN" not in {t["name"] for t in _rpc("tools/list")["result"]["tools"]}
+    _grant(monkeypatch, actions=["SHELL_RUN"])
+    assert "SHELL_RUN" in {t["name"] for t in _rpc("tools/list")["result"]["tools"]}
 
 
 def test_an_exposed_action_runs_and_returns_text(monkeypatch):
@@ -145,9 +202,9 @@ def test_connection_config_for_the_appimage(monkeypatch):
     assert entry["command"] == "/opt/ELI.AppImage" and entry["args"] == ["--mcp-server"]
 
 
-def test_the_control_scope_is_carried_in_the_config():
-    entry = srv.connection_config(allow_control=True)["mcpServers"]["eli"]
-    assert entry["env"] == {"ELI_MCP_ALLOW_CONTROL": "1"}
+def test_the_launch_config_carries_no_grant():
+    """What a client may run is the owner's grants, never something its own config says."""
+    assert "env" not in srv.connection_config()["mcpServers"]["eli"]
 
 
 def test_a_real_process_keeps_stdout_pure_protocol():
@@ -168,3 +225,16 @@ def test_a_real_process_keeps_stdout_pure_protocol():
     assert len(lines) == 2
     replies = [json.loads(l) for l in lines]
     assert replies[0]["id"] == 1 and replies[1]["result"]["tools"]
+
+
+def test_the_server_acts_as_mcp_while_it_serves_and_not_after(monkeypatch):
+    """main() made every later action in the process an MCP client's: a test that ran it left the whole
+    suite refused as one."""
+    from eli.runtime import authority_gate as gate
+    seen = []
+    monkeypatch.setattr(sys, "stdout", sys.stdout)
+    monkeypatch.setattr(srv.os, "dup", lambda fd: (_ for _ in ()).throw(OSError("not in a test")))
+    monkeypatch.setattr("eli.licensing.launch_gate.launch_allowed", lambda **k: True)
+    monkeypatch.setattr(srv, "serve", lambda stdout=None: seen.append(gate.caller()[0]) or 0)
+    assert srv.main() == 0 and seen == [gate.MCP]
+    assert gate.caller()[0] == gate.OWNER

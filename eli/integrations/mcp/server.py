@@ -4,10 +4,11 @@ Run it as::
 
     python -m eli.integrations.mcp.server
 
-A caller gets the gated effector surface, not a free-text prompt into the assistant. Only the
-read-only actions in ``_OPEN_ACTIONS`` (the clock, the machine's load, ELI's status) are open by
-default; every other action, SEQUENCE and MULTI_COMMAND included, needs ``ELI_MCP_ALLOW_CONTROL=1``
-or the saved setting.
+A caller gets the gated effector surface, not a free-text prompt into the assistant. Only the read-only
+actions (the registry's ``open``: the clock, the machine's load, ELI's status) are open by default; any
+other is offered and run only when the owner granted it, by catalogue category or by name
+(eli/runtime/authority_gate.mcp_grants). Every action runs as the MCP caller, so a step SEQUENCE or
+MULTI_COMMAND takes is held to the same grants. ``ELI_MCP_ALLOW_CONTROL=0`` takes every grant away.
 """
 from __future__ import annotations
 
@@ -16,28 +17,13 @@ import os
 import sys
 from typing import Any, Dict, List
 
-from eli.execution.effectors.registry import Declared
+from eli.runtime import authority_gate as gate
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
 _PROTOCOL_VERSION = "2024-11-05"
-
-# Read-only actions any MCP client may call; the rest need the control opt-in.
-_OPEN_ACTIONS = Declared("open")
-
-
-def _allow_control() -> bool:
-    """Env first (``ELI_MCP_ALLOW_CONTROL=0`` still means no), then the saved setting, which also reaches a server another app launched."""
-    env = os.environ.get("ELI_MCP_ALLOW_CONTROL")
-    if env is not None and env != "":
-        return env.strip().lower() in {"1", "true", "yes", "on"}
-    try:
-        from eli.core.runtime_settings import load_settings
-        return bool((load_settings() or {}).get("mcp_expose_control", False))
-    except Exception:
-        log.debug("mcp.server: could not read mcp_expose_control", exc_info=True)
-        return False
+_CLIENT = {"name": ""}          # the client's own name from initialize, for the authority record
 
 
 def _exposed_actions() -> List[str]:
@@ -46,10 +32,7 @@ def _exposed_actions() -> List[str]:
     except Exception:
         log.debug("mcp.server: action surface unavailable", exc_info=True)
         return []
-    actions = sorted(set(SUPPORTED_ACTIONS))
-    if _allow_control():
-        return actions
-    return [a for a in actions if a in _OPEN_ACTIONS]
+    return [a for a in sorted(set(SUPPORTED_ACTIONS)) if gate.mcp_may(a)[0]]
 
 
 def _describe(action: str) -> Dict[str, Any]:
@@ -71,15 +54,19 @@ def _describe(action: str) -> Dict[str, Any]:
 
 
 def _call(action: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
-    if action not in _exposed_actions():
-        hint = ("" if _allow_control() else
-                " (only ELI's read-only status actions are offered by default — turn the rest "
-                "on under Extensions ▸ Settings, or set ELI_MCP_ALLOW_CONTROL=1)")
-        return {"content": [{"type": "text", "text": f"'{action}' is not exposed{hint}"}],
-                "isError": True}
+    try:
+        from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
+        known = action in set(SUPPORTED_ACTIONS)
+    except Exception:
+        known = False
+    allowed, why = gate.mcp_may(action)
+    if not known or not allowed:
+        text = f"'{action}' is not exposed: " + (why if known else "ELI has no such action")
+        return {"content": [{"type": "text", "text": text}], "isError": True}
     try:
         from eli.execution.executor_enhanced import execute
-        result = execute(action, arguments or {}) or {}
+        with gate.acting_for(gate.MCP, _CLIENT["name"]):
+            result = execute(action, arguments or {}) or {}
     except Exception as e:
         log.debug("mcp.server: %s failed", action, exc_info=True)
         return {"content": [{"type": "text", "text": f"{action} failed: {e}"}], "isError": True}
@@ -99,6 +86,7 @@ def handle(message: Dict[str, Any]) -> Dict[str, Any] | None:
 
     if method == "initialize":
         from eli.runtime.version_record import current_version
+        _CLIENT["name"] = str(((params.get("clientInfo") or {}).get("name")) or "")[:80]
         result = {
             "protocolVersion": _PROTOCOL_VERSION,
             "capabilities": {"tools": {}},
@@ -147,8 +135,9 @@ def serve(stdin=None, stdout=None) -> int:
     return 0
 
 
-def connection_config(allow_control: bool = False) -> Dict[str, Any]:
-    """The ``mcpServers`` entry another app needs to launch ELI as an MCP server.
+def connection_config() -> Dict[str, Any]:
+    """The ``mcpServers`` entry another app needs to launch ELI as an MCP server. What it may run is the
+    owner's grants (Extensions ▸ Settings), not anything in this entry.
 
     A frozen build (AppImage, portable, Windows/macOS bundle) is launched through its
     own executable with ``--mcp-server``; a source install through ``python -m``.
@@ -159,10 +148,7 @@ def connection_config(allow_control: bool = False) -> Dict[str, Any]:
     else:
         command = sys.executable
         args = ["-m", "eli.integrations.mcp.server"]
-    entry: Dict[str, Any] = {"command": command, "args": args}
-    if allow_control:
-        entry["env"] = {"ELI_MCP_ALLOW_CONTROL": "1"}
-    return {"mcpServers": {"eli": entry}}
+    return {"mcpServers": {"eli": {"command": command, "args": args}}}
 
 
 def main() -> int:
@@ -177,7 +163,8 @@ def main() -> int:
     from eli.licensing.launch_gate import launch_allowed
     if not launch_allowed(allow_gui_prompt=False):
         return 1
-    return serve(stdout=protocol_out)
+    with gate.serving_as(gate.MCP):         # every action in this process is an MCP client's
+        return serve(stdout=protocol_out)
 
 
 if __name__ == "__main__":  # pragma: no cover - process entry point

@@ -135,14 +135,15 @@ def _decide(goal: str, observation: str, history: List[str]) -> Dict[str, Any]:
 
 
 def _gate(action: str, args: Dict[str, Any]) -> Optional[str]:
-    """Returns a refusal reason, or None when the step is permitted."""
+    """Returns a refusal reason, or None when the step is permitted. A gate that cannot answer refuses."""
     try:
         from eli.runtime import authority_gate
         verdict = authority_gate.check(action, args) or {}
-        if verdict.get("allowed") is False:
-            return str(verdict.get("reason") or "the authority gate declined this step")
-    except Exception:
-        log.debug("computer_use: authority gate unavailable", exc_info=True)
+    except Exception as exc:
+        log.warning(f"computer_use: the authority gate could not decide {action}: {exc}")
+        return f"the authority gate could not decide this step ({exc}), so it was not taken"
+    if not verdict.get("allowed", False):
+        return str(verdict.get("reason") or "the authority gate declined this step")
     return None
 
 

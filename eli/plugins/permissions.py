@@ -2,7 +2,7 @@
 
 A plugin declares the capabilities it needs in its manifest; the operator is asked in plain language
 before any is used. Fail closed (no prompt handler means deny), nothing is granted by installing,
-and every decision is written to an audit ledger. The capability names are the vocabulary the
+and every decision is written to the signed record of authority decisions (eli/runtime/authority_gate). The capability names are the vocabulary the
 manifest, the listing and the consent dialog share.
 """
 from __future__ import annotations
@@ -157,11 +157,6 @@ def _grants_path() -> Path:
     return Path(config_dir()) / "plugin_permissions.json"
 
 
-def _audit_path() -> Path:
-    from eli.core.paths import logs_dir
-    return Path(logs_dir()) / "plugin_permissions_audit.jsonl"
-
-
 class PermissionStore:
     """Persistent allow/deny decisions, plus session-only 'allow once' grants."""
 
@@ -248,26 +243,26 @@ class PermissionStore:
     # Audit
     def _audit(self, plugin_id: str, capability: str, decision: str, detail: str) -> None:
         try:
-            p = _audit_path()
-            p.parent.mkdir(parents=True, exist_ok=True)
-            with p.open("a", encoding="utf-8") as f:
-                f.write(json.dumps({
-                    "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                    "plugin": plugin_id, "capability": capability,
-                    "decision": decision, "detail": detail,
-                }, ensure_ascii=False) + "\n")
+            from eli.runtime.authority_gate import record
+            record("plugin", capability, decision, detail, subject=plugin_id,
+                   payload={"plugin": plugin_id, "capability": capability})
         except Exception:
-            log.debug("[PLUGIN-PERM] could not append to the audit ledger", exc_info=True)
+            log.warning(f"[PLUGIN-PERM] {plugin_id}'s {capability} decision ({decision}) was not recorded",
+                        exc_info=True)
 
     def audit_tail(self, limit: int = 200) -> list:
-        p = _audit_path()
-        if not p.is_file():
-            return []
+        """The latest decisions, oldest first, from the signed record."""
         try:
-            lines = p.read_text(encoding="utf-8").splitlines()[-int(limit):]
-            return [json.loads(l) for l in lines if l.strip()]
+            from eli.runtime import authority_gate, evidence_ledger
+            authority_gate.flush()
+            rows = evidence_ledger.recent_events(event_type="authority", source="authority_gate:plugin",
+                                                 limit=int(limit))
         except Exception:
+            log.debug("[PLUGIN-PERM] the record could not be read", exc_info=True)
             return []
+        return [{"at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(float(r.get("ts") or 0))),
+                 "plugin": r.get("subject"), "capability": r.get("action"), "decision": r.get("outcome"),
+                 "detail": r.get("content")} for r in reversed(rows)]
 
 
 _STORE: Optional[PermissionStore] = None
@@ -360,7 +355,7 @@ def require(plugin_id: str, capability: str, detail: str = "") -> None:
 
 __all__ = [
     "ALLOW_ALWAYS", "ALLOW_ONCE", "DENY_ONCE", "DENY_ALWAYS", "DECISIONS",
-    "CAPABILITIES", "ALL_CAPABILITIES", "ENFORCED_CAPABILITIES", "describe", "risk_of",
+    "CAPABILITIES", "ALL_CAPABILITIES", "describe", "risk_of",
     "PermissionStore", "store", "set_prompt_handler",
     "check", "require",
 ]

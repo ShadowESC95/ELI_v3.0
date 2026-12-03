@@ -116,11 +116,6 @@ def _grants_config_path():
     return _grants_path()
 
 
-def _audit_log_path():
-    from eli.plugins.permissions import _audit_path
-    return _audit_path()
-
-
 def _installed_plugins_dir():
     from eli.plugins.manager import _plugins_dir
     return _plugins_dir()
@@ -135,7 +130,6 @@ _CONFIG_LOCATIONS = [
     ("MCP servers", _mcp_config_path),
     ("Plugin sources (registries)", _registries_config_path),
     ("Granted permissions", _grants_config_path),
-    ("Permission audit log", _audit_log_path),
     ("Installed plugins", _installed_plugins_dir),
     ("YARA ruleset (optional)", _yara_ruleset_path),
 ]
@@ -1110,12 +1104,8 @@ class ExtensionsTab(QWidget):
         v.addWidget(QLabel(
             "<b>Use ELI from other apps.</b> ELI can act as an MCP server, so a client "
             "such as an editor or desktop assistant can call ELI's actions. Paste this "
-            "into that app's MCP servers config."))
-        self._mcp_scope = QComboBox()
-        self._mcp_scope.addItem("Safe actions only (recommended)", False)
-        self._mcp_scope.addItem("Include control actions (mouse, keyboard, shell, self-change)", True)
-        self._mcp_scope.currentIndexChanged.connect(self._refresh_mcp_config)
-        v.addWidget(self._mcp_scope)
+            "into that app's MCP servers config. What it may run beyond ELI's read-only actions "
+            "is set under Settings ▸ What MCP clients may do."))
         self._mcp_cfg = QTextEdit()
         self._mcp_cfg.setReadOnly(True)
         self._mcp_cfg.setMaximumHeight(140)
@@ -1132,8 +1122,7 @@ class ExtensionsTab(QWidget):
     def _refresh_mcp_config(self) -> None:
         try:
             from eli.integrations.mcp.server import connection_config
-            allow = bool(self._mcp_scope.currentData())
-            self._mcp_cfg.setPlainText(json.dumps(connection_config(allow), indent=2))
+            self._mcp_cfg.setPlainText(json.dumps(connection_config(), indent=2))
         except Exception as exc:
             log.debug(f"[MARKET] MCP server config unavailable: {exc}", exc_info=True)
             self._mcp_cfg.setPlainText("")
@@ -1166,6 +1155,7 @@ class ExtensionsTab(QWidget):
             return
         self._mcp_status.setText(
             f"Starting '{entry.get('id')}' and waiting for the handshake…")
+        self._mcp_pending = entry
         self._run_async(lambda: install_server(entry, verify=True, enable=False),
                         self._after_mcp_add, on_fail=self._mcp_failed)
 
@@ -1173,7 +1163,34 @@ class ExtensionsTab(QWidget):
         self._mcp_status.setText(f"<span style='color:{_BAD}'>{message}</span>")
         self._mcp_status.setTextFormat(Qt.TextFormat.RichText)
 
+    def _confirm_uncontained(self, sid: str, why: str) -> bool:
+        """The separate yes to running a server ELI cannot contain here: what it could reach, then the question."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Run without containment?")
+        box.setText(f"<b>ELI cannot contain '{sid}' on this machine.</b>")
+        box.setInformativeText(
+            f"{why}\n\nIt would run as you: it could read and change your files and reach the internet, and "
+            f"ELI could not see what it does. Allow it only for a program you trust as much as anything "
+            f"else you run yourself. Changing its command, arguments, permissions, paths or environment "
+            f"takes this back.")
+        allow = box.addButton("Allow without containment", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        return box.clickedButton() is allow
+
     def _after_mcp_add(self, result: Dict[str, Any]) -> None:
+        if not result.get("ok") and result.get("stage") == "containment" and getattr(self, "_mcp_pending", None):
+            entry = self._mcp_pending
+            self._mcp_pending = None
+            if self._confirm_uncontained(str(entry.get("id")), "\n".join(result.get("problems") or [])):
+                from eli.plugins.mcp import install_server
+                self._mcp_status.setText(f"Starting '{entry.get('id')}' without containment…")
+                self._run_async(lambda: install_server(entry, verify=True, enable=False, allow_uncontained=True),
+                                self._after_mcp_add, on_fail=self._mcp_failed)
+                return
+        self._mcp_pending = None
         if not result.get("ok"):
             stage = result.get("stage", "install")
             problems = "\n".join(result.get("problems") or ["Unknown failure."])
@@ -1226,12 +1243,18 @@ class ExtensionsTab(QWidget):
         sid = self._selected_mcp()
         if not sid:
             return
-        from eli.plugins.mcp import network_caveat, set_enabled
+        from eli.plugins.mcp import allow_uncontained, containment_needed, network_caveat, set_enabled
         if enabled and QMessageBox.question(
                 self, "Enable MCP server",
                 f"Enable '{sid}'?\n\n{network_caveat()}") \
                 != QMessageBox.StandardButton.Yes:
             return
+        if enabled:
+            why = containment_needed(sid)
+            if why:
+                if not self._confirm_uncontained(sid, why):
+                    return
+                allow_uncontained(sid)
         set_enabled(sid, enabled)
         self._refresh_mcp()
 
@@ -1401,18 +1424,29 @@ class ExtensionsTab(QWidget):
         tl.setToolTip(self._set_timeout.toolTip())
         form.addRow(tl, self._set_timeout)
 
-        self._set_expose = QCheckBox("Expose ELI's control actions over MCP")
-        self._set_expose.setToolTip(
-            "ELI can act as an MCP server itself (python -m eli.integrations.mcp.server). "
-            "By default an MCP client gets only ELI's read-only status actions. Every other "
-            "action needs this switch on: that hands an external client the mouse, the "
-            "shell and the self-upgrade path.")
-        form.addRow(self._set_expose)
-        warn = QLabel(
-            "<span style='color:%s'>Leaving that off is the safe default. It affects "
-            "ELI-as-a-server only, not the servers you add on this tab.</span>" % _DIM)
-        warn.setWordWrap(True)
-        form.addRow(warn)
+        grants = QGroupBox("What MCP clients may do")
+        gv = QVBoxLayout(grants)
+        about = QLabel(
+            "ELI can act as an MCP server itself, for another app. A client always gets ELI's read-only "
+            "actions (the clock, the machine's load, ELI's status). Tick a category to let clients run its "
+            "actions too. An action ELI takes only from your own words (renaming you, changing its setup or "
+            "code, erasing data) is never granted with a category: name it below. This is ELI-as-a-server "
+            "only, not the servers you add on this tab.")
+        about.setWordWrap(True)
+        gv.addWidget(about)
+        self._grant_boxes: Dict[str, QCheckBox] = {}
+        for category, actions in self._mcp_grant_categories().items():
+            box = QCheckBox(f"{category} ({len(actions)})")
+            box.setToolTip(", ".join(actions))
+            self._grant_boxes[category] = box
+            gv.addWidget(box)
+        self._grant_names = QLineEdit()
+        self._grant_names.setPlaceholderText("Other actions by name, comma-separated (e.g. OPEN_APP, SET_TIMER)")
+        gv.addWidget(self._grant_names)
+        self._grant_env = QLabel("")
+        self._grant_env.setWordWrap(True)
+        gv.addWidget(self._grant_env)
+        form.addRow(grants)
 
         save = QPushButton("💾 Save")
         save.clicked.connect(self._save_settings)
@@ -1510,20 +1544,29 @@ class ExtensionsTab(QWidget):
             log.debug(f"[EXT] could not read settings: {exc}", exc_info=True)
             live = {}
         self._set_timeout.setValue(int(live.get("mcp_start_timeout") or 30))
-        self._set_expose.setChecked(bool(live.get("mcp_expose_control", False)))
-        # The env var overrides the saved value wherever the server runs: no checkbox may appear to be in charge.
+        saved = live.get("mcp_grants") or {}
+        for category, box in self._grant_boxes.items():
+            box.setChecked(category in (saved.get("categories") or []))
+        self._grant_names.setText(", ".join(saved.get("actions") or []))
+        # ELI_MCP_ALLOW_CONTROL=0 takes every grant away wherever it is set: no box may look in charge then.
         env = os.environ.get("ELI_MCP_ALLOW_CONTROL")
-        if env not in (None, ""):
-            # Show what is in force, not the saved value underneath it.
-            self._set_expose.setChecked(env.strip().lower() in {"1", "true", "yes", "on"})
-            self._set_expose.setEnabled(False)
-            self._set_expose.setToolTip(
-                self._set_expose.toolTip()
-                + f"\n\nOverridden right now by ELI_MCP_ALLOW_CONTROL={env} in the "
-                  f"environment, which wins over this setting. This box shows what that "
-                  f"means in practice; the saved setting is "
-                  f"{bool(live.get('mcp_expose_control', False))}.")
+        off = env is not None and env.strip().lower() in {"0", "false", "no", "off"}
+        for box in self._grant_boxes.values():
+            box.setEnabled(not off)
+        self._grant_names.setEnabled(not off)
+        self._grant_env.setText(
+            f"<span style='color:{_WARN}'>ELI_MCP_ALLOW_CONTROL={env} is set here, so MCP clients get the "
+            f"read-only actions only, whatever is saved.</span>" if off else "")
         self._refresh_sandbox_label()
+
+    @staticmethod
+    def _mcp_grant_categories() -> Dict[str, List[str]]:
+        try:
+            from eli.runtime.authority_gate import mcp_grant_categories
+            return mcp_grant_categories()
+        except Exception as exc:
+            log.warning(f"[EXT] the action catalogue is unavailable, so no MCP grants can be shown: {exc}")
+            return {}
 
     def _refresh_sandbox_label(self) -> None:
         if not hasattr(self, "_set_sandbox"):
@@ -1547,12 +1590,14 @@ class ExtensionsTab(QWidget):
     def _save_settings(self) -> None:
         try:
             from eli.core.runtime_settings import update_settings
+            names = [n.strip().upper() for n in self._grant_names.text().replace(";", ",").split(",") if n.strip()]
             update_settings(mcp_start_timeout=int(self._set_timeout.value()),
-                            mcp_expose_control=bool(self._set_expose.isChecked()))
+                            mcp_grants={"categories": sorted(c for c, b in self._grant_boxes.items() if b.isChecked()),
+                                        "actions": sorted(set(names))})
         except Exception as exc:
             QMessageBox.warning(self, "Extensions", f"Could not save settings:\n{exc}")
             return
-        # No restart: the timeout is read per server start, the flag per request.
+        # No restart: the timeout is read per server start, the grants per request.
         self._settings_status.setText("Saved. Takes effect on the next server start.")
 
     def _clear_session_grants(self) -> None:

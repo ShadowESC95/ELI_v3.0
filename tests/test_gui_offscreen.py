@@ -248,35 +248,45 @@ def test_extensions_settings_load_and_save(qapp, tmp_path, monkeypatch):
     from eli.gui.tabs.extensions_tab import ExtensionsTab
     w = ExtensionsTab(parent_window=None)
     w._set_timeout.setValue(77)
-    w._set_expose.setChecked(True)
+    category = next(iter(w._grant_boxes))
+    w._grant_boxes[category].setChecked(True)
+    w._grant_names.setText("open_app, set_timer")
     w._save_settings()
 
     from eli.core.runtime_settings import load_settings
     saved = load_settings()
     assert saved["mcp_start_timeout"] == 77
-    assert saved["mcp_expose_control"] is True
+    assert saved["mcp_grants"] == {"categories": [category], "actions": ["OPEN_APP", "SET_TIMER"]}
 
     # And the code that consumes them agrees.
     from eli.plugins.mcp import start_timeout
+    from eli.runtime.authority_gate import mcp_grants
     assert start_timeout() == 77.0
     assert start_timeout(5) == 5.0          # an explicit argument still wins
+    assert mcp_grants() == saved["mcp_grants"]
+    w2 = ExtensionsTab(parent_window=None)
+    assert w2._grant_boxes[category].isChecked() and "OPEN_APP" in w2._grant_names.text()
 
 
-def test_extensions_env_override_disables_control_checkbox(qapp, monkeypatch):
-    """A machine that pins the env var must not be shown a checkbox in charge of it."""
-    monkeypatch.setenv("ELI_MCP_ALLOW_CONTROL", "1")
+def test_extensions_env_override_disables_the_grants(qapp, monkeypatch):
+    """A machine that sets ELI_MCP_ALLOW_CONTROL=0 must not be shown grants that look in charge of it."""
+    monkeypatch.setenv("ELI_MCP_ALLOW_CONTROL", "0")
     from eli.gui.tabs.extensions_tab import ExtensionsTab
     w = ExtensionsTab(parent_window=None)
-    assert not w._set_expose.isEnabled()
-    assert "ELI_MCP_ALLOW_CONTROL" in w._set_expose.toolTip()
+    assert w._grant_boxes and not any(b.isEnabled() for b in w._grant_boxes.values())
+    assert "ELI_MCP_ALLOW_CONTROL=0" in w._grant_env.text()
 
 
-def test_extensions_control_switch_says_what_clients_get_without_it(qapp, monkeypatch):
-    """Off, an MCP client gets only ELI's read-only status actions; the label says so."""
+def test_extensions_grants_are_per_category_and_leave_out_owner_only_actions(qapp, monkeypatch):
+    """One switch handed a client every action; each category now says what it grants, and an action only
+    the owner's own words may ask for is in none of them."""
     monkeypatch.delenv("ELI_MCP_ALLOW_CONTROL", raising=False)
+    from eli.execution.effectors.registry import facets_of
     from eli.gui.tabs.extensions_tab import ExtensionsTab
-    tip = ExtensionsTab(parent_window=None)._set_expose.toolTip()
-    assert "only ELI's read-only status actions" in tip and "Every other action needs this switch" in tip
+    w = ExtensionsTab(parent_window=None)
+    granted = {a for box in w._grant_boxes.values() for a in box.toolTip().split(", ")}
+    assert "OPEN_APP" in granted and "MEMORY_FORGET" not in granted
+    assert not any(facets_of(a).get("explicit") or facets_of(a).get("open") for a in granted)
 
 
 # --------------------------------------------------------------------------- #

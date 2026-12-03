@@ -48,6 +48,9 @@ def cfg(tmp_path, monkeypatch, server_script):
         entry = {"command": sys.executable, "args": [str(server_script)],
                  "enabled": enabled, **extra}
         path.write_text(json.dumps({"mcpServers": {"demo": entry}}), encoding="utf-8")
+        # The user's exception where this machine cannot contain it (none is recorded where it can).
+        from eli.plugins.mcp import allow_uncontained
+        allow_uncontained("demo")
         return path
     return _write
 
