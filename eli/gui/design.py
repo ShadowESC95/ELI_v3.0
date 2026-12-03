@@ -45,7 +45,7 @@ def alpha(colour: str, a: float) -> str:
     return f"rgba({r},{g},{b},{max(0.0, min(1.0, a)):.3f})"
 
 
-# ── pages: each tab's icon (eli/gui/icons.py) and colour in the rail ──────────
+# ── pages: each tab's icon (eli/gui/icons.py) and colour in the rail ──
 _PAGES = (
     ("chat", "message", BRAND_A), ("proactive", "sparkles", BRAND_B), ("quick", "bolt", "#facc15"),
     ("screen", "maximize", "#38bdf8"), ("files", "folder", "#ffd166"), ("labs", "cube", VIOLET),
@@ -70,7 +70,7 @@ def page_look(title: str) -> tuple[str, str]:
     return "dot", BRAND_A
 
 
-# ── the chat's controls ──────────────────────────────────────────────────────
+# ── the chat's controls ──
 _BASE = (
     "QPushButton {{ color: {text}; font-weight: 600; border-radius: 12px; padding: 3px 11px;"
     " min-height: 24px; max-height: 28px; border: 1px solid {line}; background: {bg}; }}"
@@ -122,7 +122,7 @@ def combo() -> str:
     )
 
 
-# ── the dark theme ───────────────────────────────────────────────────────────
+# ── the dark theme ──
 def stylesheet() -> str:
     """The whole application's look in the dark theme. No size is in pixels of type: zooming changes
     the application's font, and the theme is applied again after it (eli/gui/main_window)."""

@@ -39,10 +39,7 @@ _LABS_PLOT_FILES = {
 def _labs_plot_literal(name: str) -> str:
     return repr(str(_LABS_PLOT_FILES[name]))
 
-# Qt imports. Labs has to use the same Qt binding as the already-loaded main GUI —
-# a PySide6 QWidget won't accept a PyQt6 QMainWindow as a parent, or the other way round.
-# So I take whatever binding the GUI already imported, else ELI_QT_API, else fall back
-# PySide6 → PyQt6 → PyQt5.
+# Labs uses the Qt binding the main GUI already imported (two bindings' widgets cannot mix), else ELI_QT_API, else PySide6 → PyQt6 → PyQt5.
 
 _QT = None
 _QT_ERRORS = []
@@ -90,9 +87,7 @@ for _eli_qt_candidate in _QT_IMPORT_ORDER:
                 QApplication, QProgressBar, QSpinBox, QDoubleSpinBox,
                 QAbstractItemView, QStackedWidget,
             )
-            # === PHASE14B_LABS_PYQT6_QFILESYSTEMMODEL_COMPAT ===
-            # PyQt6 on this machine exposes QFileSystemModel through QtGui,
-            # not QtWidgets. Do not let that import miss force Labs to PyQt5.
+            # PyQt6 may expose QFileSystemModel through QtGui rather than QtWidgets: a miss must not force PyQt5.
             try:
                 from PyQt6.QtWidgets import QFileSystemModel
             except ImportError:
@@ -127,10 +122,7 @@ if _QT is None:
         + " | ".join(_QT_ERRORS)
     )
 
-# ── Optional: QsciScintilla ───────────────────────────────────────────────
-# QScintilla has no PySide6 binding (Riverbank ships it for PyQt only).
-# When running on PySide6 the editor is eli.gui.code_editor.PyCodeEditor, which
-# carries its own Python highlighter.
+# ── Optional: QsciScintilla (PyQt only; on PySide6 the editor is eli.gui.code_editor.PyCodeEditor) ──
 try:
     if _QT == "PyQt6":
         from PyQt6.Qsci import QsciScintilla, QsciLexerPython
@@ -142,7 +134,7 @@ try:
 except ImportError:
     _QSCI = False
 
-# ── Optional: matplotlib ──────────────────────────────────────────────────
+# ── Optional: matplotlib ──
 try:
     import matplotlib
     matplotlib.use("QtAgg")
@@ -153,7 +145,7 @@ try:
 except Exception:
     _MPL = False
 
-# ── Optional: numpy ───────────────────────────────────────────────────────
+# ── Optional: numpy ──
 try:
     import numpy as np
     _NP = True
@@ -161,9 +153,7 @@ except ImportError:
     _NP = False
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# Physics constants table
-# ═══════════════════════════════════════════════════════════════════════════
+# ── Physics constants table ──
 
 PHYSICS_CONSTANTS = [
     # (Symbol, Name, Value, Unit, Category)
@@ -228,8 +218,5 @@ PHYSICS_VALUES: Dict[str, float] = {
 }
 
 
-# Re-export every name defined above (incl. optional/underscored) so that
-# `from eli.gui.labs._common import *` reproduces the monolith's exact module
-# namespace for each extracted class — optional symbols (QsciScintilla, plt, np)
-# are included only when their import succeeded, mirroring the original.
+# Re-export every name defined above (optional ones only when their import succeeded) for `from eli.gui.labs._common import *`.
 __all__ = [_n for _n in dir() if not _n.startswith('__')]

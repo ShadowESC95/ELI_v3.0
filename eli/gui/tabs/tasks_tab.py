@@ -96,7 +96,7 @@ class TasksTab(QWidget):
         btn_row.addWidget(self.summary)
         layout.addLayout(btn_row)
 
-    # ── data ────────────────────────────────────────────────────────────────
+    # ── data ──
     def _bt(self):
         try:
             from eli.runtime.background_tasks import get_background_tasks
@@ -196,7 +196,7 @@ class TasksTab(QWidget):
         self.result.setPlainText(f"Cancel job #{jid}: {'cancelled' if ok else 'could not cancel (already running/finished)'}")
         self._refresh()
 
-    # ── add / edit (Habits-style CRUD) ───────────────────────────────────────
+    # ── add / edit (Habits-style CRUD) ──
     def _task_dialog(self, title: str, request: str = "", when: str = "overnight",
                      kind: str = "auto"):
         """Modal for a scheduled task. Returns (request, when, kind) or None."""
@@ -208,9 +208,7 @@ class TasksTab(QWidget):
         when_edit = QLineEdit(when)
         when_edit.setPlaceholderText("overnight · tonight · at 2am · in 3 hours · tomorrow")
         kind_combo = QComboBox()
-        # Every kind the scheduler can dispatch (scheduled_tasks._WORKERS). eval,
-        # testgen and lora were missing, so editing one of those jobs silently reset
-        # it to "auto" and re-inferred a different kind.
+        # Every kind the scheduler can dispatch (scheduled_tasks._WORKERS), so editing keeps the job's kind.
         from eli.runtime.task_admin import KNOWN_KINDS
         kind_combo.addItems(list(KNOWN_KINDS))
         kind_combo.setCurrentText(kind if kind in KNOWN_KINDS else "auto")
@@ -264,8 +262,7 @@ class TasksTab(QWidget):
         if not vals:
             return
         bt.cancel(jid)                  # un-arm the old timer and drop its stored record
-        # Preserve recurrence: without it, editing a nightly job silently made it
-        # one-shot and the recurring work quietly stopped happening.
+        # Preserve recurrence: editing a nightly job keeps it recurring.
         r = self._schedule(*vals, recurring=bool(meta.get("recurring")))
         if r.get("ok"):
             self.result.setPlainText(f"Rescheduled → job #{r['job_id']} ({r['kind']}) for {r['when_human']}.")

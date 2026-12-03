@@ -1,9 +1,5 @@
-"""ELI Labs — LabsTab container (hosts every sub-tab)
-
-Extracted verbatim from the former eli/gui/labs_tab.py monolith (strangler
-refactor, v3 core-modularisation). Shared preamble — Qt binding, plot paths,
-physics tables — lives in eli.gui.labs._common.
-"""
+"""ELI Labs — LabsTab container (hosts every sub-tab). Shared preamble (Qt binding, plot paths,
+physics tables) lives in eli.gui.labs._common."""
 from __future__ import annotations
 from eli.gui.labs._common import *  # noqa: F401,F403
 
@@ -30,7 +26,7 @@ class LabsTab(QWidget):
         self._parent = parent_window
         self._build_ui()
 
-    # ── ELI callback: the main window's Labs generation, never a chat turn ────
+    # ── ELI callback: the main window's Labs generation, never a chat turn ──
     def _eli_ask(self, prompt: str) -> str:
         """What a Labs tool asks the model (eli/gui/main_window ChromeIoMixin._labs_generate). It
         took the window's chat entry first, which ran each internal prompt, file contents and
@@ -73,7 +69,7 @@ class LabsTab(QWidget):
         self._notebook_tab = _NotebookTab()
         self._inner_tabs.addTab(self._notebook_tab, "📓 Notebook")
 
-        # Unified Memory & Conversations panel (replaces separate sub-tabs)
+        # Unified Memory & Conversations panel
         self._mem_convs_tab = _MemoryAndConversationsTab(
             memory_adapter=mem,
             db_path=self._get_db_path(),
@@ -89,9 +85,6 @@ class LabsTab(QWidget):
         self._physics_tab = _PhysicsTab()
         self._inner_tabs.addTab(self._physics_tab, "⚛️  Physics")
 
-        # Report Builder was promoted to a top-level main tab
-        # (create_report_builder_tab in the main window) — no longer a Labs sub-tab.
-
         self._file_chat_tab = _FileChatTab(eli_callback=self._eli_ask)
         self._inner_tabs.addTab(self._file_chat_tab, "📂 File Chat")
 
@@ -101,8 +94,7 @@ class LabsTab(QWidget):
         self._sim_ide_tab = _SimIDETab(eli_callback=self._eli_ask)
         self._inner_tabs.addTab(self._sim_ide_tab, "🔬 Sim / IDE")
 
-        # Orchestration + Test & Review are developer/diagnostic tools, so they live
-        # under Labs (with the other dev tools) rather than as prominent top-level tabs.
+        # Orchestration + Test & Review are developer/diagnostic tools, under Labs.
         try:
             self._orchestration_tab = _OrchestrationTab()
             self._inner_tabs.addTab(self._orchestration_tab, "🧭 Orchestration")
@@ -115,11 +107,7 @@ class LabsTab(QWidget):
         except Exception as _tr_err:
             log.debug(f"[Labs] Test & Review sub-tab unavailable: {_tr_err}")
 
-        # LoRA training. Lives under Labs beside the other advanced tools rather than
-        # as a top-level tab — most operators never train a model, and the ones who do
-        # are already in here. The tab reports missing prerequisites (no GPU, no base
-        # model, packages absent) instead of vanishing, so someone looking for the
-        # feature finds out WHY it cannot run.
+        # LoRA training, under Labs beside the other advanced tools; it reports missing prerequisites rather than vanishing.
         try:
             from eli.gui.tabs.training_tab import TrainingTab
             self._training_tab = TrainingTab(parent_window=self._parent)

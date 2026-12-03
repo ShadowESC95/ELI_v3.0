@@ -109,8 +109,7 @@ class CentralMemoryAdapter:
 
 class ExecutorBridge:
     def __init__(self, memory=None):
-        # The window's memory system: a global of the old single-file GUI, which this module
-        # cannot see since the split.
+        # The window's memory system, passed in.
         self.memory = memory
         self.executor_module = None
         self.router_module = None
@@ -138,9 +137,7 @@ class ExecutorBridge:
             if key not in seen:
                 seen.add(key)
                 out.append(r)
-        # Only a folder that holds this eli package: the others (eli/, eli/gui/, eli/gui/main_window/,
-        # another checkout as the working folder) made their subfolders top-level packages, and
-        # `import tools` found eli/tools instead of the project's tools/ for the rest of the process.
+        # Only a folder that holds this eli package (any other would make its subfolders top-level packages).
         own = here.parents[2]
         return [r for r in out if (r / "eli").resolve() == own]
     def _prepare_sys_path(self) -> None:

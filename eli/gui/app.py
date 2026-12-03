@@ -7,22 +7,16 @@ import multiprocessing
 import sys
 from pathlib import Path
 
-from eli.core.paths import project_root
 from eli.core.runtime_settings import _settings_file, load_settings, save_settings
-# KV-cache math and CUDA overhead are imported, not restated. This module used to
-# carry its own copy of the constants and the formula, kept "in sync by hand" with a
-# comment — the arrangement that let a third copy in startup_hardware_optimizer.py
-# drift to a different constant without anything failing.
 
 
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
-BASE_DIR = project_root()
 CFG_PATH = _settings_file()
 
 
-# ── Tuning ────────────────────────────────────────────────────────────────────
+# ── Tuning ──
 
 def _auto_tune(model_path: Path) -> dict:
     """What this model loads with on this machine now: the plan gguf_inference.load_model uses
@@ -47,7 +41,7 @@ def _auto_tune(model_path: Path) -> dict:
     }
 
 
-# ── UI helpers ────────────────────────────────────────────────────────────────
+# ── UI helpers ──
 
 def _print_header():
     print("\n╔══════════════════════════════════════════════════════╗")
@@ -118,7 +112,7 @@ def _confirm_params(model_path: Path, params: dict) -> dict:
     return params
 
 
-# ── Config I/O ────────────────────────────────────────────────────────────────
+# ── Config I/O ──
 
 def _load_config() -> dict:
     try:
@@ -142,7 +136,7 @@ def _save_config(changes: dict):
     save_settings(changes)
 
 
-# ── Main ─────────────────────────────────────────────────────────────────────
+# ── Main ──
 
 def pin_this_install() -> None:
     """Pin THIS install's root for the console scripts (`eli`, `eli-v3`, `eli-cli` through
@@ -153,14 +147,10 @@ def pin_this_install() -> None:
     try:
         import os as _os, sys as _sys
         from pathlib import Path as _P
-        # NOT .resolve() — the venv's bin/python is a symlink to the system
-        # python; resolving it walks OUT of the checkout (root became "/", so
-        # the pin silently no-op'd and a stale env leaked through).
+        # NOT .resolve(): the venv's bin/python is a symlink to the system python.
         _root = _P(_sys.executable).parents[2]  # bin/python → .venv → root
         if (_root / "eli" / "gui").is_dir() and _os.environ.get("ELI_PROJECT_ROOT", "") != str(_root):
-            # The venv you launched owns the root; overwrite any stale/foreign
-            # value (e.g. a v2 ELI_PROJECT_ROOT lingering in the shell) so this
-            # checkout never writes into another checkout's folders.
+            # The venv launched owns the root: overwrite any stale ELI_PROJECT_ROOT from the shell.
             _os.environ["ELI_PROJECT_ROOT"] = str(_root)
             _os.environ["ELI_DATA_DIR"] = str(_root / "artifacts")
             _os.environ["ELI_CONFIG_DIR"] = str(_root / "config")
@@ -177,15 +167,13 @@ def main():
     except Exception:
         log.debug("suppressed exception", exc_info=True)
     pin_this_install()
-    # A fault in native code ends the window with nothing in the console log and, windowed, nothing on
-    # screen: every thread's stack goes to logs/eli-crash.log as it happens, and the next start says
-    # the last session ended without closing (eli/utils/log.py). First, once the folders are pinned.
+    # Native faults: every thread's stack goes to logs/eli-crash.log and the next start says so (eli/utils/log.py); once the folders are pinned.
     try:
         from eli.utils.log import keep_crash_record
         keep_crash_record()
     except Exception:
         log.debug("crash record not kept", exc_info=True)
-    # ── Commercial license gate (retail / ELI_REQUIRE_LICENSE builds) ────────
+    # ── Commercial license gate (retail / ELI_REQUIRE_LICENSE builds) ──
     try:
         from eli.licensing.launch_gate import ensure_license_or_exit
         ensure_license_or_exit(allow_gui_prompt=True)
@@ -196,18 +184,14 @@ def main():
             sys.exit(1)
         raise
 
-    # ELI's console in a file of its own, which it can read back (eli/utils/log.py). Here, once this
-    # install's folders are pinned: the `eli`/`eli-gui` scripts enter here, never through eli.__main__.
+    # ELI's console in a file of its own (eli/utils/log.py), once this install's folders are pinned (the console scripts enter here).
     try:
         from eli.utils.log import keep_console_log
         keep_console_log()
     except Exception:
         log.debug("console log not kept", exc_info=True)
 
-    # ── First-run/boot DB + machine-inventory bootstrap (idempotent) ─────────
-    # The `eli`/`eli-gui` console scripts enter here directly (bypassing
-    # eli.__main__), so ensure the full schema + app index exist even when ELI
-    # was not launched via install.sh. Process-once guarded; never fatal.
+    # ── First-run/boot DB + machine-inventory bootstrap (the console scripts bypass eli.__main__); idempotent, never fatal ──
     try:
         from eli.core.init_data import bootstrap_once
         bootstrap_once()
@@ -215,11 +199,7 @@ def main():
         import logging
         logging.getLogger("eli.boot").debug("GUI boot bootstrap skipped", exc_info=True)
 
-    # A database folder this user cannot write to is fatal, but it is also
-    # entirely self-inflicted-by-sudo and trivially fixable — so say so plainly.
-    # Without this the first symptom is a raw sqlite3 traceback thrown during a
-    # GUI module import, which reads like a crash rather than a permissions
-    # problem the user can solve in one command.
+    # A database folder this user cannot write (a sudo install) is said plainly, not as a raw sqlite3 traceback.
     try:
         from eli.core.init_data import store_blocker
         _blocker = store_blocker()
@@ -235,9 +215,7 @@ def main():
             log.debug("could not show data-folder blocker dialog", exc_info=True)
         return 1
 
-    # ── A bundle in place of ELI v3's window ─────────────────────────────────
-    # When separate ELI applications (ELI Legal, …) are installed, ask which to open, unless a
-    # choice was remembered. A bundle runs on ELI v3's core in its own window.
+    # ── A bundle in place of ELI v3's window: with separate ELI applications installed, ask which to open unless remembered ──
     try:
         from eli.bundles.chooser import target_at_startup
 
@@ -252,7 +230,7 @@ def main():
 
         return _launch_bundle(_bundle, [])
 
-    # ── Load config first — determines whether setup UI is needed ────────────
+    # ── Load config first: it decides whether setup UI is needed ──
     cfg         = _load_config()
     saved_model = cfg.get("model_path") or cfg.get("bundled_model_path") or ""
     first_run   = not cfg.get("first_run_complete", False)
@@ -264,8 +242,7 @@ def main():
     except Exception:
         log.debug("GPU pack early activation skipped", exc_info=True)
 
-    # If the GUI startup picker is enabled, skip the terminal pre-load entirely.
-    # StartupModelSelectionDialog owns model selection, hw-tuning, and load.
+    # The GUI startup picker owns model selection, hardware tuning and load: no terminal pre-load.
     if cfg.get("show_startup_model_picker", True) and "--setup" not in sys.argv:
         import eli.gui.main_window as _gui_mod
         _gui_mod.main()
@@ -275,17 +252,14 @@ def main():
     force_setup = "--setup" in sys.argv
     silent      = (not first_run) and (not force_setup) and (saved_path is not None) and saved_path.exists()
 
-    # The chat models in every model folder (eli/core/model_folders): ELI's own, the folders of the
-    # models the settings name and the ones the user named, the list the window offers.
+    # The chat models in every model folder (eli/core/model_folders), as the window offers them.
     from eli.core.model_folders import chat_models, model_folders
     models = list(chat_models().values())
     if not models:
         print("❌  No GGUF models found in " + ", ".join(str(folder) for folder in model_folders()))
         sys.exit(1)
 
-    # On silent (returning) launch: use the persisted config as the source of
-    # truth. First install / --setup seeds these values dynamically; later GUI
-    # edits update the same config file and must win on subsequent launches.
+    # Silent (returning) launch: the persisted config is the source of truth.
     if silent:
         model_path = saved_path
         params = _auto_tune(model_path)
@@ -303,15 +277,13 @@ def main():
         print(f"    Settings: GUI ⚙ Settings → Runtime  |  "
               f"New model: run with --setup")
     else:
-        # ── First run, or saved model file missing: show interactive setup ────
+        # ── First run, or saved model file missing: show interactive setup ──
         _print_header()
         model_path = _pick_model(models)
         params     = _auto_tune(model_path)
         params     = _confirm_params(model_path, params)
 
-    # Persist what the setup chose: the model's paths and params, and that the first run is done. A
-    # returning launch chose nothing: its params are the saved values (or this session's environment
-    # overrides) and the file keeps what it had.
+    # Persist what the setup chose; a returning launch chose nothing, and the file keeps what it had.
     if not silent:
         chosen = dict(params)
         chosen["model_path"]          = str(model_path)
@@ -342,8 +314,7 @@ def main():
     _report = _gi.get_effective_runtime_report()
     print(f"✅  {model_path.name} loaded: {(_report.get('load_plan') or {}).get('text', '')}\n")
 
-    # Pre-warm the nomic-embed model in a background thread so the first
-    # user request doesn't pay the ~90s cold-load penalty.
+    # Pre-warm the embedder in the background, so the first request does not pay its cold load.
     def _prewarm_embed():
         try:
             from eli.memory.vector_store import get_vector_store as _gvs

@@ -1,23 +1,13 @@
-"""ELI Labs — Memory & Conversations tab
-
-Extracted verbatim from the former eli/gui/labs_tab.py monolith (strangler
-refactor, v3 core-modularisation). Shared preamble — Qt binding, plot paths,
-physics tables — lives in eli.gui.labs._common.
-"""
+"""ELI Labs — Memory & Conversations tab. Shared preamble (Qt binding, plot paths, physics tables)
+lives in eli.gui.labs._common."""
 from __future__ import annotations
 from eli.gui.labs._common import *  # noqa: F401,F403
 
 
 class _MemoryAndConversationsTab(QWidget):
-    """Unified Memory & Conversations panel.
-
-    Replaces the old separate "Conversations" and "ELI Memory" sub-tabs.
-    The left side filters between conversation turns (SQLite
-    `conversation_turns` table) and ELI long-term memories (memory adapter).
-    The right side shows the selected entry and lets the user store a new
-    memory directly. Both data sources are live-queried, so this tab always
-    reflects the canonical artifacts/db/user.sqlite3.
-    """
+    """Unified Memory & Conversations panel: the left side filters between conversation turns
+    (`conversation_turns`) and long-term memories (memory adapter); the right side shows the entry and
+    stores a new memory. Both are live-queried from the canonical artifacts/db/user.sqlite3."""
 
     SOURCE_CONVERSATIONS = "Conversations"
     SOURCE_MEMORIES = "ELI Memory"
@@ -114,7 +104,7 @@ class _MemoryAndConversationsTab(QWidget):
         splitter.addWidget(right)
         splitter.setSizes([520, 380])
 
-    # ── Data loading ──────────────────────────────────────────────────────
+    # ── Data loading ──
     def _load(self, *_):
         keyword = self._search.text().strip().lower()
         kind = self._kind_filter.currentText()
@@ -299,6 +289,4 @@ class _MemoryAndConversationsTab(QWidget):
             QMessageBox.critical(self, "Export error", str(ex))
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# Jupyter sub-tab
-# ═══════════════════════════════════════════════════════════════════════════
+# ── Jupyter sub-tab ──

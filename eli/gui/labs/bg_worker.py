@@ -1,9 +1,5 @@
-"""ELI Labs — background worker thread (test review)
-
-Extracted verbatim from the former eli/gui/labs_tab.py monolith (strangler
-refactor, v3 core-modularisation). Shared preamble — Qt binding, plot paths,
-physics tables — lives in eli.gui.labs._common.
-"""
+"""ELI Labs — background worker thread (test review).
+Shared preamble (Qt binding, plot paths, physics tables) lives in eli.gui.labs._common."""
 from __future__ import annotations
 from eli.gui.labs._common import *  # noqa: F401,F403
 

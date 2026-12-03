@@ -1,23 +1,16 @@
-"""ELI v3.0 — Labs ▸ Training. The GUI half of the LoRA pipeline.
+"""ELI v3.0 — Labs ▸ Training. The GUI half of the LoRA pipeline (`eli/learning/`: preflight, safety
+guard, PEFT trainer, eval suite, chained by the DAG in `lora_pipeline`), including the human review
+gate the trainer requires.
 
-`eli/learning/` has carried a complete trainer for a long time — preflight, safety
-guard, PEFT trainer, eval suite, and the DAG in `lora_pipeline` that chains them.
-Its own docstring says the DAG is driven by "the GUI / scheduled task". The GUI was
-never built, so the only ways in were a chat action and an overnight job, and the
-human review gate the trainer requires had no interface at all: 615 candidate rows,
-0 approved, training permanently refused.
-
-This is that interface, as four steps:
+Four steps:
 
     Hardware → Target → Data → Train
 
-Each step reports what it found rather than what it assumes, because the operator
-is not necessarily on the machine this was written on: any GPU vendor, any base
-model family, any amount of VRAM, possibly none.
+Each step reports what it found rather than what it assumes: any GPU vendor, any base model family,
+any amount of VRAM, possibly none.
 
-Threading: training runs on a QThread and reaches the GUI only through signals.
-A queued signal is the one marshalling primitive that works from a worker —
-QTimer.singleShot called off the GUI thread never fires.
+Threading: training runs on a QThread and reaches the GUI only through signals (QTimer.singleShot
+called off the GUI thread never fires).
 """
 from __future__ import annotations
 
@@ -44,8 +37,7 @@ _DIM = "#8aa4c8"
 _VERDICT_COLOR = {"ok": _OK, "flag": _WARN, "reject": _BAD}
 _DECISION_COLOR = {"approved": _OK, "pending": _WARN, "rejected": _DIM}
 
-# Recipes. Deliberately three, not twenty knobs — the raw parameters stay reachable
-# under Advanced for anyone who wants them.
+# Recipes: three, not twenty knobs; the raw parameters stay reachable under Advanced.
 RECIPES = {
     "Light — a quick pass (minutes)": dict(
         max_steps=60, seq_len=256, batch_size=1, grad_accum=4, learning_rate=2e-4),
@@ -78,8 +70,7 @@ class _TrainWorker(QObject):
         else:
             self.progress.emit(str(ev.get("message") or ""))
         if self._cancel:
-            # Cooperative stop: the HF Trainer has no hard kill that leaves the
-            # adapter directory in a sane state, so we stop at a step boundary.
+            # Cooperative stop at a step boundary: the HF Trainer has no hard kill that leaves the adapter directory sane.
             raise KeyboardInterrupt("cancelled by operator")
 
     def run(self) -> None:
@@ -108,7 +99,7 @@ class TrainingTab(QWidget):
         self._build_ui()
         self._refresh_hardware()
 
-    # ── shell ─────────────────────────────────────────────────────────────────
+    # ── shell ──
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
@@ -156,7 +147,7 @@ class TrainingTab(QWidget):
         elif index == 3:
             self._refresh_run_header()
 
-    # ── step 1: hardware ──────────────────────────────────────────────────────
+    # ── step 1: hardware ──
     def _page_hardware(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -239,7 +230,7 @@ class TrainingTab(QWidget):
                 f"<div style='color:{_WARN};font-size:14px'><b>Not ready yet — see below.</b></div>")
         self._hw_text.setHtml(head + "<br>" + "<br><br>".join(lines))
 
-    # ── step 2: target ────────────────────────────────────────────────────────
+    # ── step 2: target ──
     def _page_target(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -387,7 +378,7 @@ class TrainingTab(QWidget):
             QMessageBox.warning(self, "Training", "\n".join(res.get("problems") or ["Failed."]))
         self._refresh_targets()
 
-    # ── step 3: data ──────────────────────────────────────────────────────────
+    # ── step 3: data ──
     def _page_data(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -503,9 +494,7 @@ class TrainingTab(QWidget):
             QMessageBox.warning(self, "Training", f"Could not load candidates:\n{exc}")
             return
 
-        # A newly declared target has no candidate pool yet. Showing an empty table
-        # here reads as "you have no conversations", which is wrong — the pool has
-        # simply never been mined. Offer to do it rather than leaving a dead end.
+        # A newly declared target has no candidate pool yet: offer to mine it rather than show an empty table.
         if not self._queue.items:
             ask = QMessageBox.question(
                 self, "Training",
@@ -619,7 +608,7 @@ class TrainingTab(QWidget):
                else "Nothing was approved, so there is nothing to train on yet."))
         self._refresh_targets()
 
-    # ── step 4: train ─────────────────────────────────────────────────────────
+    # ── step 4: train ──
     def _page_train(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)

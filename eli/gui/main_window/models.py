@@ -119,10 +119,7 @@ class LocalModelManager:
             gc.collect()
             llm = _gg.load_model(force_reload=True, request=request)
             self.adopt(llm)
-            # The reasoning-mode budgets were sized for the tuner's recommendation; size them for
-            # the window the model can use: what loaded, up to what it was trained on (the
-            # generation path sizes every prompt the same way). A load past the trained length
-            # sized them for tokens the model is never given.
+            # Size the reasoning-mode budgets for the window the model can use: what loaded, up to what it was trained on.
             _usable = int(_gg.current_context_limit() or 0) or int(self.n_ctx)
             if _train and int(self.n_ctx) > _train:
                 log.warning(f"[LOAD_PLAN] {path_obj.name} loaded at ctx={self.n_ctx}, but it was trained "
@@ -147,11 +144,7 @@ class LocalModelManager:
             gc.collect()
             return False
 
-    # The window's own generations (proactive suggestions, screen text, the self-improvement plan)
-    # run on the model gguf_inference loaded, so they go through gguf_inference: llama.cpp's one
-    # lock (eli/runtime/native_locks.py), Stop, and the user's priority over background work hold
-    # for them as for every other call. They called the Llama object directly under a lock of the
-    # window's own, alongside the engine's and the embedder's calls on the same native model.
+    # The window's own generations go through gguf_inference, so llama.cpp's one lock (eli/runtime/native_locks.py), Stop and the user's priority hold for them too.
     @staticmethod
     def _call_args(messages) -> Dict[str, Any]:
         return {"prompt": messages} if isinstance(messages, str) else {"messages": list(messages or [])}
@@ -222,8 +215,7 @@ class OllamaModelManager:
         """The models an Ollama server holds, in the server's order; raises when no address
         answers. The one /api/tags reader of the window, the start-up window and the wizard."""
         last = None
-        # Listing never starts Ollama (it started `ollama serve` at every launch with a GGUF model
-        # in use); the client starts it when a reply is asked of an Ollama model.
+        # Listing never starts Ollama; the client starts it when a reply is asked of an Ollama model.
         for base in self._candidates(host):
             try:
                 from eli.integrations.ollama.client import _allow_via_netguard

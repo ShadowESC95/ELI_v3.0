@@ -119,7 +119,7 @@ class QuickActionsMixin:
         card was clicked directly), prompt the user with an input dialog
         before dispatching.
         """
-        # ── Arg prompting ────────────────────────────────────────────────────
+        # ── Arg prompting ──
         if not args and action_name in self._QA_ACTION_ARGS:
             prompt_text, arg_key = self._QA_ACTION_ARGS[action_name]
             value, ok = QInputDialog.getText(

@@ -111,20 +111,15 @@ class FeaturesMixin:
             rules = self.memory_system.get_habit_rules(enabled_only=False)
             self.habit_table.setRowCount(len(rules))
             for i, rule in enumerate(rules):
-                # ID
                 id_item = QTableWidgetItem(str(rule["id"]))
                 self.habit_table.setItem(i, 0, id_item)
-                # Name
                 name_item = QTableWidgetItem(rule.get("name", ""))
                 self.habit_table.setItem(i, 1, name_item)
-                # Command
                 cmd_item = QTableWidgetItem(rule.get("command", ""))
                 self.habit_table.setItem(i, 2, cmd_item)
-                # Time (HH:MM)
                 time_str = f"{rule.get('hour', 0):02d}:{rule.get('minute', 0):02d}"
                 time_item = QTableWidgetItem(time_str)
                 self.habit_table.setItem(i, 3, time_item)
-                # Days
                 days = rule.get("days")
                 if days is None:
                     days_str = "Every day"
@@ -170,7 +165,6 @@ class FeaturesMixin:
         minute_spin.setValue(int(prefill.get("minute", 0) or 0))
         layout.addRow("Minute (0-59):", minute_spin)
 
-        # Days of week (multi-select)
         days_group = QGroupBox("Days (leave empty for every day)")
         days_layout = QHBoxLayout()
         day_checkboxes = []
@@ -414,15 +408,9 @@ class FeaturesMixin:
         self._runtime_stats_timer.start()
 
     def _start_live_data_monitoring(self):
-        """Phase 7: keep memory / proactive panels live without the user
-        clicking Refresh. Memory counts update every 30 s (cheap SQLite read);
-        proactive daemon status updates every 5 s (in-process flag check).
-
-        Each tick is wrapped in try/except so a transient read error never
-        crashes the GUI loop. The same callbacks are still exposed for
-        manual Refresh buttons."""
-        # Memory stats — SQLite count read; safe to call on the main thread
-        # because it's a single SELECT and finishes in < 5 ms.
+        """Keep memory / proactive panels live without Refresh: memory counts every 30 s, proactive
+        status every 5 s; a tick tolerates a transient read error."""
+        # Memory stats: one SELECT, safe on the main thread.
         if self._memory_stats_timer is None:
             def _tick_memory():
                 try:
@@ -447,8 +435,7 @@ class FeaturesMixin:
             self._proactive_status_timer.timeout.connect(_tick_proactive)
             self._proactive_status_timer.start()
 
-        # What is said to ELI from another surface (ELI VR, the web page) while this window is open:
-        # the same ELI, so it is shown here too. Asked about the VR session, ELI said it had no record.
+        # What is said to ELI from another surface (ELI VR, the web page) is shown here too: the same ELI.
         if getattr(self, "_other_surfaces_timer", None) is None:
             def _tick_other_surfaces():
                 try:
@@ -530,10 +517,8 @@ class FeaturesMixin:
         panel["graph"].set_values(list(history) if available and history else [])
 
     def refresh_runtime_telemetry(self):
-        """Every 2 s: read the machine on a thread of its own and show the reading here. The reading
-        runs nvidia-smi, which took seconds while a model too large for the free RAM read a long
-        prompt (up to its 6 s limit each time): on this thread the window stopped answering and the
-        desktop offered to force-quit it. One reading at a time; a tick during one is skipped."""
+        """Every 2 s: read the machine on a thread of its own (nvidia-smi can take seconds) and show the
+        reading; one reading at a time, a tick during one is skipped."""
         if getattr(self, "_runtime_stats_reading", False):
             return
         self._runtime_stats_reading = True
@@ -790,8 +775,7 @@ class FeaturesMixin:
         if label is None:
             return
         daemon = getattr(self, "_proactive_daemon", None)
-        # What the daemon is doing, not whether it was ever started: "stop proactive mode" pauses it,
-        # and the label said "active" while it did nothing.
+        # What the daemon is doing, not whether it was ever started (it can be paused).
         try:
             from eli.planning.proactive_daemon import is_running as _pd_live
             live = _pd_live()

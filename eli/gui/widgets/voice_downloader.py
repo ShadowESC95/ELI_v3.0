@@ -126,7 +126,7 @@ class VoiceDownloadDialog(QDialog):
         self._download_done.connect(self._on_download_done)
         self._load_rows(refresh=False)
 
-    # ── data ────────────────────────────────────────────────────────────────
+    # ── data ──
     def _load_rows(self, refresh: bool) -> None:
         """Read the catalog off the GUI thread (a refresh hits the network)."""
         self._set_busy(True, "Loading voice list…" if refresh else "")
@@ -233,7 +233,7 @@ class VoiceDownloadDialog(QDialog):
             note += f"\n⚠ {_RESTRICTED_NOTE}"
         self.status.setText(note)
 
-    # ── download ────────────────────────────────────────────────────────────
+    # ── download ──
     def _download_selected(self) -> None:
         r = self._selected()
         if not r or self._busy:

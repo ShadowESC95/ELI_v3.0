@@ -1,12 +1,8 @@
 """Native code editor for the IDE — PySide6/PyQt, no QScintilla required.
 
-QScintilla (Riverbank) ships PyQt bindings only, and mixing PyQt's Qt runtime
-into a PySide6 process is not safe, so the shipped LGPL PySide6 stack can never
-load Qsci. This module provides the IDE editor natively instead: line-number
-margin, current-line highlight, Python syntax highlighting, and auto-indent on
-top of QPlainTextEdit — same document API (`setPlainText` / `toPlainText` /
-`clear`) as the old basic fallback, plus Qsci-style `text()` / `setText()`
-aliases so either call convention works.
+QScintilla ships PyQt bindings only, which cannot be mixed into the LGPL PySide6 stack, so the IDE
+editor is native: line-number margin, current-line highlight, Python syntax highlighting and
+auto-indent on QPlainTextEdit, with Qsci-style `text()` / `setText()` aliases.
 """
 
 try:
@@ -150,7 +146,7 @@ class PyCodeEditor(QPlainTextEdit):
     def setText(self, text: str) -> None:
         self.setPlainText(text)
 
-    # ── line-number margin ───────────────────────────────────────────────
+    # ── line-number margin ──
     def _line_number_width(self) -> int:
         digits = max(3, len(str(max(1, self.blockCount()))))
         return 12 + self.fontMetrics().horizontalAdvance("9") * digits
@@ -191,7 +187,7 @@ class PyCodeEditor(QPlainTextEdit):
             block_no += 1
         painter.end()
 
-    # ── current-line highlight ───────────────────────────────────────────
+    # ── current-line highlight ──
     def _highlight_current_line(self) -> None:
         if self.isReadOnly():
             self.setExtraSelections([])
@@ -203,7 +199,7 @@ class PyCodeEditor(QPlainTextEdit):
         sel.cursor.clearSelection()
         self.setExtraSelections([sel])
 
-    # ── auto-indent + spaces-for-tab ─────────────────────────────────────
+    # ── auto-indent + spaces-for-tab ──
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key.Key_Tab and not event.modifiers():
             self.insertPlainText("    ")

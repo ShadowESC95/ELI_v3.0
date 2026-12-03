@@ -1,16 +1,9 @@
-"""ELI Labs — Report Builder tab (promoted to a main tab)
-
-Extracted verbatim from the former eli/gui/labs_tab.py monolith (strangler
-refactor, v3 core-modularisation). Shared preamble — Qt binding, plot paths,
-physics tables — lives in eli.gui.labs._common.
-"""
+"""ELI Labs — Report Builder tab (a main tab). Shared preamble (Qt binding, plot paths, physics
+tables) lives in eli.gui.labs._common."""
 from __future__ import annotations
 from eli.gui.labs._common import *  # noqa: F401,F403
 
 from eli.gui.labs.bg_worker import _start_bg
-
-# NOTE: still ~3.3k lines — next strangler target: split into
-#   report/{ui,sources,prompts,outline,pdf_export}.py
 
 
 class _ReportTab(QWidget):
@@ -38,12 +31,7 @@ class _ReportTab(QWidget):
         "Simulation Report",
     )
 
-    # Per-doc-type spec — drives the LLM prompts, NOT a static skeleton.
-    # Each entry encodes audience / voice / structural conventions /
-    # citation style / depth / failure-modes / success criterion. The
-    # multi-stage pipeline reads from here for outline, per-section, and
-    # polish prompts. A Master's Thesis prompt diverges sharply from a
-    # Peer-Review Paper prompt at every stage because the spec diverges.
+    # Per-doc-type spec (audience, voice, structure, citations, depth, failure modes, success criterion) driving the outline, section and polish prompts; not a static skeleton.
     _DOC_SPECS: Dict[str, Dict[str, str]] = {
         "Document": {
             "audience": "the intended reader named in the brief; default to a technically literate reader who needs a complete, usable document.",
@@ -169,8 +157,7 @@ class _ReportTab(QWidget):
             "Lab-report structure: hypothesis explicit, replicable procedure, results separated from interpretation, errors quantified.",
     }
 
-    # User-selectable quality contracts. These are deliberately phrased as
-    # reviewable acceptance criteria, not vague style nudges.
+    # User-selectable quality contracts, phrased as reviewable acceptance criteria.
     _QUALITY_PROFILES: Dict[str, str] = {
         "Evidence-grounded professional":
             "Professional standard: every factual claim is tied to supplied evidence or marked [source needed]; the document is coherent, complete, and export-clean.",
@@ -204,10 +191,7 @@ class _ReportTab(QWidget):
             "Executive concise: preserve rigor but compress background; prioritize findings, decisions, and next actions.",
     }
 
-    # Per-target-format spec — tells the LLM how to write its output so
-    # the export pipeline (pandoc / lualatex / direct .md) gets clean
-    # input. Appended to every stage prompt so even per-section text is
-    # format-correct, not stitched-together generic markdown.
+    # Per-target-format spec, appended to every stage prompt so each section is clean input for the export (pandoc / lualatex / .md).
     _FORMAT_SPECS: Dict[str, Dict[str, str]] = {
         "Markdown (general)": {
             "syntax": "Plain GitHub-flavoured markdown. ATX headings. Fenced code blocks with language tags. Pipe tables. Math with $...$ inline / $$...$$ display. No raw HTML.",
@@ -266,7 +250,7 @@ class _ReportTab(QWidget):
         self._status_sig.connect(self._status.setText)
         self._editor_sig.connect(self._editor.setPlainText)
 
-    # ── UI ────────────────────────────────────────────────────────────────
+    # ── UI ──
     def _build_ui(self):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(6, 6, 6, 6)
@@ -294,7 +278,7 @@ class _ReportTab(QWidget):
         splitter_main = QSplitter(Qt.Orientation.Horizontal)
         outer.addWidget(splitter_main, stretch=1)
 
-        # ── Left: configuration + sources ────────────────────────────────
+        # ── Left: configuration + sources ──
         left = QWidget()
         lv = QVBoxLayout(left)
 
@@ -316,11 +300,7 @@ class _ReportTab(QWidget):
             "Lab report (structured, reproducible)",
         ])
         form.addRow("Grade:", self._grade_combo)
-        # Target format: tells the draft pipeline what output style to
-        # produce so the export step (pandoc/lualatex/etc) gets clean
-        # input. "LuaLaTeX" → emit LaTeX-safe markdown with chapter
-        # syntax, \cite{} keys, escaped specials. "Pandoc-PDF" → mostly
-        # markdown but with semantic YAML metadata. etc.
+        # Target format: the output style the draft pipeline writes for the export step (LaTeX-safe markdown for LuaLaTeX, YAML metadata for Pandoc-PDF, ...).
         self._target_format_combo = QComboBox()
         self._target_format_combo.addItems([
             "Markdown (general)",
@@ -362,7 +342,6 @@ class _ReportTab(QWidget):
         brief_layout.addWidget(self._abstract)
         lv.addWidget(brief_group)
 
-        # Sources card
         srcs_group = QGroupBox("2. Evidence and source materials")
         sg = QVBoxLayout(srcs_group)
 
@@ -394,7 +373,6 @@ class _ReportTab(QWidget):
 
         lv.addWidget(srcs_group, stretch=1)
 
-        # Action buttons
         action_group = QGroupBox("3. Draft, review, export")
         ag = QVBoxLayout(action_group)
 
@@ -458,7 +436,7 @@ class _ReportTab(QWidget):
 
         splitter_main.addWidget(left)
 
-        # ── Right: editor + live prompt preview + status ─────────────────
+        # ── Right: editor + live prompt preview + status ──
         right = QWidget()
         rv = QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
@@ -480,8 +458,7 @@ class _ReportTab(QWidget):
         )
         right_tabs.addTab(self._editor, "📄 Document")
 
-        # Tab 2: Generation plan. Shows a readable plan by default, with
-        # raw prompt inspection available only through the debug view.
+        # Tab 2: Generation plan, readable by default; raw prompts only in the debug view.
         prompt_widget = QWidget()
         pv = QVBoxLayout(prompt_widget)
         pv.setContentsMargins(4, 4, 4, 4)
@@ -579,7 +556,7 @@ class _ReportTab(QWidget):
         # First paint.
         self._refresh_prompt_preview()
 
-    # ── Source management ────────────────────────────────────────────────
+    # ── Source management ──
     def _add_files(self):
         paths, _ = QFileDialog.getOpenFileNames(
             self, "Add source files", "",
@@ -750,7 +727,7 @@ class _ReportTab(QWidget):
         if 0 <= idx < len(self._sources):
             self._source_preview.setPlainText(self._sources[idx].get("preview", ""))
 
-    # ── Generation actions ───────────────────────────────────────────────
+    # ── Generation actions ──
     def _reports_output_dir(self) -> Path:
         artifacts = os.environ.get("ELI_ARTIFACTS_DIR")
         if artifacts:
@@ -795,18 +772,7 @@ class _ReportTab(QWidget):
             budget -= len(piece)
         return "\n".join(chunks)
 
-    # ── Prompt builders ────────────────────────────────────────────────
-    #
-    # The "Draft Full Report" pipeline is multi-stage:
-    #   1. Outline   → produces a sectioned table of contents
-    #   2. Sections  → iterates the outline, generates each section
-    #                  with its full ctx budget, target format spec,
-    #                  and doc-type voice/structure rules
-    #   3. Polish    → format-clean pass over the assembled draft
-    #
-    # Single-shot drafting is gone. A Master's Thesis was being
-    # truncated to ~512 tokens before; per-section generation gives each
-    # section the full output budget the model can produce.
+    # ── Prompt builders: Draft Full Report is staged (outline → each section with its full budget, format spec and voice rules → polish) ──
 
     def _doc_spec(self, doc_type: str) -> Dict[str, str]:
         return self._DOC_SPECS.get(doc_type, self._DOC_SPECS["Peer-Review Paper"])
@@ -906,9 +872,7 @@ class _ReportTab(QWidget):
             evidence,
         ] if p)
 
-    # Back-compat: a single-shot draft prompt is still used by the live
-    # prompt-preview pane (the Draft Full Report ACTION uses the staged
-    # pipeline instead).
+    # The single-shot draft prompt serves the live prompt-preview pane only (the Draft action uses the staged pipeline).
     def _build_draft_prompt(self) -> str:
         return self._build_outline_prompt()
 
@@ -988,12 +952,8 @@ class _ReportTab(QWidget):
         return mode, text
 
     def _build_prompt_plan_summary(self, mode: str, raw_prompt: str) -> str:
-        """Human-readable Report Builder preview.
-
-        The raw prompt is still available for debugging, but the normal
-        UI should show what the selected profile means, not paste the
-        internal control contract into the user's face.
-        """
+        """Human-readable Report Builder preview: what the selected profile means (the raw prompt only
+        for debugging)."""
         doc_type = self._template_combo.currentText() if hasattr(self, "_template_combo") else "n/a"
         target_format = self._target_format_combo.currentText() if hasattr(self, "_target_format_combo") else "n/a"
         grade = self._grade_combo.currentText() if hasattr(self, "_grade_combo") else "n/a"
@@ -1114,16 +1074,7 @@ class _ReportTab(QWidget):
         )
         self._prompt_preview.setPlainText(header + text)
 
-    # ── Outline parsing ────────────────────────────────────────────────
-
-    # ── Phase 21: frontier direct-broker Report Builder helpers ────────────
-    #
-    # Architectural rule:
-    #   Internal Report Builder stage prompts must never be handed back to the
-    #   ordinary ELI chat callback. That callback routes the prompt as user
-    #   dialogue, which can turn a document-generation stage into an unrelated
-    #   diagnostic/audit action. Report Builder generation is a dedicated local
-    #   production engine and therefore calls the inference broker directly.
+    # ── Outline parsing; direct-broker generation: stage prompts never go through the chat callback, which would route them as user dialogue ──
 
     _RB_SECTION_COMPLETE = "[[SECTION_COMPLETE]]"
     _RB_CONTINUE_SECTION = "[[CONTINUE_SECTION]]"
@@ -1153,30 +1104,18 @@ class _ReportTab(QWidget):
         return len(re.findall(r"\b[\w’'-]+\b", text or ""))
 
     @staticmethod
-    def _rb_int_env(name: str, default: int) -> int:
+    def _rb_env(name: str, default, kind=int):
+        """The environment variable `name` read as `kind`, else `default` as `kind`."""
         raw = str(os.environ.get(name, "") or "").strip()
         if not raw:
-            return int(default)
+            return kind(default)
         try:
-            return int(raw)
+            return kind(raw)
         except Exception:
-            return int(default)
-
-    @staticmethod
-    def _rb_float_env(name: str, default: float) -> float:
-        raw = str(os.environ.get(name, "") or "").strip()
-        if not raw:
-            return float(default)
-        try:
-            return float(raw)
-        except Exception:
-            return float(default)
+            return kind(default)
 
     def _rb_contract(self, doc_type: str) -> Dict[str, int]:
-        # Finished-document and per-section targets. These are deliberately
-        # large. The generator reaches them through continuation loops, not by
-        # pretending a 16k-context model can emit a 100k-word dissertation in
-        # one forward pass.
+        # Finished-document and per-section targets, deliberately large: reached through continuation loops, not one forward pass.
         defaults: Dict[str, Dict[str, int]] = {
             "Document": {
                 "target_total_words": 6000,
@@ -1284,7 +1223,7 @@ class _ReportTab(QWidget):
             "Extended": 1.0,
             "Maximal / examiner-ready": 1.35,
         }.get(depth_name, 1.0)
-        external_scale = max(0.20, self._rb_float_env("ELI_REPORT_BUILDER_SCALE", 1.0))
+        external_scale = max(0.20, self._rb_env("ELI_REPORT_BUILDER_SCALE", 1.0, float))
         scale = depth_scale * external_scale
 
         for key in ("target_total_words", "target_section_words", "chunk_goal_words"):
@@ -1299,14 +1238,13 @@ class _ReportTab(QWidget):
             "ELI_REPORT_BUILDER_REVIEW_SECTION_CHAR_LIMIT": "review_section_char_limit",
         }
         for env_name, key in override_map.items():
-            value = self._rb_int_env(env_name, 0)
+            value = self._rb_env(env_name, 0)
             if value > 0:
                 contract[key] = value
         return contract
 
     def _rb_max_tokens(self, stage: str) -> int:
-        # Default -1 is intentional: gguf_inference interprets <=0 as use the
-        # dynamically available output window after counting the stage prompt.
+        # Default -1: gguf_inference reads <=0 as the output window left after the stage prompt.
         safe_stage = re.sub(r"[^A-Z0-9]+", "_", (stage or "DEFAULT").upper()).strip("_")
         stage_raw = os.environ.get(f"ELI_REPORT_BUILDER_MAX_TOKENS_{safe_stage}")
         generic_raw = os.environ.get("ELI_REPORT_BUILDER_MAX_TOKENS")
@@ -1437,7 +1375,7 @@ class _ReportTab(QWidget):
         scale = max(0.08, min(1.0, float(scale)))
         changes: List[str] = []
 
-        evidence_base = max(12000, self._rb_int_env("ELI_REPORT_BUILDER_SECTION_EVIDENCE_CHARS", 36000))
+        evidence_base = max(12000, self._rb_env("ELI_REPORT_BUILDER_SECTION_EVIDENCE_CHARS", 36000))
         evidence_budget = max(1200, int(evidence_base * scale))
         working, changed = self._rb_trim_block_by_marker(
             working,
@@ -1449,7 +1387,7 @@ class _ReportTab(QWidget):
         if changed:
             changes.append(f"evidence->{evidence_budget}")
 
-        tail_base = max(3200, self._rb_int_env("ELI_REPORT_BUILDER_CONTINUATION_TAIL_CHARS", 9000))
+        tail_base = max(3200, self._rb_env("ELI_REPORT_BUILDER_CONTINUATION_TAIL_CHARS", 9000))
         tail_budget = max(1200, int(tail_base * scale))
         working, changed = self._rb_trim_block_by_marker(
             working,
@@ -1469,7 +1407,7 @@ class _ReportTab(QWidget):
         if changed:
             changes.append(f"continuation_tail->{tail_budget}")
 
-        review_base = max(8000, self._rb_int_env("ELI_REPORT_BUILDER_REVIEW_SECTION_CHAR_LIMIT", 52000))
+        review_base = max(8000, self._rb_env("ELI_REPORT_BUILDER_REVIEW_SECTION_CHAR_LIMIT", 52000))
         section_budget = max(1800, int(review_base * scale))
         section_markers = (
             "SECTION DRAFT TO REVISE:",
@@ -1736,7 +1674,7 @@ class _ReportTab(QWidget):
         budget = int(
             max_chars
             if max_chars is not None
-            else self._rb_int_env("ELI_REPORT_BUILDER_SECTION_EVIDENCE_CHARS", 36000)
+            else self._rb_env("ELI_REPORT_BUILDER_SECTION_EVIDENCE_CHARS", 36000)
         )
         budget = max(8000, budget)
         terms = self._rb_terms(focus_title, focus_intent)
@@ -1910,8 +1848,7 @@ class _ReportTab(QWidget):
                     })
                     continue
 
-            # Fallback for a model that ignored the strict schema but did emit
-            # headings. Better to recover than to throw away a viable blueprint.
+            # A model that ignored the strict schema but emitted headings: recover the blueprint from them.
             heading = re.match(
                 r"^\s*(?:#{1,4}\s+|(?:\d+\.|[IVX]+\.)\s+|Chapter\s+\d+[:\.]?\s+)(.+)$",
                 line,
@@ -2062,7 +1999,7 @@ class _ReportTab(QWidget):
         current_words = self._rb_word_count(existing_section)
         tail_chars = max(
             3200,
-            self._rb_int_env("ELI_REPORT_BUILDER_CONTINUATION_TAIL_CHARS", 9000),
+            self._rb_env("ELI_REPORT_BUILDER_CONTINUATION_TAIL_CHARS", 9000),
         )
         tail = str(existing_section or "")[-tail_chars:]
         return "\n".join(part for part in [
@@ -2241,9 +2178,7 @@ class _ReportTab(QWidget):
 
         while chunks_used < max_chunks:
             words = self._rb_word_count(assembled)
-            # Once the section has reached its resolved target, stop regardless
-            # of whether the model emitted [[CONTINUE_SECTION]]. The previous
-            # logic allowed a stale "continue" marker to force needless chunks.
+            # Once the section reaches its target, stop whatever [[CONTINUE_SECTION]] says.
             if words >= target_words:
                 break
             chunks_used += 1
@@ -2266,13 +2201,11 @@ class _ReportTab(QWidget):
                 min_chars=260,
             )
             continuation, marker = self._rb_strip_marker(more)
-            continuation, continuation_guard = self._rb_sanitize_continuation(assembled, continuation)
+            continuation, _ = self._rb_sanitize_continuation(assembled, continuation)
             if continuation:
                 assembled = (assembled.rstrip() + "\n\n" + continuation.lstrip()).strip()
             else:
-                # A continuation that collapses entirely into repeated or
-                # restarted prose is a deterministic stop signal, not a reason
-                # to keep consuming budget.
+                # A continuation that collapses into repeated or restarted prose is a stop signal.
                 marker = "complete"
                 break
         return assembled.strip()
@@ -2454,7 +2387,7 @@ class _ReportTab(QWidget):
         doc_spec_block: str,
         quality_spec_block: str,
     ) -> str:
-        max_chars = max(12000, self._rb_int_env("ELI_REPORT_BUILDER_GLOBAL_POLISH_MAX_CHARS", 36000))
+        max_chars = max(12000, self._rb_env("ELI_REPORT_BUILDER_GLOBAL_POLISH_MAX_CHARS", 36000))
         if len(full_draft) > max_chars:
             return full_draft
         try:
@@ -2700,7 +2633,7 @@ class _ReportTab(QWidget):
                     title_snapshot,
                     brief,
                     sources=sources_snapshot,
-                    max_chars=self._rb_int_env("ELI_REPORT_BUILDER_OUTLINE_EVIDENCE_CHARS", 48000),
+                    max_chars=self._rb_env("ELI_REPORT_BUILDER_OUTLINE_EVIDENCE_CHARS", 48000),
                 )
                 blueprint_prompt = self._rb_blueprint_prompt(
                     title=title_snapshot,
@@ -2970,8 +2903,7 @@ class _ReportTab(QWidget):
             self._export_docx(text, title, author)
             return
 
-        # Each payload is made only for the kind asked for: the LaTeX one runs pandoc, and it ran for
-        # every export, Markdown and HTML included.
+        # Each payload is made only for the kind asked for (only LaTeX runs pandoc).
         ext_map = {
             "md":   ("Markdown (*.md)",   ".md",   lambda: text),
             "qmd":  ("Quarkdown (*.qmd)", ".qmd",  lambda: self._md_to_quarkdown(text, title, author)),
@@ -2991,13 +2923,7 @@ class _ReportTab(QWidget):
 
         self._run_export(f"Writing {Path(path).name}…", write)
 
-    # ── PDF / DOCX export. The LaTeX or Markdown a converter reads, and everything it writes
-    #    beside it, live in a folder of the export's own that is removed afterwards; only the
-    #    finished file is moved to the name the user chose. They were written next to that file
-    #    under its name, so exporting report.docx overwrote and then deleted the user's report.md
-    #    (and a PDF replaced report.tex and deleted report.aux/.log/.toc).
-    #    The converters run on a worker thread (_run_export): they ran in the button's handler, so
-    #    the window froze until lualatex or pandoc finished.
+    # ── PDF / DOCX export: the converters work in a folder of the export's own, removed afterwards; only the finished file is moved to the chosen name. They run on a worker thread (_run_export) ──
     @staticmethod
     def _export_workdir():
         return tempfile.TemporaryDirectory(prefix=_temp_path("report-export-").name)
@@ -3205,8 +3131,3 @@ class _ReportTab(QWidget):
             "\\begin{document}\n\\maketitle\n\n"
         )
         return preamble + out + "\n\\end{document}\n"
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-# File/Folder Chat sub-tab
-# ═══════════════════════════════════════════════════════════════════════════

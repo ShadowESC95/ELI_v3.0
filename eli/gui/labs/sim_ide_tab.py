@@ -1,9 +1,5 @@
-"""ELI Labs — Simulation / IDE tab
-
-Extracted verbatim from the former eli/gui/labs_tab.py monolith (strangler
-refactor, v3 core-modularisation). Shared preamble — Qt binding, plot paths,
-physics tables — lives in eli.gui.labs._common.
-"""
+"""ELI Labs — Simulation / IDE tab. Shared preamble (Qt binding, plot paths, physics tables) lives in
+eli.gui.labs._common."""
 from __future__ import annotations
 from eli.gui.labs._common import *  # noqa: F401,F403
 
@@ -83,8 +79,7 @@ class _SimIDETab(QWidget):
         self._runner: Optional[_CodeRunnerThread] = None
         self._eli_workers = []
         self._build_ui()
-        # Phase 4 hook: expose the editor buffer so a project's Save/Resume can
-        # capture and restore the Sim-IDE's working code.
+        # Expose the editor buffer so a project's Save/Resume captures and restores the Sim-IDE's code.
         try:
             from eli.runtime.state_providers import register as _reg_state
             _reg_state("sim_ide_code", self._get_code, self._set_code)
@@ -94,7 +89,7 @@ class _SimIDETab(QWidget):
     def _build_ui(self):
         layout = QVBoxLayout(self)
 
-        # ── Toolbar ───────────────────────────────────────────────────────
+        # ── Toolbar ──
         tb = QHBoxLayout()
         self._file_label = QLabel("Unsaved")
         self._file_label.setStyleSheet("color:#8aa4c8;")
@@ -129,7 +124,7 @@ class _SimIDETab(QWidget):
 
         layout.addLayout(tb)
 
-        # ── Splitter: editor | output ─────────────────────────────────────
+        # ── Splitter: editor | output ──
         v_splitter = QSplitter(Qt.Orientation.Vertical)
         layout.addWidget(v_splitter)
 
@@ -209,7 +204,7 @@ class _SimIDETab(QWidget):
             layout.addWidget(QLabel("ELI:"))
             layout.addWidget(self._eli_panel)
 
-    # ── Editor helpers ────────────────────────────────────────────────────
+    # ── Editor helpers ──
 
     def _get_code(self) -> str:
         if _QSCI:
@@ -346,6 +341,4 @@ class _SimIDETab(QWidget):
             self._eli_panel.setPlainText(str(text))
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# Orchestration sub-tab — read-only view of the agent DAG + last RunReport
-# ═══════════════════════════════════════════════════════════════════════════
+# ── Orchestration sub-tab: read-only view of the agent DAG + last RunReport ──

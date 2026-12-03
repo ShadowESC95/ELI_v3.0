@@ -6,8 +6,7 @@ from eli.gui.main_window.widgets import _CapabilityList, _QABoard, _ZoomableImag
 
 class TabsMixin:
     def init_ui(self):
-        # ELI's ground behind every page, and the rail that chooses the page (eli/gui/shell.py):
-        # the look of every ELI application. The pages are the tabs they were; their bar is hidden.
+        # ELI's ground behind every page and the rail that chooses it (eli/gui/shell.py); the tab bar is hidden.
         from eli.gui.shell import Backdrop
         central = Backdrop()
         central.setObjectName("eliBody")
@@ -21,8 +20,7 @@ class TabsMixin:
         self.tabs.setUsesScrollButtons(True)
         self.create_chat_tab()
         self.create_proactive_tab()
-        # Pictures are made in ELI Creation Station, ELI's studio for them (its Images took this
-        # tab's kinds, colours and quality). A picture asked for in the chat is still made here.
+        # Pictures are made in ELI Creation Station; one asked for in the chat is still made here.
         self.create_quick_actions_tab()
         self.create_screen_control_tab()
         self.create_files_tab()
@@ -30,18 +28,11 @@ class TabsMixin:
         self.create_coding_tab()
         self.create_tasks_tab()
         self.create_report_builder_tab()
-        # Orchestration + Test & Review are developer/diagnostic tools — they live as
-        # sub-tabs under Labs (LabsTab), not as prominent top-level tabs.
-        # The Experimental tab is the read-only workbench over `experimental/`: it
-        # inventories prototype kits and opens folders, never runs them. (An earlier
-        # tab of the same name carried gaze control; that moved to Settings ▸ Gaze.)
+        # Orchestration + Test & Review are Labs sub-tabs; the Experimental tab is a read-only workbench over `experimental/` (it never runs kits).
         self.create_experimental_tab()
         self.create_eli_world_tab()
         self.create_audit_tab()
-        # Extensions sits immediately left of Settings because that is where it came
-        # from: plugins, MCP servers and the marketplace were sub-tabs of the modal
-        # Advanced Settings dialog, three clicks deep in something most people never
-        # open. Installing someone else's code is a first-class act, not a preference.
+        # Extensions sits left of Settings: installing someone else's code is a first-class act, not a preference.
         self.create_extensions_tab()
         self.create_settings_tab()
         from eli.gui.shell import Rail
@@ -117,8 +108,7 @@ class TabsMixin:
         toggle_theme.setShortcut("Ctrl+T")
         toggle_theme.triggered.connect(self.toggle_theme)
         view_menu.addAction(toggle_theme)
-        # Proactive dock toggle — the dock is created hidden; expose it
-        # explicitly here so users can find it.
+        # Proactive dock toggle: the dock is created hidden, so it is exposed here.
         view_menu.addSeparator()
         toggle_proactive = QAction("Proactive Dock", self)
         toggle_proactive.setCheckable(True)
@@ -229,8 +219,7 @@ class TabsMixin:
             try:
                 spawn(bundle_id)
             except PermissionError as refused:
-                # An official bundle is a separate product: offer to take its key here,
-                # since a customer on Windows or macOS has no terminal for --activate-key.
+                # An official bundle is a separate product: its key is taken here (Windows and macOS users have no terminal for --activate-key).
                 if self._activate_bundle_key(bundle_id, str(refused)):
                     spawn(bundle_id)
         except Exception as exc:
@@ -273,10 +262,7 @@ class TabsMixin:
         theme_action.triggered.connect(self.toggle_theme)
         toolbar.addAction(theme_action)
 
-        # Live Ollama model switcher — pick a model your local Ollama serves and ELI
-        # switches to it immediately. No GPU/hardware tuning runs (that's GGUF-only;
-        # Ollama manages its own VRAM), and it queries your configured ollama_host so
-        # a non-default host/port works. Degrades cleanly if the widget can't load.
+        # Live Ollama model switcher: switches at once with no GPU tuning (Ollama manages its own VRAM), on the configured ollama_host.
         try:
             from eli.gui.widgets.ollama_model_selector import OllamaModelSelector
             self.ollama_selector = OllamaModelSelector(self)
@@ -286,11 +272,8 @@ class TabsMixin:
             log.debug("Ollama toolbar selector unavailable", exc_info=True)
 
     def _on_toolbar_ollama_model_changed(self, model: str):
-        """Toolbar Ollama picker → switch the provider to Ollama and load the chosen
-        model. Deliberately runs NO GPU/hardware tuning (that is GGUF-only; Ollama
-        sizes its own VRAM) — load_model()'s dispatcher routes provider='ollama'
-        straight to the Ollama backend. Only fires on a real user selection (the
-        widget blocks signals while it auto-refreshes its list)."""
+        """Toolbar Ollama picker → provider Ollama and load the chosen model, with no GPU tuning; only on
+        a real user selection (the widget blocks signals while it refreshes)."""
         model = (model or "").strip()
         if not model:
             return
@@ -313,7 +296,6 @@ class TabsMixin:
         header.setStyleSheet("font-size: 13px; font-weight: bold; padding: 6px;")
         layout.addWidget(header)
 
-        # Toolbar
         toolbar = QHBoxLayout()
         refresh_btn = QPushButton("🔄 Refresh")
         refresh_btn.clicked.connect(self.refresh_habit_list)
@@ -343,7 +325,6 @@ class TabsMixin:
         hint.setStyleSheet("color:#88909c;font-size:10px;padding:2px 6px;")
         layout.addWidget(hint)
 
-        # Table of habits
         self.habit_table = QTableWidget()
         self.habit_table.setColumnCount(7)
         self.habit_table.setHorizontalHeaderLabels(
@@ -358,16 +339,11 @@ class TabsMixin:
         self.habit_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         layout.addWidget(self.habit_table)
 
-        # Info label
         self.habit_info = QLabel("")
         layout.addWidget(self.habit_info)
 
         self.refresh_habit_list()
         return widget
-
-    def create_habits_tab(self):
-        widget = self._build_habits_panel()
-        self.tabs.addTab(widget, "⏰ Habits")
 
     def _build_self_improve_panel(self) -> QWidget:
         widget = QWidget()
@@ -414,10 +390,6 @@ class TabsMixin:
         layout.addWidget(cand_group)
         self._si_refresh_candidates()
         return widget
-
-    def create_self_improve_tab(self):
-        widget = self._build_self_improve_panel()
-        self.tabs.addTab(widget, '🔧 Self-Improve')
 
     def _build_memory_panel(self) -> QWidget:
         memory_widget = QWidget()
@@ -538,7 +510,6 @@ class TabsMixin:
         root.setSpacing(6)
         root.setContentsMargins(8, 8, 8, 8)
 
-        # Header
         hdr = QLabel("⚡ Quick Actions")
         hdr.setStyleSheet("font-size:15px;font-weight:bold;padding:2px 0 4px 0;")
         root.addWidget(hdr)
@@ -555,7 +526,7 @@ class TabsMixin:
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setHandleWidth(4)
 
-        # ── LEFT: capability list ─────────────────────────────────────────
+        # ── LEFT: capability list ──
         left = QWidget()
         left.setMaximumWidth(240)
         ll = QVBoxLayout(left)
@@ -635,7 +606,7 @@ class TabsMixin:
 
         splitter.addWidget(left)
 
-        # ── RIGHT: button board ───────────────────────────────────────────
+        # ── RIGHT: button board ──
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(4, 0, 0, 0)
@@ -736,7 +707,7 @@ class TabsMixin:
         sub.setStyleSheet("font-size:11px; color:#8aa4c8; padding-bottom:6px;")
         layout.addWidget(sub)
 
-        # ── Screen analysis settings (all local — no URLs) ─────────────────
+        # ── Screen analysis settings (all local, no URLs) ──
         cfg_box = QGroupBox("Screen analysis settings")
         cfg_box.setStyleSheet(
             "QGroupBox { color:#8aa4c8; font-weight:bold; border:1px solid #111b2b; "
@@ -805,7 +776,7 @@ class TabsMixin:
         layout.addWidget(cfg_box)
         self._sc_load_settings()
 
-        # ── Screenshot + OCR row ──────────────────────────────────────────
+        # ── Screenshot + OCR row ──
         btn_row = QHBoxLayout()
         self._sc_capture_btn = QPushButton("📸 Capture Full Screen")
         self._sc_capture_btn.clicked.connect(self._sc_capture)
@@ -833,7 +804,7 @@ class TabsMixin:
         btn_row.addStretch()
         layout.addLayout(btn_row)
 
-        # ── Screenshot preview ────────────────────────────────────────────
+        # ── Screenshot preview ──
         preview_label = QLabel("Screenshot Preview:")
         preview_label.setStyleSheet("font-size:10px; color:#8aa4c8; margin-top:4px;")
         layout.addWidget(preview_label)
@@ -845,7 +816,7 @@ class TabsMixin:
         self._sc_preview.setText("(no screenshot yet)")
         layout.addWidget(self._sc_preview)
 
-        # ── OCR output ────────────────────────────────────────────────────
+        # ── OCR output ──
         ocr_label = QLabel("Extracted Text (OCR):")
         ocr_label.setStyleSheet("font-size:10px; color:#8aa4c8; margin-top:6px;")
         layout.addWidget(ocr_label)
@@ -857,7 +828,7 @@ class TabsMixin:
         self._sc_ocr_text.setMaximumHeight(140)
         layout.addWidget(self._sc_ocr_text)
 
-        # ── ELI response ──────────────────────────────────────────────────
+        # ── ELI response ──
         resp_label = QLabel("ELI Analysis:")
         resp_label.setStyleSheet("font-size:10px; color:#8aa4c8; margin-top:6px;")
         layout.addWidget(resp_label)
@@ -922,60 +893,6 @@ class TabsMixin:
             QMessageBox.information(self, "Screen settings", "Saved — all local, no network required.")
         except Exception as e:
             QMessageBox.warning(self, "Screen settings", f"Could not save: {e}")
-
-    def create_ide_tab(self):
-        ide_widget = QWidget()
-        layout = QVBoxLayout(ide_widget)
-        header = QLabel("⌨️  Integrated Development Environment")
-        header.setStyleSheet("font-size: 13px; font-weight: bold; padding: 6px;")
-        layout.addWidget(header)
-        toolbar = QHBoxLayout()
-        self.current_file_label = QLabel("No file open")
-        toolbar.addWidget(self.current_file_label)
-        toolbar.addStretch()
-        new_file_btn = QPushButton("📄 New")
-        new_file_btn.clicked.connect(self.ide_new_file)
-        toolbar.addWidget(new_file_btn)
-        open_file_btn = QPushButton("📂 Open")
-        open_file_btn.clicked.connect(self.ide_open_file)
-        toolbar.addWidget(open_file_btn)
-        save_file_btn = QPushButton("💾 Save")
-        save_file_btn.clicked.connect(self.ide_save_file)
-        toolbar.addWidget(save_file_btn)
-        save_as_btn = QPushButton("💾 Save As")
-        save_as_btn.clicked.connect(self.ide_save_as)
-        toolbar.addWidget(save_as_btn)
-        run_btn = QPushButton("▶️ Run")
-        run_btn.clicked.connect(self.ide_run_code)
-        toolbar.addWidget(run_btn)
-        layout.addLayout(toolbar)
-        if QSCI_AVAILABLE:
-            self.code_editor = QsciScintilla()
-            self.code_editor.setLexer(QsciLexerPython(self.code_editor))
-            self.code_editor.setMarginType(0, QsciScintilla.MarginType.NumberMargin)
-            self.code_editor.setMarginWidth(0, "00000")
-            self.code_editor.setTabWidth(4)
-            self.code_editor.setIndentationsUseTabs(False)
-            self.code_editor.setAutoIndent(True)
-        else:
-            # Native full editor (line numbers, highlighting, auto-indent) —
-            # QScintilla has no PySide6 build, so this IS the shipped editor.
-            from eli.gui.code_editor import PyCodeEditor
-            self.code_editor = PyCodeEditor()
-        layout.addWidget(self.code_editor, stretch=7)
-        console_group = QGroupBox("Console Output")
-        console_layout = QVBoxLayout(console_group)
-        self.console_output = QTextEdit()
-        self.console_output.setReadOnly(True)
-        self.console_output.setMaximumHeight(200)
-        console_layout.addWidget(self.console_output)
-        clear_console_btn = QPushButton("Clear Console")
-        clear_console_btn.clicked.connect(lambda: self.console_output.clear())
-        console_layout.addWidget(clear_console_btn)
-        layout.addWidget(console_group, stretch=3)
-        self._ide_widget = ide_widget
-        self.tabs.addTab(ide_widget, "⌨️  IDE")
-        self.current_file_path = None
 
     def create_eli_world_tab(self):
         """Create Eli's World tab: local embodied autonomy/world-state HMI."""
@@ -1105,9 +1022,7 @@ class TabsMixin:
             self.file_tree.hideColumn(i)
         layout.addWidget(self.file_tree)
 
-        # ── Convert document (any selected file → chosen format) ──────────────
-        # Backed by CONVERT_DOCUMENT (pandoc + lualatex engine, LibreOffice
-        # fallback). Select a file in the tree, pick a format, click Convert.
+        # ── Convert document (CONVERT_DOCUMENT: pandoc + lualatex, LibreOffice fallback) ──
         conv_row = QHBoxLayout()
         conv_row.addWidget(QLabel("Convert selected →"))
         self.convert_format_combo = QComboBox()
@@ -1149,11 +1064,11 @@ class TabsMixin:
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
-        # ── body: sidebar + content stack ─────────────────────────────────────
+        # ── body: sidebar + content stack ──
         body = QSplitter(Qt.Orientation.Horizontal)
         body.setHandleWidth(1)
 
-        # ── LEFT sidebar ──────────────────────────────────────────────────────
+        # ── LEFT sidebar ──
         self._settings_nav = QListWidget()
         self._settings_nav.setFixedWidth(138)
         self._settings_nav.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -1189,7 +1104,7 @@ class TabsMixin:
             self._settings_nav.addItem(item)
         body.addWidget(self._settings_nav)
 
-        # ── RIGHT content stack (wrapped in zoomable view) ────────────────────
+        # ── RIGHT content stack (wrapped in zoomable view) ──
         self._settings_stack = QStackedWidget()
         self._settings_stack.setStyleSheet(
             "QStackedWidget { background: #0a1019; border: none; }"
@@ -1214,7 +1129,7 @@ class TabsMixin:
         body.setCollapsible(1, False)
         root_layout.addWidget(body, stretch=1)
 
-        # ── FOOTER: always-visible save bar ───────────────────────────────────
+        # ── FOOTER: always-visible save bar ──
         footer = QWidget()
         footer.setFixedHeight(42)
         footer.setStyleSheet(
@@ -1289,9 +1204,7 @@ class TabsMixin:
 
         self.tabs.addTab(root, "⚙️ Settings")
 
-        # Register the plugin consent dialog. Until this runs, permissions.check()
-        # denies everything — correct for headless/API processes, and why a GUI must
-        # opt in explicitly rather than the default being "allow".
+        # Register the plugin consent dialog: until it runs, permissions.check() denies everything (right for headless processes).
         try:
             from eli.gui.panels.permission_dialog import install_consent_ui
             self._consent_bridge = install_consent_ui(self)

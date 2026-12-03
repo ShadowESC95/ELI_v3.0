@@ -1,9 +1,5 @@
-"""ELI Labs — Test-review tab
-
-Extracted verbatim from the former eli/gui/labs_tab.py monolith (strangler
-refactor, v3 core-modularisation). Shared preamble — Qt binding, plot paths,
-physics tables — lives in eli.gui.labs._common.
-"""
+"""ELI Labs — Test-review tab. Shared preamble (Qt binding, plot paths, physics tables) lives in
+eli.gui.labs._common."""
 from __future__ import annotations
 from eli.gui.labs._common import *  # noqa: F401,F403
 
@@ -33,10 +29,7 @@ class _TestReviewTab(QWidget):
         self._quick_btn.clicked.connect(lambda: self._start("tests/claims/test_structural_claims.py"))
         row.addWidget(self._quick_btn)
 
-        # The eval board — behaviour regressions rather than unit failures. It has
-        # existed under tools/eval for a long time but only ever ran from a terminal.
-        # Run in-process: the rubric assertions are graded by ELI's OWN loaded model,
-        # so a subprocess would pull a second copy of the chat model into VRAM.
+        # The eval board (behaviour regressions), run in-process: the rubric is graded by ELI's own loaded model (a subprocess would load a second copy).
         self._eval_btn = QPushButton("🎯 Eval board")
         self._eval_btn.setToolTip("Router + executor behaviour cases. Instant, no model needed.")
         self._eval_btn.clicked.connect(lambda: self._start_eval("router"))
@@ -145,9 +138,7 @@ class _TestReviewTab(QWidget):
         self._last = res
         t = res.get("totals", {})
         if int(t.get("total", 0) or 0) <= 0:
-            # No test reported a result: the run itself did not happen (no pytest, no runner in
-            # this build, a crash before the first test). That is a failed run; it was painted
-            # green as "0 passed of 0, all green".
+            # No test reported a result: the run itself did not happen, and that is a failed run.
             said = [ln for ln in str(res.get("stdout") or "").splitlines() if ln.strip()]
             self._summary.setStyleSheet("padding:5px;font-weight:bold;border-radius:4px;"
                                         "background:#ff5d73;color:#0a1019;")
@@ -185,7 +176,7 @@ class _TestReviewTab(QWidget):
         if not fails:
             self._detail.setPlainText("No failing tests. 🎉")
 
-        # Result-driven option buttons (unchanged behaviour) + backups note.
+        # Result-driven option buttons + backups note.
         self._clear_options()
         for opt in res.get("options", []):
             b = QPushButton(opt.get("label", opt.get("id", "option")))
@@ -254,6 +245,4 @@ class _TestReviewTab(QWidget):
             _start_bg(self._workers, lambda: (self._eli(cmd) or ""), self._on_summary)
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# Top-level Labs tab
-# ═══════════════════════════════════════════════════════════════════════════
+# ── Top-level Labs tab ──

@@ -18,7 +18,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# ── Qt binding detection (mirror labs_tab: prefer the live binding) ──────────
+# ── Qt binding detection (prefer the live binding) ──
 _eli_qt_pref = str(os.environ.get("ELI_QT_API") or "").strip()
 if "PySide6" in sys.modules:
     _ORDER = ["PySide6", "PyQt6", "PyQt5"]
@@ -76,7 +76,7 @@ else:
             self._timer.timeout.connect(self._refresh_jobs)
             self._timer.start(1200)
 
-        # ── UI ───────────────────────────────────────────────────────────────
+        # ── UI ──
         def _build(self):
             root = QVBoxLayout(self)
             title = QLabel("🧩  Coding Agent — plan → DAG/tree-search → execute → verify → repair")
@@ -105,10 +105,7 @@ else:
             in_l.addLayout(row)
             root.addWidget(in_box)
 
-            # Result of the task launched here. The full list of background jobs (coding +
-            # scheduled/overnight) lives in the **Tasks** tab — not all background work is
-            # coding, so the unified list belongs there. This panel just shows the result
-            # of the job you started on this tab, once it finishes.
+            # The result of the job started on this tab; every background job is listed in the Tasks tab.
             res_box = QGroupBox("Result  ·  (all background jobs are listed in the Tasks tab)")
             rl = QVBoxLayout(res_box)
             self.result = QPlainTextEdit(); self.result.setReadOnly(True)
@@ -117,7 +114,7 @@ else:
             rl.addWidget(self.result)
             root.addWidget(res_box, 1)
 
-        # ── actions ────────────────────────────────────────────────────────--
+        # ── actions ──
         def _on_solve(self):
             task = self.prompt.toPlainText().strip()
             if not task:
@@ -141,8 +138,7 @@ else:
                 self.result.setPlainText(f"Could not start job: {exc}")
 
         def _refresh_jobs(self):
-            # The job LIST now lives in the Tasks tab. Here we only watch the job THIS tab
-            # launched, so its result auto-appears in the Result box when it finishes.
+            # Watch only the job this tab launched, so its result appears in the Result box.
             try:
                 from eli.runtime.background_tasks import get_background_tasks
                 jobs = get_background_tasks().list(limit=20)

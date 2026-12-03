@@ -1,13 +1,8 @@
-"""License activation + purchase dialogs for retail / ELI_REQUIRE_LICENSE builds.
+"""License activation + purchase dialogs for retail / ELI_REQUIRE_LICENSE builds: one dialog with the
+key field in it.
 
-Presented as a single dialog with the key field in it, rather than an
-information box followed by a separate input box — the two-step version left
-users staring at an OK button with nowhere to type.
-
-Any ``QApplication`` created here is deliberately left alive for the main window
-to reuse (see ``eli.gui.main_window.window.main``): Qt allows only one
-application object per process, so tearing this one down after activation would
-break the launch it just unblocked.
+Any ``QApplication`` created here is left alive for the main window to reuse (see
+``eli.gui.main_window.window.main``): Qt allows only one application object per process.
 """
 from __future__ import annotations
 
@@ -52,9 +47,7 @@ def _qt():
     }
 
 
-# Holds any QApplication this module creates. Without a strong reference the
-# object is garbage-collected the moment the creating call returns, and the next
-# widget dies with "Must construct a QApplication before a QWidget".
+# Holds any QApplication this module creates: without a strong reference it is collected when the creating call returns.
 _OWNED_APP = None
 
 
@@ -123,8 +116,7 @@ def _key_dialog(
     row.addWidget(activate)
     layout.addLayout(row)
 
-    # "Buy" opens the browser but keeps the dialog up, so the key can be pasted
-    # straight back in once the purchase completes.
+    # "Buy" opens the browser and keeps the dialog up, so the key can be pasted straight back in.
     buy.clicked.connect(_open_purchase_page)
     activate.clicked.connect(dialog.accept)
     quit_btn.clicked.connect(dialog.reject)
@@ -159,7 +151,7 @@ def enter_licence_key(*, label: str = "") -> Optional[str]:
     from eli.licensing.activation import activate_license_key, ask_the_seller, is_licence_number
     from eli.licensing.products import product_label
     if is_licence_number(key):
-        # A licence number pasted where the key goes was answered "license key format is invalid".
+        # A licence number pasted where the key goes is told apart from a key.
         return ask_the_seller(what=f"“{key}” is a licence number, not a key.")
     try:
         state = activate_license_key(key)

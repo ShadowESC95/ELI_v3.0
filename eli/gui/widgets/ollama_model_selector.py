@@ -74,10 +74,9 @@ class _PullCancelled(Exception):
 
 
 class _PullsModels:
-    """One pull flow for the setup dialog and the toolbar selector. The pull runs on the client's
-    thread and reports through the process-wide relay (_WorkerRelay), so every widget is touched
-    on the GUI thread only; Cancel stops the download. The dialog drove its progress dialog and
-    message boxes from the pull thread itself, and neither one's Cancel did anything."""
+    """One pull flow for the setup dialog and the toolbar selector: the pull runs on the client's
+    thread and reports through the process-wide relay (_WorkerRelay), so every widget is touched on
+    the GUI thread only; Cancel stops the download."""
 
     def _connect_pull_relay(self) -> None:
         relay = _worker_relay()
@@ -288,10 +287,8 @@ class OllamaSetupDialog(_PullsModels, QDialog):
 
 
 class _WorkerRelay(QObject):
-    """Where worker threads report. A worker that held the selector itself could end up with its
-    last reference when the selector was dropped, and the widget (and its timer) would then be
-    destroyed on that thread, which corrupts Qt. The relay lives for the process, on the GUI
-    thread; each selector takes only the results tagged with its own id."""
+    """Where worker threads report: the relay lives for the process, on the GUI thread, so a worker
+    never holds a selector's last reference; each selector takes only the results tagged with its id."""
     # the key is id(selector): object, because a Qt int is 32 bits and an id is not
     models_ready = pyqtSignal(object, bool, list, object)
     pull_progress = pyqtSignal(object, str, int)
@@ -490,7 +487,7 @@ class OllamaModelSelector(_PullsModels, QWidget):
         self._start_pull(model.strip())
 
     def _pulled(self, model: str) -> None:
-        # chosen once the refreshed list has it (it was chosen two seconds later, listed or not)
+        # chosen once the refreshed list has it
         self._select_when_listed = model
         self._refresh_async()
 

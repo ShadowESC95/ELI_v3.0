@@ -10,7 +10,7 @@ class SelfImproveMixin:
     def _update_improvements_display(self, text: str):
         self.improvements_display.append(text)
 
-    # ── fix candidates: the owner's yes or no, the same one gated applier as in chat ──
+    # ── fix candidates: the owner's yes or no, the same gated applier as in chat ──
     def _si_refresh_candidates(self):
         def worker():
             try:
@@ -150,7 +150,7 @@ class SelfImproveMixin:
                     for ui, err, cnt in fails:
                         lines.append(f"  (×{cnt}) {(ui or '')[:60]} → {(err or '')[:80]}")
 
-                # AI synthesis: generate concrete action suggestions for top failures
+                # Model synthesis: concrete action suggestions for the top failures
                 backend = self._text_backend_ready(notify=False)
                 if backend and fails:
                     fail_txt = "\n".join(

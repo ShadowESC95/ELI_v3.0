@@ -89,7 +89,7 @@ class EliFaceWidget(QWidget):
             self._tone_timer.timeout.connect(self._poll_tone)
             self._tone_timer.start()
 
-    # ── control ───────────────────────────────────────────────────────────────
+    # ── control ──
     def set_expression(self, expression: str) -> None:
         expr = str(expression or "neutral").lower()
         if expr == self._expression:
@@ -116,14 +116,13 @@ class EliFaceWidget(QWidget):
         except Exception:
             log.debug("eli_face: tone poll failed", exc_info=True)
 
-    # ── animation ─────────────────────────────────────────────────────────────
+    # ── animation ──
     def _tick(self) -> None:
         self._t += 0.05
         # Ease current params toward target (smooth morph between expressions).
         for k, tv in self._target.items():
             self._cur[k] += (tv - self._cur[k]) * 0.18
-        # Lip-sync: while ELI speaks, open/close the mouth — from the real speech
-        # amplitude if the player reports it, else a natural talk oscillation.
+        # Lip-sync while ELI speaks: from the real speech amplitude if the player reports it, else a talk oscillation.
         try:
             from eli.cognition import expression_state as _es
             speaking = _es.is_speaking()
@@ -152,7 +151,7 @@ class EliFaceWidget(QWidget):
             self._next_blink = self._t + random.uniform(2.5, 6.0)
         self.update()
 
-    # ── painting ──────────────────────────────────────────────────────────────
+    # ── painting ──
     def paintEvent(self, _event) -> None:  # noqa: N802 (Qt override)
         try:
             self._paint()
@@ -170,7 +169,6 @@ class EliFaceWidget(QWidget):
         r = min(w, h) * 0.42
         c = self._cur
 
-        # Head.
         p.setPen(QPen(self._ink, max(2.0, r * 0.03)))
         p.setBrush(QBrush(self._skin))
         p.drawEllipse(int(cx - r), int(cy - r), int(2 * r), int(2 * r))
@@ -181,7 +179,6 @@ class EliFaceWidget(QWidget):
         eye_h = r * 0.34 * max(0.08, c["eye"] * self._blink)
         for sign in (-1, 1):
             ex = cx + sign * eye_dx
-            # Eye white.
             p.setBrush(QBrush(QColor("#ffffff")))
             p.setPen(QPen(self._ink, max(1.5, r * 0.02)))
             p.drawEllipse(int(ex - eye_w / 2), int(eye_y - eye_h / 2), int(eye_w), int(eye_h))
@@ -206,8 +203,7 @@ class EliFaceWidget(QWidget):
             inner_y = brow_y - c["slant"] * r * 0.16
             p.drawLine(int(inner_x), int(inner_y), int(outer_x), int(brow_y))
 
-        # Mouth — an arc; curve sets the smile/frown, open sets height. Lip-sync
-        # adds openness on top while ELI is speaking so the mouth actually moves.
+        # Mouth: an arc; curve sets smile/frown, open sets height, plus lip-sync openness while ELI speaks.
         open_amt = c["open"] + self._mouth_lipsync
         mouth_w = r * 0.9
         mouth_h = r * (0.15 + 0.6 * open_amt) + abs(c["curve"]) * r * 0.35

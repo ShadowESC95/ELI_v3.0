@@ -5,11 +5,8 @@ from eli.gui.main_window._common import *  # noqa: F401,F403
 
 class ChromeIoMixin:
     def _daemon_queue_consumer(self):
-        """
-        Reads (kind, data) tuples from the proactive daemon's suggestion_queue
-        and emits them as GUI signals so the proactive tab stays live.
-        Runs in its own daemon thread.
-        """
+        """Reads (kind, data) tuples from the proactive daemon's suggestion_queue and emits them as GUI
+        signals so the proactive tab stays live; runs in its own daemon thread."""
         import queue as _q
         daemon = self._proactive_daemon
         if daemon is None:
@@ -35,9 +32,7 @@ class ChromeIoMixin:
                     self.proactive_insights_signal.emit(
                         f"<b>[{cat}]</b> {det[:200]}")
                 elif kind == "habit_suggestion":
-                    # ELI proactively offers a detected habit and asks first.
-                    # Pending state is already set by the daemon; a "yes" reply is
-                    # intercepted by the router's pending_habit_confirm stage.
+                    # ELI offers a detected habit and asks first; the daemon set the pending state, and the router's pending_habit_confirm stage takes the "yes".
                     offer = data.get("suggestion", "")
                     log.debug(f"[PROACTIVE] habit suggestion: {offer}")
                     self.chat_response_signal.emit(f"💡 {offer}")
@@ -51,10 +46,7 @@ class ChromeIoMixin:
                     self.proactive_suggestions_signal.emit(
                         f"<b>[habit {icon}]</b> {name}: {sugg}")
                 elif kind == "emotion_checkin":
-                    # ELI opens the conversation about how the user has been reading.
-                    # Goes to CHAT (not just the suggestions pane) — the whole point is
-                    # that ELI speaks first. The daemon already set the pending proposal
-                    # so a "yes" routes instead of being swallowed.
+                    # ELI opens the conversation about the user's reading, in CHAT, with the pending proposal already set by the daemon.
                     offer = data.get("suggestion", "")
                     log.debug(f"[PROACTIVE] emotional check-in "
                               f"({data.get('detected','')}×{data.get('run_length',0)})")
@@ -62,8 +54,7 @@ class ChromeIoMixin:
                     self.proactive_suggestions_signal.emit(
                         f"<b>[check-in: {data.get('detected','')}]</b> {offer}")
                 elif kind == "reminder":
-                    # A reminder or calendar event coming due (eli.runtime.agenda): said in the
-                    # chat, where the user is looking, as well as the desktop notification.
+                    # A reminder or calendar event coming due (eli.runtime.agenda): said in the chat as well as the desktop notification.
                     note = data.get("suggestion", "")
                     log.debug(f"[PROACTIVE] {note}")
                     self.chat_response_signal.emit(f"⏰ {note}")
@@ -79,8 +70,7 @@ class ChromeIoMixin:
                     log.debug(f"[PROACTIVE] [{kind}]: {sugg[:120]}")
                     self.proactive_suggestions_signal.emit(
                         f"<b>[{kind}]</b> {sugg[:200]}")
-                # NOTE: do NOT touch _proactive_dock widgets from this thread —
-                # dock forwarding is handled by _update_suggestions_display on the GUI thread.
+                # Never touch _proactive_dock widgets from this thread (_update_suggestions_display forwards on the GUI thread).
             except Exception as _sig_err:
                 log.debug(f"[GUI] daemon queue signal failed: {_sig_err}")
 
@@ -144,12 +134,9 @@ class ChromeIoMixin:
         return "\n\n".join(context_parts)
 
     def _on_thinking_toggled(self, checked: bool):
-        """Deep-thinking toggle for models whose chat template enables reasoning.
-        ON = the answer call may think (quality, slower); OFF = no thinking.
-        Utility calls (routing/JSON/summary) never think regardless. Live: sets
-        ELI_MODEL_THINK now (read per-call by gguf_inference._no_think_prefill) — no
-        model reload — and persists the choice. No effect when the loaded model
-        has no thinking channel."""
+        """Deep-thinking toggle for models whose chat template enables reasoning: ON lets the answer call
+        think; utility calls never do. Sets ELI_MODEL_THINK now (read per call by
+        gguf_inference._no_think_prefill, no reload) and persists the choice."""
         try:
             import os as _os
             _os.environ["ELI_MODEL_THINK"] = "1" if checked else "0"
@@ -212,9 +199,7 @@ class ChromeIoMixin:
             from eli.core import config as _cfg
             _cfg.set("network_enabled", checked)
             self.net_btn.setText("🌐 Net: ON" if checked else "🌐 Net: OFF")
-            # Record the flip in the tamper-evident audit ledger (the web toggle already
-            # does; the desktop one did not). Enabling is logged at 'warning' so it stands
-            # out. Once on, netguard records each outbound connection separately.
+            # Record the flip in the tamper-evident audit ledger (enabling at 'warning'); once on, netguard records each outbound connection.
             try:
                 from eli.runtime.evidence_ledger import record_event
                 record_event(
@@ -335,16 +320,7 @@ class ChromeIoMixin:
             import logging as _logging
             from eli.gui.panels.startup import HardwareTuningLogRelay
             relay = HardwareTuningLogRelay(dock)
-            # The "eli" parent, not the root logger: every module that writes this
-            # story is eli.*, and propagation carries all of them. Attaching to
-            # root would format every record in the process — including third-party
-            # libraries — just to substring-match it.
-            #
-            # The level is deliberately NOT raised. These lines are emitted at
-            # DEBUG; if the app is running quieter than that they are absent from
-            # the terminal too, and the tab showing the same thing as the terminal
-            # is the point. Forcing DEBUG here would add console noise the operator
-            # did not ask for.
+            # The "eli" parent logger, not root (every module writing this is eli.*); the level is not raised, so the tab shows what the terminal shows.
             _logging.getLogger("eli").addHandler(relay)
             self._hardware_log_relay = relay
         except Exception as exc:
@@ -360,11 +336,7 @@ class ChromeIoMixin:
             self._hardware_tuning_dock = dock
             self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
             dock.hide()
-            # Subscribe the dock to the hardware/load lines ELI already writes to
-            # the terminal, so the tab and the terminal cannot report different
-            # numbers for the same launch. Installed once, on the root logger, so
-            # it captures the optimizer, the fit, the probe and the load ladder
-            # wherever they run.
+            # Subscribe the dock to the hardware/load lines ELI already writes to the terminal, so the tab and the terminal agree.
             self._install_hardware_log_relay(dock)
             return dock
         except Exception as e:
@@ -420,12 +392,9 @@ class ChromeIoMixin:
             return
 
     def _labs_generate(self, prompt: str) -> str:
-        """A Labs tool's own request to the model (File Chat, Sim/IDE, the Test & Review summary).
-
-        The loaded backend answers it as ELI, in the whole free window. It is not a chat turn:
-        nothing routes it, runs an action it names or records it as something the user said, so a
-        command written inside a loaded file or a test's output is read as text. These prompts
-        went through engine.process as the user's own message."""
+        """A Labs tool's own request to the model (File Chat, Sim/IDE, the Test & Review summary),
+        answered by the loaded backend as ELI in the whole free window. Not a chat turn: nothing routes
+        it, runs an action it names or records it as something the user said."""
         prompt = str(prompt or "").strip()
         if not prompt:
             return ""
@@ -446,8 +415,7 @@ class ChromeIoMixin:
                 return
             fmt = self._convert_formats[self.convert_format_combo.currentIndex()][1]
             self.convert_status_label.setText(f"Converting {Path(path).name} → {fmt}…")
-            # Called self.execute_action, which this window has never had (it's
-            # ExecutorBridge's), so the button failed with an AttributeError.
+            # The executor directly (this window has no execute_action).
             from eli.execution.executor_enhanced import execute as _execute
             _t0 = time.perf_counter()
             res = _execute("CONVERT_DOCUMENT", {"source": path, "format": fmt})
@@ -482,8 +450,7 @@ class ChromeIoMixin:
             _settings = {}
         presets = dict(_settings.get("mode_presets") or {})
         if not presets:
-            # Pre-first-run: derive from the current base tune so the page is
-            # never empty; saving persists these as the live presets.
+            # Pre-first-run: derive from the current base tune so the page is never empty; saving persists these.
             try:
                 from eli.core.hardware_profile import _derive_mode_presets
                 presets = _derive_mode_presets(
@@ -648,8 +615,7 @@ class ChromeIoMixin:
                 continue
             if url:
                 try:
-                    # QLabel rich-text can't load data: URI <img> — decode the PNG into a
-                    # QPixmap and set it directly. This is what makes the QR actually appear.
+                    # QLabel rich text cannot load a data: URI <img>: decode the PNG into a QPixmap.
                     pix = QPixmap()
                     if not pix.loadFromData(qr_png_bytes(url), "PNG"):
                         raise RuntimeError("QR decode failed")
@@ -676,7 +642,6 @@ class ChromeIoMixin:
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
         self._srv_https_uv = None
-        self._srv_https_thread = None
         import os
         os.environ.pop("ELI_API_HTTPS_PORT", None)
         try:
@@ -687,12 +652,10 @@ class ChromeIoMixin:
 
     @staticmethod
     def _eli_server_auth(lan: bool) -> tuple:
-        """Where the web server listens and the token it asks for, set for the server to read.
-
-        The token is the stable, saved one, reused across restarts so a paired phone is not
-        stranded (rotate it to drop devices). "This computer" needs it too: any page the browser
-        opens can reach 127.0.0.1, so a page whose name re-resolves there could drive ELI's whole
-        API when it ran with no token. The link the window shows carries it, as the LAN link does."""
+        """Where the web server listens and the token it asks for, set for the server to read. The token
+        is the stable, saved one, reused across restarts so a paired phone is not stranded (rotate it to
+        drop devices); "this computer" needs it too, as any page the browser opens can reach 127.0.0.1.
+        The link the window shows carries it."""
         import os
         from api.api_token import get_stable_token
         token = get_stable_token()
@@ -703,10 +666,7 @@ class ChromeIoMixin:
         return host, token
 
     def _eli_server_start(self, lan: bool) -> None:
-        # Prefer sharing the already-loaded model (in-process uvicorn thread). On
-        # frozen Windows that path often dies on the worker thread AFTER the outer
-        # try succeeded — so we verify the port binds, then fall back to
-        # ELI-Server.exe / ``--server`` (and paint LAN QRs as soon as URLs exist).
+        # Prefer sharing the loaded model (in-process uvicorn thread), verified by a port bind; else ELI-Server.exe / ``--server`` (LAN QRs painted as soon as URLs exist).
         import os, threading, sys, time, socket
         if getattr(self, "_srv_thread", None) and self._srv_thread.is_alive():
             return  # already running
@@ -775,8 +735,7 @@ class ChromeIoMixin:
                 log.debug("suppressed exception", exc_info=True)
 
         frozen = bool(getattr(sys, "frozen", False))
-        # Frozen Windows: in-process uvicorn routinely fails on the worker thread;
-        # go straight to the console ELI-Server.exe sibling (reliable + logs).
+        # Frozen Windows: in-process uvicorn fails on the worker thread; the console ELI-Server.exe sibling instead.
         if frozen and sys.platform == "win32":
             if self._eli_server_start_subprocess(
                 lan=lan, port=port, host=host, token=token, url=url, http_qr=http_qr,
@@ -842,8 +801,7 @@ class ChromeIoMixin:
                     raise _imp_err from None
                 import uvicorn
                 from api.server import app as _app
-            # Signal handlers are auto-skipped off the main thread; safe in a Qt app.
-            # Explicit loop="asyncio" avoids Windows Proactor edge cases in a worker thread.
+            # Signal handlers are skipped off the main thread; loop="asyncio" avoids Windows Proactor edge cases.
             self._srv_uv = uvicorn.Server(uvicorn.Config(
                 _app, host=host, port=port, log_level="warning", loop="asyncio",
             ))
@@ -1119,14 +1077,9 @@ class ChromeIoMixin:
         self._eli_server_update_ui("stopped")
 
     def _eli_server_rotate_token(self) -> None:
-        """Mint a fresh LAN access token, retiring every currently-paired device.
-
-        The running server reads ELI_API_TOKEN LIVE (see api/server.py), so the new
-        token takes effect immediately — old links go 401 at once. If the server is
-        up in phone/Wi-Fi mode we refresh the displayed URL so you can re-pair; if
-        it's stopped or loopback-only, the new token is simply persisted for the
-        next LAN launch.
-        """
+        """Mint a fresh LAN access token, retiring every paired device. The running server reads
+        ELI_API_TOKEN live (api/server.py), so old links go 401 at once; the displayed URL is refreshed in
+        phone/Wi-Fi mode, else the token is persisted for the next LAN launch."""
         import os
         try:
             from api.api_token import rotate_token
@@ -1298,8 +1251,7 @@ class ChromeIoMixin:
 
             if self._show_startup_model_picker:
                 self._run_startup_model_picker()
-                # Model loading is selection-driven from the picker itself.
-                # Never fall through to auto-load when picker is enabled.
+                # Model loading is selection-driven from the picker: never fall through to auto-load.
                 return
 
             if self.auto_load_checkbox.isChecked():
@@ -1311,8 +1263,7 @@ class ChromeIoMixin:
         backend = self.get_active_backend()
         if backend and getattr(backend, 'is_loaded', False):
             return backend
-        # While the model loads a message waits for it (ConversationMixin._take_message); this
-        # answered it with "Still loading the model" and dropped it.
+        # While the model loads a message waits for it (ConversationMixin._take_message).
         if notify:
             try:
                 _eli_color = getattr(self, '_eli_text_color', '#22d3ee')
@@ -1333,7 +1284,6 @@ class ChromeIoMixin:
         import re as _re
         from pathlib import Path as _P
 
-        # Extract tags from the raw text
         tag_pattern = _re.compile(r'\[(Image|File|PDF):\s*(.+?)\]')
         extras = []
         for m in tag_pattern.finditer(raw_text):
@@ -1344,15 +1294,10 @@ class ChromeIoMixin:
             if kind == "Image":
                 extras.append(f"[Attached image: {p.name} — path: {path}]")
             else:
-                # A dropped file becomes its PATH ONLY — never its inlined content. Every
-                # file action (FIX_FILE / EXAMINE_CODE / SUMMARIZE_FILE / ANALYZE_PDF)
-                # resolves the path on disk itself, so inlining the content was redundant
-                # AND harmful: it bloated the prompt and mis-routed "fix <file>" into the
-                # codebase-audit path on the pasted text (the file's body looked like a
-                # paste to audit, not a path to fix). Drop = the path; the action reads it.
+                # A dropped file becomes its PATH ONLY, never its inlined content: every file action reads the path itself.
                 extras.append(f"[File: {path}]")
 
-        # Strip the tags from the visible message, append content
+        # Strip the tags from the visible message
         clean = tag_pattern.sub("", raw_text).strip()
         if extras:
             clean = clean + "\n\n" + "\n\n".join(extras)
@@ -1804,7 +1749,6 @@ class ChromeIoMixin:
 
         suffix = path.suffix.lower()
         wants_labs = bool(result.get("open_in_labs"))
-        wants_ide = bool(result.get("open_in_ide"))
         is_script_action = action in {
             "GENERATE_SCRIPT", "CREATE_SCRIPT", "WRITE_SCRIPT",
             "GENERATE_CODE", "WRITE_CODE", "FIX_FILE",

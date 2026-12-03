@@ -5,12 +5,8 @@ from eli.gui.main_window._common import *  # noqa: F401,F403
 
 class ScreenCaptureMixin:
     def _sc_capture(self):
-        """Take a screenshot in a worker thread, show preview on main thread.
-
-        The capture is os_controller.take_screenshot's, the one that knows every OS and desktop and
-        which way worked here; a failure shows what each way it tried did. A second Linux-only chain
-        (mss, scrot, gnome-screenshot, import) used to run after it into a temp file that was never
-        removed, leaving copies of the screen in the temp folder."""
+        """Take a screenshot in a worker thread (os_controller.take_screenshot, which knows every OS and
+        desktop) and show the preview on the main thread; a failure shows what each way it tried did."""
         self._sc_capture_btn.setEnabled(False)
         self._sc_capture_btn.setText("Capturing…")
 
@@ -69,7 +65,7 @@ class ScreenCaptureMixin:
             import subprocess, shutil
             text = ""
 
-            # ── 1. tesseract CLI — fast, no Python binding needed ──────────
+            # ── 1. tesseract CLI: fast, no Python binding needed ──
             tess = shutil.which("tesseract")
             if tess:
                 try:
@@ -83,7 +79,7 @@ class ScreenCaptureMixin:
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
 
-            # ── 2. pytesseract binding (also calls tesseract binary) ────────
+            # ── 2. pytesseract binding (also calls the tesseract binary) ──
             if not text:
                 try:
                     import pytesseract
@@ -98,7 +94,7 @@ class ScreenCaptureMixin:
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
 
-            # ── 3. Not installed ────────────────────────────────────────────
+            # ── 3. Not installed ──
             if not text:
                 text = (
                     "⚠️  No OCR engine found.\n\n"

@@ -97,7 +97,7 @@ class _QABoard(QWidget):
         self.setAcceptDrops(True)
         self.setMinimumHeight(120)
 
-    # ── Drop handling ────────────────────────────────────────────────────────
+    # ── Drop handling ──
     def dragEnterEvent(self, event):
         if event.mimeData().hasText():
             event.acceptProposedAction()
@@ -115,7 +115,7 @@ class _QABoard(QWidget):
                 self.add_card(action)
                 event.acceptProposedAction()
 
-    # ── Card management ──────────────────────────────────────────────────────
+    # ── Card management ──
     def add_card(self, action_name: str) -> bool:
         """Add a card for action_name. Returns False if already present."""
         if action_name in self._cards:
@@ -150,7 +150,6 @@ class _QABoard(QWidget):
         top.addWidget(close_btn)
         vl.addLayout(top)
 
-        # Run button
         run_btn = QPushButton("▶  Run")
         run_btn.setStyleSheet(
             "QPushButton{background:#2d4a3e;color:#34f5c5;border:1px solid #3d6b56;}"
@@ -181,11 +180,9 @@ class _QABoard(QWidget):
     def action_names(self) -> list:
         return list(self._cards.keys())
 
-    # ── Action execution ─────────────────────────────────────────────────────
+    # ── Action execution ──
     def _fire(self, action_name: str):
-        # Pass empty args — _qa_run_action on EliMainWindow handles all
-        # arg prompting using _QA_ACTION_ARGS metadata (specific prompts
-        # per action with the correct arg key).  No-arg actions just run.
+        # Empty args: _qa_run_action prompts for each action's args (_QA_ACTION_ARGS); no-arg actions just run.
         self._execute_fn(action_name, {})
 
 
@@ -342,17 +339,6 @@ class _ZoomableImagePreview(QScrollArea):
             "QScrollArea{background:#10141d;border:1px solid #283142;border-radius:10px;}"
         )
 
-    def set_image_path(self, path: str | Path):
-        pix = QPixmap(str(path))
-        if pix.isNull():
-            self._label.setText(f"Unable to load preview:\n{path}")
-            self._pixmap = QPixmap()
-            return False
-        self._pixmap = pix
-        self._zoom = 1.0
-        self._render()
-        return True
-
     def _render(self):
         if self._pixmap.isNull():
             return
@@ -389,14 +375,8 @@ class _ZoomableImagePreview(QScrollArea):
 
 
 class _GlobalScrollZoom(QObject):
-    """Intercepts Ctrl+Wheel app-wide and zooms the application font.
-
-    Scaling the QApplication font cascades to every widget that hasn't
-    locked its own point size, so the whole UI grows/shrinks consistently
-    instead of relying on per-widget zoomIn/zoomOut (which only QTextEdit
-    and a handful of others support and which previously left half the
-    GUI unscaled).
-    """
+    """Intercepts Ctrl+Wheel app-wide and zooms the application font, which cascades to every widget
+    that has not locked its own point size."""
 
     _MIN_POINT = 7
     _MAX_POINT = 28
@@ -424,8 +404,7 @@ class _GlobalScrollZoom(QObject):
                 if new_size != cur:
                     f.setPointSize(new_size)
                     app.setFont(f)
-                    # Force every top-level widget to repolish so children pick up
-                    # the new application font (some Qt styles cache the old size).
+                    # Repolish every top-level widget so children pick up the new application font.
                     for w in app.topLevelWidgets():
                         try:
                             w.setFont(f)
@@ -436,8 +415,7 @@ class _GlobalScrollZoom(QObject):
                                     child.setFont(cf)
                         except Exception:
                             log.debug("suppressed exception", exc_info=True)
-                        # Dark theme's stylesheet pins font sizes; regenerate it
-                        # at the new size so zoom works on BOTH themes.
+                        # Dark theme's stylesheet pins font sizes: regenerate it at the new size.
                         try:
                             if hasattr(w, "apply_theme"):
                                 w.apply_theme()

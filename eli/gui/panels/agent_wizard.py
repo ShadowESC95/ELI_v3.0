@@ -70,21 +70,8 @@ class AgentEditDialog(QDialog):
         }
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Creating a NEW agent
-#
-# `AgentEditDialog` above edits an agent that already exists. Creating one used to
-# have no interface at all: you wrote a .py file by hand, dropped it in a directory
-# inside the installation, and hoped. Nothing asked what the agent was FOR, when it
-# should fire, or how you would know it worked — so an agent either seemed fine or
-# it didn't, and there was no way to tell which.
-#
-# This wizard collects an `AgentSpec` (see eli/cognition/agent_spec.py). A spec is
-# DATA, not code: it executes nothing, so it needs no trust grant, no hash and no
-# sandbox. The four required fields are required because each one's absence produced
-# a specific failure — no objective to judge by, a prompt too thin to steer, no
-# trigger so it never ran, no criteria so nobody could tell whether it worked.
-# ─────────────────────────────────────────────────────────────────────────────
+# ── Creating a NEW agent ──
+# The wizard collects an `AgentSpec` (eli/cognition/agent_spec.py): data, not code, so it needs no trust grant, hash or sandbox; its four required fields are what an agent needs to be run and judged.
 
 from eli.gui.panels._qt import (  # noqa: E402
     QComboBox, QGroupBox, QLabel, QListWidget, QListWidgetItem, QMessageBox,
@@ -116,7 +103,7 @@ class AgentCreateDialog(QDialog):
         from eli.cognition.agent_spec import prefill_from_legacy_wizard
         return prefill_from_legacy_wizard(name_purpose, triggers_data, persona_output)
 
-    # ── ui ───────────────────────────────────────────────────────────────────
+    # ── ui ──
     def _build_ui(self):
         root = QVBoxLayout(self)
         root.addWidget(QLabel(
@@ -291,7 +278,7 @@ class AgentCreateDialog(QDialog):
         form.addRow(self.perm_box)
         return w
 
-    # ── helpers ──────────────────────────────────────────────────────────────
+    # ── helpers ──
     def _add_trigger(self):
         kind = self.trigger_kind.currentText()
         value = self.trigger_value.text().strip()
@@ -392,8 +379,7 @@ class AgentCreateDialog(QDialog):
         if not result["ok"]:
             self._problems.setText("• " + "<br>• ".join(result["problems"]))
             return
-        # Register immediately — the loader used to run only at import, so a new
-        # agent did nothing until ELI was restarted and nothing said why.
+        # Register immediately, so a new agent works without a restart.
         registered = ""
         try:
             from eli.cognition.agent_bus import reload_custom_agents

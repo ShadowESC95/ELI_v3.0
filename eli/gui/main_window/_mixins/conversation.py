@@ -7,9 +7,7 @@ class ConversationMixin:
     @staticmethod
     def _log_turn_failure(error: BaseException) -> None:
         """A chat turn the window's worker could not finish, kept where every failure is (the agent
-        memory's log_failure: one row per fault, counted as it recurs, its traceback for self-repair to
-        find the code by). It had its own failures table in the memory database, which nothing read,
-        and it kept the person's message as the fault's name."""
+        memory's log_failure: one row per fault, counted as it recurs, with its traceback)."""
         import traceback as _tb
         try:
             from eli.memory import get_agent_memory
@@ -53,9 +51,7 @@ class ConversationMixin:
     @staticmethod
     def _spoken_part(text: str) -> str:
         """What of a reply is read aloud: a list of headlines ("• [Source] Title") as "Source: Title"
-        lines, and nothing from the first block of code or command listing on (a repair's script read
-        out word by word). The voice path did this for its own replies only; a typed command's reply
-        was read whole."""
+        lines, and nothing from the first block of code or command listing on."""
         import re as _re
         if "• [" in text:
             heads = _re.findall(r"•\s+\[([^\]]+)\](?:\s+\([^)]+\))?\s+(.+)", text)
@@ -66,14 +62,6 @@ class ConversationMixin:
         from eli.perception.speech_stream import SPOKEN_CUT_MARKERS
         cuts = [i for i in (text.find(m) for m in SPOKEN_CUT_MARKERS) if i > 0]
         return text[:min(cuts)].strip() if cuts else text
-
-    def _interrupt_speech(self):
-        """Interrupt any in-progress TTS via streaming VoiceWorker."""
-        if self._voice_worker is not None:
-            self._voice_worker.interrupt()
-
-    def _speak_last_response(self):
-        self._speak_response(getattr(self, '_last_eli_response', ''))
 
     def _on_auto_speak_toggled(self, checked: bool):
         self._tts_auto = checked
@@ -105,18 +93,16 @@ class ConversationMixin:
 
     def _on_stt_transcript(self, text: str):
         """What was said goes the way a typed message goes (_take_message): through the engine, a
-        command that needs no model at once, anything else when its turn comes; it is never dropped
-        and never stops a reply. It does not go through the chat box, so what is being typed there is
-        left alone. The voice path had its own: a table of exact phrases, a hand-kept list of the
-        engine's direct actions, the executor run on the window's thread with its own chat lines
-        (which split a reply being written) and its own records of the turn."""
+        command that needs no model at once, anything else when its turn comes; it is never dropped and
+        never stops a reply. It does not go through the chat box, so what is being typed there is left
+        alone."""
         text = text.strip()
         if not text:
             return
         log.debug(f"[STT→GUI] {text}")
         self._take_message(text, spoken=True)
 
-    # ── Conversation mode (eli/perception/conversation.py) ─────────────────────────
+    # ── Conversation mode (eli/perception/conversation.py) ──
     _CONVERSATION_LABELS = {"off": "", "listening": "👂 Listening", "thinking": "💭 Thinking",
                             "speaking": "🗣 Speaking", "paused": "⏸ Paused"}
 
@@ -335,16 +321,7 @@ class ConversationMixin:
         # Default / system choice
         self.mic_device_combo.addItem("System default", ("alsa", None))
 
-        # ALSA devices via SpeechRecognition
-        #
-        # list_microphone_names() builds a PyAudio instance, and PortAudio probes
-        # every ALSA plugin and the JACK server on the way — ~28 lines of
-        # "unable to open slave" / "jack server is not running" / JackShmReadWritePtr
-        # straight from C. This populates a Settings dropdown during GUI
-        # construction, so that wall of red was the first thing a user saw on a
-        # completely healthy launch. audio_stt and mic_resolver already wrap their
-        # own PyAudio calls for exactly this; this one was missed, and it is the
-        # only remaining unguarded caller.
+        # ALSA devices via SpeechRecognition, with PortAudio's ALSA/JACK probe noise silenced as audio_stt and mic_resolver do.
         try:
             import speech_recognition as _sr
             from eli.utils.native_io import quiet_native_stderr
@@ -506,17 +483,14 @@ class ConversationMixin:
             else:
                 _os.environ["ELI_MIC_DEVICE_INDEX"] = str(value)
         elif kind == "pulse":
-            # A PulseAudio/PipeWire source (a Bluetooth headset): the resolver opens it through this
-            # machine's own 'pulse' device (eli/perception/mic_resolver.py). The index was pinned
-            # to 14, one machine's number, which elsewhere is another device or none at all.
+            # A PulseAudio/PipeWire source (a Bluetooth headset): the resolver opens it through this machine's own 'pulse' device (eli/perception/mic_resolver.py), never a fixed index.
             _os.environ.pop("ELI_MIC_DEVICE_INDEX", None)
             _os.environ["ELI_MIC_PULSE_SOURCE"] = value
             _os.environ["PULSE_SOURCE"] = value
         self._saved_mic_device = data
         if _save:
             self._reresolve_mic()
-        # Don't save during load_settings — caller sets _save=False to avoid
-        # triggering a model reload cycle on startup.
+        # Not during load_settings (_save=False): no model reload cycle on startup.
         if _save and getattr(self, "_first_run_complete", False):
             self.save_settings(silent=True)
 
@@ -696,7 +670,7 @@ class ConversationMixin:
             if not text:
                 return
             self.tabs.setCurrentIndex(0)            # Chat is the first/main tab
-            # While a reply is coming it waits its turn; it was dropped without a word.
+            # While a reply is coming it waits its turn.
             self._take_message(text)
         except Exception as e:
             log.debug(f"[GUI] send_to_chat failed: {e}")
@@ -811,10 +785,7 @@ class ConversationMixin:
             backends = available_backends()
             active = get_active_voice()
             voices = [v for v in backends.get("voices", []) if not str(v).startswith(("char:", "clone:", "natural:", "sys:"))]
-            # A `natural:`/`clone:` voice that cannot synthesise falls back to the default voice.
-            # This panel used to report only the SELECTED voice, so it read
-            # "Active voice: natural:sophia" while every word was spoken by
-            # the default voice. Say plainly what is actually coming out of the speakers.
+            # A `natural:`/`clone:` voice that cannot synthesise falls back to the default voice: say what actually comes out of the speakers.
             _fb = neural_fallback_state() or {}
             txt_lines = [
                 f"Active voice:       {active}",
@@ -910,12 +881,7 @@ class ConversationMixin:
         self._spoken_send = False
         self._take_message(user_message, spoken=spoken)
 
-    # ── A message while ELI is answering or the model is loading ────────────────
-    # It is never refused, dropped or allowed to stop the reply in progress (Stop does that). A
-    # command that needs no model runs at once; anything else waits its turn and is sent when the
-    # reply has ended or the model has loaded. Enter did nothing while ELI answered, the only
-    # button was Send turned into Stop (so sending a correction stopped the reply and sent
-    # nothing), and while the model loaded a typed "play ..." was answered with a note and dropped.
+    # ── A message while ELI is answering or the model is loading: never refused, dropped or allowed to stop the reply; a command needing no model runs at once, anything else waits its turn ──
 
     def _busy_for_messages(self) -> bool:
         return bool(getattr(self, "_turn_running", False) or getattr(self, "_model_loading", False)
@@ -1062,9 +1028,8 @@ class ConversationMixin:
 
     def _on_chat_message(self, text: str) -> None:
         """A complete message for the transcript (an error, a reply that was not streamed, an offer, a
-        turn said elsewhere). While a reply is being written it waits for that reply to end: the reply
-        and these shared one signal, so a message that came meanwhile went into the middle of the
-        reply as one of its tokens. The reply itself comes on chat_stream_signal."""
+        turn said elsewhere). While a reply is being written it waits for that reply to end (they share
+        one signal). The reply itself comes on chat_stream_signal."""
         if getattr(self, "_streaming", False):
             if getattr(self, "_held_chat", None) is None:
                 self._held_chat = []
@@ -1099,25 +1064,21 @@ class ConversationMixin:
 
         self._chat_put("user", user_message)
 
-        # ── Agent wizard intercept ──────────────────────────────────────────
+        # ── Agent wizard intercept ──
         if self._agent_wizard_state is not None:
             self._handle_wizard_input(user_message)
             return
-        # ───────────────────────────────────────────────────────────────────
 
         image_prompt = self._extract_image_prompt_from_chat(user_message)
         if image_prompt:
             self._start_chat_image_request(image_prompt, source_text=user_message)
             return
 
-        # Normal chat input always goes through CognitiveEngine.process().
-        # Direct executor dispatch is reserved for explicit Quick Action buttons,
-        # otherwise routed commands can bypass agent evidence and final synthesis.
+        # Normal chat input always goes through CognitiveEngine.process(); direct executor dispatch is for Quick Action buttons.
 
         backend = self._text_backend_ready(notify=False)
         if backend is None:
             # "pause", "volume 40%": the engine runs these with no model, as it does while one loads.
-            # With none loaded they were answered "No model is loaded yet" and nothing ran.
             if self._needs_no_model(user_message) and self._run_now(user_message, spoken=spoken, shown=True):
                 return
             self._text_backend_ready(notify=True)
@@ -1253,16 +1214,13 @@ class ConversationMixin:
                                 first_token = False
                             self.chat_stream_signal.emit(token)
                         if _was_cancelled and hasattr(result, "close"):
-                            # Closed now, the turn's record says it was stopped and the model is
-                            # let go at once, not when this thread's frame is collected.
+                            # Closed now: the turn's record says it was stopped and the model is let go at once.
                             try:
                                 result.close()
                             except Exception:
                                 log.debug("[GUI] stopped stream did not close cleanly", exc_info=True)
                         if first_token:
-                            # Nothing was shown. Do NOT re-call process(): an action would run
-                            # twice. A turn stopped before its first word shows it was stopped,
-                            # as its history says ("[Generation stopped.]"); it showed nothing.
+                            # Nothing was shown: never re-call process() (an action would run twice); the stop shows as it is.
                             log.debug("[GUI] reply ended before its first word: %s", _ended_why(_was_cancelled))
                             if _was_cancelled:
                                 self.chat_stream_signal.emit('__STREAM_CANCELLED__')
@@ -1323,10 +1281,7 @@ class ConversationMixin:
                             temperature=temperature,
                         )
 
-                # The reply is kept as ELI wrote it. Any reply that merely contained "trained on"
-                # or "as an ai assistant" was replaced here by a made-up "Empty response from
-                # backend" in the history, the saved conversation and what was spoken; persona
-                # drift is the engine's output stage's (eli/kernel/stages/output_text.py).
+                # The reply is kept as ELI wrote it; persona drift is the engine output stage's (eli/kernel/stages/output_text.py).
                 try:
                     from eli.cognition.reasoning_modes import apply_final_reasoning_contract as _rm_final
                     response = _rm_final(response)
@@ -1345,8 +1300,7 @@ class ConversationMixin:
                 # ── Persist to conversation_turns table (skip if CognitiveEngine stored) ──
                 if not _storage_handled:
                     try:
-                        # Canonical persistence lives in CognitiveEngine.
-                        # GUI direct SQLite fallback disabled to prevent duplicate rows.
+                        # Canonical persistence lives in CognitiveEngine (no GUI duplicate rows).
                         pass
                     except Exception:
                         log.debug("suppressed exception", exc_info=True)
@@ -1365,9 +1319,7 @@ class ConversationMixin:
                         _conv.ended_turn()
                 self._last_turn_cancelled = _was_cancelled
 
-                # Note: "no fake actions" follow-through now lives in the engine
-                # (_stream_with_followthrough), so it covers every consumer and
-                # the appended real result already arrives via the token stream.
+                # "No fake actions" follow-through lives in the engine (_stream_with_followthrough); its result arrives in the token stream.
 
                 if getattr(self, '_tts_auto', False) and not _conversing:
                     self._speak_response(response)
@@ -1382,8 +1334,7 @@ class ConversationMixin:
                 self.chat_response_signal.emit(f"❌ Error: {str(e)}")
                 self._log_turn_failure(e)
             finally:
-                # a turn that raised mid-reply left its voice unfinished, holding ELI's one voice: what
-                # was written of it is heard, and the next reply after it
+                # a turn that raised mid-reply left its voice unfinished: what was written of it is heard, then the next reply
                 if _speech is not None and not _speech.closed:
                     self._finish_speech(_speech)
                 self.is_generating = False
@@ -1439,8 +1390,7 @@ class ConversationMixin:
         except Exception:
             return False
 
-    # Where a turn was said is read from its session id by the one map, eli.world.surfaces. This
-    # window's own sessions are never shown twice.
+    # Where a turn was said is read from its session id by the one map, eli.world.surfaces; this window's own sessions are never shown twice.
 
     def _own_session_ids(self) -> set:
         own = {"gui-direct", "voice_direct"}
@@ -1550,9 +1500,7 @@ class ConversationMixin:
             self.chat_display.ensureCursorVisible()
             return
 
-        # ── Non-streamed complete response ───────────────────────────────────
-        # Pre-process: extract user-visible text from any stray dict blobs
-        # before display so raw Python repr never reaches the chat widget.
+        # ── Non-streamed complete response: user-visible text extracted from stray dict blobs, so no raw repr reaches the chat ──
         _r = text
         _r_stripped = _r.strip()
         if _r_stripped.startswith("\u26a1 {") or _r_stripped.startswith("{'") or _r_stripped.startswith("{\""):

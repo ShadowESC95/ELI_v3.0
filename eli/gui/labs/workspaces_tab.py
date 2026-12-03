@@ -1,9 +1,5 @@
-"""ELI Labs — Workspaces tab
-
-Extracted verbatim from the former eli/gui/labs_tab.py monolith (strangler
-refactor, v3 core-modularisation). Shared preamble — Qt binding, plot paths,
-physics tables — lives in eli.gui.labs._common.
-"""
+"""ELI Labs — Workspaces tab. Shared preamble (Qt binding, plot paths, physics tables) lives in
+eli.gui.labs._common."""
 from __future__ import annotations
 from eli.gui.labs._common import *  # noqa: F401,F403
 
@@ -210,7 +206,7 @@ class _WorkspacesTab(QWidget):
         item = self._ws_list.currentItem()
         self._refresh_active_label(item.text() if item else "")
 
-    # ── Phase 4: last-state save / resume ────────────────────────────────────
+    # ── last-state save / resume ──
     def _main_tabs(self):
         """The main window's QTabWidget (for capturing/restoring the active tab)."""
         try:
@@ -435,6 +431,4 @@ class _WorkspacesTab(QWidget):
         self._workspaces = read_json_dict(self._DATA_FILE)
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# Sim / IDE sub-tab  (enhanced IDE with matplotlib output)
-# ═══════════════════════════════════════════════════════════════════════════
+# ── Sim / IDE sub-tab (enhanced IDE with matplotlib output) ──

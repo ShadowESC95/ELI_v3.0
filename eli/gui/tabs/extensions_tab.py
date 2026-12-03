@@ -22,11 +22,6 @@ The pages follow the decisions an operator actually makes:
   Settings    the knobs that change how the above behave, plus the honest report of
               what this machine's sandbox can and cannot enforce
 
-This was a sub-tab of the Advanced Settings dialog, which meant the entire extension
-surface — including every MCP server — was three clicks inside a modal nobody opens.
-It is a top-level tab because installing someone else's code is a first-class act,
-not a preference.
-
 The install path is deliberately slow. A listing is downloaded to memory, hashed,
 signature-checked, statically analysed against its own manifest, and run through
 every malware engine available — and only then is the operator shown a summary and
@@ -105,10 +100,7 @@ def _repo_doc(rel: str) -> Optional[Path]:
     return None
 
 
-# The config files this tab reads and writes. Resolved through the owning module
-# rather than hard-coded, so the list survives an ELI_CONFIG_DIR override, a portable
-# install, or a frozen build — where the paths differ and a literal would be a
-# confident lie.
+# The config files this tab reads and writes, resolved through their owning modules (ELI_CONFIG_DIR, portable and frozen paths differ).
 def _mcp_config_path():
     from eli.plugins.mcp import config_path
     return config_path()
@@ -229,7 +221,7 @@ class ExtensionsTab(QWidget):
         self._refresh_mcp()
         self._refresh_overview()
 
-    # ── shell ─────────────────────────────────────────────────────────────────
+    # ── shell ──
     def _build(self) -> None:
         v = QVBoxLayout(self)
         v.setContentsMargins(6, 6, 6, 6)
@@ -275,15 +267,10 @@ class ExtensionsTab(QWidget):
         if index == self.PAGES.index("overview"):
             self._refresh_overview()
 
-    # ── overview ──────────────────────────────────────────────────────────────
+    # ── overview ──
     def _page_overview(self) -> QWidget:
-        """What this tab is, what is actually installed, and where to read more.
-
-        Deliberately the first page: someone arriving here has usually not decided to
-        install anything yet — they are working out what the three words in the tab
-        title mean and whether any of it is safe. Answering that badly is how people
-        end up either installing nothing or installing everything.
-        """
+        """What this tab is, what is actually installed, and where to read more: the first page, for
+        someone still working out what the tab's words mean and whether any of it is safe."""
         outer = QWidget()
         outer_v = QVBoxLayout(outer)
         scroll = QScrollArea()
@@ -291,7 +278,7 @@ class ExtensionsTab(QWidget):
         body = QWidget()
         v = QVBoxLayout(body)
 
-        # ── the three things, and where each one runs ──────────────────────────
+        # ── the three things, and where each one runs ──
         what = QGroupBox("What lives in this tab")
         wv = QVBoxLayout(what)
         for title, text, page, button in (
@@ -330,7 +317,7 @@ class ExtensionsTab(QWidget):
             wv.addLayout(box)
         v.addWidget(what)
 
-        # ── live state ─────────────────────────────────────────────────────────
+        # ── live state ──
         state = QGroupBox("On this machine")
         sv = QVBoxLayout(state)
         self._ov_status = QLabel("…")
@@ -345,7 +332,7 @@ class ExtensionsTab(QWidget):
         sv.addLayout(row)
         v.addWidget(state)
 
-        # ── containment, stated honestly ───────────────────────────────────────
+        # ── containment, stated honestly ──
         contain = QGroupBox("What ELI can enforce here")
         cv = QVBoxLayout(contain)
         self._ov_sandbox = QLabel("…")
@@ -354,7 +341,7 @@ class ExtensionsTab(QWidget):
         cv.addWidget(self._ov_sandbox)
         v.addWidget(contain)
 
-        # ── documentation ──────────────────────────────────────────────────────
+        # ── documentation ──
         docs = QGroupBox("Documentation")
         dv = QVBoxLayout(docs)
         note = QLabel("Shipped with ELI — these open from disk, not the internet.")
@@ -381,7 +368,7 @@ class ExtensionsTab(QWidget):
             dv.addWidget(miss)
         v.addWidget(docs)
 
-        # ── links out ──────────────────────────────────────────────────────────
+        # ── links out ──
         links = QGroupBox("Links")
         lv = QVBoxLayout(links)
         self._ov_home_btn = QPushButton("🌐 Marketplace website")
@@ -496,7 +483,7 @@ class ExtensionsTab(QWidget):
             f"🌐 Marketplace website — {home}" if home
             else "🌐 Marketplace website — none set yet")
 
-    # ── opening things ────────────────────────────────────────────────────────
+    # ── opening things ──
     def _open_path(self, path) -> None:
         """Open a local file with whatever the OS uses for it."""
         try:
@@ -541,7 +528,7 @@ class ExtensionsTab(QWidget):
             return
         self._open_url(f"http://127.0.0.1:{port}/mcp")
 
-    # ── browse ────────────────────────────────────────────────────────────────
+    # ── browse ──
     def _page_browse(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -610,12 +597,8 @@ class ExtensionsTab(QWidget):
             self._install_btn.setEnabled(not busy)
 
     def _run_async(self, fn, on_done, on_fail=None) -> None:
-        """One background call at a time, with the failure reported where it started.
-
-        `on_fail` matters because the pages share this worker: a failure used to be
-        written to the Browse status line no matter which page asked, so an MCP
-        handshake that blew up left the operator on a page that said nothing at all.
-        """
+        """One background call at a time, with the failure reported where it started (`on_fail`: the
+        pages share this worker)."""
         if self._thread is not None:
             self._note_busy()
             return
@@ -689,9 +672,7 @@ class ExtensionsTab(QWidget):
                     item.setToolTip("\n".join(perms))
                     item.setForeground(QColor(_RISK.get(risk, _DIM)))
                 if c == 6:
-                    # The trust level in its colour as well as its word: "signed" and
-                    # "unverified" read identically in a long list otherwise — exactly
-                    # the distinction the operator is scanning the column for.
+                    # The trust level in its colour as well as its word, so "signed" and "unverified" stand apart in a long list.
                     item.setToolTip(str(m.get("trust_label") or ""))
                     item.setForeground(QColor(_TRUST_COLOUR.get(trust, _BAD)))
                 self._browse_table.setItem(r, c, item)
@@ -884,7 +865,7 @@ class ExtensionsTab(QWidget):
             QMessageBox.warning(self, "Marketplace",
                                 "\n\n".join(res.get("problems") or ["Install failed."]))
 
-    # ── installed ─────────────────────────────────────────────────────────────
+    # ── installed ──
     def _page_installed(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -998,7 +979,7 @@ class ExtensionsTab(QWidget):
         self._refresh_installed()
         self._refresh_permissions()
 
-    # ── permissions ───────────────────────────────────────────────────────────
+    # ── permissions ──
     def _page_permissions(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -1073,14 +1054,11 @@ class ExtensionsTab(QWidget):
         lay.addWidget(te)
         dlg.exec()
 
-    # ── MCP servers ───────────────────────────────────────────────────────────
+    # ── MCP servers ──
     def _page_mcp(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
-        # The caveat is derived from what this machine can actually enforce rather
-        # than asserted. It used to say flatly that ELI could not contain a server;
-        # that is still true without a sandbox and plainly false on a box with
-        # bubblewrap, and a warning that is wrong half the time gets ignored.
+        # The caveat is derived from what this machine can enforce (with a sandbox such as bubblewrap a server can be contained).
         try:
             from eli.plugins.mcp import network_caveat
             caveat = network_caveat(False)
@@ -1166,14 +1144,10 @@ class ExtensionsTab(QWidget):
         self._mcp_status.setText("Config copied.")
 
     def _mcp_add(self) -> None:
-        """Add a server: collect it, verify it, then write it — in that order.
-
-        The verification runs off the GUI thread because a cold `npx` fetch can take
-        the better part of a minute, and a frozen window during it reads as a crash.
-        """
+        """Add a server: collect it, verify it (off the GUI thread: a cold `npx` fetch can take a
+        minute), then write it."""
         if self._thread is not None:
-            # Checked before the dialog rather than after it, so nobody fills in a
-            # form only to be told the worker was busy all along.
+            # Checked before the dialog, so nobody fills in a form only to find the worker busy.
             self._note_busy()
             return
         dlg = AddMcpServerDialog(parent=self)
@@ -1236,8 +1210,7 @@ class ExtensionsTab(QWidget):
         if servers:
             self._mcp_status.setText(f"Config: {config_path()}")
         else:
-            # An empty grid tells a first-time operator nothing. Say what is missing
-            # and which button fixes it.
+            # An empty grid says what is missing and which button fixes it.
             self._mcp_status.setText(
                 f"<span style='color:{_DIM}'>No MCP servers configured. "
                 f"<b>➕ Add server…</b> takes a config pasted from a server's README, or "
@@ -1286,7 +1259,7 @@ class ExtensionsTab(QWidget):
         self._mcp_status.setTextFormat(Qt.TextFormat.RichText)
         self._refresh_mcp()
 
-    # ── registries ────────────────────────────────────────────────────────────
+    # ── registries ──
     def _page_registries(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -1348,8 +1321,7 @@ class ExtensionsTab(QWidget):
         from eli.plugins.marketplace import marketplace_home
         url = marketplace_home()
         if not url:
-            # Reached from Overview as well as Sources, so it names where to set it
-            # rather than saying "above" and being wrong half the time.
+            # Reached from Overview as well as Sources, so it names where to set it.
             QMessageBox.information(
                 self, "Marketplace",
                 "No marketplace website is set.\n\nELI ships without one on purpose — "
@@ -1401,15 +1373,10 @@ class ExtensionsTab(QWidget):
         self._refresh_registries()
 
 
-    # ── settings ──────────────────────────────────────────────────────────────
+    # ── settings ──
     def _page_settings(self) -> QWidget:
-        """The knobs that change how everything else on this tab behaves.
-
-        Every control here is wired to something that reads it. There is deliberately
-        no "run fewer security checks" switch: the scan on install is the only thing
-        standing between a listing and this machine, and a toggle that turns it off
-        would exist only to be turned off.
-        """
+        """The knobs that change how everything else on this tab behaves; there is deliberately no
+        switch to skip the install scan."""
         outer = QWidget()
         outer_v = QVBoxLayout(outer)
         scroll = QScrollArea()
@@ -1417,7 +1384,7 @@ class ExtensionsTab(QWidget):
         body = QWidget()
         v = QVBoxLayout(body)
 
-        # ── MCP behaviour ──────────────────────────────────────────────────────
+        # ── MCP behaviour ──
         mcp_box = QGroupBox("MCP")
         form = QFormLayout(mcp_box)
 
@@ -1457,7 +1424,7 @@ class ExtensionsTab(QWidget):
         form.addRow(row)
         v.addWidget(mcp_box)
 
-        # ── where everything lives ─────────────────────────────────────────────
+        # ── where everything lives ──
         files = QGroupBox("Files on this machine")
         fv = QVBoxLayout(files)
         note = QLabel(
@@ -1470,7 +1437,7 @@ class ExtensionsTab(QWidget):
             fv.addLayout(self._path_row(label, getter))
         v.addWidget(files)
 
-        # ── containment, again, where someone changing settings will read it ───
+        # ── containment, again, where someone changing settings will read it ──
         sandbox = QGroupBox("Sandbox")
         sv = QVBoxLayout(sandbox)
         self._set_sandbox = QLabel("…")
@@ -1479,7 +1446,7 @@ class ExtensionsTab(QWidget):
         sv.addWidget(self._set_sandbox)
         v.addWidget(sandbox)
 
-        # ── taking it all back ─────────────────────────────────────────────────
+        # ── taking it all back ──
         danger = QGroupBox("Reset")
         dv = QVBoxLayout(danger)
         for label, tip, slot in (
@@ -1544,12 +1511,10 @@ class ExtensionsTab(QWidget):
             live = {}
         self._set_timeout.setValue(int(live.get("mcp_start_timeout") or 30))
         self._set_expose.setChecked(bool(live.get("mcp_expose_control", False)))
-        # The env var overrides the saved value wherever the server runs, so a machine
-        # that sets it must not be shown a checkbox that appears to be in charge.
+        # The env var overrides the saved value wherever the server runs: no checkbox may appear to be in charge.
         env = os.environ.get("ELI_MCP_ALLOW_CONTROL")
         if env not in (None, ""):
-            # Show what is actually in force, not what is saved underneath it — a
-            # greyed-out box displaying the losing value is worse than no box.
+            # Show what is in force, not the saved value underneath it.
             self._set_expose.setChecked(env.strip().lower() in {"1", "true", "yes", "on"})
             self._set_expose.setEnabled(False)
             self._set_expose.setToolTip(
@@ -1587,8 +1552,7 @@ class ExtensionsTab(QWidget):
         except Exception as exc:
             QMessageBox.warning(self, "Extensions", f"Could not save settings:\n{exc}")
             return
-        # No restart line here because there is no restart: the timeout is read per
-        # server start, and ELI-as-a-server reads the flag per request.
+        # No restart: the timeout is read per server start, the flag per request.
         self._settings_status.setText("Saved. Takes effect on the next server start.")
 
     def _clear_session_grants(self) -> None:
@@ -1788,15 +1752,8 @@ class InstallReviewDialog(QDialog):
 
 
 class AddMcpServerDialog(QDialog):
-    """Collect one MCP server entry — by pasting a config, or by filling in a form.
-
-    Pasting is first because that is how servers are actually distributed: every
-    project's README ends with a `mcpServers` block to copy. Retyping it into four
-    fields is where the transcription errors come from, and a mistyped arg is
-    indistinguishable from a broken server once it fails to start.
-
-    Nothing here writes anything. It produces an entry; the caller verifies it.
-    """
+    """Collect one MCP server entry, by pasting a config (how servers are distributed) or by filling in
+    a form. Nothing here writes anything: it produces an entry, and the caller verifies it."""
 
     _SAMPLE = (
         '{\n'
@@ -1829,7 +1786,7 @@ class AddMcpServerDialog(QDialog):
 
         tabs = QTabWidget()
 
-        # ── paste ──────────────────────────────────────────────────────────────
+        # ── paste ──
         paste = QWidget()
         pv = QVBoxLayout(paste)
         hint = QLabel(
@@ -1854,7 +1811,7 @@ class AddMcpServerDialog(QDialog):
         pv.addWidget(self._paste_status)
         tabs.addTab(paste, "📋 Paste a config")
 
-        # ── form ───────────────────────────────────────────────────────────────
+        # ── form ──
         form_w = QWidget()
         fv = QVBoxLayout(form_w)
         form = QFormLayout()
@@ -1906,7 +1863,7 @@ class AddMcpServerDialog(QDialog):
         buttons.rejected.connect(self.reject)
         v.addWidget(buttons)
 
-    # ── paste parsing ─────────────────────────────────────────────────────────
+    # ── paste parsing ──
     def _parse_paste(self) -> None:
         """Report what was pasted as it is typed, including why it will not do."""
         text = self._paste.toPlainText().strip()
@@ -1935,7 +1892,7 @@ class AddMcpServerDialog(QDialog):
             f"<span style='color:{_OK}'>Found {len(servers)} server(s): "
             f"{', '.join(servers)}</span>")
 
-    # ── result ────────────────────────────────────────────────────────────────
+    # ── result ──
     def entry(self) -> Optional[Dict[str, Any]]:
         return self._entry
 
@@ -1999,12 +1956,8 @@ class AddMcpServerDialog(QDialog):
 
 
 def _servers_from_config(data: Any) -> Dict[str, Dict[str, Any]]:
-    """Pull server specs out of whatever shape was pasted.
-
-    Three shapes are in circulation and all three appear in READMEs: the full file
-    with `mcpServers`, the bare mapping of name to spec, and a single spec on its
-    own. Accepting only the first would reject most of what people actually copy.
-    """
+    """Pull server specs out of whatever shape was pasted: the full file with `mcpServers`, the bare
+    name → spec mapping, or a single spec."""
     if not isinstance(data, dict):
         return {}
     block = data.get("mcpServers")

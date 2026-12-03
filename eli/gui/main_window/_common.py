@@ -66,8 +66,7 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-# The folder that holds the eli package (eli/gui/main_window/_common.py: three up). Two up was eli/
-# itself, and on sys.path it made ELI's own subpackages top-level: `import tools` found eli/tools.
+# The folder that holds the eli package (three up from this file).
 _BOOT_PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -171,8 +170,7 @@ APP_VERSION = _current_version()
 PROJECT_ROOT = _BOOT_PROJECT_ROOT
 
 
-# Where ELI keeps its settings, memory and conversations is asked when it is used: these were
-# constants fixed when this module loaded, so a folder set afterwards was not followed.
+# Where ELI keeps its settings, memory and conversations is asked when used, not fixed at import.
 def gui_config_dir() -> Path:
     try:
         from eli.core.paths import config_dir as _config_dir
@@ -203,9 +201,7 @@ def gui_data_dir() -> Path:
     return PROJECT_ROOT / "artifacts"
 
 
-# No model filename is hardcoded — scan models/ for any .gguf at startup.
-# Returns "" when nothing is found so the heal loop doesn't fire on a stale
-# baked-in default and the GUI/startup-picker can prompt the user instead.
+# No model filename is hardcoded: any .gguf under models/, else "" so the picker prompts the user.
 def _eli_pick_any_bundled_model() -> str:
     try:
         root = PROJECT_ROOT / "models"
@@ -356,8 +352,7 @@ def recommend_model_setup(models, sysinfo, ollama_models=None):
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-    # Ollama is never picked for the user: with no GGUF found the default stays GGUF, and the
-    # reason says Ollama can be chosen.
+    # Ollama is never picked for the user: with no GGUF found the default stays GGUF, and the reason says Ollama can be chosen.
     return {
         "provider": "custom_gguf",
         "path": DEFAULT_MODEL_PATH,
@@ -493,9 +488,7 @@ def recommend_optimal_settings(sysinfo: Dict[str, Any]) -> Dict[str, Any]:
     cpu_count = int(sysinfo.get('cpu_count', 4) or 4)
     has_gpu   = bool(sysinfo.get('has_gpu', False))
 
-    # No model is selected, so nothing can be sized for one: the context is auto and the layers
-    # "all", both settled by the measured fit when a model loads. (This used RAM and VRAM rules
-    # that ignored the model: 1024 tokens per GB, every layer from 8000 MB.)
+    # No model is selected: the context is auto and the layers "all", settled by the measured fit at load.
     n_ctx = 0
     n_gpu_layers = -1 if (has_gpu and vram_mb > 0) else 0      # -1: every layer
 
@@ -552,8 +545,7 @@ from eli.gui.panels.settings import AdvancedSettingsDialog  # noqa: E402
 
 
 
-# Blocking work off the window's thread, the window kept alive meanwhile (one helper, shared with the
-# start-up window).
+# Blocking work off the window's thread, the window kept alive meanwhile (shared with the start-up window).
 from eli.gui.off_thread import run_pumping as _run_pumping  # noqa: E402,F401
 
 
