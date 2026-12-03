@@ -1,4 +1,3 @@
-# eli/plugins/document_reader/plugin.py
 from __future__ import annotations
 
 from html.parser import HTMLParser
@@ -11,10 +10,6 @@ _TEXT_SUFFIXES = {
     ".xml", ".toml", ".ini", ".cfg", ".sh", ".bat",
 }
 
-# ODT and EPUB are both zip containers. Neither is in _TEXT_SUFFIXES, so before
-# they were dispatched here any such file under the 2MB threshold fell through
-# to the plain-text branch and came back as decoded zip bytes with ok=True —
-# mojibake presented as the document's contents rather than an honest refusal.
 _MAX_CHARS = 8000
 _MAX_PAGES = 20
 _MAX_PARTS = 50
@@ -36,17 +31,9 @@ _ODT_NESTED = {"p", "h", "note"}
 def _odt_paragraph_text(el) -> str:
     """Text of a single ODF paragraph, excluding anything that is its own block.
 
-    A plain ``itertext()`` is wrong here, and silently so. LibreOffice writes a
-    footnote as ``text:note > text:note-body > text:p`` *inside* the paragraph
-    that references it, and puts the marker in ``text:note-citation``; text
-    boxes (``draw:frame``) nest ``text:p`` the same way. itertext() on the outer
-    paragraph swallowed all of that, and the main walk then emitted the very
-    same footnote paragraph again — so footnote text landed in the output twice
-    with the citation number spliced into the middle of the sentence.
-
-    Nested blocks are skipped here and emitted in their own right by the caller.
-    The child's ``tail`` is always kept: that is the sentence continuing after
-    the footnote marker.
+    Footnotes (``text:note``) and text boxes (``draw:frame``) nest ``text:p`` inside the paragraph, so
+    itertext() would emit them twice; they are skipped here and emitted by the caller. A child's
+    ``tail`` is kept: it is the sentence continuing after the marker.
     """
     parts = [el.text or ""]
     for child in el:
@@ -133,7 +120,7 @@ def document_sections(path) -> list:
     if not text.strip():
         return []
     starts = out.get("page_starts") or []
-    if starts:              # a one-page PDF is page 1 too: unlabelled, it was listed with no pages
+    if starts:              # a one-page PDF is page 1 too
         ends = starts[1:] + [len(text)]
         return [(f"p. {i}", text[a:b]) for i, (a, b) in enumerate(zip(starts, ends), 1) if text[a:b].strip()]
     return [("", text)]
@@ -156,7 +143,7 @@ class DocumentReaderPlugin(Plugin):
     def is_available(self) -> bool:
         return True
 
-    # ── Public actions ──────────────────────────────────────────────────────
+    # Public actions
 
     def read(self, args: dict) -> dict:
         path = (args.get("path") or args.get("file") or args.get("filename") or "").strip()
@@ -177,9 +164,7 @@ class DocumentReaderPlugin(Plugin):
                 return self._read_epub(p)
             elif suffix in _TEXT_SUFFIXES or p.stat().st_size < 2_000_000:
                 raw = p.read_bytes()
-                # Only known-text suffixes get the benefit of the doubt. Anything
-                # else that carries NULs early is binary, and decoding it would
-                # hand back garbage under ok=True instead of saying so.
+                # Only known-text suffixes get the benefit of the doubt: anything else with early NULs is binary.
                 if suffix not in _TEXT_SUFFIXES and b"\x00" in raw[:4096]:
                     return {"ok": False, "error": "unsupported_format",
                             "content": f"Unsupported binary file type: {suffix}",
@@ -220,7 +205,7 @@ class DocumentReaderPlugin(Plugin):
             result["index_error"] = str(e)
         return result
 
-    # ── Private readers ─────────────────────────────────────────────────────
+    # Private readers
 
     def _text_result(self, p: Path, text: str) -> dict:
         return {
@@ -232,11 +217,7 @@ class DocumentReaderPlugin(Plugin):
         return {"ok": False, "error": why, "content": why, "response": why, "path": str(p)}
 
     def _read_odt(self, p: Path) -> dict:
-        """OpenDocument text: a zip whose content.xml carries the body.
-
-        Deliberately stdlib — odfpy would be a new runtime dependency on the
-        shipped stack for what ElementTree does in a dozen lines.
-        """
+        """OpenDocument text: a zip whose content.xml carries the body (stdlib only, no odfpy)."""
         import zipfile
         from xml.etree import ElementTree as ET
 
@@ -253,9 +234,7 @@ class DocumentReaderPlugin(Plugin):
         except ET.ParseError as e:
             return self._bad_container(p, f"Malformed OpenDocument content.xml: {e}")
 
-        # Every paragraph/heading in document order. Footnote and text-box
-        # paragraphs are nested inside others and are emitted once, on their own,
-        # by _odt_paragraph_text skipping them in the parent — see that docstring.
+        # Every paragraph/heading in document order; nested footnote and text-box paragraphs come once, on their own.
         lines = []
         for el in root.iter():
             if _localname(el.tag) in _ODT_BLOCK:
@@ -266,11 +245,7 @@ class DocumentReaderPlugin(Plugin):
         return self._text_result(p, "\n".join(lines))
 
     def _read_epub(self, p: Path) -> dict:
-        """EPUB: a zip of XHTML read in spine order, which is reading order.
-
-        Falls back to sorted filenames when the OPF is unreadable — a mangled
-        spine should degrade to out-of-order text, not to no text at all.
-        """
+        """EPUB: a zip of XHTML read in spine order, falling back to sorted filenames when the OPF is unreadable."""
         import zipfile
 
         try:
@@ -294,12 +269,8 @@ class DocumentReaderPlugin(Plugin):
     def _epub_documents(self, z) -> list:
         """Content document names in spine order, or sorted names as a fallback.
 
-        Two things real EPUBs do that a naive join gets wrong: hrefs are URL-
-        encoded (``chapter%201.xhtml``), and Calibre routinely puts the OPF in
-        ``OEBPS/`` while pointing at ``../Text/``. Unresolved names then raise
-        KeyError on read, and because the spine list was still non-empty the
-        fallback never fired — the reader returned EMPTY text under ok=True.
-        So resolved names are checked against the archive before being trusted.
+        Hrefs are URL-decoded and resolved against the OPF's directory, then checked against the archive
+        before being trusted.
         """
         import posixpath
         from urllib.parse import unquote
@@ -357,8 +328,7 @@ class DocumentReaderPlugin(Plugin):
         try:
             import logging
             import pypdf
-            # a damaged file printed "invalid pdf header" / "EOF marker not found" per page read;
-            # the caller reports it as unreadable
+            # pypdf logs every damaged page; the caller reports the file as unreadable.
             logging.getLogger("pypdf").setLevel(logging.ERROR)
             reader = pypdf.PdfReader(str(p))
             pages = [page.extract_text() or "" for page in reader.pages[:self._max_pages]]

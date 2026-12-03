@@ -1,32 +1,15 @@
 """Integrity and publisher identity for community plugins.
 
-The marketplace belongs to the community, so there is no vendor to vouch for an
-upload and ELI must never pretend otherwise. What ELI CAN do is make two much
-narrower promises, both verifiable on the operator's own machine:
+  * The download matches the listing: its sha256 is checked before anything is written, and a
+    mismatch is refused.
+  * Signatures (ed25519) are checked against keys the operator added plus the curated
+    marketplace's shipped key. Unsigned or unknown-key plugins are reported as unverified on a
+    community registry and refused on the curated one (see eli.plugins.marketplace).
+  * A release signature covers id, version, checksum, permissions, dependencies and MCP launch
+    command; a listing that changes under a version already seen is refused.
 
-  * **You got what the listing described.** The listing carries a sha256 of the
-    plugin source; the download is hashed before it is ever written to disk. A
-    mismatch is a hard refusal — this is what stops a compromised mirror, a
-    man-in-the-middle on a plain-http source, or a publisher silently swapping the
-    file under an unchanged listing.
-
-  * **It came from a publisher you already chose to trust.** Optional ed25519
-    signatures verified against keys the OPERATOR added, plus the key of ELI's own
-    curated marketplace, which ships with ELI. On a community registry an unsigned
-    plugin, or one from an unknown key, is not blocked; it is reported as
-    unverified, loudly, and the operator decides. On the curated registry it is
-    refused (see eli.plugins.marketplace).
-
-  * **The release is the one that was signed.** A signature over the file proves
-    the bytes and nothing else, so a release signature covers a statement of
-    everything that decides what runs and what it may do — id, version, checksum,
-    permissions, dependencies, MCP launch command. And one id and version is one
-    release: a listing that changes under a version this machine has already seen
-    is refused.
-
-Hash checking is mandatory and dependency-free. Signature checking needs
-`cryptography`; where it is absent the plugin is reported as unverifiable rather
-than treated as verified.
+Hash checking needs nothing extra; signature checking needs `cryptography`, and without it a
+plugin is reported as unverifiable rather than verified.
 """
 from __future__ import annotations
 
@@ -57,19 +40,14 @@ def _publishers_path() -> Path:
     return Path(config_dir()) / "plugin_publishers.json"
 
 
-# ── hashing ────────────────────────────────────────────────────────────────────
+# Hashing
 
 def sha256_of(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
 def verify_hash(data: bytes, expected: Optional[str]) -> Dict[str, Any]:
-    """Compare a download against the hash the listing promised.
-
-    A listing with no hash is not an error here — it is reported as unpinned so the
-    caller can decide. It is, however, the single biggest quality signal about a
-    publisher, and the install flow surfaces it as such.
-    """
+    """Compare a download against the hash the listing promised; a listing with no hash is reported as unpinned, not an error."""
     actual = sha256_of(data)
     if not expected:
         return {"ok": True, "pinned": False, "actual": actual,
@@ -85,7 +63,7 @@ def verify_hash(data: bytes, expected: Optional[str]) -> Dict[str, Any]:
             "reason": "Matches the checksum in the listing."}
 
 
-# ── publisher trust ────────────────────────────────────────────────────────────
+# Publisher trust
 
 def _load_publishers() -> Dict[str, Dict[str, Any]]:
     p = _publishers_path()
@@ -107,16 +85,7 @@ def _save_publishers(pubs: Dict[str, Dict[str, Any]]) -> None:
          "publishers": pubs}, indent=2))
 
 
-# ── the marketplace's own signing identity ─────────────────────────────────────
-# ELI's official marketplace is CURATED: submissions are reviewed and only listed
-# once the maintainer signs them, and this is the key that signature is checked
-# against. It ships with ELI rather than being added by the operator, because a
-# key the user has to install by hand is a key most users will never install —
-# and an unverifiable curated registry is just an uncurated one with a badge.
-#
-# Empty until the marketplace is stood up; see docs/MARKETPLACE.md. Overridable
-# via ELI_MARKETPLACE_PUBLISHER_KEY for testing and for anyone running their own
-# curated registry from an ELI build.
+# The marketplace's own signing identity ships with ELI; ELI_MARKETPLACE_PUBLISHER_KEY overrides it (docs/MARKETPLACE.md).
 OFFICIAL_PUBLISHER_ID = "eli-marketplace"
 OFFICIAL_PUBLISHER_KEY = "EDziNM24LH45Cn8OzuKS2SJQJp3QiT8B7DWXQX17hVY="
 
@@ -146,13 +115,7 @@ def _builtin_publishers() -> Dict[str, Dict[str, Any]]:
 
 
 def trusted_publishers() -> Dict[str, Dict[str, Any]]:
-    """Operator-trusted publishers, plus the shipped official marketplace key.
-
-    The builtin entry is merged LAST so an operator file cannot shadow it. Letting
-    a local edit replace the official key would turn "reviewed and signed by the
-    maintainer" into "signed by whoever wrote your config", which is exactly the
-    claim curation is supposed to make unforgeable.
-    """
+    """Operator-trusted publishers, plus the shipped official marketplace key, merged last so a local file cannot shadow it."""
     with _lock:
         out = {k: dict(v) for k, v in _load_publishers().items()}
     out.update(_builtin_publishers())
@@ -160,12 +123,7 @@ def trusted_publishers() -> Dict[str, Dict[str, Any]]:
 
 
 def trust_publisher(publisher_id: str, public_key_b64: str, label: str = "") -> Dict[str, Any]:
-    """Add a publisher key the operator has decided to trust.
-
-    Deliberately an explicit act with no 'trust on first use' shortcut: TOFU here
-    would mean the first plugin you install from anyone becomes trusted forever,
-    which is the same as no check at all.
-    """
+    """Add a publisher key the operator has decided to trust (always an explicit act: no trust on first use)."""
     publisher_id = str(publisher_id or "").strip()
     if not publisher_id:
         return {"ok": False, "problems": ["Publisher id is required."]}
@@ -205,7 +163,7 @@ def untrust_publisher(publisher_id: str) -> Dict[str, Any]:
     return {"ok": True, "problems": []}
 
 
-# ── signatures ─────────────────────────────────────────────────────────────────
+# Signatures
 
 def signing_available() -> bool:
     try:
@@ -253,9 +211,8 @@ def verify_signature(data: bytes, signature_b64: Optional[str],
 def assess(data: bytes, listing: Dict[str, Any]) -> Dict[str, Any]:
     """Full integrity verdict for one download.
 
-    Returns {ok, status, hash, signature, warnings}. `ok` False means REFUSE —
-    reserved for active evidence of tampering (a hash or signature mismatch), never
-    for the ordinary case of an unsigned community plugin.
+    Returns {ok, status, hash, signature, warnings}. `ok` False means refuse, only on evidence of
+    tampering (a hash or signature mismatch), never for an unsigned community plugin.
     """
     h = verify_hash(data, listing.get("sha256"))
     s = verify_signature(data, listing.get("signature"), listing.get("publisher_id"))
@@ -284,14 +241,7 @@ def assess(data: bytes, listing: Dict[str, Any]) -> Dict[str, Any]:
             "warnings": warnings}
 
 
-# ── release statements ─────────────────────────────────────────────────────────
-# A signature over the file proves the bytes, and nothing else: the permissions a
-# listing asks for, the PyPI packages it installs and the command an MCP server is
-# started with all sit in the listing beside it, where anyone who can rewrite the
-# index could change them under a still-valid signature. A release statement is
-# the signed record of all of it at once, for one id and version. Display text
-# (name, description, price, links) is left out on purpose, so a publisher can fix
-# a typo or change a price without a new review.
+# Release statements: the signed record of a listing's checksum, permissions, dependencies and launch command for one id and version; display text is left out.
 
 RELEASE_STATEMENT_VERSION = 1
 
@@ -353,7 +303,7 @@ def is_official(listing: Dict[str, Any], release: Optional[Dict[str, Any]] = Non
                 and listing.get("official"))
 
 
-# ── trust states, as the operator sees them ─────────────────────────────────────
+# Trust states, as the operator sees them
 
 TRUST_OFFICIAL = "official"
 TRUST_REVIEWED = "reviewed"
@@ -390,7 +340,7 @@ def trust_state(listing: Dict[str, Any], *, curated: bool,
     return TRUST_UNVERIFIED
 
 
-# ── one id and version, one release ─────────────────────────────────────────────
+# One id and version, one release
 
 def _releases_path() -> Path:
     from eli.core.paths import config_dir
@@ -414,12 +364,7 @@ def _load_releases() -> Dict[str, str]:
 
 
 def check_release_unchanged(registry: str, listing: Dict[str, Any]) -> Dict[str, Any]:
-    """Refuse a listing whose release changed under an id and version seen before.
-
-    A version that was reviewed is that exact release. Different bytes, permissions or
-    dependencies under the same number mean either a publisher re-using a version or
-    someone swapping the release behind the review, and both need a new version.
-    """
+    """Refuse a listing whose release (bytes, permissions or dependencies) changed under an id and version seen before."""
     seen = _load_releases().get(_release_key(registry, listing))
     if seen and seen != release_digest(listing):
         return {"ok": False, "reason": (

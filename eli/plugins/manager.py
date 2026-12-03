@@ -1,4 +1,3 @@
-# eli/plugins/manager.py
 """
 ELI Plugin Manager
 ==================
@@ -33,9 +32,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# ---------------------------------------------------------------------------
 # Paths
-# ---------------------------------------------------------------------------
 
 def _eli_src() -> Path:
     return Path(__file__).resolve().parent.parent
@@ -47,18 +44,10 @@ def _bundled_plugins_dir() -> Path:
 
 
 def _plugins_dir() -> Path:
-    """Where DOWNLOADED plugins are written.
+    """Where downloaded plugins are written: the data dir, never the (possibly read-only) install.
 
-    Was `_eli_src()/plugins` — inside the installation. That works in a dev checkout
-    and fails on a packaged build, where project_root() is a read-only mount (the
-    same class of bug as test_runtime_paths_follow_the_data_dir). It also mixes a
-    stranger's downloaded code in with ELI's own shipped plugins, which makes
-    "what did I install" unanswerable.
-
-    Falls back to the bundled directory only if the paths module is unavailable, so
-    a dev checkout with no data dir configured still behaves as before. Finding it makes nothing:
-    the installer makes the plugin's folder when it writes one (marketplace.install), so listing or
-    loading plugins no longer left an empty plugins/ folder in a source checkout.
+    Falls back to the bundled directory only if the paths module is unavailable. Creates nothing; the
+    installer makes the plugin's folder when it writes one.
     """
     try:
         from eli.core.paths import plugins_dir as _pd
@@ -84,9 +73,7 @@ def _state_file() -> Path:
     if not state_dir or not state_dir.is_absolute():
         state_dir = Path(get_paths().config_dir)
     state_file = state_dir / "plugins_state.json"
-    # Nothing is brought over from another program's folder: the state of ~/.config/eli-* and ~/.eli_*
-    # (the folders of earlier ELI programs, of ELI VR and of the licence keys) was copied in, so a new
-    # user started with the plugins another ELI had enabled.
+    # No legacy sources: another ELI program's plugin state is never copied in.
     migrate_text_file(
         state_file,
         [],
@@ -100,9 +87,7 @@ def _local_registry() -> Path:
     return _eli_src() / "plugins" / "registry" / "index.json"
 
 
-# ---------------------------------------------------------------------------
 # State helpers
-# ---------------------------------------------------------------------------
 
 def _load_state() -> Dict[str, Any]:
     p = _state_file()
@@ -118,9 +103,7 @@ def _save_state(state: Dict[str, Any]) -> None:
     _state_file().write_text(json.dumps(state, indent=2))
 
 
-# ---------------------------------------------------------------------------
 # Registry
-# ---------------------------------------------------------------------------
 
 def _fetch_registry(timeout: int = 8) -> List[Dict[str, Any]]:
     """The plugins ELI ships, from the bundled index.json. Never the network: a plugin from
@@ -135,16 +118,12 @@ def _fetch_registry(timeout: int = 8) -> List[Dict[str, Any]]:
     return []
 
 
-# ---------------------------------------------------------------------------
 # Plugin base (re-exported for convenience)
-# ---------------------------------------------------------------------------
 
 from eli.plugins.base.base import Plugin  # noqa: E402
 
 
-# ---------------------------------------------------------------------------
 # Manager
-# ---------------------------------------------------------------------------
 
 class PluginManager:
     def __init__(self) -> None:
@@ -152,9 +131,7 @@ class PluginManager:
         self._loaded: Dict[str, Plugin] = {}
         self._registry_cache: Optional[List[Dict]] = None
         self._state: Dict[str, Any] = _load_state()
-        # Runtime capability enforcement goes in BEFORE the first plugin is
-        # exec_module'd. A plugin loaded ahead of the audit hook would have a window
-        # in which its module-level code ran unrestricted.
+        # The capability audit hook goes in before any plugin module runs.
         try:
             from eli.plugins.sandbox import install_plugin_sandbox
             install_plugin_sandbox()
@@ -162,9 +139,7 @@ class PluginManager:
             log.debug("[PLUGIN] runtime sandbox unavailable", exc_info=True)
         self._auto_load()
 
-    # ------------------------------------------------------------------
     # Registry
-    # ------------------------------------------------------------------
 
 
     def list_available(self) -> List[Dict]:
@@ -179,9 +154,7 @@ class PluginManager:
                 return p
         return None
 
-    # ------------------------------------------------------------------
     # Discovery & loading
-    # ------------------------------------------------------------------
 
     @staticmethod
     def _all_plugin_dirs() -> List[Path]:
@@ -216,9 +189,7 @@ class PluginManager:
                 log.debug(f"[PLUGIN] Failed to auto-load {pid}: {exc}")
 
     def _load_plugin_from_file(self, plugin_id: str, path: Path) -> Optional[Plugin]:
-        # Only a plugin that ships with ELI, or one whose own valid manifest says what it may do,
-        # is executed. A folder dropped into the user's plugins directory (or a plugin whose
-        # manifest went missing) would otherwise run with every capability unchecked.
+        # Only a shipped plugin, or one whose valid manifest declares what it may do, is executed.
         from eli.plugins.sandbox import plugin_trust
         trust = plugin_trust(Path(path).parent)
         if not trust["loadable"]:
@@ -266,9 +237,7 @@ class PluginManager:
             })
         return result
 
-    # ------------------------------------------------------------------
     # Install / uninstall
-    # ------------------------------------------------------------------
 
     def install(
         self,
@@ -373,9 +342,7 @@ class PluginManager:
         """Remove plugin files and state."""
         import shutil
 
-        # Only a downloaded plugin's files are removed: a built-in is ELI's own code (in a source
-        # checkout, the repository), so uninstalling one disables it. This used to delete the
-        # shipped plugin's folder whenever no downloaded copy existed.
+        # Only a downloaded plugin's files are removed: uninstalling a built-in disables it.
         plugin_dir = _plugins_dir() / plugin_id
         if plugin_dir.exists() and plugin_dir.resolve() != (_bundled_plugins_dir() / plugin_id).resolve():
             shutil.rmtree(plugin_dir)
@@ -390,7 +357,6 @@ class PluginManager:
         with self._lock:
             self._loaded.pop(plugin_id, None)
 
-        # Remove from sys.modules
         for key in list(sys.modules.keys()):
             if key.startswith(f"plugins.{plugin_id}"):
                 del sys.modules[key]
@@ -407,32 +373,14 @@ class PluginManager:
             "response": f"🗑️ Plugin '{plugin_id}' uninstalled.",
         }
 
-    # ------------------------------------------------------------------
-    # Enable / disable
-    # ------------------------------------------------------------------
+    # Dispatch, enable / disable
 
     def dispatch(self, action: str, args: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
         """Run an installed plugin's own action, or None if no plugin claims it.
 
-        This is the step that was missing, and without it the marketplace stopped
-        one move short of useful: a plugin could be downloaded, verified, scanned,
-        consented to, written to disk, enabled and imported — and then nothing
-        could call it. `Plugin.register()` did publish actions into
-        `capability_registry`, but that registry is a CATALOGUE (`list_capabilities`
-        backs the docs and compatibility surfaces); nothing ever looked a `handler`
-        back up and invoked it. And `base.load_plugins()`, which drove registration,
-        enumerates the `eli.plugins` **source package**, so a plugin installed into
-        the user's plugins directory was never among the ones it registered.
-
-        Resolution happens against `self._loaded` at call time rather than through a
-        table built at startup, so a plugin enabled mid-session is callable
-        immediately — no restart, which is what "as easy as clicking install"
-        requires.
-
-        Action names follow `Plugin.register`'s convention, `<PLUGIN>_<ACTION>`, and
-        a bare action name is accepted when exactly one enabled plugin offers it.
-        Ambiguity is reported rather than guessed: silently picking one of two
-        plugins that both define `SEARCH` is how a plugin ends up shadowing another.
+        Resolved against `self._loaded` at call time, so a plugin enabled mid-session is callable at once.
+        Action names are `<PLUGIN>_<ACTION>` (Plugin.register's convention); a bare action name is accepted
+        when exactly one enabled plugin offers it, and ambiguity is reported rather than guessed.
         """
         name = str(action or "").strip().upper()
         if not name:
@@ -533,9 +481,7 @@ class PluginManager:
             "response": f"⏸ Plugin '{plugin_id}' disabled.",
         }
 
-    # ------------------------------------------------------------------
     # Search (semantic matching against plugin descriptions/actions)
-    # ------------------------------------------------------------------
 
     def search(self, query: str) -> List[Dict[str, Any]]:
         """
@@ -558,10 +504,8 @@ class PluginManager:
             actions = [str(a).lower() for a in entry.get("actions", [])]
             all_text = f"{pid} {name} {desc} {' '.join(actions)}"
 
-            # Exact id/name match
             if q == pid or q == name:
                 score += 10.0
-            # Query is substring of name or description
             if q in name:
                 score += 5.0
             if q in desc:
@@ -583,14 +527,8 @@ class PluginManager:
         return [entry for _, entry in scored]
 
 
-    # ------------------------------------------------------------------
-    # Execute
-    # ------------------------------------------------------------------
 
-
-# ---------------------------------------------------------------------------
 # Singleton
-# ---------------------------------------------------------------------------
 
 _manager: Optional[PluginManager] = None
 _manager_lock = threading.Lock()

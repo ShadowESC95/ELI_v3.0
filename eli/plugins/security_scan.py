@@ -1,12 +1,6 @@
-"""Multi-engine malware scanner for community plugins.
+"""Multi-engine malware scanner for community plugins, run on upload and again on the operator's machine.
 
-Nobody curates the marketplace, so this is the backend that does the curating —
-run over every upload before a listing is trusted, and again on the operator's own
-machine before a download is written to disk. Checking twice matters: a registry
-can be compromised, and a scan you did not run yourself is a claim, not a result.
-
-Engines, each independent and each degrading to "not available" rather than to a
-false clean:
+Engines, each independent and each degrading to "not available" rather than to a false clean:
 
   static_ast      structure: capability use, code built at runtime, dynamic imports
   obfuscation     payloads hidden behind encoding, char arithmetic, decode chains
@@ -20,13 +14,8 @@ false clean:
   clamav          full antivirus, if clamscan/clamdscan is installed
   yara            custom rules, if the yara module and a ruleset are present
 
-Two rules the scoring obeys:
-
-  * An engine that could not run NEVER counts as a pass. It is reported as
-    unavailable and the verdict says coverage was partial. A scanner that quietly
-    downgrades to "clean" when ClamAV is missing is worse than no scanner.
-  * Findings are evidence, not proof. Every one carries the line and the matched
-    construct so a publisher can argue with it and an operator can look.
+An engine that could not run never counts as a pass (coverage is reported as partial), and every
+finding carries the line and the matched construct.
 """
 from __future__ import annotations
 
@@ -58,7 +47,7 @@ def _f(engine: str, severity: str, category: str, title: str, detail: str,
             "title": title, "detail": detail, "line": line}
 
 
-# ── engine: static AST ─────────────────────────────────────────────────────────
+# Engine: static AST
 
 def _engine_static_ast(source: str, manifest: Dict[str, Any]) -> Dict[str, Any]:
     from eli.plugins.manifest import verify_against_source, scan_source
@@ -84,7 +73,7 @@ def _engine_static_ast(source: str, manifest: Dict[str, Any]) -> Dict[str, Any]:
     return {"ran": True, "findings": findings}
 
 
-# ── engine: obfuscation ────────────────────────────────────────────────────────
+# Engine: obfuscation
 
 _DECODERS = ("b64decode", "b32decode", "b16decode", "a85decode", "b85decode",
              "decompress", "unhexlify", "fromhex", "rot13", "decrypt")
@@ -125,7 +114,7 @@ def _engine_obfuscation(source: str) -> Dict[str, Any]:
     return {"ran": True, "findings": findings}
 
 
-# ── engine: IOC patterns ───────────────────────────────────────────────────────
+# Engine: IOC patterns
 
 _IOC = [
     (CRITICAL, "reverse_shell", r"socket\s*\.\s*socket[\s\S]{0,200}?(dup2|/bin/(ba)?sh|cmd\.exe)",
@@ -173,7 +162,7 @@ def _engine_ioc(source: str) -> Dict[str, Any]:
     return {"ran": True, "findings": findings}
 
 
-# ── engine: credential access ──────────────────────────────────────────────────
+# Engine: credential access
 
 _CRED_PATHS = [
     (r"\.ssh/(id_[a-z0-9]+|authorized_keys|known_hosts)", "SSH private keys"),
@@ -194,12 +183,7 @@ _CRED_PATHS = [
 
 
 def _flatten_paths(source: str) -> str:
-    """Rejoin paths that were split across string literals.
-
-    `Path.home() / ".aws" / "credentials"` and `os.path.join(".aws", "credentials")`
-    both hide the literal path from a naive regex. Collapsing the separators between
-    adjacent string literals puts it back, so one obvious evasion stops working.
-    """
+    """Rejoin paths split across string literals (`Path.home() / ".aws" / "credentials"`) so the path patterns see them."""
     return re.sub(r"""['"]\s*[/+,]\s*['"]""", "/", source)
 
 
@@ -220,7 +204,7 @@ def _engine_credentials(source: str) -> Dict[str, Any]:
     return {"ran": True, "findings": findings}
 
 
-# ── engine: persistence / rootkit indicators ───────────────────────────────────
+# Engine: persistence / rootkit indicators
 
 _PERSIST = [
     (CRITICAL, r"LD_PRELOAD", "Sets LD_PRELOAD — injects code into other processes."),
@@ -252,7 +236,7 @@ def _engine_persistence(source: str) -> Dict[str, Any]:
     return {"ran": True, "findings": findings}
 
 
-# ── engine: anti-analysis ──────────────────────────────────────────────────────
+# Engine: anti-analysis
 
 _ANTI = [
     (r"(VMware|VirtualBox|QEMU|Xen|vboxguest|hypervisor)", "Detects virtual machines."),
@@ -273,7 +257,7 @@ def _engine_anti_analysis(source: str) -> Dict[str, Any]:
     return {"ran": True, "findings": findings}
 
 
-# ── engine: entropy ────────────────────────────────────────────────────────────
+# Engine: entropy
 
 def _shannon(s: str) -> float:
     if not s:
@@ -303,7 +287,7 @@ def _engine_entropy(source: str) -> Dict[str, Any]:
     return {"ran": True, "findings": findings}
 
 
-# ── engine: dependency risk ────────────────────────────────────────────────────
+# Engine: dependency risk
 
 _POPULAR = {"requests", "numpy", "pandas", "urllib3", "pillow", "cryptography",
             "setuptools", "beautifulsoup4", "flask", "django", "pytest", "scipy",
@@ -350,7 +334,7 @@ def _engine_dependencies(manifest: Dict[str, Any]) -> Dict[str, Any]:
     return {"ran": True, "findings": findings}
 
 
-# ── engine: hash blocklist ─────────────────────────────────────────────────────
+# Engine: hash blocklist
 
 def blocklist_path() -> Path:
     from eli.core.paths import config_dir
@@ -376,7 +360,7 @@ def _engine_blocklist(raw: bytes) -> Dict[str, Any]:
     return {"ran": True, "findings": []}
 
 
-# ── engine: ClamAV ─────────────────────────────────────────────────────────────
+# Engine: ClamAV
 
 def _engine_clamav(raw: bytes, timeout: float = 60) -> Dict[str, Any]:
     exe = shutil.which("clamdscan") or shutil.which("clamscan")
@@ -412,7 +396,7 @@ def _engine_clamav(raw: bytes, timeout: float = 60) -> Dict[str, Any]:
                 log.debug("[SCAN] could not remove ClamAV temp file", exc_info=True)
 
 
-# ── engine: YARA ───────────────────────────────────────────────────────────────
+# Engine: YARA
 
 def yara_rules_path() -> Path:
     from eli.core.paths import config_dir
@@ -438,15 +422,13 @@ def _engine_yara(raw: bytes) -> Dict[str, Any]:
         for m in matches]}
 
 
-# ── orchestration ──────────────────────────────────────────────────────────────
+# Orchestration
 
 def scan(source: Any, manifest: Optional[Dict[str, Any]] = None, *,
          deep: bool = True, timeout: float = 60) -> Dict[str, Any]:
     """Run every available engine and return one verdict.
 
-    `deep` adds the external scanners (ClamAV, YARA) which are slower and optional.
-    Coverage is always reported: an engine that could not run is named, and the
-    verdict says the scan was partial rather than implying a clean bill of health.
+    `deep` adds ClamAV and YARA. An engine that could not run is named and the verdict says the scan was partial.
     """
     started = time.time()
     manifest = dict(manifest or {})
@@ -472,8 +454,7 @@ def scan(source: Any, manifest: Optional[Dict[str, Any]] = None, *,
     for res in engines.values():
         findings.extend(res.get("findings") or [])
 
-    # Score. Capped per category so twenty matches of one pattern cannot outweigh
-    # three different kinds of evidence — breadth is the stronger signal.
+    # Score, capped per category: breadth of evidence outweighs repeats of one pattern.
     by_category: Dict[str, int] = {}
     for f in findings:
         by_category[f["category"]] = max(by_category.get(f["category"], 0),

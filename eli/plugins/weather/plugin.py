@@ -13,9 +13,7 @@ ACTIONS = ["GET_WEATHER"]
 
 
 def _get_json(url: str) -> dict:
-    # Routed through the central network gate: fails closed (OfflineError) when
-    # the Net toggle is off, exactly like NEWS_FETCH / WEB_SEARCH. open-meteo is
-    # a free, key-less API, but it is still the internet — so it must be gated.
+    # Through the central network gate: fails closed (OfflineError) when the Net toggle is off.
     return http_get_json(url, headers={"User-Agent": "ELI-Weather/1.0"})
 
 
@@ -72,9 +70,7 @@ _DAY_WORDS = re.compile(
     r"the weekend|the week|(?:on |next |this )?(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b")
 
 
-# What a question about the weather says after the place, which is no part of its name: "what's the
-# weather in Porto like", "how's the weather in Leeds looking", "in Lyon going to be like", "in Bergen
-# right now", "in Oslo at the moment, please". Taken off the end only, so a name is never cut inside.
+# What a weather question says after the place ("… like", "right now", "at the moment, please"), taken off the end only.
 _AFTER_THE_PLACE = re.compile(
     r"(?i)(?:[\s,]+(?:like|looking|doing|(?:(?:is|it'?s|going|gonna)\s+)?(?:going\s+to\s+be|gonna\s+be|to\s+be|be)|"
     r"right\s+now|at\s+the\s+moment|at\s+present|currently|these\s+days|then|please|thanks|thank\s+you|"

@@ -1,28 +1,9 @@
 """Android-style consent for plugins: allow always, allow once, reject.
 
-Until now a plugin was ordinary Python executed inside ELI's own process
-(`manager._load_plugin_from_file` → `exec_module`). Whatever the interpreter could
-do, the plugin could do: read every conversation, reach the network, drive the
-mouse, spawn processes. Nothing declared intent and nothing asked the operator.
-That is survivable while every plugin ships with ELI. It is not survivable the
-moment strangers can publish one.
-
-This module is the gate. A plugin DECLARES the capabilities it needs in its
-manifest; the operator is asked, in plain language, before any of them are used;
-and the answer is remembered or not according to which answer it was.
-
-Three rules hold everywhere:
-
-  * Fail closed. No prompt handler registered (headless, API server, a scheduled
-    task at 3am) means DENY, never a silent allow. A plugin cannot escalate by
-    running somewhere nobody is watching.
-  * Nothing is granted by installing. Install consent and use consent are separate
-    acts — Android learned this the hard way with install-time permissions.
-  * Every decision is written to an audit ledger the operator can read back.
-
-The capability names here are the vocabulary the manifest, the marketplace listing
-and the consent dialog all speak, so a listing cannot promise one thing and request
-another.
+A plugin declares the capabilities it needs in its manifest; the operator is asked in plain language
+before any is used. Fail closed (no prompt handler means deny), nothing is granted by installing,
+and every decision is written to an audit ledger. The capability names are the vocabulary the
+manifest, the listing and the consent dialog share.
 """
 from __future__ import annotations
 
@@ -37,7 +18,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# ── decisions ──────────────────────────────────────────────────────────────────
+# Decisions
 ALLOW_ALWAYS = "allow_always"
 ALLOW_ONCE = "allow_once"
 DENY_ONCE = "deny_once"
@@ -48,9 +29,7 @@ _PERSISTED = (ALLOW_ALWAYS, DENY_ALWAYS)
 
 RISK_LOW, RISK_MEDIUM, RISK_HIGH, RISK_CRITICAL = "low", "medium", "high", "critical"
 
-# ── the capability vocabulary ──────────────────────────────────────────────────
-# Wording matters more than it looks: this text is what the operator reads at the
-# moment they decide. It says what the plugin can DO to them, not which API it calls.
+# The capability vocabulary: what the operator reads when deciding, so it says what the plugin can do to them.
 CAPABILITIES: Dict[str, Dict[str, Any]] = {
     "network": {
         "title": "Connect to the internet",
@@ -141,14 +120,7 @@ CAPABILITIES: Dict[str, Dict[str, Any]] = {
 
 ALL_CAPABILITIES = tuple(CAPABILITIES)
 
-# The capabilities ELI enforces while a plugin runs (eli/plugins/sandbox.py's audit hook stops the
-# operation itself, and asks the operator before the first use). The others are declarations
-# only: nothing at runtime stops a plugin that does them, asked or not, until ELI's own entry
-# points for them call sandbox.enforce(). The consent text says so.
-# Enforced at runtime: the network, files and programs by the sandbox's audit hooks; memory, the
-# model, the clipboard, the screen, the microphone and the camera at ELI's own entry points
-# (sandbox.enforce, called by Memory, gguf_inference/inference_broker, platform_compat,
-# os_controller.take_screenshot, audio_stt/voice_input and gaze_engine).
+# Enforced at runtime: network, files and programs by sandbox.py's audit hooks; memory, model, clipboard, screen, microphone and camera at ELI's entry points (sandbox.enforce). The rest are declarations only.
 ENFORCED_CAPABILITIES = frozenset({"network", "filesystem_read", "filesystem_write", "process_exec",
                                    "memory_read", "memory_write", "model_access", "clipboard",
                                    "screen_capture", "microphone", "camera"})
@@ -157,12 +129,10 @@ _NOT_ENFORCED = ("ELI does not enforce this one yet: once the plugin is switched
 
 
 def describe(capability: str) -> Dict[str, Any]:
-    """Human-readable description of a capability, including unknown ones.
+    """Human-readable description of a capability; an unknown one is reported as critical.
 
-    An unrecognised capability is reported as critical rather than ignored — a
-    manifest asking for something this build has never heard of is exactly the case
-    that must not be waved through. `enforced` says whether ELI stops a plugin that
-    uses it without permission; where it does not, `why_risky` says so too.
+    `enforced` says whether ELI stops a plugin that uses it without permission; where it does not,
+    `why_risky` says so too.
     """
     known = CAPABILITIES.get(capability)
     if known:
@@ -192,7 +162,7 @@ def risk_of(capabilities) -> str:
     return worst
 
 
-# ── storage ────────────────────────────────────────────────────────────────────
+# Storage
 
 def _grants_path() -> Path:
     from eli.core.paths import config_dir
@@ -234,7 +204,7 @@ class PermissionStore:
         except Exception:
             log.debug("[PLUGIN-PERM] could not persist grants", exc_info=True)
 
-    # ── queries ───────────────────────────────────────────────────────────────
+    # Queries
     def stored_decision(self, plugin_id: str, capability: str) -> Optional[str]:
         with self._lock:
             return (self._persistent.get(plugin_id, {}).get(capability) or {}).get("decision")
@@ -251,7 +221,7 @@ class PermissionStore:
         with self._lock:
             return {k: dict(v) for k, v in self._persistent.items()}
 
-    # ── mutation ──────────────────────────────────────────────────────────────
+    # Mutation
     def record(self, plugin_id: str, capability: str, decision: str,
                detail: str = "") -> None:
         if decision not in DECISIONS:
@@ -287,7 +257,7 @@ class PermissionStore:
             else:
                 self._session.pop(plugin_id, None)
 
-    # ── audit ─────────────────────────────────────────────────────────────────
+    # Audit
     def _audit(self, plugin_id: str, capability: str, decision: str, detail: str) -> None:
         try:
             p = _audit_path()
@@ -324,9 +294,7 @@ def store() -> PermissionStore:
         return _STORE
 
 
-# ── the prompt handler ─────────────────────────────────────────────────────────
-# The GUI registers a real dialog. Everything else (API server, scheduled tasks,
-# headless CLI) leaves it unset, and an unset handler denies.
+# The prompt handler: the GUI registers a dialog; anywhere else it is unset, and an unset handler denies.
 _PROMPT: Optional[Callable[[Dict[str, Any]], str]] = None
 
 
@@ -361,8 +329,7 @@ def check(plugin_id: str, capability: str, detail: str = "",
                 "reason": "Allowed for this session."}
 
     if not interactive or _PROMPT is None:
-        # Fail closed. A plugin must not gain a permission by running where nobody
-        # can be asked — the 3am scheduled task is exactly when this matters.
+        # Fail closed: no permission is gained where nobody can be asked.
         s._audit(plugin_id, capability, DENY_ONCE, "no consent UI available")
         return {"allowed": False, "decision": DENY_ONCE, "prompted": False,
                 "reason": ("This plugin asked for a permission while nothing could ask you. "

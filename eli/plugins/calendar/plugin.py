@@ -1,9 +1,4 @@
-"""Calendar plugin: events and reminders in ELI's own agenda (eli.runtime.agenda).
-
-The plugin used to keep a separate .ics file through the `ics` library, which is not part of a
-standard install, while the executor's ADD_EVENT and LIST_EVENTS answered "not configured".
-Both now go to the one local store; its events are mirrored to a standard .ics file.
-"""
+"""Calendar plugin: events and reminders in ELI's own agenda (eli.runtime.agenda), mirrored to a standard .ics file."""
 from eli.plugins.base import Plugin
 
 

@@ -25,10 +25,7 @@ class MediaPlugin(Plugin):
     requires = ["playerctl (Linux only)"]  # runtime dependency hint
 
     def __init__(self):
-        # Plugin.execute()/register() rebind each handler via handler.__get__(self, ...),
-        # which only works for an already-bound method (a plain lambda gets `self` injected
-        # as its first arg on rebind and breaks) — so each action maps to a bound _act_*
-        # adapter below, not a lambda, matching the other plugins' convention.
+        # Each action maps to a bound _act_* adapter, not a lambda: execute()/register() rebind handlers with __get__.
         self.actions = {
             "play": self._act_play,
             "pause": self._act_pause,
@@ -49,7 +46,7 @@ class MediaPlugin(Plugin):
         }
         super().__init__()
 
-    # ── Action adapters (args: dict -> the real, kwarg-based methods below) ────
+    # Action adapters (args: dict -> the kwarg-based methods below)
 
     def _act_play(self, args: Dict[str, Any]) -> Dict[str, Any]:
         return self.play(args.get("player"))
@@ -99,8 +96,6 @@ class MediaPlugin(Plugin):
     def _act_clipboard_get(self, args: Dict[str, Any]) -> Dict[str, Any]:
         return self.clipboard_get()
 
-    # ── Playback ──────────────────────────────────────────────
-
     def play(self, player: Optional[str] = None) -> Dict[str, Any]:
         return _b().play(player)
 
@@ -123,8 +118,6 @@ class MediaPlugin(Plugin):
     def seek(self, seconds: float, player: Optional[str] = None) -> Dict[str, Any]:
         return _b().seek(seconds, player)
 
-    # ── Volume ────────────────────────────────────────────────
-
     def get_volume(self) -> Dict[str, Any]:
         return _b().get_volume()
 
@@ -140,8 +133,6 @@ class MediaPlugin(Plugin):
     def toggle_mute(self) -> Dict[str, Any]:
         return _b().toggle_mute()
 
-    # ── Status ────────────────────────────────────────────────
-
     def get_status(self, player: Optional[str] = None) -> Dict[str, Any]:
         return _b().get_player_status(player)
 
@@ -150,16 +141,12 @@ class MediaPlugin(Plugin):
         msg = ", ".join(players) if players else "No media players running"
         return {"ok": True, "players": players, "content": msg, "response": msg}
 
-    # ── Clipboard ─────────────────────────────────────────────
-
     def clipboard_set(self, text: str) -> Dict[str, Any]:
         return _b().clipboard_set(text)
 
     def clipboard_get(self) -> Dict[str, Any]:
         return _b().clipboard_get()
 
-
-# ── Singleton ─────────────────────────────────────────────────
 
 _plugin: Optional[MediaPlugin] = None
 

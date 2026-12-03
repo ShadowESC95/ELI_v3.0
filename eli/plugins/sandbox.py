@@ -1,48 +1,17 @@
 """Runtime capability enforcement for loaded plugins.
 
-Everything else in this package gates a plugin *before* it runs: the manifest is
-checked against the source, the download is hashed, eleven scanners look at it, and
-the operator consents per capability. All of that is defeated by one fact — once a
-plugin is enabled it is `exec_module`'d into ELI's own interpreter, so the
-permission API is **cooperative**. A plugin that passed every check can simply
-`import socket` and never call ELI's gated helpers at all.
+A `sys.addaudithook` hook fires on the operation itself (`socket.connect`, `open`,
+`subprocess.Popen`, `os.system`, `ctypes.dlopen`), attributes it to a plugin by walking the stack,
+and enforces that plugin's declared capabilities and the operator's consent.
 
-This closes that. `sys.addaudithook` fires below the Python API, on the actual
-operation: `socket.connect`, `open`, `subprocess.Popen`, `os.system`,
-`ctypes.dlopen`. Raising inside the hook aborts the operation. The hook attributes
-each event to a plugin by walking the stack for a frame belonging to a plugin
-package, then enforces that plugin's DECLARED capabilities and the operator's
-consent.
+  * It cannot be removed once installed, and importing `socket` directly does not get round it.
+  * It does not contain native code (so `ctypes.dlopen` must be declared) or subprocesses
+    (`process_exec` is described as unlimited).
+  * Threads and pool work a plugin starts run as the plugin; a raw `_thread` start from a plugin
+    is refused. Callbacks another framework runs later are not followed.
 
-Properties worth stating precisely, because "sandbox" oversells it:
-
-  * **It cannot be uninstalled.** CPython provides no way to remove an audit hook,
-    so a plugin cannot lift it once ELI has installed it.
-  * **It enforces below the API.** Importing `socket` directly does not help; the
-    connect still raises.
-  * **It is not a security boundary against native code.** A plugin that gets as
-    far as running arbitrary machine code — through a compiled extension — is
-    outside anything an in-process hook can see, which is why `ctypes.dlopen` is
-    itself refused unless declared, and why the manifest checker rejects `ctypes`
-    outright.
-  * **It does not contain subprocesses.** A plugin granted `process_exec` spawns a
-    real child, and nothing here follows it. That is the same limit netguard has,
-    and it is why `process_exec` is described to the operator as unlimited access.
-  * **Work a plugin hands off is still the plugin's.** A thread started from a plugin
-    frame carries the plugin's id, a callable a plugin submits to a thread pool or
-    registers with atexit runs as the plugin, and a thread started below the
-    `threading` module (raw `_thread`) by a plugin is refused, since it could not be
-    attributed. A callback another framework runs later (a Qt timer, an asyncio
-    loop ELI owns) is not followed.
-
-What a plugin may do comes from its own manifest (eli_plugin.json). Only a plugin
-that ships inside ELI (in ELI's own plugins directory, which is read-only in a
-packaged install and is ELI's own source in a checkout) may run without one. A
-folder in the user's plugins directory with no valid manifest declares nothing:
-everything it attempts is refused, and the manager does not load it.
-
-Only ELI's own code is exempt, and only because nothing outside a plugin directory
-can be attributed to a plugin.
+Only a plugin shipped inside ELI may run without a manifest (eli_plugin.json); any other folder
+without a valid one declares nothing and is not loaded. Only ELI's own code is exempt.
 """
 from __future__ import annotations
 
@@ -102,18 +71,14 @@ _EVENT_CAPABILITY = {
     "os.utime": "filesystem_write",
     "os.setxattr": "filesystem_write",
     "os.removexattr": "filesystem_write",
-    # sqlite opens its file in C, so no `open` event fires: ELI's memory database, a browser's
-    # cookie store. Read or write is decided from the database argument (see _capability_for).
+    # sqlite opens its file in C, so no `open` event fires; read or write is decided from the database argument.
     "sqlite3.connect": "filesystem_write",
 }
 
-# A thread being started: the function it will run is the first argument. CPython 3.13 starts
-# threading.Thread through start_joinable_thread.
+# A thread being started (3.13 uses start_joinable_thread); the function it runs is the first argument.
 _THREAD_EVENTS = ("_thread.start_new_thread", "_thread.start_joinable_thread")
 
-# Loopback is exempt from the network capability: ELI's own model server, the local
-# API and MQTT all live there, and a plugin talking to them is not egress. Anything
-# leaving the machine is.
+# Loopback is not egress: ELI's model server, local API and MQTT live there.
 _LOOPBACK = {"127.0.0.1", "::1", "localhost", "0.0.0.0", ""}
 
 _plugin_roots: Dict[str, str] = {}          # resolved plugin dir -> plugin id
@@ -310,8 +275,7 @@ def _capability_for(event: str, args) -> Optional[str]:
             if str(host) in _LOOPBACK:
                 return None
         except Exception:
-            # Unparseable address — fall through to requiring the network
-            # capability. Failing open here would be the one bypass worth having.
+            # Unparseable address: require the network capability rather than fail open.
             log.debug("[SANDBOX] could not read connect address", exc_info=True)
         return "network"
     return _EVENT_CAPABILITY.get(event)
@@ -376,10 +340,7 @@ def install_plugin_sandbox() -> bool:
     global _installed
     with _install_lock:
         if _installed:
-            # Already hooked, but the plugin set may have changed since — an install,
-            # an uninstall, or a different plugins directory. Returning without
-            # re-reading left stale roots, and a plugin the hook did not recognise is
-            # a plugin it silently does not enforce.
+            # Already hooked, but the plugin set may have changed: re-read the roots so no plugin goes unenforced.
             _refresh_roots()
             return False
         if (os.environ.get("ELI_PLUGIN_SANDBOX", "").strip().lower()

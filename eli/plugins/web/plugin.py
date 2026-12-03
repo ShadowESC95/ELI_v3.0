@@ -33,8 +33,7 @@ class WebSearchPlugin(Plugin):
     description = "DuckDuckGo web search plugin"
 
     def __init__(self):
-        # Include both canonical and manager-normalised aliases.
-        # manager.execute("web", "WEB_SEARCH", args) may pass "web_search".
+        # Canonical and manager-normalised aliases ("web_search").
         self.actions = {
             "WEB_SEARCH": self.web_search,
             "web_search": self.web_search,
@@ -70,9 +69,7 @@ class WebSearchPlugin(Plugin):
             max_results = 5
         max_results = max(1, min(max_results, 10))
 
-        # Net gate first — never touch the network (or confabulate) when offline.
-        # netguard is a core module (always importable) and should_block_network()
-        # already fails closed, so this needs no defensive try/except.
+        # Net gate first: never touch the network when offline.
         from eli.core.netguard import should_block_network, offline_response
         if should_block_network():
             return offline_response("WEB_SEARCH", "search the web")
@@ -113,8 +110,7 @@ class WebSearchPlugin(Plugin):
             else:
                 lines.append(f"{i}. {title}")
 
-        # ALSO open the results in a real browser — "search the web" summarises AND opens
-        # the page so the user can click through. Best-effort; never fails the search.
+        # Also open the results in a browser, best-effort; never fails the search.
         import urllib.parse as _up
         open_url = "https://duckduckgo.com/?q=" + _up.quote(query)
         opened = _open_in_browser(open_url)
@@ -158,19 +154,7 @@ def _open_in_browser(url: str) -> bool:
         return False
 
 
-# ─────────────────────────── SAFE SEARCH ───────────────────────────────────
-# Live at 2.3.15 an ordinary technical query returned adult results. None of
-# the seven providers below was sent a safe-search parameter, so ELI inherited
-# whatever the installed client happened to default to — a value this project
-# neither sets nor pins. Two layers now apply: every provider is asked for
-# strict filtering, and the merged results are screened again at the single
-# choke point in _web_search_results, because a scraped endpoint can ignore
-# the request entirely.
-#
-# Screening is deliberately host-based rather than body-keyword based. A
-# keyword blocklist over snippets would suppress legitimate medical,
-# anatomical and biological results, which is precisely the kind of query
-# this assistant exists to answer.
+# Safe search: every provider is asked for strict filtering, and results are screened again by host (not keywords) in _web_search_results.
 
 def _safe_search_enabled() -> bool:
     try:
@@ -180,9 +164,7 @@ def _safe_search_enabled() -> bool:
         return True
 
 
-# Host *labels* (split on dots/hyphens) that identify adult sites. Matching
-# whole labels rather than substrings keeps "essex.ac.uk", "sussex.gov.uk"
-# and "cambridge.org" out of the filter.
+# Whole host labels, not substrings, so "essex.ac.uk" and "sussex.gov.uk" pass.
 _ADULT_LABELS = frozenset({
     "porn", "porno", "pornos", "xxx", "sex", "sexy", "nsfw", "hentai",
     "nude", "nudes", "camgirl", "camgirls", "escort", "escorts", "fetish",
@@ -236,10 +218,7 @@ def _filter_results(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [r for r in (results or []) if not _is_adult_result(r)]
 
 
-# Command wrappers the router leaves attached to the query. Live examples:
-#   "please open the browser and search for KITE. OPEN A BROWSER SEARCH PAGE"
-#   "on KITE and open the browser"
-# were sent verbatim to the search engine as the query text.
+# Command wrappers the router leaves on the query ("please open the browser and search for X").
 _QUERY_LEAD_PATTERNS = (
     r"^(?:hey\s+)?(?:eli|assistant)[,\s]+",
     r"^(?:please|pls|kindly)\s+",
@@ -271,8 +250,7 @@ def _clean_search_query(text: str) -> str:
     if not original:
         return ""
     q = original
-    # A shouted restatement tacked onto the end ("… OPEN A BROWSER SEARCH PAGE")
-    # is an instruction to ELI, not part of the subject.
+    # A shouted restatement at the end ("… OPEN A BROWSER SEARCH PAGE") is an instruction, not the subject.
     q = _re.sub(r"[.!?]\s+[A-Z][A-Z\s]{6,}$", "", q).strip()
     for _ in range(4):
         before = q
@@ -293,10 +271,7 @@ def _duckduckgo_search(query: str, max_results: int = 5) -> List[Dict[str, Any]]
     Supports both newer and older duckduckgo-search package layouts.
     """
     try:
-        # `ddgs` is the current package; `duckduckgo_search` is the old name and
-        # now installs a shim that prints a deprecation warning on every single
-        # search (visible in live session logs). Prefer the real package, and
-        # keep the old name as the fallback so existing installs still work.
+        # `ddgs` is the current package; `duckduckgo_search` (warns on every search) is the fallback.
         from ddgs import DDGS
     except Exception as first_exc:
         try:
@@ -311,8 +286,7 @@ def _duckduckgo_search(query: str, max_results: int = 5) -> List[Dict[str, Any]]
         try:
             items = ddgs.text(query, max_results=max_results, safesearch=safe)
         except TypeError:
-            # Older/newer layouts that do not expose the keyword — the
-            # choke-point filter in _web_search_results still applies.
+            # Layouts without the keyword: the filter in _web_search_results still applies.
             items = ddgs.text(query, max_results=max_results)
         for item in items:
             out.append(dict(item))
@@ -389,12 +363,7 @@ def _duckduckgo_html_search(query: str, max_results: int = 5) -> List[Dict[str, 
     def _strip(s: str) -> str:
         return _html.unescape(_re.sub(r"<[^>]+>", "", s or "")).strip()
 
-    # Pull the snippet that follows each result title. DDG renders it as
-    # <a class="result__snippet">…</a> (sometimes a <div>). Without it the
-    # result is just a bare title/URL and the model has nothing to ground on —
-    # which is exactly how an "album release date" query came back with no real
-    # info and the model then guessed. Index snippet positions so each title is
-    # paired with the snippet that comes right after it.
+    # The snippet after each result title (result__snippet) grounds the model; index positions to pair them.
     _snips = [(mm.start(), _strip(mm.group(1)))
               for mm in _re.finditer(
                   r'<(?:a|div)[^>]+class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</(?:a|div)>',
@@ -553,28 +522,16 @@ def _wikipedia_search(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
 
 
 def _web_search_results(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
-    """Canonical web-search entry point: SearXNG (if configured) → DuckDuckGo
-    package → stdlib DuckDuckGo HTML scrape (no dependency).
+    """Canonical web-search entry point: SearXNG (if configured), then the other providers in order.
 
-    SearXNG is preferred (self-hosted, not rate-limited, privacy-aligned).
-    DuckDuckGo via the ddgs package is the fallback when SearXNG is absent or
-    returns nothing.
-
-    OFFLINE GATE (defense-in-depth): this is the single choke point every web-search
-    caller funnels through, so the Net toggle is enforced HERE — not only at the
-    executor. The `ddgs`/`duckduckgo_search` package drives libcurl (curl_cffi/primp)
-    at the C/Rust level, which does NOT pass through Python's socket layer, so the
-    process-wide socket guard cannot see it. Without this check an offline box would
-    still reach the network via that path. Fail closed.
+    The single choke point every caller funnels through, so the Net toggle is enforced here too: the
+    ddgs package drives libcurl below Python's socket layer, where the socket guard cannot see it.
     """
     from eli.core.netguard import should_block_network, OfflineError
     if should_block_network():
         raise OfflineError("web search blocked: network access is off (Net toggle)")
 
-    # Try INDEPENDENT providers in order until one returns results. This is what makes
-    # search bulletproof: when DuckDuckGo rate-limits the IP (every DDG-based path fails
-    # at once), the non-DDG engines (Bing, Mojeek) and Wikipedia still deliver. Order =
-    # best-quality/least-limited first; Wikipedia last as a factual safety net.
+    # Independent providers in order until one returns results; Wikipedia last as a factual safety net.
     providers = (
         ("searxng",   _searxng_search),          # self-hosted, unlimited (if configured)
         ("ddg",       _duckduckgo_search),        # ddgs package, if installed
@@ -584,21 +541,18 @@ def _web_search_results(query: str, max_results: int = 5) -> List[Dict[str, Any]
         ("bing",      _bing_html_search),         # independent index (best-effort scrape)
         ("wikipedia", _wikipedia_search),         # factual safety net (never rate-limited)
     )
-    # The router hands through whatever the user said, wrapper and all, so the
-    # instruction is stripped here — once, for every provider and every caller.
+    # The router passes the user's wrapper words through; strip them once here for every provider.
     query = _clean_search_query(query)
 
     import time as _t
-    # Two passes: first quick sweep, then a single retry of the transient engines with a
-    # short backoff (covers momentary rate-limit blips) before giving up.
+    # Two passes: a quick sweep, then one retry of the transient engines after a short backoff.
     for _attempt in range(2):
         for _name, _fn in providers:
             try:
                 results = _fn(query, max_results=max_results)
             except Exception:
                 results = []
-            # Screen before accepting: a provider that ignored the safe-search
-            # request must not be able to short-circuit the remaining engines.
+            # Screen before accepting, so a provider that ignored safe search cannot short-circuit the rest.
             results = _filter_results(results)
             if results:
                 return results
