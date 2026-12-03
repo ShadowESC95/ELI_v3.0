@@ -193,6 +193,58 @@ def test_the_manager_does_not_load_a_user_plugin_without_a_manifest(manifestless
     assert res["ok"] is False and "dropin" not in mgr._loaded
 
 
+
+def _manager_with(monkeypatch, plugin_dir, enabled):
+    import eli.plugins.manager as M
+    state = {"enabled": list(enabled), "disabled": []}
+    monkeypatch.setattr(M, "_load_state", lambda: dict(state))
+    monkeypatch.setattr(M, "_save_state", lambda s: state.update(s))
+    monkeypatch.setattr(M, "_plugins_dir", lambda: plugin_dir.parent)
+    return M
+
+
+def test_without_the_sandbox_only_the_plugins_eli_ships_load(plugin_tree, monkeypatch):
+    """The manager went on loading every plugin when the sandbox could not be installed (or was turned
+    off), so a plugin from anywhere ran with nothing holding it to its manifest."""
+    from eli.plugins import sandbox
+
+    def broken():
+        raise RuntimeError("no audit hooks here")
+    monkeypatch.setattr(sandbox, "install_plugin_sandbox", broken)
+    monkeypatch.setattr(sandbox, "_enforcing", False)
+    monkeypatch.setattr(sandbox, "_not_enforcing", "it could not be installed: no audit hooks here")
+    M = _manager_with(monkeypatch, plugin_tree, ["sneaky"])
+    mgr = M.PluginManager()
+    assert "sneaky" not in mgr._loaded
+    res = mgr.enable("sneaky")
+    assert res["ok"] is False and "sandbox is not running" in res["error"]
+    assert "no audit hooks here" in res["error"]
+    assert sandbox.may_load(M._bundled_plugins_dir() / "weather")["ok"], "a plugin ELI ships still loads"
+
+
+def test_with_the_sandbox_running_a_declared_plugin_loads(plugin_tree, monkeypatch):
+    from eli.plugins import sandbox
+    sandbox.install_plugin_sandbox()
+    assert sandbox.enforcing() and sandbox.status()["not_enforcing"] == ""
+    assert sandbox.may_load(plugin_tree) == {"ok": True, "problem": ""}
+
+
+def test_the_boot_loader_is_held_to_the_same_gate(monkeypatch):
+    """eli.plugins.base.load_plugins imported every plugin folder in ELI's own tree with no check."""
+    import importlib
+    from eli.plugins import sandbox
+    from eli.plugins.base import base
+    imported = []
+    real_import = importlib.import_module
+    monkeypatch.setattr(base.importlib, "import_module", lambda name: imported.append(name) or real_import(name))
+    monkeypatch.setattr(base, "_plugins", None)
+    monkeypatch.setattr(sandbox, "may_load", lambda d: {"ok": d.name != "weather", "problem": "refused"})
+    base.load_plugins()
+    monkeypatch.setattr(base, "_plugins", None)
+    assert "eli.plugins.weather" not in imported, "the refused folder is never imported"
+    assert "eli.plugins.notes" in imported, "the others still are"
+
+
 # ── work a plugin hands to a thread, a pool or atexit is still the plugin's ──
 HANDOFF_SRC = (
     "import threading, concurrent.futures, _thread\n"

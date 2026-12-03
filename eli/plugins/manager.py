@@ -131,12 +131,13 @@ class PluginManager:
         self._loaded: Dict[str, Plugin] = {}
         self._registry_cache: Optional[List[Dict]] = None
         self._state: Dict[str, Any] = _load_state()
-        # The capability audit hook goes in before any plugin module runs.
+        # The capability audit hook goes in before any plugin module runs; without it only shipped plugins load (may_load).
         try:
             from eli.plugins.sandbox import install_plugin_sandbox
             install_plugin_sandbox()
-        except Exception:
-            log.debug("[PLUGIN] runtime sandbox unavailable", exc_info=True)
+        except Exception as exc:
+            log.error(f"[PLUGIN] the plugin sandbox is not running ({exc}): plugins that do not ship with ELI "
+                      f"are not loaded")
         self._auto_load()
 
     # Registry
@@ -189,11 +190,11 @@ class PluginManager:
                 log.debug(f"[PLUGIN] Failed to auto-load {pid}: {exc}")
 
     def _load_plugin_from_file(self, plugin_id: str, path: Path) -> Optional[Plugin]:
-        # Only a shipped plugin, or one whose valid manifest declares what it may do, is executed.
-        from eli.plugins.sandbox import plugin_trust
-        trust = plugin_trust(Path(path).parent)
-        if not trust["loadable"]:
-            log.warning(f"[PLUGIN] not loading {plugin_id}: {trust['problem']}")
+        # Only a shipped plugin, or one whose valid manifest declares what it may do while the sandbox enforces it.
+        from eli.plugins.sandbox import may_load
+        gate = may_load(Path(path).parent)
+        if not gate["ok"]:
+            log.warning(f"[PLUGIN] not loading {plugin_id}: {gate['problem']}")
             return None
         spec = importlib.util.spec_from_file_location(
             f"plugins.{plugin_id}.plugin", path
@@ -437,10 +438,10 @@ class PluginManager:
             plugin_py = _bundled_plugins_dir() / plugin_id / "plugin.py"
         if not plugin_py.exists():
             return {"ok": False, "error": f"Plugin '{plugin_id}' not installed"}
-        from eli.plugins.sandbox import plugin_trust
-        trust = plugin_trust(plugin_py.parent)
-        if not trust["loadable"]:
-            return {"ok": False, "error": f"Plugin '{plugin_id}' cannot be enabled: {trust['problem']}"}
+        from eli.plugins.sandbox import may_load
+        gate = may_load(plugin_py.parent)
+        if not gate["ok"]:
+            return {"ok": False, "error": f"Plugin '{plugin_id}' cannot be enabled: {gate['problem']}"}
 
         state = _load_state()
         disabled = set(state.get("disabled", []))

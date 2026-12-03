@@ -11,7 +11,8 @@ and enforces that plugin's declared capabilities and the operator's consent.
     is refused. Callbacks another framework runs later are not followed.
 
 Only a plugin shipped inside ELI may run without a manifest (eli_plugin.json); any other folder
-without a valid one declares nothing and is not loaded. Only ELI's own code is exempt.
+without a valid one declares nothing and is not loaded. Only ELI's own code is exempt. A plugin that
+does not ship with ELI is loaded only while this hook is running (`may_load`).
 """
 from __future__ import annotations
 
@@ -26,6 +27,8 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 _installed = False
+_enforcing = False                  # the audit hook is in place, not merely asked for
+_not_enforcing = "it has not been started"
 _install_lock = threading.Lock()
 
 # event name → capability it needs. `open` and `sqlite3.connect` are resolved per call.
@@ -120,6 +123,24 @@ def plugin_trust(plugin_dir: Path) -> Dict[str, object]:
         return {"caps": {"*"}, "shipped": True, "loadable": True, "problem": ""}
     return {"caps": set(), "shipped": False, "loadable": False,
             "problem": f"it has no {MANIFEST_NAME}, so it declares nothing it may do"}
+
+
+def may_load(plugin_dir: Path) -> Dict[str, object]:
+    """Whether a plugin may be loaded now: {ok, problem}. A plugin that ships with ELI is trusted as it
+    is; any other needs a valid manifest and this sandbox running, since nothing else holds it to what
+    the manifest declares."""
+    trust = plugin_trust(plugin_dir)
+    if not trust["loadable"]:
+        return {"ok": False, "problem": str(trust["problem"])}
+    if not trust["shipped"] and not enforcing():
+        return {"ok": False, "problem": f"it does not ship with ELI, and ELI's plugin sandbox is not running "
+                                        f"({_not_enforcing}), so nothing would hold it to its permissions"}
+    return {"ok": True, "problem": ""}
+
+
+def enforcing() -> bool:
+    """True only while the audit hook is installed and enforcing."""
+    return _enforcing
 
 
 def _refresh_roots() -> None:
@@ -333,11 +354,10 @@ def _require(plugin: str, capability: str, what: str) -> None:
 def install_plugin_sandbox() -> bool:
     """Install the runtime enforcement hook. Idempotent; cannot be undone.
 
-    Returns True if it was installed by this call. Disable with
-    ELI_PLUGIN_SANDBOX=0 — which is a real downgrade and should only be used to
-    diagnose a plugin ELI is blocking.
+    Returns True if it was installed by this call. ELI_PLUGIN_SANDBOX=0 leaves it out, and then only
+    the plugins that ship with ELI load.
     """
-    global _installed
+    global _installed, _enforcing, _not_enforcing
     with _install_lock:
         if _installed:
             # Already hooked, but the plugin set may have changed: re-read the roots so no plugin goes unenforced.
@@ -345,14 +365,22 @@ def install_plugin_sandbox() -> bool:
             return False
         if (os.environ.get("ELI_PLUGIN_SANDBOX", "").strip().lower()
                 in ("0", "false", "no")):
-            log.warning("[SANDBOX] plugin runtime enforcement DISABLED by "
-                        "ELI_PLUGIN_SANDBOX — plugins run unrestricted")
+            _not_enforcing = "ELI_PLUGIN_SANDBOX turned it off"
+            log.warning("[SANDBOX] plugin runtime enforcement DISABLED by ELI_PLUGIN_SANDBOX: only the "
+                        "plugins that ship with ELI load")
             _installed = True
             return False
-        _refresh_roots()
-        _install_handoff_tracking()
-        sys.addaudithook(_audit)
+        try:
+            _refresh_roots()
+            _install_handoff_tracking()
+            sys.addaudithook(_audit)
+        except Exception as exc:
+            _not_enforcing = f"it could not be installed: {exc}"
+            log.error(f"[SANDBOX] plugin runtime enforcement could not be installed ({exc}): only the plugins "
+                      f"that ship with ELI load")
+            raise
         _installed = True
+        _enforcing = True
         log.info(f"[SANDBOX] runtime capability enforcement active for "
                  f"{len(_plugin_roots)} plugin director(ies)")
         return True
@@ -384,10 +412,13 @@ def status() -> dict:
     with _cache_lock:
         return {
             "installed": _installed,
+            "enforcing": _enforcing,
+            "not_enforcing": "" if _enforcing else _not_enforcing,
             "plugins": dict(_plugin_roots),
             "declared": {k: sorted(v) for k, v in _declared.items()},
             "session_allowed": sorted(_session_allowed),
         }
 
 
-__all__ = ["install_plugin_sandbox", "refresh", "reset_session_grants", "status", "plugin_trust", "enforce"]
+__all__ = ["install_plugin_sandbox", "refresh", "reset_session_grants", "status", "plugin_trust", "enforce",
+           "may_load", "enforcing"]

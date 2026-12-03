@@ -60,6 +60,18 @@ def load_plugins() -> Dict[str, Plugin]:
     _seen_classes: set = set()
     package = importlib.import_module("eli.plugins")
     for finder, name, ispkg in pkgutil.iter_modules(package.__path__, package.__name__ + "."):
+        short = name.rsplit(".", 1)[-1]
+        if ispkg and short not in ("base", "registry"):
+            # A plugin folder is held to the same gate as the manager's loads (sandbox.may_load).
+            try:
+                from pathlib import Path
+                from eli.plugins.sandbox import may_load
+                gate = may_load(Path(getattr(finder, "path", "")) / short)
+            except Exception as exc:
+                gate = {"ok": False, "problem": f"its trust could not be checked ({exc})"}
+            if not gate["ok"]:
+                log.warning(f"[PLUGIN] not loading {short}: {gate['problem']}")
+                continue
         try:
             module = importlib.import_module(name)
             for attr_name in dir(module):
