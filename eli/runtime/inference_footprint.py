@@ -88,24 +88,9 @@ def _process_memory() -> Dict[str, int]:
 
 
 def _as_int(value: Any) -> Optional[int]:
-    """int(value), but only for the primitive numeric types a real ctypes/native
-    binding call actually returns.
-
-    A native call's return value is never trusted structurally past this
-    point. `int(x)` on an arbitrary object invokes `x.__int__()` -- for a
-    plain wrong-shaped value that is a quick TypeError, caught by the callers'
-    `except Exception`. But under test, `llama_cpp.llama_cpp` is mocked
-    wholesale (conftest.py), so `lc.llama_model_size(model)` returns a
-    MagicMock, and `int(MagicMock())` walks into unittest.mock's own
-    recursive magic-method/child-mock machinery -- deep enough, under
-    accumulated test-session mock state, to blow the C stack. That is a
-    genuine SIGSEGV, not a Python exception, so no `except Exception` here or
-    in the callers can catch it; it takes the whole interpreter down mid test
-    suite. Reproduced twice via two unrelated call paths (both bottoming out
-    here), confirmed fixed by this guard. The isinstance check is a real
-    system-boundary validation (a dynamically loaded native library's return
-    value), not defensive theater: nothing upstream can prove SIGSEGV can't
-    also occur here on a genuinely malformed native response.
+    """int(value), but only for the primitive numeric types a real native binding call returns:
+    `int()` on a MagicMock (llama_cpp is mocked under test) can overflow the C stack, a SIGSEGV
+    no `except` can catch.
     """
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return int(value)
@@ -116,8 +101,7 @@ def _read_llama_live(llm) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     if llm is None:
         return out
-    # A Mock auto-vivifies attributes and calls, so passing one into the native binding
-    # segfaults; treat it as no live state at the single entry point.
+    # A Mock passed to the native binding segfaults: treated as no live state.
     if isinstance(llm, Mock):
         return out
     try:

@@ -18,11 +18,7 @@ def _root() -> Path:
 
 
 def _user_db() -> Path:
-    # Canonical user store: the same file every other subsystem uses (eli.core.paths honours
-    # ELI_USER_DB/ELI_DB_DIR/ELI_DATA_DIR, then platformdirs). This used to hardcode
-    # <repo>/artifacts/db/user.sqlite3, a different file from paths.user_db_path() on an installed
-    # package, so the User Model and patterns were written here but read from the canonical store
-    # and the brief never surfaced. Delegate so writer and reader agree.
+    # Canonical user store: the same file every other subsystem uses (eli.core.paths).
     try:
         from eli.core.paths import user_db_path
         return Path(user_db_path())
@@ -94,20 +90,14 @@ def ensure_profile_tables(db_path: Path | None = None) -> None:
         )
         """
     )
-    # One fact, one revision history, one provenance graph: claim_id points this
-    # row at its entry in memory_claims (eli.memory.claims), written alongside
-    # it in _insert_user_pattern rather than backfilled onto existing rows.
+    # claim_id points this row at its entry in memory_claims (eli.memory.claims).
     try:
         cur.execute("ALTER TABLE user_patterns ADD COLUMN claim_id INTEGER")
     except sqlite3.OperationalError:
         pass
     _ensure_user_column(cur)
 
-    # The semantic tier: durable user facts. Four readers depend on it (recall injects these first
-    # on identity questions with a +0.5 boost, two status surfaces count them). Nothing wrote it:
-    # its only writer, MemorySystem.store_semantic(), had zero callers, so the table was never
-    # created and every read threw "no such table: semantic". Created here beside the patterns
-    # table it's populated from, so the schema exists from first boot.
+    # The semantic tier: durable user facts, created here beside the patterns table it is filled from.
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS semantic (
@@ -163,10 +153,7 @@ def ensure_profile_tables(db_path: Path | None = None) -> None:
         """
     )
 
-    # Continuous User Model: one synthesised row per user_id. The structured JSON columns and
-    # free-text dossier are the in-depth view, `brief` is a pre-rendered block for a fast per-turn
-    # read (single SELECT, no joins). Scoped by user_id so one user's model never bleeds into
-    # another's. Evidence stays in user_patterns/memories/KG, this is synthesis.
+    # Continuous User Model: one synthesised row per user_id; `brief` is a pre-rendered block for a fast per-turn read.
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS user_model (
@@ -188,8 +175,7 @@ def ensure_profile_tables(db_path: Path | None = None) -> None:
         """
     )
 
-    # Belief storage and the corroboration/provenance columns the weighing needs.
-    # Before the backfill, so those passes see the migrated shape.
+    # Belief storage and provenance columns, migrated before the backfill so it sees the new shape.
     try:
         from eli.cognition.stance_store import ensure_tables as _ensure_belief
         _ensure_belief(cur)
@@ -209,16 +195,10 @@ def ensure_profile_tables(db_path: Path | None = None) -> None:
 def retire_unfounded_readings(cur: sqlite3.Cursor, *, reweigh: bool = False) -> dict[str, list[str]]:
     """Take out of the profile ELI's readings of the user that no longer hold.
 
-    A reading (a fact ELI's model wrote about the user, provenance "inferred") that bears out a claim
-    of the user's stands on that claim (_insert_user_pattern links it there). When the user's word on
-    it changes ("we moved, I live in Ashby Green now"), the claim is superseded and the readings that
-    rest on it go with it: each written to belief_revisions first, as every retired value is, so history
-    keeps it, then out of user_patterns and its semantic copy. They used to accumulate: "Lives in Fenwick
-    Bay" stood in the profile, and in every prompt, beside the user's word that they had moved.
-
-    `reweigh` (the summariser's pass, once a session) also weighs the readings kept before they were
-    weighed, which stand on a claim of their own: one that contradicts what the user said is retired
-    the same way, and one that bears a claim of theirs out is moved onto it (its own claim closed).
+    A reading (provenance "inferred") stands on the claim of the user's it bears out; when that claim
+    is superseded, the readings on it are written to belief_revisions and removed from user_patterns
+    and its semantic copy. `reweigh` also weighs readings kept before they were weighed: one that
+    contradicts what the user said is retired, one that bears a claim of theirs out is moved onto it.
 
     Returns {owner: [values that no longer hold]}, for the brief rebuilt from these rows."""
     retired: dict[str, list[str]] = {}
@@ -303,23 +283,16 @@ def _refresh_after_retiring(db: Path, retired: dict[str, list[str]]) -> None:
 def _scrub_onboarding_snapshot(cur: sqlite3.Cursor, stale_values: list) -> None:
     """Drop the onboarding baseline row when it embeds a value we just retired.
 
-    ``_baseline_report`` writes one composite memory (kind='identity',
-    source='onboarding_interview') that concatenates the same four answers held
-    individually in user_patterns. It is never rewritten, so once a single-valued
-    answer is corrected the snapshot is a duplicate that disagrees with the
-    canonical row — and being in memories_fts, it is the copy recall is most
-    likely to surface. The canonical rows survive; only the stale composite goes.
+    ``_baseline_report`` writes one composite memory that is never rewritten, so after a correction
+    it disagrees with the canonical rows, which survive; only the stale composite goes.
     """
     for value in stale_values:
         core = (value or "").strip().rstrip(".")
-        # Match on a distinctive middle chunk: the snapshot joins sentences, so
-        # the stored value appears inside it rather than as the whole field.
+        # Match on a distinctive middle chunk: the snapshot joins sentences.
         if len(core) < 12:
             continue
         try:
-            # Capture ids BEFORE deleting so the vector store can be tombstoned
-            # too (same pattern as consolidate_memories) -- otherwise a
-            # retracted fact's embedding survives and can resurface via recall.
+            # Capture ids before deleting so the vector store can be tombstoned too.
             cur.execute(
                 """
                 SELECT id FROM memories
@@ -350,15 +323,8 @@ def _scrub_onboarding_snapshot(cur: sqlite3.Cursor, stale_values: list) -> None:
 
 
 def reconcile_single_valued_patterns(cur: sqlite3.Cursor) -> int:
-    """Collapse pre-existing duplicates of a single-valued key to the newest.
-
-    The write path now supersedes on insert, but databases written before that
-    already carry the contradictions — on the machine this was diagnosed on,
-    preference.style held two mutually exclusive values simultaneously. Newest
-    wins, because for a single-valued field a later answer is a correction.
-
-    Idempotent, and a no-op on a clean database, so it is safe to run on every
-    ensure_profile_tables().
+    """Collapse pre-existing duplicates of a single-valued key to the newest (a later answer is a
+    correction). Idempotent and a no-op on a clean database, so safe on every ensure_profile_tables().
     """
     removed = 0
     _ensure_user_column(cur)
@@ -407,18 +373,8 @@ def reconcile_single_valued_patterns(cur: sqlite3.Cursor) -> int:
 def backfill_semantic_from_patterns(cur: sqlite3.Cursor) -> int:
     """Seed the semantic tier from user_patterns already on disk.
 
-    The tier only started being written in 2.1.87, so an existing install has a
-    populated user_patterns table and an empty semantic one — every durable fact
-    ELI had already learned stayed invisible to the identity-recall path that
-    reads semantic first.
-
-    Runs only when semantic is EMPTY, which makes it a one-shot: afterwards the
-    extractor keeps it current, and a user who deliberately clears the tier does
-    not get it silently refilled from history on the next start.
-
-    Promotion goes through _promote_to_semantic, so the durable/transient filter
-    and the dedupe are the ones the live path uses — not a second copy that could
-    drift away from it.
+    Runs only when semantic is empty, so a user who clears the tier does not get it refilled.
+    Promotion goes through _promote_to_semantic, the live path's filter and dedupe.
     """
     try:
         if not _table_exists(cur, "semantic") or not _table_exists(cur, "user_patterns"):
@@ -448,10 +404,7 @@ def backfill_semantic_from_patterns(cur: sqlite3.Cursor) -> int:
     return promoted
 
 
-# Profile keys that describe one thing about the user (one role, one answer style, one primary
-# goal). A later answer is a correction, not another fact. The dedupe below keys on
-# (pattern_type, pattern_data), which is wrong here: a correction wrote a second row and both
-# survived, so ELI held contradictory answers.
+# Profile keys that hold one value: a later answer is a correction, not another fact.
 _SINGLE_VALUED_PATTERNS = frozenset({
     "identity.name",
     "identity.preferred_name",
@@ -459,8 +412,7 @@ _SINGLE_VALUED_PATTERNS = frozenset({
     "identity.role",
     "preference.style",
     "goal.primary",
-    # One current work focus / near-term plan — a correction must replace, not
-    # accumulate, or retrieval order decides which mutually exclusive trip wins.
+    # One current focus: a correction replaces it.
     "project.current",
 })
 
@@ -470,32 +422,13 @@ def _supersede_single_valued(cur: sqlite3.Cursor, pattern_type: str,
                             provenance: str = "user_passing",
                             said_at: float | None = None,
                             who: str = "") -> str:
-    """Weigh a replacement for a single-valued key, and retire the old value only
-    if it actually loses. Returns the verdict the caller applies to the claims
-    spine too ("concede" or "question"), or "" when the standing value holds.
+    """Weigh a replacement for a single-valued key, and retire the old value only if it loses.
 
-    This used to delete unconditionally: whoever wrote last won. That is the
-    yes-man mechanism sitting in the data layer — it makes ASSERTION equal to
-    EVIDENCE, so a passing mention could overwrite something the user had stated
-    outright and reaffirmed a dozen times, silently and with no record.
-
-    Now the standing value is weighed against the new one (see
-    `eli.cognition.belief`), each as of when it was said: `said_at` is the new
-    statement's own time (a replayed old turn is weighed as old, not as said now),
-    and a statement older than the value it would replace cannot correct it.
-    A truthy verdict means the replacement should proceed. "" means the standing
-    value held and the CALLER MUST NOT INSERT — an unweighed insert would leave
-    both values present, which is worse than either outcome. Neither a hold nor a
-    question is kept silent: each is voiced (eli/cognition/belief.voice), so the
-    reply says ELI is keeping what it holds, or asks which is right. Only `who`'s
-    rows (pattern_owner) are weighed or retired: one user's statement never touches
-    another's facts.
-
-    Retiring still DELETES rather than flagging, for the original reason: several
-    consumers read these rows and a 'superseded' column each would have to honour
-    is a filter waiting to be forgotten. What is new is that the retired value is
-    written to `belief_revisions` first, so it is recoverable and ELI can say what
-    it used to hold and why that changed.
+    Returns the verdict the caller applies to the claims spine too ("concede" or "question"), or ""
+    when the standing value holds, and then the caller must not insert. Each value is weighed as of
+    when it was said (`said_at`), so a statement older than the standing value cannot correct it.
+    A hold or a question is voiced (eli/cognition/belief.voice). Only `who`'s rows (pattern_owner)
+    are weighed or retired. A retired value is deleted, after being written to `belief_revisions`.
     """
     now = time.time()
     said = float(said_at) if said_at else now
@@ -521,8 +454,7 @@ def _supersede_single_valued(cur: sqlite3.Cursor, pattern_type: str,
         if row:
             standing_seen = float(row[3] or now)
             if said < standing_seen:
-                # An earlier statement cannot correct a later one: replaying history at boot used
-                # to set the name, role or style back to whatever the oldest window said.
+                # An earlier statement cannot correct a later one (boot replays history).
                 log.debug("profile_extractor: keeping %s=%r, said after %r", pattern_type, row[0], pattern_data)
                 return ""
             standing = Belief(statement=row[0], corroboration=int(row[1] or 1),
@@ -530,11 +462,7 @@ def _supersede_single_valued(cur: sqlite3.Cursor, pattern_type: str,
             challenger = Belief(statement=pattern_data, corroboration=1,
                                 provenance=provenance, last_seen=said)
             verdict = assess_claim(standing, challenger, now)
-            # Refuse only on HOLD. A QUESTION means the evidence doesn't settle it, and on a single-valued
-            # key something has to be stored. Deferring to the newer statement when nothing distinguishes
-            # them isn't caving (caving is yielding when you hold the better evidence, which HOLD catches).
-            # Refusing here would bring back the original defect of a correction leaving two mutually
-            # exclusive values.
+            # Refuse only on HOLD; a QUESTION on a single-valued key still stores the newer statement.
             if verdict.action in (HOLD, QUESTION):
                 voice(verdict.action, about=pattern_type, standing=row[0], challenger=pattern_data,
                       reasons=verdict.reasons, subject=user_subject(who), conn=cur)
@@ -548,9 +476,7 @@ def _supersede_single_valued(cur: sqlite3.Cursor, pattern_type: str,
                             standing_weight=verdict.standing_weight,
                             challenger_weight=verdict.challenger_weight, now=now)
     except Exception:
-        # Never block a write on the belief layer. Falling back to the old
-        # last-writer-wins is worse than weighing, but far better than losing
-        # the correction entirely.
+        # Never block a write on the belief layer: supersede unweighed.
         log.debug("belief assessment unavailable; superseding unweighed",
                   exc_info=True)
 
@@ -567,8 +493,7 @@ def _supersede_single_valued(cur: sqlite3.Cursor, pattern_type: str,
     except Exception:
         log.debug("could not retire earlier %s rows", pattern_type, exc_info=True)
     try:
-        # _promote_to_semantic stores the key inside tags as
-        # "semantic,user_fact,<pattern_type>" — there is no dedicated column.
+        # _promote_to_semantic keeps the key in tags ("semantic,user_fact,<pattern_type>").
         cur.execute(
             "DELETE FROM semantic "
             " WHERE ',' || lower(COALESCE(tags,'')) || ',' LIKE ? "
@@ -584,23 +509,11 @@ def _supersede_single_valued(cur: sqlite3.Cursor, pattern_type: str,
 def _link_pattern_to_claim(cur: sqlite3.Cursor, pattern_type: str, pattern_data: str,
                           provenance: str, now: float, who: str = "", verdict: str = "",
                           claim_id: int | None = None) -> None:
-    """Give this user_patterns row a real entry in the bitemporal claims spine
-    (eli.memory.claims) instead of being a disconnected free-text duplicate.
-    pattern_type/pattern_data are already relation/value-shaped — this is a
-    direct claims.record(), not the first-person-text extraction claims.py
-    also offers, which would re-parse text that's already structured.
+    """Give this user_patterns row an entry in the bitemporal claims spine (eli.memory.claims),
+    with the profile's own `verdict`, so the two stores never decide one fact two ways.
 
-    The claim is the user's (`who`, as claims.user_subject keys members), its
-    origin the fact's provenance (one vocabulary: claims.ORIGINS), the day it was
-    said what makes a restatement another confirmation, and `verdict` the one
-    the profile's weighing reached, so the two stores never decide one fact two
-    ways (the spine used to dispute a value the profile had already replaced).
-
-    `claim_id`: the claim this row is ELI's reading of (_weigh_reading), which it is linked to in
-    place of a claim of its own, so it stands and falls with what the user said.
-
-    Best-effort: a failure here must never break the user_patterns write it
-    rides alongside, so every exception is swallowed after a debug log.
+    `claim_id`: the claim this row is ELI's reading of (_weigh_reading), linked in place of a claim
+    of its own. Best-effort: every exception is swallowed after a debug log.
     """
     try:
         from eli.memory import claims as _claims
@@ -747,8 +660,7 @@ def _insert_user_pattern(
         return False
 
     _ensure_user_column(cur)
-    # ELI's reading of what the user said is weighed against their word before it is kept: one that
-    # contradicts it is no fact about them; one that bears a claim of theirs out stands on that claim
+    # ELI's reading is weighed against the user's word: one that contradicts it is no fact; one that bears a claim out stands on it.
     read_as = _weigh_reading(cur, pattern_data, who, now) if provenance == "inferred" else []
     if read_as is None:
         return False
@@ -759,17 +671,14 @@ def _insert_user_pattern(
         pattern_type = said[0]      # said again under another kind: it is that row's fact
     verdict = ""
     if same is None and pattern_type.lower() in _SINGLE_VALUED_PATTERNS:
-        # A refusal means the standing value won. Inserting anyway would leave
-        # both values present on a key that is single-valued by definition.
+        # A refusal means the standing value won.
         verdict = _supersede_single_valued(cur, pattern_type, pattern_data,
                                            provenance=provenance, said_at=now, who=who)
         if not verdict:
             return False
 
     if same is not None:
-        # Reaffirmation refreshes recency and corroborates once per day of use, not once per extraction
-        # pass (which counted one fact 19,219 times). Provenance only goes up, and recency never goes
-        # back: an old statement replayed (the boot backfill) leaves a newer time standing.
+        # Reaffirmation corroborates once per day of use; provenance only goes up and recency never goes back.
         _match = ("WHERE lower(COALESCE(pattern_type, '')) = lower(?) "
                   "AND lower(COALESCE(pattern_data, '')) = lower(?) AND COALESCE(user_id, '') = ?")
         _key = (pattern_type, same, who)
@@ -795,10 +704,7 @@ def _insert_user_pattern(
                 log.debug("could not refresh %s", pattern_type, exc_info=True)
         try:
             from eli.cognition.belief import PROVENANCE_WEIGHT
-            # Compare the new provenance weight against the existing row's, in Python: PROVENANCE_WEIGHT is
-            # a Python dict, not a SQL table, so it can't be one UPDATE. (It used to compare the new weight
-            # against itself via `(SELECT ?)`, always False, so provenance was never upgraded here.
-            # belief.py's corroborate() had the correct comparison and this mirrors it.)
+            # PROVENANCE_WEIGHT is a Python dict, so the comparison is made here (as belief.corroborate does).
             existing_row = cur.execute("SELECT provenance FROM user_patterns " + _match + " LIMIT 1",
                                        _key).fetchone()
             existing_provenance = (existing_row or (None,))[0]
@@ -831,8 +737,7 @@ def _insert_user_pattern(
             (pattern_type, pattern_data, now, now),
         )
 
-    # Must run on BOTH insert paths. An earlier cut returned straight after the
-    # new insert and skipped it, so nothing reached the semantic tier at all.
+    # Both insert paths promote.
     _promote_to_semantic(cur, pattern_type, pattern_data, now, who=who)
     _link_pattern_to_claim(cur, pattern_type, pattern_data, provenance, now, who=who, verdict=verdict,
                            claim_id=rests_on)
@@ -852,9 +757,7 @@ def _weigh_reading(cur: sqlite3.Cursor, pattern_data: str, who: str, when: float
         return []
 
 
-# Which pattern kinds are durable facts about the user and not transient session state. Only these
-# are promoted: the semantic tier is injected ahead of ordinary recall on identity questions, so
-# per-session chatter would push real facts down the list it exists to top.
+# Only durable kinds of fact are promoted: the semantic tier tops identity recall.
 _SEMANTIC_PATTERN_PREFIXES = ("identity.", "preference.", "project.", "research.", "interest.")
 _SEMANTIC_PATTERN_EXCLUDE = ("preference.session",)
 
@@ -882,12 +785,8 @@ def _promote_to_semantic(
     who: str = "",
 ) -> bool:
     """Record a newly-learned durable user fact in the semantic tier, under its user (`who`,
-    pattern_owner: the owner's rows keep the tier's "default").
-
-    Called when _insert_user_pattern inserted a row or the user said a stored fact again in other
-    words, so this inherits that dedupe rather than repeating it — and it checks the semantic table
-    too, since the two can diverge on an existing install whose user_patterns predate this tier
-    being written at all.
+    pattern_owner: the owner's rows keep the tier's "default"). Checks the semantic table too, as
+    the two can diverge on an existing install.
     """
     ptype = (pattern_type or "").strip().lower()
     if not ptype.startswith(_SEMANTIC_PATTERN_PREFIXES):
@@ -925,17 +824,8 @@ def _promote_to_semantic(
 
 
 def _evidence(raw: str, match: "re.Match[str] | None", width: int = 120) -> str:
-    """The user's own words around a match, for appending to a canned label.
-
-    Every rule below emits a FIXED sentence, which is why hundreds of turns
-    collapsed into ten rows: "User prefers in-depth, meticulous, thorough
-    responses." is byte-identical whether the user wrote 'be thorough' or three
-    paragraphs about how they work, so `_insert_user_pattern`'s dedupe folds them
-    all into one. The label is still worth keeping — it is what the persona and
-    proactive surfaces read — so the quote is appended rather than replacing it.
-    Two different statements now produce two different rows, both traceable to
-    what was actually said.
-    """
+    """The user's own words around a match, appended to a canned label so two different
+    statements make two different rows."""
     if match is None:
         return ""
     start = max(0, match.start() - width // 3)
@@ -960,8 +850,7 @@ def _pref(out: list, raw: str, low: str, pattern: str, ptype: str, label: str) -
 
 
 def extract_patterns_from_text(text: Any) -> list[tuple[str, str]]:
-    # the user's own words only: what they paste is someone else's (ChatGPT's scorecard was quoted
-    # back as something the user "Said")
+    # The user's own words only: what they paste is someone else's.
     from eli.cognition.correction_patterns import split_pasted
     raw = _clean(split_pasted(str(text or ""))[0], 1600)
     low = raw.lower()
@@ -970,8 +859,7 @@ def extract_patterns_from_text(text: Any) -> list[tuple[str, str]]:
     if not raw:
         return out
 
-    # Identity: explicit declarations only. Broad grammar fragments such as
-    # "it is ..." or "or ..." are not identity evidence.
+    # Identity: explicit declarations only.
     identity_facts = extract_explicit_identity_facts(raw)
     if identity_facts.get("name"):
         out.append(("identity.name", f"User's name is {identity_facts['name']}."))
@@ -984,9 +872,7 @@ def extract_patterns_from_text(text: Any) -> list[tuple[str, str]]:
     _pref(out, raw, low, r"\bin depth\b|\bin-depth\b|\bdetailed\b|\bmeticulous\b|\bthorough\b", "preference.detail",
           "User prefers in-depth, meticulous, thorough responses.")
 
-    # Each of these is its own facet of how the user wants answers, not a value of the one answer
-    # style they chose (preference.style, single-valued, set by the onboarding interview): written
-    # there, a passing "that was generic" replaced the style the user had picked.
+    # Each is its own facet of how the user wants answers, not a value of preference.style.
     _pref(out, raw, low, r"\bno vague descriptions\b|\bno vague\b|\bnot vague\b", "preference.concreteness",
           "User dislikes vague descriptions and wants concrete detail.")
 
@@ -1017,19 +903,11 @@ def extract_patterns_from_text(text: Any) -> list[tuple[str, str]]:
     _pref(out, raw, low, r"\bdrop[- ]?in python\b", "preference.commands",
           "User does not want vague drop-in Python snippets; prefers complete command workflows.")
 
-    # The hard-coded keyword -> canned-phrase "project facts" are gone. They emitted frozen
-    # sentences ("User is actively developing ELI...") every session, so the proactive
-    # 'active_project' signal never changed. ELI's current work is inferred live from the
-    # conversation (see _route_summary_to_profile, which writes a fresh 'project.current'
-    # user_pattern from each session's LLM hand-off summary).
-
     # Research / technical-science interest (generic — no user-specific frameworks).
     if re.search(r"\bphysics\b|\bchemistry\b|\bbiology\b|\bengineering\b|\bsimulation\b|\bresearch\b|\bexperiment\b", raw, re.IGNORECASE):
         out.append(("research.science", "User works on technical/scientific research material."))
 
-    # Biographical facts from explicit first-person statements (high precision —
-    # anchored to "I am/I'm/I study/I work as" so casual chat isn't mis-extracted).
-    # These enrich recall beyond response-preferences (identity, role, interests).
+    # Biographical facts from explicit first-person statements only.
     _m = re.search(
         r"\bi(?:'m| am)\s+(?:a|an)\s+("
         r"physicist|engineer|inventor|researcher|scientist|developer|programmer|"
@@ -1074,10 +952,7 @@ def extract_patterns_from_text(text: Any) -> list[tuple[str, str]]:
     return deduped
 
 
-# How each of extract_patterns_from_text's facts came to be known (eli.cognition.belief's provenance
-# weights). Its identity, role, interest, field and "remember that I ..." rules match only the user
-# saying it of themselves outright; the rest are a keyword seen in passing. Every writer used to
-# store "user_passing", so nothing ever outweighed anything and the weighing could never hold a value.
+# How each extract_patterns_from_text fact came to be known: stated outright, or a keyword seen in passing.
 _STATED_OUTRIGHT = frozenset({
     "identity.name", "identity.preferred_name", "identity.nickname", "identity.role",
     "interest.explicit", "research.field", "user.explicit_note",
@@ -1174,12 +1049,8 @@ def _answer_open_conflicts(cur: sqlite3.Cursor, user_text: str, question: str, w
 def backfill_user_patterns(db_path: Path | None = None, limit: int = 2500) -> dict[str, Any]:
     """Run the per-turn extractor over what was said before it existed, once.
 
-    Each user turn and each user/identity memory is replayed one time ever: `pattern_backfill_log`
-    keeps how far each source has been read (oldest first, `limit` rows per call, so a long history
-    is covered over a few starts), and the live path covers everything said since. It used to replay
-    the OLDEST 2500 rows on every start, which set reaffirmed facts' times back to the replayed
-    turn's and let old statements, weighed as if said that minute, reset the name, role or style.
-    A replayed statement keeps its own time and its own user, so it can neither outweigh nor
+    `pattern_backfill_log` keeps how far each source has been read (oldest first, `limit` rows per
+    call). A replayed statement keeps its own time and its own user, so it can neither outweigh nor
     overwrite what was said after it."""
     ensure_profile_tables(db_path)
 
@@ -1248,10 +1119,7 @@ def backfill_user_patterns(db_path: Path | None = None, limit: int = 2500) -> di
             """,
             (_upto("memories"), int(limit)),
         ).fetchall()
-        # Only the user's own words are facts about the user: a row whose tags merely mention "user"
-        # (ELI's reflection telemetry, "User correction/challenge signals: 1 recent events") was read as
-        # if the user had said it, and became a claim about them. Who wrote a row is the memory
-        # policy's one rule (classify_origin).
+        # Only the user's own words are facts about the user (the memory policy's classify_origin).
         from eli.memory.policy import ORIGIN_USER, classify_origin
 
         def _users_own(r) -> bool:
@@ -1278,15 +1146,7 @@ _SUMMARY_SECTION_RE = re.compile(
     re.I | re.M,
 )
 
-# A durable fact line -> the pattern type it becomes. First match wins, so specific verbs come
-# before general ones. Every prefix here is one _promote_to_semantic accepts, so a fact captured
-# tonight is in the semantic tier and the knowledge graph by morning.
-#
-# A summary line is the model's account of the conversation, not the user's own words, so it never
-# lands in a single-valued key (_route_facts_to_patterns): the user's name and role come from what
-# they say of themselves (extract_patterns_from_text). The name and work routes take the user as the
-# subject ("the user is called ..."): typed by "is called" / "is a" alone, "their cat is called X"
-# and "the user is a keen cyclist" replaced the user's stored name and role.
+# A durable fact line -> its pattern type, first match wins; the name and work routes need the user as subject.
 _USER_AS_SUBJECT = r"\b(?:the\s+)?user(?:'s|’s)?\s+"
 _FACT_ROUTES: tuple[tuple[str, str], ...] = (
     (_USER_AS_SUBJECT + r"(?:(?:full\s+|preferred\s+)?name\s+is|is\s+called|goes\s+by|prefers\s+to\s+be\s+called)\b",
@@ -1302,9 +1162,7 @@ _FACT_ROUTES: tuple[tuple[str, str], ...] = (
     (r"\b(?:is interested in|cares about|enjoys|is a fan of|follows)\b", "interest.explicit"),
 )
 
-# A "fact" that is really ELI talking about itself is not a fact about the user.
-# Recall already filters ELI's own telemetry at read time; keeping it out of
-# user_patterns stops it reaching the semantic tier and the KG in the first place.
+# ELI talking about itself is not a fact about the user.
 _FACT_REJECT = re.compile(
     r"\b(?:eli|the assistant|the model|the system)\b\s+(?:is|was|has|had|will|can|"
     r"logged|recorded|stored|generated|failed|reported)\b|"
@@ -1349,12 +1207,6 @@ _TROUBLESHOOTING = re.compile(
 
 def purge_software_talk(db_path: Path | None = None) -> int:
     """Take out of the stored profile what is about ELI rather than about the user.
-
-    Before the summariser was told otherwise, a session spent troubleshooting ELI was stored as
-    the user's project ("Analyzing the technical reasons behind vector search drift") and as
-    facts about them ("in a period of high frustration with ELI's temporal awareness"). Those
-    rows feed the user model, the profile and so every prompt: two days later a small model
-    answered a remark about a presentation with a lecture on vector decay.
 
     A project is kept only if the user's own words around that time carry it. Sentences about
     ELI are cut from the other rows; a row left empty is deleted. Returns how many rows changed."""
@@ -1421,10 +1273,8 @@ def purge_software_talk(db_path: Path | None = None) -> int:
 def _fact_pattern_type(line: str) -> str:
     """Classify a durable user fact into a promotable pattern type.
 
-    Defaults to `identity.fact` rather than dropping the line: an unclassified
-    durable fact is still worth remembering, and `identity.` is a prefix
-    _promote_to_semantic accepts. It is deliberately NOT one of the
-    _SINGLE_VALUED_PATTERNS, so facts accumulate instead of overwriting.
+    Defaults to `identity.fact`, which _promote_to_semantic accepts and which is not single-valued,
+    so facts accumulate instead of overwriting.
     """
     low = (line or "").lower()
     for pattern, ptype in _FACT_ROUTES:
@@ -1437,28 +1287,10 @@ def _route_facts_to_patterns(cur: "sqlite3.Cursor", facts_text: str, user_id: An
                              user_text: str = "") -> int:
     """Write each durable fact the model found as its own accumulating pattern.
 
-    This is the width of the funnel. The regex extractor upstream recognises about
-    twenty fixed phrasings and most of them emit a CANNED sentence — the same
-    string whatever the user actually said — so on a live machine 619 turns and
-    441 memories produced only 10 user_patterns, 6 semantic facts and 27 KG
-    entities. Everything downstream inherits that.
-
-    The session summariser already reads the whole transcript; it just had nowhere
-    to put anything except two single-slot rows (`project.current`,
-    `preference.session`) that are deleted and rewritten every session. Facts go
-    to accumulating types instead, and `_insert_user_pattern` dedupes them and
-    refreshes recency on reaffirmation, so a fact repeated across sessions stays
-    fresh rather than duplicating.
-
-    A line that says several things ("Lives in Fenwick Bay. Has a sister named Maren. Works days at
-    the bakery.") is each of its sentences, each its own fact, weighed on its own against what the
-    user said (_insert_user_pattern), so one that no longer holds cannot ride on the ones that do
-    (_facts_of: a sentence that points back to the one before is part of that fact).
-    With `user_text` (what the user typed in the session summarised), a fact the claims cannot weigh
-    (it states no relation they read) that the user's own words do not carry is not kept
-    (_said_by_user): the summary also reads ELI's replies, and what ELI said of the user is not a fact
-    about them unless the user said it too. One the claims read is weighed against what the user
-    said instead, whatever words it is put in.
+    A line is split into its sentences, each its own fact weighed against what the user said
+    (_insert_user_pattern); a sentence that points back to the one before is part of that fact.
+    With `user_text`, a fact the claims cannot weigh that the user's own words do not carry is not
+    kept (_said_by_user).
 
     Returns the number of facts written.
     """
@@ -1494,8 +1326,7 @@ def _route_facts_to_patterns(cur: "sqlite3.Cursor", facts_text: str, user_id: An
     return written
 
 
-# A sentence that points back to the one before it says nothing on its own: "Likes podcasts about the
-# sea. Bakes while listening to them." is one fact, not "Bakes while listening to them."
+# A sentence that points back to the one before says nothing on its own.
 _POINTS_BACK = re.compile(r"\b(?:them|it|its|there|these|those)\b", re.I)
 
 
@@ -1521,10 +1352,7 @@ def _states_a_claim(line: str) -> bool:
         return False
 
 
-# A section the summary had nothing to put in says so in many wordings ("None specified", "No specific
-# preferences were mentioned", "Nothing new this session"): it opens with a word of absence and every
-# other word is the heading's own, a word of reporting, or carries no content. A list of whole phrases
-# missed each new wording, and "None specified" was kept as what the user prefers.
+# An empty section opens with a word of absence and carries no content ("None specified").
 _ABSENCE = frozenset({"none", "nothing", "nil", "no", "not", "n", "na"})
 _REPORTING = frozenset({
     "specified", "identified", "expressed", "made", "mentioned", "stated", "noted", "given", "provided",
@@ -1569,16 +1397,13 @@ def _route_summary_to_profile(cur: "sqlite3.Cursor", llm_summary: str, user_text
                 for m in _SUMMARY_SECTION_RE.finditer(llm_summary)}
     work = _clean(sections.get("CURRENT_WORK", ""), 300)
     prefs = _clean(sections.get("USER_PREFERENCES", ""), 300)
-    # A session spent troubleshooting ELI is not the user's work. Stored as their project, ELI's
-    # own invented diagnosis ("vector search drift ... embedding model decay") came back in every
-    # prompt as a recalled topic and was repeated as fact.
+    # A session spent troubleshooting ELI is not the user's work.
     if _ABOUT_THIS_SOFTWARE.search(work) or (user_text and not _said_by_user(work, user_text)):
         log.debug("profile_extractor: current work is about ELI or not in the user's words, not stored: %s",
                   work[:80])
         work = ""
     if _summary_section_meaningful(work):
-        # Keep only the LATEST dynamic project signal — purge the frozen canned ones
-        # (incl. legacy 'project.eli*' rows) so the daemon never reads a stale fact.
+        # Keep only the latest dynamic project signal.
         who = pattern_owner(user_id)
         try:
             cur.execute(
@@ -1600,9 +1425,7 @@ def _route_summary_to_profile(cur: "sqlite3.Cursor", llm_summary: str, user_text
         _close_claims(cur, "preference.session", who)
         _insert_user_pattern(cur, "preference.session", prefs, provenance="inferred", user_id=who)
 
-    # Durable facts accumulate. CURRENT_WORK and USER_PREFERENCES above are both
-    # single-slot by design — they answer "what now?" and are rewritten each
-    # session — which is exactly why they could never widen the funnel.
+    # Durable facts accumulate; CURRENT_WORK and USER_PREFERENCES are single-slot.
     facts = sections.get("USER_FACTS", "")
     if facts:
         n = _route_facts_to_patterns(cur, facts, user_id=user_id, user_text=user_text)
@@ -1717,8 +1540,7 @@ def _llm_summarise_session(
     if not transcript.strip():
         return ""
     try:
-        # Never COLD-LOAD a model just to summarise (e.g. closing the GUI without
-        # ever loading one) — only summarise with an already-resident model.
+        # Only summarise with an already-resident model, never a cold load.
         if broker is None:
             try:
                 import eli.cognition.gguf_inference as _gi
@@ -1748,14 +1570,10 @@ def _llm_summarise_session(
 def _summarise_at_close(transcript: str) -> tuple:
     """The hand-off note at shutdown, or why it waits for a later moment: (note, why_not, model_key).
 
-    The close waits for it only as long as this model's measured speed says it takes to read the
-    note's prompt and write its whole budget (inference_broker.predicted_seconds), and only when that
-    is within the owner's usual pause between turns (inference_broker.OwnerPace: the quiet ELI's own
-    work is given), and it is stopped at that time. Otherwise it is written later from the stored
-    turns (write_pending_session_summaries): on a slow load it held the close for 145 s, and on a
-    model whose window cannot hold the prompt and the budget (a 1024-token one) the prompt is cut and
-    what comes back is no note. `model_key` names a model that answered with no note, so the same one
-    is not asked again."""
+    The close waits only as long as this model's measured speed says the note takes
+    (inference_broker.predicted_seconds), and only within the owner's usual pause between turns;
+    otherwise it is written later from the stored turns (write_pending_session_summaries).
+    `model_key` names a model that answered with no note, so it is not asked again."""
     if not transcript.strip():
         return "", "", ""
     try:
@@ -1903,16 +1721,12 @@ def write_llm_session_summary(
     at_close: bool = False,
     catch_up: bool = False,
 ) -> dict[str, Any]:
-    """SESSION-END hand-off: generate an in-depth summary of the FULL session and
-    UPSERT it into session_summaries (source='session_end'). 100% local — uses
-    the loaded GGUF via the broker. Falls back to a heuristic topic summary when
-    the broker isn't ready/offline or returns nothing usable. Idempotent: a
-    second call for the same session replaces the prior end-of-session row.
+    """Session-end hand-off: an in-depth summary of the full session, upserted into
+    session_summaries (source='session_end') from the loaded GGUF, with a heuristic topic summary
+    as fallback. Idempotent per session.
 
-    Called at shutdown (`at_close`), so it sees the whole conversation. There the note is bounded
-    (_summarise_at_close): one that cannot be written within its bound gets the heuristic summary
-    now and goes on the list of notes still to write, and write_pending_session_summaries
-    (`catch_up`) writes it later from the stored turns, so nothing is lost."""
+    At shutdown (`at_close`) the note is bounded (_summarise_at_close): one that cannot be written
+    in time gets the heuristic summary now and is written later (`catch_up`) from the stored turns."""
     ensure_profile_tables(db_path)
     db = db_path or _user_db()
     con = sqlite3.connect(str(db))
@@ -1970,15 +1784,13 @@ def write_llm_session_summary(
             return {"inserted": False, "session_id": sid, "llm": False, "deferred": deferred,
                     "reason": deferred, "turns_count": len(rows)}
         if llm_summary:
-            # First line (the SUMMARY:) is the short headline; full sectioned
-            # text goes in `content` for deep recall.
+            # The SUMMARY: line is the headline; the full sectioned text goes in `content`.
             _head = llm_summary.splitlines()[0]
             _head = re.sub(r"^\s*SUMMARY:\s*", "", _head, flags=re.I).strip()
             summary = _clean(_head or llm_summary, 600)
             content = llm_summary
             source = "session_checkpoint" if checkpoint else "session_end"
-            # Route the dynamically-inferred CURRENT WORK / USER PREFERENCES into fresh
-            # user_patterns so the proactive 'active_project' signal is live, not canned.
+            # Route CURRENT WORK / USER PREFERENCES into fresh user_patterns.
             try:
                 _route_summary_to_profile(
                     cur, llm_summary,
@@ -2028,9 +1840,7 @@ def write_llm_session_summary(
             (sid, uid, summary, content, len(rows), started, ended, source, now, now),
         )
         con.commit()
-        # Consolidate the freshly-routed user_patterns + this session summary into the
-        # continuous User Model (one row per user_id). Reuses the resident GGUF broker and
-        # degrades to a heuristic dossier on any failure — never blocks the summary write.
+        # Consolidate into the continuous User Model; never blocks the summary write.
         try:
             from eli.runtime.user_model import synthesize_user_model
             synthesize_user_model(user_id=uid, session_summary=str(content or ""),
@@ -2107,40 +1917,13 @@ def backfill_facts_from_sessions(
     broker: Any = None,
     progress: Any = None,
 ) -> dict[str, Any]:
-    """Mine durable user facts out of conversations that predate fact extraction.
+    """Mine durable user facts out of conversations that predate fact extraction, through the live
+    path (`write_llm_session_summary`).
 
-    The live path only runs at session end, so everything said before it existed
-    stays unmined. On a real install that is 64 sessions and 353 user turns
-    producing **10** `user_patterns` — and because promotion fans out from that
-    table, the semantic tier (6 rows) and the knowledge graph inherit the same
-    starvation.
-
-    The 59 summaries already on disk cannot simply be re-routed: they were
-    written by the older prompt and contain no USER FACTS section at all. The
-    sessions have to be re-read.
-
-    So this walks them through the SAME path that works live —
-    `write_llm_session_summary`, which builds the transcript, asks the local
-    model, and routes the result through `_route_summary_to_profile`. No second
-    extractor to keep in step with the first.
-
-    Four properties matter more here than the extraction does:
-
-      * **Never cold-loads.** Same rule `_llm_summarise_session` enforces: if no
-        model is resident this returns immediately rather than pulling gigabytes
-        off disk to mine history. Mining is never worth a cold load.
-      * **Resumable.** Measured against a real 64-session store, the summariser
-        makes TWO inference calls per session, so a full history is closer to an
-        hour than the half hour a single-call estimate suggests. That cannot be a
-        startup task or a modal dialog. Every session considered is written to
-        `fact_backfill_log`, so an interrupted run continues instead of
-        restarting.
-      * **Idempotent.** `_insert_user_pattern` dedupes and refreshes recency on
-        reaffirmation, so a repeat pass costs time and changes nothing. That is
-        what makes interrupting it safe.
-      * **Oldest first.** If it is stopped halfway you have mined the history you
-        would otherwise never revisit; recent sessions are covered by the live
-        path anyway.
+      * Never cold-loads: with no model resident it returns at once.
+      * Resumable: every session considered is written to `fact_backfill_log`.
+      * Idempotent: `_insert_user_pattern` dedupes and refreshes recency.
+      * Oldest first.
 
     `progress` is an optional callable(done, total, session_id) for a UI.
     Returns a summary; `reason` explains any early return.
@@ -2185,9 +1968,7 @@ def backfill_facts_from_sessions(
             """
         ).fetchall()
 
-        # An explicit log, not an inference. "Does the stored summary contain a USER FACTS section"
-        # doesn't work: write_llm_session_summary persists a processed summary, not the raw
-        # sectioned output, so the test never matched and every run re-summarised the whole history.
+        # An explicit log of backfilled sessions; the stored summary is not the raw sectioned output.
         cur.execute("""
             CREATE TABLE IF NOT EXISTS fact_backfill_log (
                 session_id TEXT PRIMARY KEY,
@@ -2224,14 +2005,10 @@ def backfill_facts_from_sessions(
         else:
             out["skipped_thin"] += 1
 
-        # Mark it either way: a session too thin to carry a fact is still one
-        # this pass has considered, and re-reading it on every future run costs
-        # time to reach the same conclusion.
+        # Mark it either way, so a thin session is not re-read on every run.
         _mark_backfilled(db, sid)
 
-        # Reported for EVERY session, skips included — a progress bar that never
-        # reaches its total because thin sessions were passed over silently reads
-        # as a hung job.
+        # Reported for every session, skips included, so progress reaches its total.
         if callable(progress):
             try:
                 progress(i, len(todo), sid)

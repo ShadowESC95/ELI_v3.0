@@ -1,25 +1,13 @@
 """Verified process-kill safety for CLOSE_APP and friends.
 
-`pkill -f <name>` matches the *full command line* of every process, as a
-regex. A short or generic target is therefore a session-killer, not an app
-closer: a GNOME session bus runs as
+`pkill -f <name>` matches the full command line of every process as a regex, so a short or
+generic target matches session infrastructure (`pkill -f file` hits dbus-daemon's
+`--nopidfile` and ends the login session). Every pattern is dry-run through `pgrep` first and
+the kill is allowed only when every process it resolves to is an ordinary user application;
+the name lists below are defence in depth for when pgrep is unavailable.
 
-    dbus-daemon --session --address=systemd: --nofork --nopidfile --systemd-activation
-
-so `pkill -f file` matches it on "nopidfile" and takes the whole desktop
-session down. That is exactly what a "close file" request did on a live
-2.3.15 desktop — the user was logged out, and the assistant then denied
-having done it because the executor reported the kill as a success.
-
-Nothing in this module trusts a name list on its own. Every pattern is
-dry-run through `pgrep` first and the processes it *actually resolves to*
-are inspected; the kill is only allowed when every one of them is an
-ordinary user application. The name lists below are defence in depth for
-the case where pgrep is unavailable, not the primary check.
-
-Cross-platform: the pgrep/pkill path is POSIX-only. Windows closes windows
-via Get-Process/CloseMainWindow and macOS via osascript `quit`, both of
-which are window/app scoped and never reach this module.
+The pgrep/pkill path is POSIX-only. Windows closes windows via Get-Process/CloseMainWindow and
+macOS via osascript `quit`, both window/app scoped and never reaching this module.
 """
 
 from __future__ import annotations
@@ -35,13 +23,10 @@ from typing import Optional
 
 log = logging.getLogger(__name__)
 
-# Signalling more processes than this is never "close an app" — a desktop
-# app is a handful of processes, a runaway pattern is dozens.
+# More than this is never "close an app": an app is a handful of processes.
 MAX_KILL_FANOUT = 12
 
-# Patterns too generic to ever full-cmdline match: they appear inside the
-# command line of unrelated infrastructure (--nopidfile, --config-file,
-# session managers, interpreter names) rather than identifying an app.
+# Too generic to full-cmdline match: they appear inside unrelated command lines (--nopidfile, --config-file).
 GENERIC_KILL_PATTERNS = frozenset({
     "a", "an", "the", "it", "this", "that", "all", "x", "up", "on", "in",
     "app", "apps", "application", "window", "windows", "tab", "tabs",
@@ -56,8 +41,7 @@ GENERIC_KILL_PATTERNS = frozenset({
     "eli", "assistant",
 })
 
-# Killing any of these ends the login session, the display server, the
-# audio stack, or ELI itself.
+# Killing any of these ends the login session, the display server, the audio stack, or ELI itself.
 PROTECTED_PROCESS_NAMES = frozenset({
     # init / service management
     "init", "systemd", "systemd-logind", "systemd-journald", "systemd-udevd",
@@ -187,12 +171,9 @@ def is_protected_process(name: str) -> bool:
     """True when signalling this process would break the session or ELI."""
     n = str(name or "").strip()
     if not n:
-        # An unidentifiable process is treated as protected: refusing to kill
-        # something we could not name is the safe direction of failure.
+        # An unidentifiable process is treated as protected.
         return True
-    # Kernel threads are named "<name>/<cpu>" (kworker/0:1, ksoftirqd/0), so a
-    # plain basename() would reduce them to "0:1" and let them through. Check
-    # the raw name, its basename, and the segment before the first slash.
+    # Kernel threads are named "<name>/<cpu>": check the raw name, its basename and the part before the slash.
     candidates = {n, os.path.basename(n), n.split("/", 1)[0]}
     candidates.discard("")
     if candidates & PROTECTED_PROCESS_NAMES:
@@ -223,11 +204,9 @@ def _pgrep(pattern: str, full_cmdline: bool) -> Optional[list[int]]:
 
 
 def _windows_processes() -> Optional[list[tuple[int, str, str]]]:
-    """(pid, image name, window title) for every process. None if unavailable.
+    """(pid, image name, window title) for every process, from tasklist. None if unavailable.
 
-    Windows has no pgrep, so tasklist is the enumeration source. The *checks*
-    applied to the result are identical to the POSIX path — this is a
-    different way to list processes, not a weaker set of rules.
+    The checks applied to the result are the same as on the POSIX path.
     """
     tasklist = shutil.which("tasklist")
     if not tasklist:
@@ -334,8 +313,7 @@ def check_kill_pattern(pattern: str, *, full_cmdline: bool = False) -> KillPlan:
 
     pids = _pgrep(pat, full_cmdline)
     if pids is None:
-        # No pgrep: we cannot verify, so we only allow exact-name matching of
-        # a non-generic target. An unverifiable full-cmdline kill is refused.
+        # No pgrep: only exact-name matching of a non-generic target is allowed.
         if full_cmdline:
             plan.reason = "pgrep unavailable — refusing an unverifiable command-line kill"
             return plan
@@ -451,8 +429,7 @@ def safe_pkill(pattern: str, *, full_cmdline: bool = False, timeout: float = 8.0
         killed = 0
         for pid in plan.pids:
             try:
-                # /T closes the process tree; no /F, so the app still gets the
-                # chance to shut down cleanly, matching the POSIX SIGTERM.
+                # /T closes the tree; no /F, so the app can shut down cleanly, as with SIGTERM.
                 if subprocess.run([taskkill, "/PID", str(int(pid)), "/T"],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   timeout=timeout, check=False).returncode == 0:
@@ -483,9 +460,7 @@ def safe_pkill(pattern: str, *, full_cmdline: bool = False, timeout: float = 8.0
             return False
         return False
 
-    # The app's top processes first, so it closes its own helpers: signalled all at once, Spotify's
-    # main process saw its nine helpers die under it and left a crash dump. Whatever is still there
-    # after a few seconds is signalled then.
+    # The app's top processes first so it closes its own helpers; what is left after a few seconds is signalled then.
     pids = [int(p) for p in plan.pids]
     roots = [p for p in pids if _parent_pid(p) not in pids] or pids
     killed = sum(1 for pid in roots if _term(pid))

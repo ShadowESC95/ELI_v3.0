@@ -25,12 +25,7 @@ DIAGNOSTIC_ACTIONS = {
 }
 
 
-# A word of ELI's machinery is also a word of the world's: "who is the governor of california",
-# "which model has the biggest context window", "how many memories can a human brain hold", "what
-# packages are missing from my react project" each got one of ELI's internal reports. A topic below
-# is ELI's only when ELI owns it in the sentence: "your agent bus", "ELI's orchestrator", or the topic
-# with ELI as who has or uses it ("how many memories do you have", "what reasoning mode are you in").
-# "you" anywhere is not enough: "can you tell me who the governor of texas is" asks about Texas.
+# A topic is ELI's only when ELI owns it in the sentence ("your agent bus"); "you" anywhere is not enough.
 _ELI_OWNS = r"\b(?:your|yours|eli['’]s)\s+(?:own\s+)?(?:[\w-]+\s+){0,3}?"
 _ELI_HAS = r"[^.?!,]{0,24}?\b(?:do|did|are|were|have|has|can|could|will|would)\s+you\b"
 
@@ -46,18 +41,14 @@ def classify_diagnostic_action(text: str) -> Optional[str]:
     if not low:
         return None
 
-    # A request to produce an artifact about ELI's internals ("generate/write a document/report
-    # about your agent bus") is a generative task, not a diagnostic status dump. Never classify it
-    # here or this gate swallows it before GENERATE_DOCUMENT (doc-gen returned the agent-bus
-    # status).
+    # A request to produce a document about ELI's internals is a generative task, not a status dump.
     if re.search(
         r"\b(generate|create|write|make|draft|produce|compose|prepare|build)\b"
         r".{0,30}\b(document|doc|report|essay|article|paper|write-?up|brief|memo|"
         r"guide|overview|summary|story|blog|post|readme)\b", low):
         return None
 
-    # "who are you" is a persona/identity question — let the LLM answer it
-    # in ELI's voice.  Only map *technical* runtime queries to RUNTIME_STATUS.
+    # "who are you" is for the persona; only technical runtime queries map to RUNTIME_STATUS.
     if re.search(r"\bwhat\s+are\s+you\s+running\b", low) or _of_eli(
             low, r"runtime status|model[^.?!]{0,20}context|gpu layers|context size"):
         return "RUNTIME_STATUS"
@@ -66,7 +57,6 @@ def classify_diagnostic_action(text: str) -> Optional[str]:
             low, r"how many memories|memory system|memory runtime|memory count|stored memories|memories"):
         return "EXPLAIN_MEMORY_RUNTIME"
 
-    # === PHASE15_REDISTRIBUTABLE_IMPORT_VENV_CLASSIFIER ===
     _eli_phase15_import_subject = _of_eli(
         low, r"imports?|modules?|dependencies|dependency|packages?|virtual environments?|venv|\.venv|python environment")
     _eli_phase15_import_request = bool(re.search(
@@ -76,7 +66,7 @@ def classify_diagnostic_action(text: str) -> Optional[str]:
     if _eli_phase15_import_subject and _eli_phase15_import_request:
         return "IMPORT_AUDIT"
 
-    # ELI_REASONING_MODE_STATUS_FIX_20260505: exact mode-status request is not a full diagnostic report.
+    # An exact mode-status request is not a full diagnostic report.
     if _of_eli(low, r"reasoning mode") and not re.search(r"\b(cognition pipeline|input to output|cognition runtime|diagnostic|diagnostics|audit|every step|explain)\b", low):
         return "REASONING_MODE_STATUS"
 
@@ -152,13 +142,6 @@ def _last_response(engine: Any) -> str:
     return ""
 
 
-def _format_jsonish(obj: Any) -> str:
-    try:
-        return json.dumps(obj, indent=2, ensure_ascii=False, default=str)
-    except Exception:
-        return str(obj)
-
-
 def _explain_last_response(engine: Any) -> str:
     trace = _last_trace(engine)
     response = _last_response(engine)
@@ -178,8 +161,7 @@ def _explain_last_response(engine: Any) -> str:
             or trace.get("bus_confidence")
             or trace.get("route_confidence")
         )
-    # Human-readable summary, not a raw JSON trace dump into chat.
-    # (Fix: issue #4 raw-JSON dump — previously this returned json.dumps(...).)
+    # A human-readable summary, not a raw JSON trace dump.
     _agent_list = agents
     if isinstance(_agent_list, (list, tuple)):
         _agent_str = ", ".join(str(a) for a in _agent_list) or "none"
@@ -233,7 +215,6 @@ def _module_status(module_name: str) -> str:
 
 
 def _import_audit() -> str:
-    # === PHASE14B_IMPORT_AUDIT_VENV_PACKAGE_EVIDENCE ===
     import os
     import subprocess
     import sys
@@ -339,8 +320,7 @@ def handle_diagnostic_action(action: str, text: str, engine: Any = None) -> Opti
         )
 
     if action == "USER_IDENTITY_SUMMARY":
-        # "what is my name?" asks for a name. It used to get the whole memory dump: database
-        # path, row counts, preferences.
+        # "what is my name?" asks for a name, not the whole memory dump.
         _low = str(text or "").lower()
         if (re.search(r"\bmy name\b|\bwhat (?:do|should) you call me\b", _low)
                 and not re.search(r"\b(?:about me|who am i|who i am|know me|everything)\b", _low)):
@@ -365,9 +345,7 @@ def handle_diagnostic_action(action: str, text: str, engine: Any = None) -> Opti
         return _explain_last_response(engine)
 
     if action == "EXPLAIN_COGNITION_RUNTIME":
-        # Return None so quick mode falls through to the LLM pipeline. The static _cognition_report()
-        # only describes the bypass mechanism, not the actual 12-stage pipeline the user asks about.
-        # Non-quick modes use gather_evidence() plus LLM synthesis, the right path.
+        # None, so quick mode falls through to the LLM pipeline; non-quick modes use gather_evidence() and synthesis.
         return None
 
     if action == "IMPORT_AUDIT":

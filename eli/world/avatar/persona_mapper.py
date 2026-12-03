@@ -28,8 +28,7 @@ class PersonaToAvatarMapper:
             expression, posture = "focused", "working"
         elif awareness.curiosity > 0.75:
             expression, posture = "curious", "exploring"
-        # Expressed emotion (tone_adaptor) takes the face when it's non-neutral, so the
-        # avatar shows the same feeling ELI is speaking in — the third output channel.
+        # Expressed emotion (tone_adaptor) takes the face when non-neutral, as it takes the voice.
         try:
             from eli.cognition import tone_adaptor
             _cur = tone_adaptor.current_tone()

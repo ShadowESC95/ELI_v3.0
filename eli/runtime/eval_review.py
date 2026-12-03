@@ -1,17 +1,7 @@
-"""Eval + LLM-judge board, in the shape Labs ▸ Test & Review already renders.
+"""Eval + LLM-judge board, in the shape Labs ▸ Test & Review already renders: `run_eval.run_board()`
+adapted into the dict `eli.runtime.test_review` returns.
 
-`tools/eval/` has carried a real eval harness for a long time — a router/executor
-board that needs no model, engine cases that exercise the live pipeline, and rubric
-assertions graded by ELI's OWN local model (never a cloud judge). All of it was
-reachable only from a terminal, so a regression board that exists to be watched was
-invisible in the product.
-
-This adapts `run_eval.run_board()` into the same dict `eli.runtime.test_review`
-returns, so the existing table, detail pane and click-to-fix handoff render eval
-failures with no changes to the tab's rendering code.
-
-In-process on purpose: the rubric judge asks the already-loaded chat model. Running
-the board in a subprocess would load a second copy of the model into the same VRAM.
+In-process on purpose: the rubric judge asks the already-loaded chat model.
 """
 from __future__ import annotations
 
@@ -83,9 +73,7 @@ def run_eval_board(target: str = "router", *, smoke: bool = False,
                 f"{k}={v}" for k, v in res.items() if v is not None))
         failures.append({
             "node": f"eval::{rec['id']}",
-            # The tab derives a "module" from the node for the code examiner; an eval
-            # case is not a file, so it stays symbolic and the examiner simply finds
-            # nothing rather than trying to lint a path that does not exist.
+            # An eval case is not a file, so the module stays symbolic and the examiner finds nothing.
             "message": "\n\n".join(message_parts) or "case failed",
         })
 

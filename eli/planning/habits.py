@@ -17,9 +17,7 @@ from eli.planning import routine_stats as _rs
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
-# Proactive habit-offer state: ELI proposes a detected habit (a specific app at a specific hour) and
-# asks before activating it. The offer awaiting yes/no lives in pending_habit; offered rule ids are
-# remembered so the same suggestion isn't pitched twice.
+# Habit-offer state: the offer awaiting yes/no (pending_habit) and the offered rule ids, so none is pitched twice.
 def _artifacts_dir() -> Path:
     try:
         from eli.core.paths import get_paths
@@ -91,9 +89,7 @@ def mark_offered(rule_id: int) -> None:
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-# How many uses of an action, lately, make ELI offer to streamline it before the owner has answered
-# any habit offer: the bar the proactive daemon used before it learned from his answers. His answers
-# move it (offer_threshold).
+# Uses of an action that make ELI offer to streamline it before any offer was answered; answers move it (offer_threshold).
 OFFER_PRIOR_USES = 8
 
 
@@ -139,13 +135,10 @@ def log_event(event_type: str, data: dict):
 
 
 def _extract_hour_minute(ts):
-    """Return (hour, minute), or None when the timestamp is missing/degenerate.
+    """Return (hour, minute), or None when the timestamp is missing or degenerate.
 
-    Supports real unix timestamps and synthetic HHMM-style test timestamps
-    (1000, 1001, …). Returns None for None / unparseable / epoch-0 sentinels so
-    callers SKIP the event instead of fabricating a bogus 00:00 habit from a
-    timestamp-less app-launch row (user-reported, 2026-06-06: habits kept appearing at
-    00:00).
+    Supports real unix timestamps and synthetic HHMM-style test timestamps (1000, 1001, …).
+    None for None / unparseable / epoch-0, so callers skip the event instead of making a 00:00 habit.
     """
     if ts is None or ts == "":
         return None
@@ -190,19 +183,12 @@ def detect_habits(days: int = 14, min_occurrences: int = 3, min_days: int = 3):
     """
     Analyze habit events to detect repeated behavior.
 
-    App launches still create time-based automation rules. Other repeated
-    command/failure/correction patterns become observations so ELI can adapt
-    without pretending every habit should become an executable schedule.
-
-    Smarter, user-tailored gate: a real routine recurs on *distinct days*, not 3
-    times in one afternoon. When events carry real timestamps, a suggestion is only
-    created when the (app, hour) pattern appears on >= ``min_days`` separate calendar
-    days — so ELI proposes genuine routines instead of nonsense from a single-session
-    burst. Synthetic/dateless events fall back to the raw >= ``min_occurrences`` count.
+    App launches create time-based automation rules; other repeated patterns become observations.
+    With real timestamps, an (app, hour) pattern must recur on >= ``min_days`` separate calendar
+    days; dateless events fall back to the raw >= ``min_occurrences`` count.
     """
     mem = get_memory()
-    # Self-heal: drop legacy un-schedulable rows (NULL time + command==name) that
-    # otherwise surface as a bogus "run around 00:00" offer (user-reported).
+    # Drop legacy un-schedulable rows (NULL time and command == name).
     try:
         if hasattr(mem, "purge_invalid_habit_rules"):
             mem.purge_invalid_habit_rules()
@@ -294,17 +280,14 @@ def detect_habits(days: int = 14, min_occurrences: int = 3, min_days: int = 3):
             log.debug("routine change check failed", exc_info=True)
 
     for app, command, cluster in [(a, c, cl) for (a, c), pts in obs.items() for cl in _rs.cluster_times(pts)]:
-        # Recurrence gate: prefer distinct-day evidence (a real routine repeats across days); fall
-        # back to the raw count only when events are dateless (synthetic timestamps). Stops a
-        # single-session burst ("opened the app 3x this afternoon") being proposed as a daily habit.
+        # Recurrence: distinct days when events are dated, the raw count only when they are not.
         if cluster.distinct_days:
             if cluster.distinct_days < int(min_days):
                 continue
         elif len(cluster.minutes) < int(min_occurrences):
             continue
 
-        # The cluster's circular mean, so 08:58 and 09:02 are one routine. A time on the hour goes
-        # to the next five minutes, as before.
+        # The cluster's circular mean, so 08:58 and 09:02 are one routine; a time on the hour goes to the next five minutes.
         _mid = int(round(cluster.centre))
         _mid = _mid + 5 if _mid % 60 == 0 else ((_mid + 4) // 5) * 5
         hour, minute = _rs.to_hour_minute(_mid)
@@ -328,9 +311,7 @@ def detect_habits(days: int = 14, min_occurrences: int = 3, min_days: int = 3):
                 break
 
         if not exists:
-            # Create disabled (suggested): ELI proposes habits but never activates one without the
-            # user's say-so; approval is enabling it in the Habits tab. Positional args[0..3] are
-            # preserved; enabled is an explicit keyword.
+            # Created disabled: ELI never activates a habit without the user's say-so (enabling it in the Habits tab).
             mem.add_habit_rule(name, command, hour, minute, None, enabled=False)
             summary["suggested"] += 1
             log.debug(f"[HABIT] Suggested (disabled) rule created — awaiting approval: {name}")

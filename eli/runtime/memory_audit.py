@@ -96,13 +96,3 @@ def explain_belief(query: str, *, limit: int = 5) -> str:
         "If nothing matched, ELI likely synthesized the answer without durable memory evidence."
     )
     return "\n".join(lines)
-
-
-def explain_belief_json(query: str, *, limit: int = 5) -> Dict[str, Any]:
-    """Structured audit payload for GUI/API surfaces."""
-    return {
-        "query": query,
-        "memories": _search_memories(query, limit=limit),
-        "events": _ledger_hits(query, limit=limit),
-        "text": explain_belief(query, limit=limit),
-    }

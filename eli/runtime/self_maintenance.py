@@ -30,8 +30,6 @@ from eli.runtime.self_maintenance_config import (
     USER_PATCH_MIN_CLUSTER,
 )
 
-# Canonical maintenance verbs → internal mode
-MAINTENANCE_MODES = frozenset({"report", "analyze", "improve", "propose", "patch"})
 
 
 def run_maintenance_cycle(
@@ -71,8 +69,7 @@ def run_maintenance_cycle(
     result["failures"] = failures
     result["failure_count"] = len(failures)
 
-    # "effect": whether anything came of the run (evidence_ledger.execution_outcome): a cycle that
-    # changed and proposed nothing is not a verified success of SELF_PATCH / SELF_IMPROVE.
+    # "effect": whether anything came of the run; a cycle that changed and proposed nothing is not a verified success.
     if mode == "report":
         result["effect"] = True
         result["summary"] = f"{len(failures)} open failure(s) in the last {days} day(s)"
@@ -127,9 +124,7 @@ def run_maintenance_cycle(
         result["content"] = "\n".join(lines)
         return result
 
-    # Default: analyze + log improvements. The coding agent is tens of sequential model calls and
-    # this runs on the caller's thread (the chat turn), so it never starts here: proposals are the
-    # "propose" mode, which the SELF_IMPROVE action sends to the background job queue.
+    # Default: analyze and log; the coding agent never starts on the caller's thread ("propose" goes to the background queue).
     improve = engine.analyze_and_improve(repair=False)
     imps = list(improve.get("improvements") or [])
     result["improvements"] = imps

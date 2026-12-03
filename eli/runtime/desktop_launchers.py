@@ -1,25 +1,17 @@
 """Redistribution-safe desktop / Start Menu launchers.
 
-Never embed a versioned extract path
-(e.g. ``~/Downloads/ELI_v2-2.4.29-linux-portable``) in ``.desktop``,
-``.command``, or Start Menu shortcuts. Those paths die on the next upgrade
-and GNOME fails before our guard can even run (``Failed to change to
-directory`` when ``Path=`` points at a deleted folder).
-
-Instead:
+Never embed a versioned extract path in ``.desktop``, ``.command`` or Start Menu shortcuts: it dies
+on the next upgrade, and GNOME fails on a ``Path=`` to a deleted folder. Instead:
   1. Write the current install root to a stable per-user pointer file under
      ``~/.local/share/ELI_v2`` (or ``ELI_v3``).
   2. Menu / Desktop entries ``Exec`` only ``~/.local/bin/eli-v2-run <action>`` (``eli-v3-run`` for v3)
      — no ``Path=``, no extract-folder absolute path.
   3. That script reads the pointer and launches scripts from that tree.
+  4. Setup and every non-AppImage GUI start refresh the pointer and rewrite stale entries
+     (including copies dragged onto ``~/Desktop``).
 
-Every file this writes is named for its own version (eli-v2*.desktop, eli-v2-run, the eli-v2 icon), and
-clean-up only ever touches entries of its own version: other ELI products (v3, the first version, ELI
-Legal, ELI VR) are separate and their launchers are never replaced or removed from here.
-  4. Setup and every non-AppImage GUI start refresh the pointer + rewrite
-     stale entries (including copies dragged onto ``~/Desktop``).
-
-AppImage keeps its own ``--integrate`` path (``Exec`` = the AppImage file).
+Every file this writes is named for its own version, and clean-up only touches entries of its own
+version. AppImage keeps its own ``--integrate`` path (``Exec`` = the AppImage file).
 """
 from __future__ import annotations
 
@@ -569,10 +561,7 @@ def _write_linux_desktop(root: Path, *, force: bool = False) -> list[Path]:
     return written
 
 
-# The shortcuts this product makes (macOS .command files, Windows Start Menu entries), by action.
-# Every name carries the product's own name (ELI v3.0, ELI v2.0): they were "ELI Server (Web App)",
-# "ELI Setup" and "ELI Uninstall" for every product, so whichever started last owned them and
-# "ELI Uninstall" could run another product's uninstaller.
+# The shortcuts this product makes, by action; every name carries the product's own name.
 def _shortcut_labels(actions) -> Dict[str, str]:
     name = _display_name()
     labels = {"gui": name, "serve": f"{name} Server (Web App)", "setup": f"{name} Setup",

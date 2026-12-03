@@ -113,10 +113,7 @@ def _awareness_status() -> Dict[str, Any]:
 
 def _proactive_status() -> Dict[str, Any]:
     pro_dir = _artifacts_dir() / "proactive"
-    # In-process first. The GUI runs the daemon as a thread in its own process, so there's no pid
-    # file; checking only the file said "not running" for the normal desktop case, contradicting the
-    # startup log and the daemon's own output. A recorded PID counts only while it is still ELI's
-    # daemon: a live PID was taken as the daemon's, whatever program the number had gone to.
+    # In-process first (the GUI runs the daemon as a thread); a recorded PID counts only while it is still ELI's daemon.
     running, mode, pid, pid_file = False, "pid_file", 0, str(pro_dir / "daemon.pid")
     try:
         from eli.planning.proactive_daemon import daemon_status

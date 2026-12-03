@@ -16,9 +16,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# One read-modify-write of goals.json at a time in this process: the proactive daemon (autogenesis,
-# goal ticks, the work loop), a user's turn (task events), the operator dock and self-improvement all
-# write it, and two at once lost what the first wrote.
+# One read-modify-write of goals.json at a time in this process; several parts of ELI write it.
 _STORE_LOCK = threading.RLock()
 
 

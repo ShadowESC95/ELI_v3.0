@@ -31,10 +31,7 @@ NO_RE = re.compile(r"^\s*(no|n|cancel|stop|abort|never mind|dont|don't)\s*$", re
 # "install X" / "download X" / "get X" / "set up X": the thing named is group 2.
 _INSTALL_ASK = re.compile(r"^\s*(install|download|get|setup|set up)\s+(.+?)[\s.!?]*$", re.I)
 
-# Fuzzy word-in-input matchers: tolerate trailing words ("yes please"), leading politeness
-# ("ok sure, go ahead") and STT noise ("confirmed yes"). The anchored YES_RE/NO_RE above stay
-# strict for the install/download confirm flows that need exact single-word answers; these are
-# the lenient variant for free-form affirmations.
+# Lenient word-in-input matchers for free-form answers; the anchored YES_RE/NO_RE stay strict for confirm flows.
 _YES_WORD = re.compile(r"\b(yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|go ahead|go for it|do it|please do|proceed|sounds good|go|affirmative)\b", re.I)
 _NO_WORD = re.compile(r"\b(no|nope|nah|cancel|stop|abort|never mind|nevermind|dont|don'?t|leave it|skip it)\b", re.I)
 
@@ -89,9 +86,7 @@ def _q(value: str) -> str:
     return shlex.quote(str(value))
 
 def _pending_file() -> Path:
-    # A WRITE path: under a packaged build the project root is a read-only
-    # AppImage mount, so this mkdir fails and remediation silently never
-    # persists. The artifacts dir is user-writable by construction.
+    # A write path in the user-writable artifacts dir; a packaged build's project root is read-only.
     try:
         from eli.core.paths import data_dir as _dd
         base = Path(_dd())
@@ -433,8 +428,7 @@ def _windows_app_hits(name: str) -> list[str]:
     import os as _os
     hits = []
     lowered = name.lower()
-    # `where` is PATHEXT-aware (resolves .exe/.cmd/.bat). Plain name — no POSIX
-    # quoting (cmd would take shlex single-quotes literally).
+    # `where` is PATHEXT-aware; a plain name, as cmd would take shlex single quotes literally.
     if shutil.which("where"):
         r = _run(f"where {name}")
         if r["rc"] == 0:
@@ -735,9 +729,7 @@ def build_install_candidates(name: str) -> list[dict]:
         "tesseract-ocr": "tesseract",
     }.get(norm, norm)
     name = norm
-    # No package manager's names hold a space (apt, dnf, zypper, pacman, snap, Homebrew, flatpak,
-    # winget and Chocolatey ids), so words with spaces between them name no package. winget and
-    # Chocolatey are not asked first (_winget_candidate), and a sentence was offered as one.
+    # No package manager's names hold a space, so words with spaces between them name no package.
     if not name or any(ch.isspace() for ch in name):
         return candidates
 
@@ -764,9 +756,7 @@ def build_install_candidates(name: str) -> list[dict]:
         if apt_pkg:
             candidates.append({
                 "source": "apt",
-                # DEBIAN_FRONTEND=noninteractive so packages with a debconf prompt
-                # (wireshark-common's "should non-superusers capture packets?") take their default
-                # instead of blocking on a TUI the user can't navigate in the spawned terminal.
+                # DEBIAN_FRONTEND=noninteractive so a debconf prompt takes its default instead of blocking.
                 "command": (
                     f"sudo DEBIAN_FRONTEND=noninteractive apt-get update && "
                     f"sudo DEBIAN_FRONTEND=noninteractive apt-get install -y {apt_pkg}"
@@ -1013,9 +1003,7 @@ def build_repair_plan(result: dict) -> dict | None:
                 "label": chosen.get("label", "Install " + str(result["subject"])),
             }
 
-        # No package source here has it (build_install_candidates asked each one). There is
-        # nothing to install, so nothing is offered: the offer used to stand anyway and, on
-        # "yes", ran the same lookups again in a terminal to arrive at "no candidate found".
+        # No package source here has it, so nothing is offered.
         return None
 
     if result.get("reason_code") == "PACKAGE_MANAGER_LOCKED":
@@ -1266,8 +1254,7 @@ def offer_for_result(result: dict) -> str:
     plan = build_repair_plan(result)
     if plan:
         set_pending_for_test(plan, result, stage="offered")
-        # The yes to an offer that runs on its first yes is the approval of these exact commands
-        # (execute_pending_plan), so the offer shows them; every other plan shows them in its preview.
+        # An offer that runs on its first yes shows its exact commands; every other plan shows them in its preview.
         shown = ("\n\n" + "\n".join(_command_lines(plan))) if _runs_on_first_yes(plan) else ""
         return msg + shown + "\n\nWould you like me to download/install it?"
     # A name that is no application and no package may be a site ("open nasa").
@@ -1352,8 +1339,7 @@ def execute_pending_plan() -> str:
     runs = []
 
     for cmd in plan.get("commands", []):
-        # A step the shell gate refuses is reported as refused and never run. Every step here is
-        # one the owner was shown and said yes to (_runs_on_first_yes / the preview).
+        # A step the shell gate refuses is reported as refused and never run.
         why = _refused(cmd, approved=cmd)
         if why:
             runs.append({"cmd": cmd, "rc": 1, "out": "",
@@ -1365,8 +1351,7 @@ def execute_pending_plan() -> str:
             run_result["handoff"] = "terminal"
             runs.append(run_result)
         else:
-            # Non-privileged installs (flatpak/brew/user-scope) run headless —
-            # give them an install-grade timeout instead of the 30s default.
+            # Non-privileged installs run headless with an install-grade timeout.
             run_result = _run(cmd, timeout=900)
             run_result["handoff"] = "direct"
             runs.append(run_result)
@@ -1596,12 +1581,7 @@ def try_handle_query(text: str, *, chat: bool = False) -> str | None:
     if not raw:
         return None
 
-    # Pending-repair confirmation intercept: consume YES/NO answers against pending repair state
-    # before falling through to open/check/install dispatch. A repair changes the machine, so a
-    # yes is a message that agrees and says nothing else (pending_proposal.is_consent, the one
-    # reader of consent): "yes please", "go ahead", "do it". A yes-like word inside anything more
-    # is not one: "no, don't do it", "I'm not sure", "ok, never mind" and "go away" each hold one.
-    # A decline is read the lenient way, and a no is never outweighed by a yes word beside it.
+    # Pending-repair intercept: a yes only agrees (pending_proposal.is_consent); a no is never outweighed by a yes word.
     pending = get_pending()
     if pending:
         from eli.runtime.pending_proposal import is_consent
@@ -1613,9 +1593,7 @@ def try_handle_query(text: str, *, chat: bool = False) -> str | None:
             return "Cancelled."
         if _is_yes and stage in {"offered", "pending", "proposed"}:
             plan = pending.get("plan") or {}
-            # Media-tool installs already asked "download/install it?", so the first yes must run
-            # apt/pip, not a second preview the 3B narrates instead of executing ("I'll confirm the
-            # repair..." while mpv never installed).
+            # Media-tool installs already asked "download/install it?", so the first yes runs the install.
             if _runs_on_first_yes(plan):
                 return execute_pending_plan()
             with _LOCK:
@@ -1626,9 +1604,7 @@ def try_handle_query(text: str, *, chat: bool = False) -> str | None:
         if _is_yes and stage == "previewed":
             return execute_pending_plan()
 
-    # "install X" / "download X" explicit commands: (a) the user confirming a pending offer by
-    # naming the app ("install netflix" after ELI asked about it), and (b) a fresh direct install
-    # request with no pending state.
+    # "install X": confirming a pending offer by naming the app, or a fresh direct install request.
     _idm = _INSTALL_ASK.match(raw)
     if _idm:
         subject = extract_app_name(_idm.group(2).strip())

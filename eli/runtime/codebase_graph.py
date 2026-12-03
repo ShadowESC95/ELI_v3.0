@@ -1,19 +1,9 @@
-"""Codebase self-graph — ELI's live, grounded model of how its OWN code connects.
+"""Codebase self-graph: ELI's live model of how its own code connects.
 
-Nodes are ELI's canonical subsystems (router, executor, engine, pipeline stages,
-agent bus, GGUF inference, DAG orchestrator, memory, vector store, GUI, plugins,
-perception, planning, world, netguard). **Edges are the REAL import relationships
-between them, parsed from source with `ast`** — an edge ``A -> B`` means code in A
-imports (depends on / calls into) code in B. So the graph reflects what the code
-actually does, not a hand-drawn diagram that rots as the tree grows: add a module
-and the edges simply appear.
-
-ELI answers questions about its own architecture from this — see the
-``CODEBASE_GRAPH`` action and ``AwarenessState``. Everything is read fresh from
-disk and cached; a missing path yields an empty node, never a crash.
-
-(v3 note: unlike v2, v3's cognitive pipeline is decomposed into eli/kernel/stages,
-so ``pipeline_stages`` is a first-class node here.)
+Nodes are ELI's canonical subsystems; edges are the real import relationships between them, parsed
+from source with `ast` (``A -> B``: code in A imports code in B), so the graph follows the code.
+ELI answers questions about its own architecture from this (the ``CODEBASE_GRAPH`` action and
+``AwarenessState``). Read fresh from disk and cached; a missing path yields an empty node.
 """
 from __future__ import annotations
 
@@ -27,9 +17,7 @@ from eli.core.paths import project_root as _repo_root
 
 log = logging.getLogger(__name__)
 
-# component -> (path relative to repo root, one-line role). Paths are verified-real
-# (a file or a package dir). Matching picks the LONGEST path prefix so
-# eli/memory/vector_store.py resolves to vector_store, not memory.
+# component -> (path relative to repo root, one-line role); matching picks the longest path prefix.
 _COMPONENTS: Dict[str, Tuple[str, str]] = {
     "router":         ("eli/execution/router_enhanced.py",
                        "Maps user input to an action + args (regex-first priority pipeline, LLM-intent fallback)."),
@@ -250,8 +238,7 @@ def explain(question: str = "") -> str:
         if out:
             return (f"How {a} and {b} connect (import/call edges, read live from source):\n  "
                     + "\n  ".join(out))
-        # 2) No direct edge either way — find the components that import BOTH; those are
-        #    the real mediators (e.g. the engine wires the router to the executor).
+        # 2) No direct edge: the components that import both are the mediators.
         mediators = sorted(
             m for m in nodes
             if m not in (a, b) and (m, a) in edges and (m, b) in edges

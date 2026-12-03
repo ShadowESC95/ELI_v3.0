@@ -1,15 +1,9 @@
 """Light, skippable first-run onboarding interview.
 
-On a blank-slate user (no name, no User Model), ELI runs a short baseline —
-name → role → answer style → primary focus — driven through `engine.process` so it
-works in BOTH the GUI and headless. Pick A–D / 1–4 or type your own answer; results
-seed `set_user_name` + `user_patterns` and a one-paragraph baseline report, which
-flow into the continuous User Model, persona, KG, and cognition.
-
-NON-BLOCKING + SKIPPABLE: a substantive first message (a real task/question) passes
-straight through to normal processing; the explicit interview only engages on a light
-opener or when the user asks for profile setup. "skip"/"later" ends it at any step.
-State lives in `artifacts/onboarding_state.json`. Fully local.
+On a blank-slate user (no name, no User Model), ELI runs a short baseline:
+name → role → answer style → primary focus. A substantive first message passes
+straight through; "skip"/"later" ends it at any step.
+State lives in `artifacts/onboarding_state.json`.
 """
 from __future__ import annotations
 
@@ -64,9 +58,7 @@ def _state_file() -> Path:
     return _artifacts_dir() / "onboarding_state.json"
 
 
-# --------------------------------------------------------------------------- #
-# State                                                                       #
-# --------------------------------------------------------------------------- #
+# State
 def get_onboarding_state() -> Optional[Dict[str, Any]]:
     p = _state_file()
     if not p.exists():
@@ -110,9 +102,7 @@ def is_onboarding_active() -> bool:
     return bool(st and st.get("status") == "active")
 
 
-# --------------------------------------------------------------------------- #
-# Blank-slate detection + opener heuristic                                    #
-# --------------------------------------------------------------------------- #
+# Blank-slate detection and opener heuristic
 def _profile_missing(db_path=None) -> bool:
     """True when no structured user profile exists yet (name + patterns)."""
     try:
@@ -162,8 +152,7 @@ def _is_not_an_answer(text: str) -> bool:
     if t.endswith("?"):
         return True
     first = t.split()[0]
-    # An auxiliary on its own asks nothing, and one of them is a first name: "Will" answered the
-    # name question and ended the interview.
+    # A lone auxiliary asks nothing, and one of them is a first name ("Will").
     if " " not in t and first in ("do", "does", "can", "are", "will", "could", "would", "is"):
         return False
     _q = ("what", "why", "how", "when", "where", "who", "which", "do", "does", "can",
@@ -174,17 +163,13 @@ def _is_not_an_answer(text: str) -> bool:
     return first in _q or first in _cmd
 
 
-# A choice explicitly flagged as one ("#4", "option c", "number 2", "letter b").
-# Safe to find anywhere in a sentence, because the marker disambiguates it from
-# an ordinary word — "i prefer #4" must resolve to option 4, not be stored verbatim.
+# An explicitly marked choice ("#4", "option c"): safe to find anywhere in a sentence.
 _MARKED_CHOICE = re.compile(
     r"(?:#|\boption\s+|\bnumber\s+|\bletter\s+|\bchoice\s+|\bno\.\s*)([a-e1-4])\b",
     re.I,
 )
 
-# The whole answer is nothing but choice tokens and connectors: "a", "a, b, and c",
-# "b & d", "1/3". Only in this shape is a bare letter safe to read as a pick — in
-# free prose "a" is usually just an article ("a bit of everything").
+# Only choice tokens and connectors; in free prose a bare "a" is an article, not a pick.
 _CHOICE_LIST_ONLY = re.compile(
     r"^[a-e1-4](?:\s*(?:,|;|/|&|\+|\band\b|\bor\b|\s)+\s*[a-e1-4])*$", re.I
 )
@@ -206,20 +191,14 @@ def _picked_keys(t: str, options: Dict[str, str]) -> list:
     if picks:
         return picks
     if _CHOICE_LIST_ONLY.match(t.strip().rstrip(".!")):
-        # Tokenise on the connectors FIRST, then accept only whole one-character
-        # tokens. Scanning raw characters instead read the connector words
-        # themselves as picks: "a, b, and c" matched the 'a' and 'd' inside
-        # "and", silently adding option (d) the user never chose and writing it
-        # into their profile. Splitting means a connector can never contribute.
+        # Split on connectors first so the letters inside "and"/"or" are never read as picks.
         for tok in re.split(r"[\s,;/&+]+|\band\b|\bor\b", t.strip().rstrip(".!"), flags=re.I):
             tok = tok.strip()
             if len(tok) == 1:
                 _add(tok)
         if picks:
             return picks
-    # Unmarked digit in prose ("i prefer 4", "i'd say 2 normally"). Only ever
-    # consulted for digit-keyed steps, so a number in a worded role answer
-    # ("i run 3 projects") can't be mistaken for a pick.
+    # Unmarked digit in prose; only consulted for digit-keyed steps.
     for m in re.finditer(r"(?<![\w.])([1-4])(?![\w.])", t):
         _add(m.group(1))
     return picks
@@ -241,8 +220,7 @@ def _resolve_mc_choice(text: str, options: Dict[str, str]) -> str:
         labels = []
         for k in picks:
             label = re.sub(r"\s*\(user described\)\s*$", "", options[k], flags=re.I).strip()
-            # Keep the leading noun of a "label — gloss" option so a combined
-            # answer stays readable: "Software / tech; Research / science".
+            # Keep the leading noun of a "label — gloss" option.
             labels.append(label.split(" — ")[0].strip())
         return "; ".join(labels)[:200]
 
@@ -267,21 +245,13 @@ def _resolve_mc_choice(text: str, options: Dict[str, str]) -> str:
             return options["3"]
         if "balanc" in t:
             return options["2"]
-    # Last resort: store the user's own words as the canonical value. That is
-    # right for a genuine free-text answer ("I do embedded firmware") and wrong
-    # for a correction, which is what produced the durable row
-    #   "User prefers no, i said more than software and tech?! i prefer #4 …"
-    # — the complaint about the previous answer became the new answer. Returning
-    # "" instead makes the caller re-ask, which is what it already does for a
-    # name it could not parse.
+    # Last resort: the user's own words, but a correction returns "" so the caller re-asks.
     if _looks_like_a_correction(raw):
         return ""
     return raw[:200]
 
 
-# A reply that argues with the question rather than answering it. Deliberately
-# narrow: this only suppresses STORING a canonical value, and every phrase here
-# is one that cannot begin a sincere answer to "what do you work on?".
+# A reply that argues with the question; this only suppresses storing a value.
 _CORRECTION_RE = re.compile(
     r"^\s*(?:no|nope|nah|wrong|incorrect|not\s+(?:that|it|what)|that'?s\s+(?:not|wrong))\b"
     r"|\bi\s+(?:said|meant|already\s+(?:said|told))\b"
@@ -302,9 +272,7 @@ def _format_options(options: Dict[str, str]) -> str:
     return "\n".join(lines)
 
 
-# --------------------------------------------------------------------------- #
-# Question script                                                             #
-# --------------------------------------------------------------------------- #
+# Question script
 def _short(val: str) -> str:
     """A tidy, lowercase fragment of a stored answer, safe to drop inline into the
     next question so the interview references what the user just said."""
@@ -348,10 +316,8 @@ def _unwrap_generate(out: Any) -> str:
 
 
 def _gpu_offload_active() -> bool:
-    """True when the local model is actually offloading layers to a GPU — the only
-    case where generating a question per step is fast. On CPU-only, each generation
-    took 1-4 min on a first-run (observed on Arch), a brutal onboarding, so the
-    interview falls back to instant scripted questions there."""
+    """True when the local model offloads layers to a GPU, the only case where generating
+    a question per step is fast; CPU-only falls back to the scripted questions."""
     try:
         from eli.cognition import gguf_inference as _llm
         ovr = _llm.get_live_runtime_override() or {}
@@ -361,16 +327,12 @@ def _gpu_offload_active() -> bool:
 
 
 def _llm_question(step: str, answers: Dict[str, Any]) -> Optional[str]:
-    """Generate the next onboarding question with the LOCAL model, so the interview is a
-    real, adaptive conversation — ELI examines what it already knows and asks the single
-    most useful, *specific* next question rather than reading a fixed script with fixed
-    options. Returns None on any problem so the caller falls back to the scripted question."""
+    """Generate the next onboarding question with the local model.
+    Returns None on any problem so the caller falls back to the scripted question."""
     topic = _STEP_TOPIC.get(step)
     if not topic:
         return None
-    # Skip the (slow) per-step LLM generation on CPU-only hardware so the first-run
-    # interview stays snappy; the scripted questions below are the instant fallback.
-    # Force adaptive questions regardless with ELI_ONBOARDING_LLM=1.
+    # CPU-only uses the scripted questions; ELI_ONBOARDING_LLM=1 forces generated ones.
     if os.environ.get("ELI_ONBOARDING_LLM", "").strip().lower() not in ("1", "true", "yes", "on") \
             and not _gpu_offload_active():
         return None
@@ -468,10 +430,7 @@ _GREETING_WORDS = (
     "morning", "afternoon", "evening", "hola", "bonjour", "aloha", "welcome",
 )
 
-# Words that survive greeting-peeling but are never the user's name. Without this
-# the interview cheerfully stored "Salutations", "friend", or — worst — "ELI"
-# (from "hello ELI") as the user's name, and then addressed them by it forever.
-# Reported case: "Greetings and Salutations!" became the name "Salutations".
+# Words that survive greeting-peeling but are never the user's name (e.g. "Salutations", "ELI").
 _NON_NAMES = frozenset({
     "eli", "assistant", "bot", "robot", "computer", "ai", "there", "you", "u",
     "friend", "friends", "mate", "buddy", "pal", "dude", "man", "sir", "madam",
@@ -509,9 +468,6 @@ def _without_greeting(text: str) -> str:
 def _is_a_command(step: Optional[str], text: str, route) -> bool:
     """Whether this message is a command and not an interview turn, by the router's own rules.
 
-    No words are listed here. "resume" typed at "what should I call you?" was stored as the
-    user's name, because it was not among a dozen verbs this file knew; the router has a rule for
-    it, as it has for "louder" and for whatever it learns next, and none for "Mark" or "June".
     A reply that introduces a name ("call me Pause") or picks one of the offered choices is an
     answer whatever the router makes of its words."""
     if route is None:
@@ -530,11 +486,8 @@ def _is_a_command(step: Optional[str], text: str, route) -> bool:
 
 
 def _extract_name(text: str) -> str:
-    """Pull a usable name out of a name-step reply, tolerant of greetings and
-    self-introductions: 'Hi, I'm Keith' -> 'Keith', 'call me Sam' -> 'Sam'. A bare
-    greeting with no actual name ('Hello and Good Morning') -> '' so the caller
-    re-asks rather than storing the greeting AS the name — the reported skip where
-    a longer greeting got captured as the user's name."""
+    """Pull a usable name out of a name-step reply ('call me Sam' -> 'Sam'); a bare
+    greeting gives '' so the caller re-asks rather than storing the greeting as the name."""
     s = _without_greeting(text)
     if not s:
         return ""
@@ -555,14 +508,12 @@ def _extract_name(text: str) -> str:
             low = s.lower()
     if not s or len(s.split()) > 4:   # empty (pure greeting) or a full sentence, not a name
         return ""
-    # Reject leftovers that are clearly not a name — including ELI's own name,
-    # which "hello ELI" would otherwise store as the user's.
+    # Reject leftovers that are clearly not a name, ELI's own included.
     if all(w.strip(".,!'") .lower() in _NON_NAMES for w in s.split() if w.strip(".,!'")):
         return ""
     if not any(ch.isalpha() for ch in s):
         return ""
-    # "clock off" answered "what should I call you?" and became the person's name. Unintroduced, a reply
-    # holding a word no name is made of is a remark.
+    # Unintroduced, a reply holding a word no name is made of ("clock off") is a remark.
     from eli.runtime.command_splitter import COMPLETERS
     from eli.execution.route_contracts import _GRAMMAR
     words = {w.strip(".,!'").lower() for w in s.split()}
@@ -684,9 +635,7 @@ def _begin_or_resume(db_path=None) -> str:
     return _question("name", {})
 
 
-# --------------------------------------------------------------------------- #
-# The engine intercept                                                        #
-# --------------------------------------------------------------------------- #
+# The engine intercept
 def onboarding_intercept(user_input: str, user_id: Optional[str] = None, db_path=None,
                          route=None) -> Optional[str]:
     """Return ELI's onboarding message if this turn is part of onboarding, else None
@@ -702,9 +651,7 @@ def onboarding_intercept(user_input: str, user_id: Optional[str] = None, db_path
         if text.lower() in _SKIP_WORDS:
             clear_onboarding_state()
             return "No problem — I'll pick it up as we go. Ask me anything."
-        # What the router carries out is carried out, before the words that ask about the interview
-        # are looked for: "what do you know about me" holds "know about me" and was told "we're doing
-        # that now" in place of the answer the router had for it.
+        # Commands the router carries out are carried out before interview questions are looked for.
         if _is_a_command(step, text, route):
             clear_onboarding_state()
             return None
@@ -719,10 +666,7 @@ def onboarding_intercept(user_input: str, user_id: Optional[str] = None, db_path
         canonical = _apply_answer(step, text, db_path=db_path)
         if step == "name":
             if not canonical:
-                # No usable name (e.g. a bare greeting like "Hello and Good Morning").
-                # Re-ask ONCE rather than store the greeting as their name; after that,
-                # move on without a name so we never trap them in a loop (they can set
-                # it later, and ELI works fine without one).
+                # No usable name: re-ask once, then move on without one.
                 attempts = int(answers.get("_name_attempts", 0)) + 1
                 answers["_name_attempts"] = attempts
                 if attempts < 2:
@@ -746,8 +690,7 @@ def onboarding_intercept(user_input: str, user_id: Optional[str] = None, db_path
             and not _is_a_command(None, text, route)):
         return _begin_or_resume(db_path=db_path)
 
-    # Offered once. It came back on every short message of a new profile, in place of the answer:
-    # "where are the pdfs?" got "what should I call you?", after "skip" too.
+    # Offered once, not on every short message of a new profile.
     from eli.cognition.chat_grounding_gate import is_phatic_turn
     if (_is_blank_slate(db_path=db_path) and not _offered_before() and is_phatic_turn(text)
             and not _is_a_command(None, text, route)):

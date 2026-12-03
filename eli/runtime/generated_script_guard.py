@@ -144,8 +144,7 @@ def _invalid_generated_script(path: Any) -> tuple[bool, str]:
     except Exception as e:
         return True, f"could not read generated artifact: {e}"
 
-    # A stub is told by the executor's one reader of stubs: in a comment, or the prompt come back.
-    # "TODO" in a string is real code (a repo analyser counting TODOs, a to-do list app).
+    # A stub is told by the executor's one reader of stubs; "TODO" in a string is real code.
     from eli.execution.executor_enhanced import _stub_marker
     stub = _stub_marker(txt)
     if stub:

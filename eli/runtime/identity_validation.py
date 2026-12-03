@@ -59,8 +59,7 @@ _INVALID_SINGLE_TOKENS = {
     # Meta-words that appear when an LLM describes rather than states a name
     "name", "named", "called", "call", "nickname",
     "preferred", "prefer", "known",
-    # How a stored name is described, not a name: "my name is listed as unknown" renamed a
-    # user "listed".
+    # How a stored name is described, not a name.
     "listed", "stored", "saved", "shown", "displayed", "recorded", "written", "spelled",
     "spelt", "set", "missing", "blank", "empty", "wrong", "correct", "incorrect", "different",
     "changed", "gone", "lost", "fine", "ok", "okay", "here", "there", "now", "still",
@@ -68,10 +67,7 @@ _INVALID_SINGLE_TOKENS = {
     "definitely", "never", "fucking", "fuckin", "bloody", "damn", "effing",
 }
 
-# Words that say how or where someone is, not who: "I'm Tired", "I'm Home", "I'm Back" typed with a
-# capital were names (the router reads a name after "I'm" only when capitalised). Said alone, as the
-# whole name: a family name may be one of them ("Early", "Good"). Common words that are also given
-# names (Joy, Hope, Grace, Faith, Will, May) are not here; "fine", "ok", "here" are refused above.
+# Words that say how or where someone is, not who, when said alone as the whole name.
 _HOW_OR_WHERE = frozenset("""
 tired bored sleepy hungry thirsty sick ill sad upset angry annoyed stressed exhausted knackered shattered
 good great alright busy free ready done finished back home out away late early outside inside
@@ -79,10 +75,7 @@ upstairs downstairs alone awake asleep cold hot warm confused stuck worried nerv
 curious drunk broke gutted sorry glad sure serious kidding joking leaving off over through bushed
 """.split())
 
-# Imperative command verbs. A captured name almost never opens with one (a session logged
-# "pause spotify" as the user's name, so every self-report greeted them that way). A multi-word
-# candidate whose first word is a command verb is a command, not a name. Single-word overlaps
-# (the name "Mark") are left alone, this only fires on verb + object.
+# Command verbs: a multi-word candidate opening with one is a command, not a name.
 _COMMAND_VERBS = frozenset({
     "pause", "play", "resume", "stop", "skip", "next", "previous", "rewind",
     "open", "close", "launch", "start", "quit", "exit", "run", "execute",
@@ -93,10 +86,7 @@ _COMMAND_VERBS = frozenset({
 })
 
 _PLACEHOLDER_RE = re.compile(r"(?i)<[^>]*(?:user|name|username|local_user)[^>]*>|\[[^\]]*(?:user|name|username)[^\]]*\]")
-# A name is letters of any script (Zoë, José, Søren, Seán, 李明), with spaces, apostrophes, dots and
-# hyphens between: [A-Za-z] turned every name outside plain ASCII away, and read back from the
-# profile blanked one already stored. `[^\W\d_]` is a Unicode letter; text is composed first (NFC)
-# so an accent typed as a separate mark is part of its letter.
+# A name is Unicode letters (`[^\W\d_]`) with spaces, apostrophes, dots and hyphens between; text is NFC-composed first.
 _LETTER = r"[^\W\d_]"
 _NAME_CHAR = rf"(?:{_LETTER}|[ .'’\-])"
 _IDENTITY_CHARS_RE = re.compile(rf"^{_LETTER}{_NAME_CHAR}{{0,48}}$")
@@ -139,21 +129,13 @@ def normalize_identity_candidate(value: Any, *, max_words: int = 3) -> str:
         return ""
     if len(words) == 1 and words[0].lower() in _HOW_OR_WHERE:
         return ""
-    # "pause spotify" / "open chrome": a multi-word candidate that opens with an
-    # imperative command verb is a command, not a name. A real session logged
-    # "pause spotify" as the user's name (the first thing typed), so every
-    # self-report greeted them as "pause spotify". Single-word overlaps (the name
-    # "Mark") are left alone — this fires only on the command SHAPE (verb + object).
+    # A multi-word candidate opening with a command verb is a command ("pause spotify"); single words are left alone.
     if len(words) > 1 and words[0].lower() in _COMMAND_VERBS:
         return ""
     if len(words) == 1 and words[0].lower().endswith("ing") and len(words[0]) > 4:
         return ""
 
     return candidate
-
-
-def is_valid_identity_candidate(value: Any, *, max_words: int = 3) -> bool:
-    return bool(normalize_identity_candidate(value, max_words=max_words))
 
 
 # A name ends at punctuation or at a word that starts the next clause ("my name is sam and i...").
@@ -216,10 +198,7 @@ def extract_explicit_identity_facts(text: Any) -> Dict[str, str]:
         if value and key not in facts:
             facts[key] = value
 
-    # "call me X" is the one ambiguous declarer: it also matches questions and complaints ("why
-    # did you call me X", "you called me X", "don't/stop call me X"). Accept it as a
-    # preferred-name declaration only as a genuine first-person imperative, never from a question,
-    # reference or negation.
+    # "call me X" counts only as a first-person imperative, never in a question, reference or negation.
     if "preferred_name" not in facts:
         _call_me_is_declaration = not re.search(
             r"\b(?:you|why|what|when|who|how|did|do|does|never|didn'?t|don'?t|"

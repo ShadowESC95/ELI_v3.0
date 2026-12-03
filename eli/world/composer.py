@@ -1,40 +1,16 @@
 """
 eli/world/composer.py
 ─────────────────────
-From words to changes in the world: what ELI makes when it is asked to, and
-what it makes when nobody asked.
+From words to changes in the world: what ELI makes when asked, and when nobody asked.
 
-One call to the local model gives what ELI says and the edits ELI means. The
-model is held to exactly that shape by a grammar (llama.cpp's, so it is the same
-for every GGUF): it cannot leave a field out, invent an op, name a shape that
-does not exist or change a thing that is not there, however small it is. The
-prompt is plain text. Nothing here leans on a model's own tool-calling format.
-
-A small model still mishears, so the plain cases are not left to it:
-
-  - "undo" is done without asking;
-  - a colour, a shape or a size the user named outright is what the thing gets;
-  - "behind me", "next to the lantern", "in the middle" are worked out here,
-    from where the user and the things actually are;
-  - a sentence about a thing that is there cannot make a new one, and a thing
-    the user asked to have taken away is taken away.
-
-Unasked, ELI may also write a note of its own (op note): it goes in its journal and
-is pinned on the Evidence Wall as a thought of kind note, where the user can pick
-it up and ask ELI about it.
-
-What comes back is put right and applied by eli/world/building.py. Whatever
-could not be done is said, and if nothing changed ELI says that, whatever the
-model claimed.
-
-Unasked, nothing is chosen for ELI. ELI is given what is truly on its mind,
-gathered from its own records (who it is, its last insight, its goals, its
-recent memories, how it is), and the moment that prompted this if there was one,
-and what ELI makes of that is up to ELI: a thing, a change, a new sky, or nothing.
-
-A mind large enough is also offered everything: things made part by part and a
-sky painted its own way, not only the named shapes. A small one keeps to the
-named shapes, which it can manage.
+One call to the local model gives what ELI says and the edits ELI means, held to that shape by a
+llama.cpp grammar (the same for every GGUF): it cannot leave a field out, invent an op, name a
+shape that does not exist or change a thing that is not there. The plain cases are not left to a
+small model: "undo", a colour, shape or size named outright, places like "behind me", and taking
+away what was asked. Unasked, ELI is given what is on its mind from its own records and may make
+something, write a note (op note), or nothing; a large enough mind may also make things part by
+part and paint the sky. What comes back is put right and applied by eli/world/building.py, and
+whatever could not be done is said.
 
     wants_building(text, scene)  does this sound like a request to change the place
     grammar_text(...)        the shape the model's answer is held to
@@ -68,8 +44,7 @@ _MOMENT_WORDS = {
     "recall": "A memory you brought to mind that proved wrong: {}",
 }
 
-# Words that make a sentence about the place and not about anything else. A
-# cheap test on purpose: it only decides which of two paths a sentence takes.
+# Words that make a sentence about the place; a cheap test that only picks one of two paths.
 _MAKING = (r"build|make|create|construct|conjure|place|put|add|plant|grow|raise|set up|"
            r"draw|sculpt|paint|colou?r|recolou?r|resize|enlarge|shrink|move|shift|turn|"
            r"remove|delete|get rid of|take away|clear|undo|rearrange|decorate|furnish")
@@ -139,7 +114,7 @@ class ComposeError(RuntimeError):
         self.detail = detail or kind
 
 
-# ── what is there ────────────────────────────────────────────────────────────
+# What is there
 def _standing(state: Dict[str, Any], room: str) -> List[Dict[str, Any]]:
     """The things in a room, each with how it looks."""
     out = []
@@ -249,7 +224,7 @@ def mindset(state: Dict[str, Any]) -> List[str]:
     return lines
 
 
-# ── what may be asked of the model this time ─────────────────────────────────
+# What may be asked of the model this time
 def plan(text: Optional[str], things: List[Dict[str, Any]], own: bool) -> Tuple[str, ...]:
     """The ops the answer may use. Asked: the ones that make sense for the
     sentence. Unasked: all of them. Which ELI uses, if any, is up to ELI. In a
@@ -511,7 +486,7 @@ def _load_world() -> Dict[str, Any]:
     return _get_engine().storage.load().to_dict()
 
 
-# ── holding the answer to what was plainly said ──────────────────────────────
+# Holding the answer to what was plainly said
 def _where(text: str, scene: Optional[Dict[str, Any]], things: List[Dict[str, Any]],
            moving: str = "") -> Optional[List[float]]:
     """A place the user gave in words, as [right, forward]; None if they gave none."""
@@ -621,7 +596,7 @@ def _said_outright(text: str, edits: List[Any], own: bool, things: List[Dict[str
     return edits
 
 
-# ── the way in ───────────────────────────────────────────────────────────────
+# The way in
 def compose(text: Optional[str], scene: Optional[Dict[str, Any]] = None, *,
             generate: Optional[Callable[[str], Any]] = None,
             state: Optional[Dict[str, Any]] = None,

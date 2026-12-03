@@ -112,8 +112,7 @@ class EliWorldState:
     awareness: AwarenessState = field(default_factory=AwarenessState)
     avatar: AvatarState = field(default_factory=AvatarState)
     rooms: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-    # Places beyond the nine rooms of the house: ELI's own room, which he shapes himself
-    # (eli/world/building.py). Kept apart so the house stays the nine cognitive rooms.
+    # Places beyond the nine rooms of the house: ELI's own room (eli/world/building.py).
     spaces: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     objects: Dict[str, WorldObject] = field(default_factory=dict)
     events: List[WorldEvent] = field(default_factory=list)

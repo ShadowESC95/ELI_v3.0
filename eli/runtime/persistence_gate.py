@@ -61,11 +61,7 @@ def _tag_list(tags: Any) -> list[str]:
     return [s] if s else []
 
 
-# Deterministic-grounding/status report outputs (SELF_REPORT, MEMORY_STATUS, FRONTIER_STATUS...)
-# are real answers but internal evidence dumps, never natural conversation. If they leak into
-# recent-conversation context the model parrots them on unrelated turns ("good morning" answered
-# with a stale "long-term memory rows: 737, FAISS: 1"). Excluded from context injection, not
-# necessarily from storage.
+# Status report outputs are real answers but internal evidence dumps: excluded from context injection.
 _REPORT_DUMP_MARKERS = (
     "grounded eli self-report",
     "grounded recent memory-processing answer",
@@ -76,8 +72,7 @@ _REPORT_DUMP_MARKERS = (
     "(grounded local matrix)",
     "long-term memory rows:",
     "fts memory rows:",
-    # The JSON envelope an earlier build sent as a reply; the stored rows kept coming
-    # back in "recent conversation".
+    # The JSON envelope an earlier build sent as a reply.
     '"surface": "control_result_without_visible_synthesis"',
     "personal memory summary from active local db",
 )
@@ -90,10 +85,7 @@ def is_internal_report_dump(text: Any) -> bool:
     return any(m in low for m in _REPORT_DUMP_MARKERS)
 
 
-# ELI narrating its own cross-session recall ("From a previous session, we were..."). That gets
-# stored, recalled on any "previous/session" query and re-stored, an echo that drowns the live
-# conversation. The opener phrase is the tell. Never store these as assistant turns; the user
-# still sees the reply.
+# ELI narrating its own cross-session recall is never stored as an assistant turn; the user still sees the reply.
 _RECALL_NARRATION_RE = re.compile(
     r"\bfrom\s+(?:a|the|our|your|my)\s+previous\s+(?:session|conversation|chat|exchange)s?\b",
     re.I,
@@ -173,9 +165,7 @@ def should_store_memory_text(text: Any, role: str = "user", tags: Any = None) ->
                 structured_match = True
                 break
         if structured_match and not facts:
-            # Structured identity memories created by ELI still have to carry a
-            # valid candidate; otherwise grammar fragments become high-salience
-            # identity facts.
+            # Structured identity memories by ELI must still carry a valid candidate.
             candidate = ""
             for sep in (" is ", ":"):
                 if sep in t:

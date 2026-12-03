@@ -18,8 +18,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# What one call has always read and written. Kept as it was: a call sized to the whole window took
-# 32,000 tokens and a quarter of an hour on a processor. A big folder takes more calls instead.
+# What one call reads and writes; a big folder takes more calls.
 PART_CHARS = 14000
 SUMMARY_TOKENS = 700
 PER_FILE_TOKENS = 520
@@ -51,8 +50,7 @@ _FILE_ASK = ("Summarise this single research document titled “{name}”. Cover
              "so it ends complete.\n\n")
 
 
-# A folder with no PDFs is read from its own files. Asked "what is this folder", ELI listed the names
-# (ls -R) and guessed the purpose from them, three times over.
+# A folder with no PDFs is read from its own files, not guessed from their names.
 _FILES_ASK = ("Below are the openings of {n} files from the folder “{folder}”{part}, the files that define it "
               "first. Say what this folder is: its purpose, how it is organised, its main parts and how they "
               "fit together, naming the files each point comes from. Be specific and grounded ONLY in the text "

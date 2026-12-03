@@ -1,17 +1,15 @@
-"""Continuous User Model — ELI's living, semantic, auto-updating model of the user.
+"""Continuous User Model: ELI's living, auto-updating model of the user.
 
-ONE canonical door every consumer reads through (cognition, persona, proactive,
-reflection, awareness). Three tiers:
-  * EVIDENCE  — user_patterns / memories / session_summaries / KG (existing, unchanged).
+The one door every consumer reads through. Three tiers:
+  * EVIDENCE  — user_patterns / memories / session_summaries / KG.
   * SYNTHESIS — the `user_model` table (one row per user_id): structured JSON columns +
                 a free-text `dossier` (LLM narrative) + a pre-rendered `brief` for a fast
                 per-turn direct read.
   * READ      — get_user_brief() (fast SELECT, the per-turn block) and read_user_model()
                 (full structured model).
 
-Fully local: synthesis uses the already-resident GGUF broker with a "return '' on any
-failure → heuristic" guard. User-scoped by user_id (never a flat file) so one user's
-model never bleeds into another's. Model/user/hardware-agnostic.
+Synthesis uses the already-resident GGUF broker, with a heuristic fallback on any failure.
+Scoped by user_id, so one user's model never bleeds into another's.
 """
 from __future__ import annotations
 
@@ -39,14 +37,9 @@ _PREFIX_TO_COL = {
 }
 _COLS = ("identity", "comms_style", "current_focus", "interests", "habits", "goals", "relationship")
 
-# Facts a person can only have ONE current value for. Newest wins; older rows
-# are superseded rather than listed alongside. Same set profile_extractor.py supersedes
-# on write — one source of truth, so write-time supersession and read-time dedup never drift.
+# Facts with one current value: newest wins. The same set profile_extractor.py supersedes on write.
 
-# Profile facts are third-person statements about the user ("User prefers detailed, thorough
-# responses"). First-person fragments and conversational punctuation mean the raw sentence
-# leaked into the slot instead of an extracted fact (an onboarding answer a since-fixed resolver
-# stored verbatim, later replayed as a settled preference).
+# First-person fragments and conversational punctuation mean a raw sentence leaked into a profile slot.
 _RAW_UTTERANCE_RX = re.compile(
     r"(?:\?|\bi\s+(?:said|meant|prefer|want|think|asked)\b|\bmy\s+(?:name|preference)\b|!\?|\?!)",
     re.I,
@@ -56,14 +49,13 @@ _RAW_UTTERANCE_RX = re.compile(
 def _looks_like_raw_utterance(value: str) -> bool:
     """True when a stored 'fact' is really the user's own sentence."""
     text = str(value or "")
-    # Strip the known third-person template heads before judging, so a legitimate
-    # fact is never rejected for the words its template contributes.
+    # Strip the third-person template heads before judging.
     body = re.sub(r"^\s*(?:the\s+)?user(?:'s)?\s+(?:prefers?|wants?|is|are|has|"
                   r"actively|occasionally|work/role:|name is|preferred name is|nickname is)\s*",
                   "", text, flags=re.I)
     return bool(_RAW_UTTERANCE_RX.search(body))
 
-# Single source of the onboarding nudge (was inlined in context_synthesiser.py).
+# Single source of the onboarding nudge.
 ONBOARDING_NUDGE = (
     "ONBOARDING: You do not know this user yet — no profile is stored. Offer the baseline "
     "setup: name, then work area (A–E), answer style (1–4), and primary focus (A–D). "
@@ -72,9 +64,7 @@ ONBOARDING_NUDGE = (
 )
 
 
-# --------------------------------------------------------------------------- #
-# Paths / identity                                                            #
-# --------------------------------------------------------------------------- #
+# Paths / identity
 def _db_path(db_path: Optional[Path | str] = None) -> Path:
     if db_path:
         return Path(db_path)
@@ -116,9 +106,7 @@ def _get_name(user_id: Optional[str] = None) -> str:
         return ""
 
 
-# --------------------------------------------------------------------------- #
-# Evidence: group user_patterns by structured column                          #
-# --------------------------------------------------------------------------- #
+# Evidence: group user_patterns by structured column
 def _read_patterns_grouped(db_path: Optional[Path | str] = None,
                            user_id: Optional[str] = None) -> Dict[str, List[str]]:
     """Return {column: [pattern_data, ...]} from one user's user_patterns (most-recent first): the
@@ -154,14 +142,10 @@ def _read_patterns_grouped(db_path: Optional[Path | str] = None,
         data = (pdata or "").strip()
         if not col or not data:
             continue
-        # A raw user utterance that leaked into a profile slot is not a fact
-        # about the user; replaying it as one is worse than having no fact.
+        # A raw user utterance in a profile slot is not a fact about the user.
         if _looks_like_raw_utterance(data):
             continue
-        # Single-valued facts supersede rather than accumulate. Rows arrive newest-first, so the first
-        # wins and older ones drop. Without this two "identity.name" rows both survived (they differ by
-        # value, so the value-dedup below never fired) and the brief read "User's name is <first>; User's
-        # name is <other>" every turn.
+        # Single-valued facts supersede: rows arrive newest-first, so the first wins.
         if ptype_l in _SINGLE_VALUED_TYPES:
             if ptype_l in taken_single:
                 continue
@@ -174,9 +158,7 @@ def _read_patterns_grouped(db_path: Optional[Path | str] = None,
     return out
 
 
-# --------------------------------------------------------------------------- #
-# Render the fast per-turn brief                                              #
-# --------------------------------------------------------------------------- #
+# Render the fast per-turn brief
 def _join(items: List[str], n: int = 4) -> str:
     return "; ".join(s.rstrip(". ") for s in items[:n] if s and s.strip())
 
@@ -185,10 +167,7 @@ def render_brief(name: str, grouped: Dict[str, List[str]], dossier: str = "") ->
     lines: List[str] = []
     head = f"USER MODEL: {name}" if name else "USER MODEL: (name not yet known)"
     ident = _join(grouped.get("identity", []))
-    # comms_style aggregates every preference.* signal (learned tone/humor/depth plus explicit
-    # style/persona/commands). The default n=4 silently dropped the overflow, so learned tone could
-    # be evicted from the per-turn brief by newer preferences. These are the voice directives, so
-    # render them all (generous cap).
+    # comms_style holds every preference.* signal; these are the voice directives, so all of them are rendered.
     style = _join(grouped.get("comms_style", []), n=12)
     bits = [b for b in (ident, style) if b]
     lines.append(head + (" — " + " ".join(bits) if bits else ""))
@@ -209,9 +188,7 @@ def render_brief(name: str, grouped: Dict[str, List[str]], dossier: str = "") ->
     return "\n".join(l for l in lines if l).strip()
 
 
-# --------------------------------------------------------------------------- #
-# Store helpers                                                               #
-# --------------------------------------------------------------------------- #
+# Store helpers
 def ensure_user_model_row(user_id: Optional[str] = None, db_path: Optional[Path | str] = None) -> None:
     uid = _resolve_user_id(user_id)
     try:
@@ -247,9 +224,7 @@ def _loads(v) -> Any:
         return v
 
 
-# --------------------------------------------------------------------------- #
-# Public reads                                                                #
-# --------------------------------------------------------------------------- #
+# Public reads
 def read_user_model(user_id: Optional[str] = None, db_path: Optional[Path | str] = None) -> Dict[str, Any]:
     """Full structured model. Falls back to assembling from user_patterns + name when no
     synthesized row exists yet (blank slate / pre-first-synthesis)."""
@@ -293,9 +268,7 @@ def get_user_brief(user_id: Optional[str] = None, turn_count: int = 0,
     return render_brief(name, grouped)
 
 
-# --------------------------------------------------------------------------- #
-# Updates                                                                     #
-# --------------------------------------------------------------------------- #
+# Updates
 def refresh_user_model_brief(memory: Any = None, user_id: Optional[str] = None,
                              db_path: Optional[Path | str] = None, retired: Any = ()) -> str:
     """Cheap, non-LLM: re-render the structured columns + brief from current user_patterns

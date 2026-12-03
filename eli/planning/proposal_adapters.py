@@ -89,8 +89,7 @@ def safe_git_completed(args: Sequence[str] | None = None, cwd: str | None = None
                          stderr="not run: only git's read-only queries run here\n")
 
 
-# git subcommands that only read the repository. `git diff`/`git status` here gave back empty output
-# with success, so the code monitor saw no change, ever, and "what changed in your code" had none.
+# git subcommands that only read the repository.
 _READ_ONLY_GIT = frozenset({"diff", "status", "log", "show", "ls-files", "rev-parse", "cat-file", "rev-list"})
 # Options that would make a reading command write (a file, an external program) or reconfigure git.
 _WRITING_OPTION_PREFIXES = ("--output", "-o", "--ext-diff", "--textconv", "-c", "--exec-path", "--git-dir",

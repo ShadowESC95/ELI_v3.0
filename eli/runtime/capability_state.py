@@ -1,18 +1,9 @@
-"""Incremental per-capability state — what is actually known about each
-action right now, built up one fact at a time instead of wiped and rebuilt
-on every capability_manifest.json regen.
+"""Incremental per-capability state: what is actually known about each action right now,
+one row per action, upserted whenever something new is known and never wiped wholesale like
+capability_manifest.json, which is rebuilt from a fresh scan.
 
-update_capability_manifest() (capability_updater.py) rebuilds its 9-field
-list from a fresh AST scan every call — anything not re-derivable from that
-scan + evidence_ledger was lost on every regen, which is why `active` has
-always been a hardcoded True with no real detection: there was nowhere to
-persist a real answer between regens. This module is that place. One row
-per action, upserted whenever something new is actually known — never
-wiped wholesale, unlike the manifest it feeds.
-
-Deliberately NOT hash-chained like evidence_ledger/orchestrator_audit_ledger
-— those are append-only event histories; this is current, mutable state
-about each action, closer to user_model's one-row-per-subject shape.
+Not hash-chained like evidence_ledger/orchestrator_audit_ledger: this is current, mutable state,
+not an append-only history.
 """
 from __future__ import annotations
 
@@ -22,6 +13,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from eli.runtime.evidence_ledger import open_ledger_db
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -33,13 +25,7 @@ def _default_db_path() -> Path:
 
 
 def _connect(db_path: Optional[str | Path] = None) -> sqlite3.Connection:
-    path = Path(db_path).expanduser().resolve() if db_path else _default_db_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=5.0)
-    from eli.core.sqlite_util import apply_pragmas
-    apply_pragmas(conn, db_path=str(path), synchronous="NORMAL")
-    ensure_schema(conn)
-    return conn
+    return open_ledger_db(db_path, _default_db_path, ensure_schema)
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
@@ -160,8 +146,7 @@ def upsert_state(action: str, *, db_path: Optional[str | Path] = None,
         conn.close()
 
 
-# A failure that names something missing from this machine, not a mistake in the request: a module,
-# a program, an extra. A missing file is left out: that is usually the user's file, not ELI's part.
+# A failure naming something missing from this machine (a module, a program, an extra); a missing file is the user's.
 _MISSING_PART_RE = re.compile(r"no module named|modulenotfounderror|\b(?:isn't|is not|not) installed\b|command not found",
                               re.I)
 

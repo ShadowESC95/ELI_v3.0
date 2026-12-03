@@ -1,21 +1,14 @@
 """
 Tiered grounding escalation.
 
-When a turn is a *checkable factual* question/claim AND the AgentBus grounded it
-poorly (no agent contributed real evidence), don't let the model answer from its
-weights and confabulate (the "Bono's real name is Bruce Samuelson" failure).
-Instead escalate through tiers of agents — stopping at the first that grounds it —
-and if nothing can, HEDGE honestly instead of guessing.
-
-Trigger is grounding, NOT the response-confidence score: a small model is
-confidently wrong while confabulating (response≈0.9), but the grounding score is
-near-zero because no evidence backs the answer. So we gate on grounding + "is this
-a checkable fact", never on the fluent-sounding response score.
+When a turn is a *checkable factual* question or claim and the AgentBus grounded it poorly,
+escalate through tiers of agents, stopping at the first that grounds it, and hedge if none can.
+The trigger is the grounding score, not the response-confidence score: a small model is
+confidently wrong while confabulating.
 
 Tiers are domain-routed:
   • external-world fact ("who is X", "X's real name")  → web tier  → hedge
   • self / project / file fact ("do you remember…", code) → local tier → hedge
-Both fall to an honest hedge floor when exhausted or offline.
 
 Disable with ELI_GROUNDING_ESCALATION=0. Thresholds via env (see _cfg).
 """
@@ -32,9 +25,7 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-# --------------------------------------------------------------------------- #
-# Config                                                                      #
-# --------------------------------------------------------------------------- #
+# Config
 def _enabled() -> bool:
     return os.environ.get("ELI_GROUNDING_ESCALATION", "1").strip().lower() not in (
         "0", "false", "no", "off")
@@ -47,9 +38,7 @@ def _grounding_threshold() -> float:
         return 0.55
 
 
-# Per-mode confidence targets and iterative-deepening budget. Quick stays fast (0 deepen
-# iterations); deeper modes try harder and escalate the reasoning mode one tier per iteration to
-# gather more before answering.
+# Per-mode confidence targets and deepening budget; quick does no deepening.
 _MODE_TARGET = {
     "quick": 0.45, "chain_of_thought": 0.55, "self_consistency": 0.65,
     "tree_of_thoughts": 0.75, "constitutional_ai": 0.80,
@@ -87,9 +76,7 @@ def _next_mode(mode) -> str:
         return key
 
 
-# --------------------------------------------------------------------------- #
-# Is this a checkable fact, and what domain?                                  #
-# --------------------------------------------------------------------------- #
+# Is this a checkable fact, and what domain?
 _BANTER_RE = re.compile(
     r"\b(fuck off|shut up|love ya|love you|thanks|thank you|how are you|how'?s the head"
     r"|you good|jump off|kill yourself|good morning|good night|cheers|haha|lol|wyd"
@@ -98,11 +85,7 @@ _OPINION_RE = re.compile(
     r"\b(do you (?:like|think|feel|prefer|reckon|believe)|what do you think"
     r"|your (?:opinion|favourite|favorite|take|thoughts)|how do you feel"
     r"|would you rather)\b", re.I)
-# Advice / how-to / recommendation questions are answerable from the model's own knowledge and
-# must never be treated as a checkable external fact: a low-grounding turn should get a normal
-# CHAT answer, not "net's off, I can't verify that". "what IS the best way to eat breakfast"
-# matched the who/what...is fact pattern, was refused offline and online surfaced a junk
-# snippet. "how many / how old / who won" and real facts stay external.
+# Advice and how-to questions are answered from the model's own knowledge, never as a checkable fact.
 _ADVICE_RE = re.compile(
     r"\b(?:best|better|good|easiest|fastest|quickest|right|proper|healthiest|"
     r"cheapest|safest|ideal|optimal)\s+way\s+to\b"
@@ -119,19 +102,14 @@ _COMMAND_RE = re.compile(
     r"^(play|pause|stop|next|previous|skip|open|close|volume|mute|unmute|shuffle"
     r"|search|summari|analyse|analyze|create|generate|write|fix|run|set|remind"
     r"|read|show|list|take a|screenshot|speak|type|press|click)\b", re.I)
-# Self / project / local-knowledge markers → local tier, never the web. Includes
-# identity questions directed AT ELI ("who/what are you", "are you running…",
-# "yourself") so they never get web-searched.
+# Self / project / local-knowledge markers (identity questions at ELI included) go to the local tier, never the web.
 _LOCAL_RE = re.compile(
     r"\b(my|your|you're|youre|we|our|this (?:project|code|file|repo|machine)"
     r"|do you remember|you (?:said|told)|the code|our conversation|runtime|cognition"
     r"|persona|capabilit|database|sqlite|faiss|memory stack"
     r"|are you|who are you|what are you|you running|about yourself|yourself)\b", re.I)
 _LOCAL_PATH_RE = re.compile(r"[~/]\w|\.\w{1,4}\b")
-# Self-referential/conversational meta: questions about ELI's own current activity, its
-# just-made statements or this conversation are answered from persona and conversation context
-# (normal CHAT). Escalating them to the web/memory ladder produced robotic hedges and a
-# degenerate "-". Not a checkable fact.
+# Questions about ELI's own activity or this conversation are answered from context (CHAT), not escalated.
 _META_SELF_RE = re.compile(
     r"\bwhat\s+(?:are|were)\s+you\s+(?:doing|busy|working\s+on|up\s+to|fixing|"
     r"talking\s+about|saying|on\s+about|getting\s+at)\b"
@@ -140,25 +118,19 @@ _META_SELF_RE = re.compile(
     r"|\bwhat\s+do\s+you\s+mean\b"
     r"|\bwhy\s+(?:did|are|would|do)\s+you\s+(?:say|said|saying|do|doing|think)\b",
     re.I)
-# Relational/frustration venting aimed at ELI or the situation ("what's going on (with
-# you)?", "what's wrong with you?", "what is your problem?") isn't a checkable fact. Anchored so
-# it doesn't swallow a real current-events query ("what is going on in Ukraine"). Only reached
-# on a low-grounding CHAT turn, where persona CHAT is right, never the web/hedge ladder.
+# Venting aimed at ELI is not a checkable fact; anchored so a real current-events query still is.
 _RELATIONAL_VENT_RE = re.compile(
     r"\bwhat(?:'?s|\s+is|\s+are|'?s\s+been|\s+has\s+been|\s+have\s+been)?\s+(?:going\s+on|happening|the\s+matter)\b"
     r"(?!\s+(?:in|at|to|on|about|across|around|over)\b)"
     r"(?!\s+with\s+(?!(?:you|u|me|us|this|it|that|eli)\b))"
     r"|\bwhat(?:'?s|\s+is)?\s+(?:wrong|up)\s+with\s+(?:you|u|this|it|that)\b"
     r"|\bwhat(?:'?s|\s+is)?\s+(?:your|the)\s+(?:problem|deal|issue)\b"
-    # "What is with all the issues?" (live, 2026-10-03: answered by a web search)
+    # "What is with all the issues?"
     r"|\bwhat(?:'?s|\s+is|\s+are)\s+with\s+(?:all\s+)?(?:the|these|those|this|your)\s+"
     r"(?:issues?|problems?|errors?|bugs?|mistakes?|failures?|crashes?)\b"
     r"|\b(?:catch\s+me\s+up|recap)\b",
     re.I)
-# Conversational meta: questions about this conversation or past utterances in it ("when did
-# I ask for that", "what did I say", "I never asked for that", "did you mention X earlier").
-# Answered from the transcript (CHAT), never web-searched or memory-graded: low grounding here
-# means "look at what was said", not "I can't verify a fact".
+# Questions about this conversation are answered from the transcript, never web-searched or memory-graded.
 _CONV_META_RE = re.compile(
     r"\b(?:when|where|what|how|why|did|do|have|has)\s+(?:exactly\s+)?(?:i|you|we)\s+"
     r"(?:ever\s+|even\s+|actually\s+)?"
@@ -168,15 +140,12 @@ _CONV_META_RE = re.compile(
     r"mention(?:ed)?|tell|told)\b"
     r"|\bwhen\s+did\s+i\b",
     re.I)
-# Leading intensifier / profanity that frustrated users inject mid-phrase
-# ("what THE FUCK are you talking about"), which otherwise breaks the meta/banter
-# patterns and lets pure venting fall through to the factual classifier.
+# Intensifiers injected mid-phrase, stripped so venting still matches the meta/banter patterns.
 _INTENSIFIER_STRIP_RE = re.compile(
     r"\b(?:the\s+)?(?:fuck(?:ing)?|fuckin|hell|heck|bloody|goddamn(?:it)?|damn(?:ed)?"
     r"|frigging|friggin|freaking|freakin|fricking|frickin|bleeding|sodding)\b",
     re.I)
-# Factual signal: third-party "who/what/when … is/was/real name", or a factual
-# claim/correction the user is asserting.
+# Factual signal: a third-party who/what/when question, or a factual claim or correction by the user.
 _FACT_Q_RE = re.compile(
     r"\b(who|what|when|where|which|whose|how many|how old)\b[^?]*?\b"
     r"(is|are|was|were|did|does|born|real name|called|invented|wrote|won|"
@@ -230,10 +199,7 @@ _ENTERTAINMENT_LOOKUP_RE = re.compile(
     r"|worth watching|any good|who dies|who died|plot of)\b",
     re.I,
 )
-# ELI's own action/artifact/job state ("did you save/create/generate X", "is it done", "check
-# job N", "where did you save it"). Asserting any of these without grounding is the worst
-# confabulation (a fake "saved to ~/Documents/" or "job complete"). Past-tense/completion framing
-# only; bare "do you ..." capability questions are excluded.
+# ELI's own action/artifact/job state, past-tense or completion framing only: asserting it ungrounded is the worst confabulation.
 _SELF_ACTION_STATE_RE = re.compile(
     r"\b(?:did|have|has)\s+you\s+(?:ever\s+|actually\s+|not\s+|already\s+)*"
     r"(?:save[d]?|creat(?:e|ed)|writ(?:e|ten)|wrote|generat(?:e|ed)|made|stor(?:e|ed)|"
@@ -353,8 +319,7 @@ def _world_fact_question(low: str) -> bool:
     return False
 
 
-# Whether to go to the outside world at all: facts supplied in the turn are reasoned from, without
-# being certified as true.
+# Facts supplied in the turn are reasoned from, without being certified as true.
 from eli.cognition.supplied_in_message import corrected_earlier as _corrected_earlier  # noqa: E402
 from eli.cognition.supplied_in_message import holds_its_own_answer as _holds_its_own_answer  # noqa: E402
 
@@ -423,8 +388,7 @@ _CHANGES_RE = re.compile(
 _NEWEST_OF_IT = re.compile(
     r"\b(?:new|newest|latest|next|upcoming|most\s+recent)\s+(?:one|ones|movie|film|show|series|season|episode|album|"
     r"song|game|book|trailer|release|part|sequel|entry|instal?ment)\b", re.I)
-# Saying what an earlier question meant ("I'm talking about the newest one", "I mean the latest
-# season"): the question again, not something told to ELI.
+# Saying what an earlier question meant is the question again, not something told to ELI.
 _CLARIFIES_RE = re.compile(
     r"^\W*(?:no\W+|nah\W+)?(?:i'?m|im|i\s+am|i\s+was|i\s+meant?|i'?d\s+meant?)\s*"
     r"(?:talking|asking|on\s+about|referring|meaning)?\s*(?:about|to)?\b", re.I)
@@ -481,9 +445,7 @@ def classify_web_candidate(text: str) -> bool:
     return False
 
 
-# --------------------------------------------------------------------------- #
-# Distil a clean web query from a messy/angry utterance                       #
-# --------------------------------------------------------------------------- #
+# Distil a clean web query from a messy utterance
 _PROFANITY_FILLER_RE = re.compile(
     r"\b(the fuck|what the fuck|who the fuck|idiot|dickhead|retard|stupid|fucking"
     r"|seriously|come on|jesus|christ|i meant|i mean|actually|just|please|now"
@@ -543,16 +505,13 @@ def web_evidence_relevance(query: str, results: Any) -> float:
     return best
 
 
-# --------------------------------------------------------------------------- #
-# Hedge floor                                                                 #
-# --------------------------------------------------------------------------- #
+# Hedge floor
 def _hedge(domain: str, online: bool, *, searched: bool = False) -> str:
     if domain == "external" and not online:
         return ("I can't verify that right now — the net's off, and I won't guess at a "
                 "fact I can't back up. Turn the Net toggle on and I'll look it up.")
     if domain == "external" and searched:
-        # We DID search; the results just didn't answer it. Don't offer to "try a
-        # web search" (we just did), and don't synthesise the off-topic results.
+        # We did search and the results did not answer it: no offer to search, no off-topic synthesis.
         return ("I searched the web but couldn't find anything that actually answers that, "
                 "so I'd rather not guess. Try rephrasing it or giving me a more specific "
                 "detail, and I'll look again.")
@@ -563,9 +522,7 @@ def _hedge(domain: str, online: bool, *, searched: bool = False) -> str:
             "ground it just now — so I'd rather not guess. Want me to try a web search?")
 
 
-# --------------------------------------------------------------------------- #
-# The ladder                                                                  #
-# --------------------------------------------------------------------------- #
+# The ladder
 def _about_its_own_work(text: str) -> bool:
     from eli.runtime.live_reads import about_own_work
     return about_own_work(text)
@@ -592,20 +549,16 @@ def escalate(
     very_low = grounding < _very_low_grounding_floor()
 
     # Why ELI did something, or a complaint about it, is answered from its own audit record.
-    # Nothing on the web explains it: "why did it take you so long to answer that?" was searched.
     try:
         from eli.cognition.self_claims import about_eli as _about_eli, turn_record_lines
-        # "did you save it?" is answered from the record when there is one; with none, the hedge below.
-        # Whether it is about ELI is read from its words and from what ELI had just done: "i seen you
-        # take a screenshot, so what is the actual issue?" after a capture failed was searched.
+        # "did you save it?" is answered from the record when there is one, read against what ELI just did.
         _memory = getattr(engine, "memory", None)
         _unsure = bool(_SELF_ACTION_STATE_RE.search((user_input or "").lower())) and grounding < _self_claim_floor()
         if _about_eli(user_input, mem=_memory, user_id=str(getattr(engine, "user_id", "") or "")) and (
                 not _unsure or (_memory is not None and turn_record_lines(_memory, limit=1))):
             log.debug("[ESCALATION] question about ELI's own behaviour: answered from the turn record")
             return None
-        # Telling ELI something is not asking it to look something up: "the corner bakery shuts at six"
-        # was searched, and answered "I searched the web but couldn't find anything".
+        # Telling ELI something is not asking it to look something up.
         from eli.cognition.llm_intent import is_plain_statement
         if (is_plain_statement(user_input) and not clarifies_a_question(user_input) and not re.match(
                 r"\W*(?:what|who|whom|whose|when|where|why|how|which|is|are|was|were|do|does|did|can|could|will|would|should)\b",
@@ -614,8 +567,7 @@ def escalate(
             return None
     except Exception:
         log.debug("suppressed exception", exc_info=True)
-    # The clock and the user's own calendar are local facts already in the prompt: "what time is
-    # it and how long until the presentation?" was sent to the web.
+    # The clock and the user's own calendar are local facts already in the prompt.
     try:
         from eli.cognition.query_planner import asks_date_arithmetic
         from eli.runtime.agenda import about_agenda
@@ -625,11 +577,7 @@ def escalate(
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-    # Self-action / artifact-state confabulation floor. ELI claiming an action or artifact it has
-    # no grounding for (saved a file, finished a job) is the worst confabulation. When such a
-    # question reaches CHAT with essentially no grounding, HEDGE in any mode (quick too) instead of
-    # letting synthesis invent a status or path. Real job/file queries route to
-    # CHECK_JOB/SUMMARIZE_FILE and never reach here.
+    # Self-action confabulation floor: an ungrounded claim of an action or artifact hedges in any mode.
     if _SELF_ACTION_STATE_RE.search((user_input or "").lower()) and grounding < _self_claim_floor():
         try:
             from eli.core.config import network_allowed as _na
@@ -642,8 +590,7 @@ def escalate(
         return _result(_in_own_words(engine, user_input, _hedge("local", _online), reasoning_mode), grounded=False,
                        mode=_canon_mode(reasoning_mode), trace=trace)
 
-    # Ongoing session narrative (device, travel plans, corrections) — answer from
-    # live session thread + memory, not hedge/web tiers.
+    # Ongoing session narrative is answered from the session thread and memory.
     _low_sess = str(user_input or "").lower()
     if re.search(
         r"\b(i am|i'm|we are|right now|at the moment|this session|beside me|"
@@ -655,8 +602,7 @@ def escalate(
         log.debug("[ESCALATION] session-continuity turn — skip factual hedge ladder")
         return None
 
-    # A greeting is never a lookup, whatever its words: "Hey Eli, what is the story?" read as a
-    # factual question and went to the web while the engine had already classed it as a greeting.
+    # A greeting is never a lookup, whatever its words.
     try:
         from eli.cognition.chat_grounding_gate import is_phatic_turn
         if is_phatic_turn(user_input):
@@ -669,8 +615,7 @@ def escalate(
         log.debug("[ESCALATION] the question is about something of this conversation: local")
     web_candidate = classify_web_candidate(user_input)
 
-    # Entertainment-thread continuation: user is discussing a show/film and the
-    # bus grounded poorly — prefer web over plot confabulation.
+    # A show or film being discussed and poorly grounded: prefer the web over plot confabulation.
     if not is_fact and not web_candidate and very_low:
         try:
             from eli.runtime.conversation_thread import (
@@ -704,29 +649,21 @@ def escalate(
     except Exception:
         online = False
 
-    # Offline, what does not change is answered from what the model knows: "what is a river?" got
-    # "I won't guess", and ELI is offline by default. What changes after a model is trained still
-    # cannot be checked, and is hedged below; the prompt says the network is off.
+    # Offline, what does not change is answered from what the model knows; what changes is hedged below.
     if domain == "external" and not online and not changes_over_time(user_input):
         _note_escalation("answered from the model's own knowledge: the network is off, and the question "
                          "is not about anything that changes")
         log.debug("[ESCALATION] offline, knowledge that does not change: answered by the model")
         return None
 
-    # Trust the bus grounding only when it validates the question. For an offline external fact the
-    # local score is a category error (loose token matches score high while the fact is unverifiable),
-    # so it must fall to the hedge floor, not be guessed from the weights. Very low grounding on
-    # external turns always tries web if online.
+    # Trust bus grounding only when it validates the question; an offline external fact falls to the hedge floor.
     if grounding >= target and not (domain == "external" and not online):
         if not (domain == "external" and web_candidate and very_low and online):
             return None
 
     # Per-mode iterative-deepening budget. Quick = 0 (stays fast).
     max_iters = _mode_max_iters(reasoning_mode)
-    # Quick mode skips synchronous local deepening (a low-grounding local fact goes to the async
-    # background path to stay fast), but external facts still run the web/hedge tiers in every mode.
-    # The honest hedge floor must never be skipped in quick mode or the model silently confabulates.
-    # The local-deepen loop also no-ops at 0 iterations.
+    # Quick mode skips local deepening, but external facts still run the web/hedge tiers in every mode.
     if domain == "local" and max_iters <= 0:
         return None
 
@@ -748,9 +685,7 @@ def escalate(
                 res = _execute("WEB_SEARCH", {"query": q})
                 web_searched = True
                 if isinstance(res, dict) and res.get("web_grounded") and res.get("results"):
-                    # Relevance gate: DuckDuckGo can return unrelated pages for an obscure query, and synthesising
-                    # them gives a confident non-answer ("Best Buy doesn't offer breakfast recommendations"). Reject
-                    # clearly off-topic evidence and hedge instead, real results overlap the query far more.
+                    # Relevance gate: off-topic web results are rejected and hedged instead of synthesised.
                     rel = web_evidence_relevance(q, res.get("results") or [])
                     if rel >= _web_relevance_floor():
                         evidence = str(res.get("content") or "")
@@ -772,17 +707,13 @@ def escalate(
                 continue
 
             if tier == "local_deepen":
-                # Iterative deepening: re-dispatch the bus broadly, escalating the reasoning mode one tier per
-                # iteration (each pass gets a bigger agent time budget) until grounding crosses this
-                # mode's target or the iteration budget is spent. Stop early on no improvement. Quick is
-                # excluded (max_iters=0).
+                # Iterative deepening: one reasoning tier up per pass until grounding meets the target; stop on no improvement.
                 best_deep = None
                 best_dg = grounding
                 cur_mode = _canon_mode(reasoning_mode)
                 for _i in range(max_iters):
                     cur_mode = _next_mode(cur_mode)  # quick→normal→advanced→research→expert
-                    # Each iteration also gathers MORE evidence (counts),
-                    # not just more time — 1.5×, 2.0×, 2.5×, … (capped).
+                    # Each pass also gathers more evidence (1.5x, 2x, ... capped at 3x).
                     _gather_mult = min(3.0, 1.0 + 0.5 * (_i + 1))
                     deep = _redispatch_broad(engine, user_input, intent,
                                              reasoning_mode=cur_mode,
@@ -815,10 +746,7 @@ def escalate(
 
             if tier == "hedge":
                 msg = _hedge(domain, online, searched=web_searched)
-                # The hedge is a fact to convey, not a question to answer: the model's wording of it
-                # keeps only sentences that add nothing to it (no file, name, figure or place the hedge
-                # and the question do not hold). Live, rewordings invented a folder's contents and a
-                # failed tool call.
+                # The model's rewording of the hedge keeps only sentences that add nothing to it.
                 msg = _in_own_words(engine, user_input, msg, reasoning_mode)
                 _note_escalation(
                     ("searched the web, the results did not match the question, so declined to guess"

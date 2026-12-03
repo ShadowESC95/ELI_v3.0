@@ -11,19 +11,14 @@ Four things can be open:
 - a question ELI asked. A short reply is its answer; the engine tells the model so.
 - a detail an action asked for ("When is it?"). The reply completes the original request.
 - what an action's result listed (headlines, search results, notes, files), with how to go
-  further into one of them. "the second one", "the tennis one", "tell me more about X" run that
-  follow-up (follow_up_on). A listing is kept apart from offered steps, so "yes" agrees to an
-  offer and never opens every headline, and it outlives replies that list nothing new: a word
-  in between does not lose it. The next listing replaces it.
+  further into one of them (follow_up_on). A listing is kept apart from offered steps, so "yes"
+  never opens every headline, and it outlives replies that list nothing new.
 
 Distinct from runtime.grounded_remediation (which handles "install X?" repair offers).
 
 State is one JSON file per conversation (the user and session of the turn, _conversation()),
-replaced by every reply except for its listing, with a time limit so a "yes" long afterwards cannot
-trigger an old offer. It used to be one file for the whole process, so one API caller's "yes"
-carried out the offer ELI had made to another. What ELI offers outside any turn (the proactive
-daemon's check-in) is kept in a slot of its own, which only the desktop conversation reads: as one
-file, it replaced whatever a conversation had open.
+replaced by every reply except for its listing, with a time limit. What ELI offers outside any
+turn is kept in a slot of its own, which only the desktop conversation reads.
 """
 
 from __future__ import annotations
@@ -37,8 +32,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# How long an offer stays open. Every reply replaces it, so this only bounds a reply to the
-# last thing ELI said. Five minutes was shorter than reading a long answer and saying yes.
+# How long an offer stays open; every reply replaces it, and reading a long answer takes time.
 _TTL_SECONDS = 1800.0
 
 
@@ -237,12 +231,7 @@ def clear_pending_proposal(*, from_reply: bool = False) -> None:
         log.debug("suppressed exception", exc_info=True)
 
 
-# ── what a result listed ─────────────────────────────────────────────────────
-# An action that presents several things says so by returning `listed` (each item a "title",
-# and optionally "ref", "summary", "source") and `follow_up`: the action that goes further into
-# one of them, the argument the item fills, the item field it is filled from ("title" unless
-# said), and any fixed arguments. Declared as an action and its arguments, never a phrase for the
-# router to re-read: a phrase is only as good as the rule that parses it.
+# What a result listed: `listed` items and a `follow_up` declared as an action and its arguments, never a phrase.
 
 _MAX_LISTED = 20
 
@@ -278,14 +267,10 @@ def listing(raw: Any) -> Optional[Dict[str, Any]]:
     }
 
 
-# Offer / proposal extraction from an ELI response. Returns the proposed
-# command phrase (first concrete option) or "" if the text contains no offer.
+# Offer extraction from an ELI response: the proposed command phrase, or "".
 import re as _re
 
-# Strong offer stems. "want me to" isn't always a question: "Want me to update the profile?" is
-# an offer but "You want me to keep a deeper persona." is a statement, and it armed a bogus
-# proposal for 300s. The caller enforces question form per sentence (see extract_proposal). The
-# captured phrase stops at the first clause boundary.
+# Strong offer stems; question form is enforced per sentence by the caller, and the phrase stops at the first clause boundary.
 _STRONG_OFFER_RE = _re.compile(
     r"\b(?:want me to|shall i|should i|would you like me to|do you want me to|do you need me to|need me to|"
     r"like me to|how about i|why don'?t i|would it help if i)\s+"
@@ -293,9 +278,7 @@ _STRONG_OFFER_RE = _re.compile(
     _re.I,
 )
 
-# An offer made as a statement: "let me know if you'd like me to draft it", "if you want, I can
-# check the calendar", "I can send you the summary if you'd like". No question mark, but there
-# is nothing else "yes" could be the answer to.
+# An offer made as a statement ("let me know if you'd like me to draft it"): "yes" can only answer it.
 _STATED_OFFER_RE = _re.compile(
     r"\b(?:let me know if you(?:'d| would)? (?:like|want|need) me to|"
     r"if you(?:'d| would)? (?:like|want|prefer)(?: me to)?,?\s+i(?: can| could| will|'ll)|"
@@ -309,21 +292,16 @@ _VACUOUS_OFFER = _re.compile(
     r"^(?:help|assist|do)(?: you)?(?: with| on)?(?: anything| something)?(?: else| further| more)?$"
     r"|\banything else\b|\bsomething else\b", _re.I)
 
-# Weak declarative stems ("I can ...", "I'll ...") are an offer only when phrased as a question.
-# "I can appreciate the absurdity of existence" is narrative and let a later "yes" trigger a bogus
-# command. The "?" must close the same unbroken clause, so "I can run that for you?" works and a
-# "?" from another sentence doesn't.
+# Weak declarative stems ("I can ...", "I'll ...") are an offer only when their own clause ends with "?".
 _WEAK_OFFER_RE = _re.compile(
     r"\b(?:i can|i could|i'?ll|i'd be happy to|happy to)\s+([^,;?!.]+)\?",
     _re.I,
 )
 
-# A real queued action phrase is short and imperative — a runaway multi-clause
-# capture is prose, not an offer.
+# A queued action phrase is short and imperative; a runaway capture is prose.
 _MAX_PROPOSAL_WORDS = 12
 
-# Sentence boundaries, so interrogative form is judged per sentence rather than
-# per reply: "Here is the summary. Want me to save it?" must still be caught.
+# Sentence boundaries, so question form is judged per sentence.
 _SENTENCES_RE = _re.compile(r"(?<=[.!?])\s+")
 
 # Phrases that are conversational, not real actions worth queuing.
@@ -331,9 +309,7 @@ _NON_ACTION = _re.compile(
     r"^(help|assist|explain|tell you|let you know|clarify|answer|continue|"
     r"keep going|elaborate|go on|see|check back|be here|appreciate|understand|"
     r"remember|think|know|be honest|admit|note|"
-    # Grounded remediation owns "Would you like me to download/install it?" —
-    # arming that as a proposal re-routes "yes" into nonsense CHAT instead of
-    # CONFIRM_PENDING_REMEDIATION / apt install.
+    # Grounded remediation owns "Would you like me to download/install it?".
     r"download/?install(?:\s+it)?|install it|download it)\b",
     _re.I,
 )
@@ -350,9 +326,7 @@ def extract_proposal(response_text: str) -> str:
         return ""
     for sentence in _SENTENCES_RE.split(text):
         sentence = sentence.strip()
-        # Only an interrogative is something the user can answer "yes" to. A
-        # declarative that merely contains an offer stem is ELI describing, not
-        # offering, and queuing it turns the next "yes" into a fabricated action.
+        # Only a question can be answered "yes"; a declarative with an offer stem is ELI describing.
         if not sentence.endswith("?"):
             continue
         m = _STRONG_OFFER_RE.search(sentence) or _WEAK_OFFER_RE.search(sentence)
@@ -369,7 +343,7 @@ def extract_proposal(response_text: str) -> str:
     return ""
 
 
-# ── every step a reply offers ───────────────────────────────────────────────
+# Every step a reply offers
 
 _LIST_MARK = _re.compile(r"^(?P<indent>\s*)(?:(?P<n>\d{1,2})[.)]|[-*•])\s+")
 _BOLD_LEAD = _re.compile(r"^\*\*([^*\n]{1,80})\*\*\s*(.*)$")
@@ -378,13 +352,7 @@ _COMMIT_LEAD = _re.compile(
     r"^(?:(?:for thoroughness|first(?:ly)?|then|next|also|finally|to help(?: you)?(?: with this)?)[,:]?\s+)?"
     r"(?:i'?ll|i will|i can|i could|let'?s|let me|we'?ll|we can|consider|you (?:can|could|might))\b", _re.I)
 _MAX_ITEMS = 8
-# A list item is a step when it says what to do ("Check the calendar", "Open the report"), not
-# when it describes something: "I need the executor to stop returning NOOP when it should send
-# PAUSE_MEDIA" routed to STOP_MEDIA and sat waiting for a "yes".
-# "provider: gguf", "context_size: 16128": a field and its value in a listing, not a step. A status
-# dump's "- provider: gguf" was kept as a step for a "yes"; so was a dated record from a memory dump,
-# "[2026-10-08 18:06] Top topics: spotify, play, ...".
-# "`tools/`, `plugins/`: external interfaces (web search, ...)": named things and what they are.
+# A list item is a step when it says what to do; a field and its value, a dated record or a named thing is not.
 _FIELD_LINE = _re.compile(r"^(?:[a-z][a-z0-9_ ]{0,30}:\s+\S|\[[^\]]{1,40}\]\s|`[^`]+`(?:\s*(?:,|and|or)\s*`[^`]+`)*\s*[:—–-]\s)",
                           _re.I)
 _DESCRIBES = _re.compile(
@@ -400,8 +368,7 @@ _NOT_OFFERABLE = frozenset((
     "EXPLAIN_ALL_REASONING_MODES", "CAPABILITY", "CAPABILITY_STATUS", "LIST_CAPABILITIES", "HABIT_STATUS",
     "ORCHESTRATION_STATUS", "EXAMINE_CODE", "FILE_AUDIT", "HELP", "PERSONAL_MEMORY_DEEP_EXPLAIN",
 ))
-# An offer that points at what was just listed ("go ahead with any of these", "proceed") rather
-# than naming a thing of its own.
+# An offer that points at what was just listed rather than naming a thing of its own.
 _REFERS_BACK = _re.compile(
     r"\b(?:these|those|them|that|this|it|any of|either|both|all of|one of|the above|the following|each)\b", _re.I)
 _BARE_GO_AHEAD = _re.compile(
@@ -412,30 +379,23 @@ _WHICH_ONE = _re.compile(
 _REMEDIATION = _re.compile(r"^(?:download/?install(?:\s+it)?|install it|download it)\b", _re.I)
 
 
-# A question that only asks for a go-ahead: "Deal?", "Sound good?", "OK?". What it asks about is
-# what the reply said it would do ("I'll draft the patch ..."), and a "yes" agrees to that.
+# A question that only asks for a go-ahead ("Deal?"): a "yes" agrees to what the reply said it would do.
 _GO_AHEAD_TAG = _re.compile(
     r"^\W*(?:deal|ok(?:ay)?|alright|sound(?:s)?\s+(?:good|ok(?:ay)?|fair|right)|agreed|happy\s+with\s+that|"
     r"does\s+that\s+(?:sound|work)(?:\s+(?:good|ok(?:ay)?|for\s+you))?|(?:is\s+)?that\s+ok(?:ay)?|"
     r"(?:does\s+that\s+)?work\s+for\s+you|shall\s+(?:i|we)(?:\s+go\s+ahead)?|go\s+ahead)\W*\?\W*$", _re.I)
 
 _NOT_AN_ACTION = ("", "CHAT", "UNKNOWN", "NOOP")
-# Things on the machine or in its records that only an action can reach: a task with no action
-# that needs one of them is not something ELI can do by writing ("extract that log", "read the
-# terminal output", "check my own logs"). Kept as a writing task, a "yes" to it ran a turn of chat
-# that wrote a pretend tool call ("[EXTRACT_LOG]"), so it is not kept as one.
+# Things only an action can reach: a task needing one with no action is not something ELI can do by writing.
 _NEEDS_THE_MACHINE = _re.compile(
     r"\b(?:logs?|log\s+files?|terminal|console|stdout|stderr|shell|command\s+line|traceback|stack\s+trace|"
     r"files?|folders?|director(?:y|ies)|disk|drives?|partitions?|process(?:es)?|services?|daemons?|registry|"
     r"database|screen|screenshot|window|browser|tabs?|network|ports?|devices?|sensors?|"
     r"camera|microphone|clipboard|downloads?|installed|packages?|drivers?)\b", _re.I)
-# A line that introduces a list as what ELI offers to do: "Here's what I can do:", "I could:",
-# "A few options:". Its items are steps as much as a list a closing question points at.
+# A line that introduces a list as what ELI offers to do; its items are steps.
 _OFFERS_THE_LIST = _re.compile(
     r"\b(?:i|we)\s+(?:can|could|will)\b|\bi['’]ll\b|\blet\s+me\b|\boptions?\b|\bnext\s+steps?\b", _re.I)
-# A question the user is meant to answer: an offer, a question about what to do or a detail of it,
-# or one asked of them outright. "Or are we done trying here?" closing a reply is not one, and a
-# short reply to it was read as its answer.
+# A question the user is meant to answer: an offer, a question about what to do or a detail, or one asked outright.
 _ASKS_THE_USER = _re.compile(
     r"^\W*(?:what|which|when|where|who|whom|whose|how|why)\b"
     r"|^\W*(?:do|did|does|would|could|can|should|shall|will|are|were|is|was|have|has)\s+(?:you|i|we|that|this|it)\b",
@@ -447,8 +407,7 @@ def asks_the_user(sentence: str) -> bool:
     s = str(sentence or "").strip()
     return bool(s.endswith("?") and (_ASKS_THE_USER.search(s) or _STRONG_OFFER_RE.search(s)
                                      or _WEAK_OFFER_RE.search(s) or _GO_AHEAD_TAG.match(s)))
-# What a plain "yes" may run when ELI asked outright ("Want me to check my memory status?"). A
-# status report is fine there; a compound of several commands is not taken from ELI's sentence.
+# A compound of several commands is never taken from ELI's own question.
 _NOT_FROM_A_QUESTION = frozenset(("MULTI_COMMAND", "SEQUENCE"))
 # A wh-question asks for a choice or a detail; "yes" does not answer it.
 _WH_BEFORE_OFFER = _re.compile(
@@ -556,10 +515,7 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
     points_back = False
     number: Optional[int] = None
     last_sentence = ""
-    # Stored replies have had their blank lines closed up, which leaves the first item on the
-    # line that introduces the list ("three ways: 1. Draft ...") and a closing question on the
-    # line of the last item.
-    # the model writes "I’ll" as often as "I'll"; every pattern here is written with the plain one
+    # Stored replies have their blank lines closed up, so list items are split back out; patterns use the plain apostrophe.
     laid_out = _re.sub(r"(?<=[:.!?])[ \t]+(?=\d{1,2}[.)][ \t]+\S)", "\n", str(response_text or "").replace("’", "'"))
     for line in laid_out.splitlines():
         if not line.strip():
@@ -653,8 +609,7 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
         route = {} if (asked and _NON_ACTION.match(text)) else _route_of(text)
         act = str(route.get("action") or "").upper()
         if asked and act in _NOT_AN_ACTION and not _NON_ACTION.match(text):
-            # an offer in ELI's own voice may route only as the request it stands for ("have Spotify
-            # queue up *The Long Road* again" is "queue up The Long Road on Spotify")
+            # An offer in ELI's own voice routes only as the request it stands for.
             request = _as_request(text)
             again = _route_of(request) if request and request != text else {}
             if _offerable(again.get("action")):
@@ -689,7 +644,7 @@ def actionable_items(response_text: str, *, offers_only: bool = False) -> List[D
             for i in read_reply(response_text, offers_only=offers_only)["items"] if i["kind"] == "action"]
 
 
-# ── the user's reply to it ───────────────────────────────────────────────────
+# The user's reply to it
 
 _CONSENT_WORDS = _re.compile(
     r"\b(?:yes|yeah|yep|yup|aye|sure|ok|okay|alright|please|pls|do|did|go|ahead|proceed|carry|on|it|that|them|those|this|"
@@ -904,12 +859,9 @@ def is_the_detail(reply: str, needs: str) -> bool:
         return not is_consent(low) and not _re.search(
             r"\b(?:no|nope|nah|never ?mind|cancel|stop|skip|leave it|forget it|nowhere|dunno|idk|what|why|how)\b", low)
     if str(needs or "") in ("path", "file"):
-        # a file or a folder ("~/papers", "it's in /data/scans", "report.pdf", "my downloads"): "Which
-        # folder? Give me the path." was never answered by one, and the reply went to chat
+        # A file or a folder answers a path question.
         return bool(detail_of(reply, "path"))
-    # Any other detail an action asks for (which service, which candidate): a short answer that is not
-    # a yes, a no, or a new request of its own. Only "when" and "place" were known, so "Which one?"
-    # answered "2" went to chat.
+    # Any other detail an action asks for: a short answer that is not a yes, a no, or a new request.
     from eli.runtime.command_splitter import starts_with_command
     low = str(reply or "").strip().lower().strip(" .!")
     return bool(low) and not is_consent(low) and not starts_with_command(low, after_lead=True) and not _re.search(
@@ -949,7 +901,7 @@ def detail_of(reply: str, needs: str) -> str:
     return os.path.abspath(os.path.expanduser(known)) if known else ""
 
 
-# ── going further into something a result listed ────────────────────────────
+# Going further into something a result listed
 
 def follow_up_on(prop: Optional[Dict[str, Any]], reply: str) -> Optional[Dict[str, Any]]:
     """The follow-up a reply asks for on something the last result listed, as

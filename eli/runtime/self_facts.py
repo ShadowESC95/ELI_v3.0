@@ -1,22 +1,7 @@
-"""Verified facts about ELI's own construction, assembled from live sources.
+"""Verified facts about ELI's own construction, read from the running system.
 
-Why this exists
----------------
-Asked "what do you know of yourself?", ELI answered in CHAT — correctly, because
-identity questions are deliberately left conversational so the persona stays its
-own (SELF_REPORT is reserved for technical runtime queries). But CHAT had no
-grounding for *factual* claims about internals, so the model improvised them:
-it reported its databases at ``/home/<name>/...`` — a path invented from the
-user's first name, not the real account — named ``agent.sqlite`` instead of
-``agent.sqlite3``, and invented a self-upgrade mechanism — ``./upgrade.sh`` —
-that has never existed in this project.
-
-Every fact below is READ FROM THE RUNNING SYSTEM. Nothing here is a literal
-describing ELI; if a value cannot be determined it is omitted rather than
-guessed, so the block can never itself become a source of confabulation.
-
-This is the self-descriptive counterpart to ``self_status.py`` (which grounds
-physical/telemetry answers with the same discipline).
+Identity questions stay conversational (CHAT); this grounds the factual claims in them. A value
+that cannot be determined is omitted, never guessed. The counterpart of ``self_status.py``.
 """
 from __future__ import annotations
 
@@ -29,9 +14,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Reviewed identity/continuity canon. It exists in the repo and was, until now,
-# consumed only by the LoRA training pipeline — never at runtime, which left
-# conversational identity questions with no authoritative source at all.
+# Reviewed identity/continuity canon, the authoritative source for identity questions.
 _CANON_REL = "training/datasets/eli_self_model_seed.reviewed.jsonl"
 _CANON_MAX = 6
 
@@ -208,9 +191,7 @@ def is_self_descriptive(text: str) -> bool:
             r"how (?:do|are) you (?:built|structured|made|work)|"
             r"how do you (?:upgrade|update) yourself|what do you run on)\b",
             low)
-        # the machine ELI runs on and the permissions it holds are grounded facts too: asked "what OS
-        # are we on?" on Windows the model guessed macOS; asked to take control it narrated a
-        # permission state it never read.
+        # The machine ELI runs on and the permissions it holds are grounded facts too.
         or re.search(
             r"\b(what|which)\s+(?:operating system|os|platform|system)\b"
             r"|\bwhat\s+(?:os|operating system|platform)\s+(?:are|is|am)\b"
@@ -250,11 +231,7 @@ def get_self_facts() -> Dict[str, Any]:
     return facts
 
 
-# Denials of ELI's own web capability. Seen verbatim right after a WEB_SEARCH returned five
-# live results at grounding 0.98: "I don't have internet access. I am a local, private AI...
-# with no external connectivity or web search capabilities". Matching the denial is the point: a
-# truthful "web access is off right now" must survive, so these need the absolute form
-# (no/never/cannot/unable), not a statement about the current toggle.
+# Absolute denials of ELI's own web capability; a truthful "web access is off right now" must survive.
 _WEB_DENIAL_RX = re.compile(
     r"(?:I\s+(?:do\s*n[o']t|don'?t|cannot|can'?t|am\s+unable\s+to)\s+"
     r"(?:have|access|reach|search|browse)[^.!?\n]*"
@@ -266,10 +243,7 @@ _WEB_DENIAL_RX = re.compile(
     re.I,
 )
 
-# Sentence splitter for the repair below. Substituting inside a sentence left wreckage
-# ("...egress ledger access.") because a denial is rarely one contiguous span (the observed reply
-# had two, phrased differently). Replacing the whole sentence is the only version that reads
-# like a person wrote it.
+# Sentence splitter: the whole sentence holding a denial is replaced.
 _SENTENCE_RX = re.compile(r"[^.!?\n]*[.!?\n]|[^.!?\n]+$")
 
 
@@ -312,9 +286,7 @@ def repair_self_description(text: str) -> Tuple[str, List[str]]:
     original = str(text or "")
     if not original.strip():
         return original, []
-    # Cheap pre-check so this can sit on every reply: no path, no script token and
-    # no web-denial means there is nothing here that could be a fabricated internal,
-    # and we skip building the (comparatively expensive) fact set entirely.
+    # Cheap pre-check so this can sit on every reply.
     _denies_web = bool(_WEB_DENIAL_RX.search(original))
     if (not _denies_web and "/home/" not in original and "~/" not in original
             and not _UPGRADE_SCRIPT_RX.search(original)):
@@ -324,16 +296,13 @@ def repair_self_description(text: str) -> Tuple[str, List[str]]:
     corrections: List[str] = []
     out = original
 
-    # Disowning a real capability misinforms the user as badly as inventing one, and teaches them
-    # not to ask again. Replace the denial with the live netguard state instead of deleting it, so
-    # the reply still answers the question it was answering.
+    # Replace a denial of a real capability with the live netguard state.
     if _denies_web and (real_net := facts.get("network")):
         out, _did = _replace_web_denials(out, real_net)
         if _did:
             corrections.append("web-capability denial corrected to live netguard state")
 
-    # Known real paths, by basename, so a fabricated directory can be corrected
-    # rather than merely flagged.
+    # Known real paths, by basename, so a fabricated directory can be corrected.
     real_by_name: Dict[str, str] = {}
     for entry in facts.get("databases", []):
         _, _, p = str(entry).partition(": ")
@@ -391,9 +360,7 @@ def render_self_facts_block(include_canon: bool = True) -> str:
     if facts.get("capabilities"):
         lines.append(f"  capabilities: {facts['capabilities']}")
     if facts.get("network"):
-        # Stated explicitly because its absence was read as an absence of the
-        # capability: given only "local, private assistant", the model concluded it
-        # had no internet and said so — while holding live search results.
+        # Stated explicitly: its absence was read as an absence of the capability.
         lines.append(f"  {facts['network']}")
     if facts.get("control"):
         lines.append(f"  {facts['control']}")

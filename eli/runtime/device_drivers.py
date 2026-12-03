@@ -41,16 +41,13 @@ def _creds_dir() -> Path:
     return p
 
 
-# ─────────────────────────────────────────────────────────────────────────────
 # Driver base
-# ─────────────────────────────────────────────────────────────────────────────
 class Driver:
     name: str = "base"
     label: str = "Device"
     pip: Optional[str] = None          # pip package that powers it (None = no dep)
     needs_pairing: bool = False
-    # How pairing works, for the UI: "accept" (confirm on the device, then retry),
-    # "pin" (enter a code the device shows), or "" (none).
+    # How pairing works, for the UI: "accept" (confirm on the device), "pin" (enter a code it shows), or "".
     pair_style: str = ""
 
     def available(self) -> Tuple[bool, str]:
@@ -86,9 +83,7 @@ class Driver:
         return asyncio.new_event_loop().run_until_complete(coro)
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# UPnP / DLNA MediaRenderer — raw SOAP, NO dependency, NO pairing
-# ─────────────────────────────────────────────────────────────────────────────
+# UPnP / DLNA MediaRenderer: raw SOAP, no dependency, no pairing
 class UpnpDriver(Driver):
     name = "upnp"
     label = "Media renderer (UPnP/DLNA)"
@@ -205,9 +200,7 @@ def _guess_media_type(url: str) -> str:
     return "video/mp4"
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Google Cast / Chromecast — pychromecast, NO pairing (open on LAN)
-# ─────────────────────────────────────────────────────────────────────────────
+# Google Cast / Chromecast: pychromecast, no pairing (open on LAN)
 class CastDriver(Driver):
     name = "cast"
     label = "Google Cast"
@@ -278,9 +271,7 @@ class CastDriver(Driver):
         return {"ok": True, "device": dev.get("id"), "url": url, "content_type": ct}
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Amazon Fire TV / Android TV — androidtv (ADB). Pairing = accept-on-device.
-# ─────────────────────────────────────────────────────────────────────────────
+# Amazon Fire TV / Android TV: androidtv (ADB); pairing is accept-on-device
 class FireTVDriver(Driver):
     name = "firetv"
     label = "Amazon Fire TV"
@@ -390,9 +381,7 @@ class FireTVDriver(Driver):
         return {"ok": True, "device": dev.get("id"), "url": url}
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# AirPlay (Apple TV / AirPlay-2 receivers / some TVs) — pyatv. Pairing = PIN.
-# ─────────────────────────────────────────────────────────────────────────────
+# AirPlay (Apple TV / AirPlay-2 receivers / some TVs): pyatv; pairing is a PIN
 class AirPlayDriver(Driver):
     name = "airplay"
     label = "AirPlay"
@@ -519,9 +508,7 @@ class AirPlayDriver(Driver):
             return {"ok": False, "error": f"airplay: {e}"}
 
 
-# Bluetooth: pair / connect / disconnect and route system audio to the device, through the OS stack
-# via bt_platform (Linux/macOS/Windows). Every branch degrades to a clean, actionable message and
-# never raises.
+# Bluetooth through the OS stack via bt_platform; every branch degrades to a clear message and never raises.
 class BluetoothDriver(Driver):
     name = "bluetooth"
     label = "Bluetooth device"
@@ -560,8 +547,7 @@ class BluetoothDriver(Driver):
             return {"ok": False, "error": "bluetooth: no device address"}
         from eli.runtime import bt_platform as bp
         if not bp._valid_mac(addr):
-            # Checked here, where every caller comes in (the API's /v1/devices/bluetooth among them):
-            # an address goes on to OS tools, and on Windows into PowerShell.
+            # Checked where every caller comes in: an address goes on to OS tools, and on Windows into PowerShell.
             return {"ok": False, "error": f"bluetooth: {addr[:40]!r} is not a Bluetooth address"}
         cmd = (command or "").lower().replace("-", "_")
         if cmd in ("use_for_audio", "audio", "route_audio", "listen", "output"):
@@ -799,8 +785,7 @@ class BluetoothDriver(Driver):
                 break
         if not target and (out or "").strip():
             target = (out or "").splitlines()[0].strip()
-        # Nothing here sets Windows' default output (the policy interface above is declared, never
-        # called), so the sound has not moved: that is said, with the output found for it.
+        # Nothing here sets Windows' default output, so that is said with the output found.
         return {
             "ok": False,
             "routed": False,
@@ -1033,9 +1018,7 @@ class BluetoothDriver(Driver):
         return res
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Registry + on-demand install
-# ─────────────────────────────────────────────────────────────────────────────
+# Registry and on-demand install
 _DRIVERS: Dict[str, Driver] = {
     d.name: d for d in (UpnpDriver(), CastDriver(), FireTVDriver(), AirPlayDriver(),
                         BluetoothDriver())

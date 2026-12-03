@@ -5,7 +5,7 @@ Habit scheduler – runs in background and executes habit rules at the correct t
 import time
 import threading
 import re
-import sqlite3  # added to catch OperationalError
+import sqlite3
 from datetime import datetime
 from typing import Dict
 from eli.memory import get_memory
@@ -17,9 +17,7 @@ log = get_logger(__name__)
 class HabitScheduler:
     def __init__(self):
         self.memory = get_memory()
-        # Self-heal legacy corruption: disable enabled-but-un-schedulable rules
-        # (NULL time, or bare-token command == name) so they stop appearing as
-        # "active habits at 00:00". Non-destructive; idempotent across boots.
+        # Disable enabled rules that cannot be scheduled (NULL time, or command == name); idempotent.
         try:
             _n = self.memory.disable_invalid_habit_rules()
             if _n:
@@ -60,14 +58,12 @@ class HabitScheduler:
                     if days is not None:
                         if now.weekday() not in days:
                             continue
-                    # Fire ONCE per scheduled minute — the loop ticks every 30s,
-                    # so without this an active habit would launch twice.
+                    # Fire once per scheduled minute; the loop ticks every 30s.
                     _key = (rule.get('id'), now.strftime("%Y%m%d%H%M"))
                     if _key in self._fired_keys:
                         continue
                     self._fired_keys.add(_key)
                     self._save_fired()
-                    # Execute the command
                     self._execute_rule(rule)
 
             # Keep the dedupe set small (drop entries older than this minute).
@@ -105,24 +101,14 @@ class HabitScheduler:
             log.debug(f"[SCHEDULER] Skipping malformed rule (missing command): {rule!r}")
             return
 
-        # Defence in depth: refuse to fire corrupt rules whose command is a bare ACTION/CAPABILITY
-        # token (GET_WEATHER, NEWS_FETCH, GENERATE_SCRIPT). Fed to engine.process() it falls to
-        # fallback.chat and the model fabricates the action. A real "launch app" habit named after the
-        # app (name "firefox", command "firefox") must still fire, so only skip ALL-CAPS tokens.
+        # Never fire a bare ALL-CAPS action token as a command: the model would fabricate the action.
         _cmd = str(command).strip()
         if _cmd and re.fullmatch(r"[A-Z][A-Z0-9_]{2,}", _cmd):
             log.debug(f"[SCHEDULER] Skipping bare ACTION-token rule "
                       f"'{rule.get('name','?')}' (command={_cmd!r} is not a routine)")
             return
 
-        # A habit's command is a sentence for ELI ("open the editor"), which the engine reads and whose
-        # actions keep their own rules, or a line written for the shell. A shell line is checked by the
-        # one shell gate before anything runs it: an imported or redistributed habit store is not the
-        # user's own word, and a line the gate refuses (under the same Full Control policy as a typed
-        # command) is reported, never run. The gate's only-reads rule is for shell lines: held to it,
-        # every ordinary habit was refused.
-        # A shell line runs only while habit_shell_enabled is on (the setting promised that switch,
-        # and nothing read it once the daemon's own shell path was gone).
+        # A shell line is checked by the one shell gate and runs only while habit_shell_enabled is on.
         from eli.execution.shell_gate import check_command, written_for_the_shell
         refused = None
         if written_for_the_shell(_cmd):

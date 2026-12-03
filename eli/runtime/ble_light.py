@@ -1,24 +1,10 @@
-"""BLE light control — the GATT writes ELI never had.
+"""BLE light control by GATT writes: a BLE bulb is switched by a vendor payload written to a
+GATT characteristic, not by connecting or disconnecting.
 
-`BluetoothDriver.control` maps ``on`` to ``connect`` and ``off`` to
-``disconnect``. That is Bluetooth *link* management: it establishes or drops a
-connection and leaves the bulb exactly as it was, while reporting success. A BLE
-bulb is only switched by writing a vendor payload to a GATT characteristic, and
-before this module there was no `write_gatt_char` anywhere in the codebase.
-
-**Discovery first, not a guess.** Cheap BLE bulbs are a handful of reference
-designs rebadged endlessly, and the same shell ships with different firmware.
-Hardcoding one vendor's payload gets it wrong for most bulbs and — worse —
-reports success either way, because a GATT write to a characteristic that
-ignores it still "succeeds" at the protocol level. So this connects, reads the
-characteristic table the bulb actually exposes, and only then picks a protocol
-whose write characteristic is genuinely present. A bulb matching nothing known
-is reported as unsupported *with its characteristic list*, so the next person
-can add it, rather than being silently failed at.
-
-What this module does NOT claim: that the light visibly changed. GATT gives no
-read-back on these bulbs. `set_power` reports the write it performed and the
-protocol it matched — never "the light is on".
+This connects, reads the characteristic table the bulb exposes, and only then picks a protocol
+whose write characteristic is present; a bulb matching nothing known is reported unsupported
+with its characteristic list. GATT gives no read-back on these bulbs, so `set_power` reports the
+write it performed and the protocol it matched, never "the light is on".
 """
 from __future__ import annotations
 
@@ -52,8 +38,7 @@ class BleLightProtocol:
     notes: str = ""
 
 
-# Families are matched by the characteristic the bulb actually exposes, so the
-# order here is a tiebreak, not an assumption about which bulb you own.
+# Families are matched by the characteristic the bulb exposes; the order is a tiebreak.
 PROTOCOLS: List[BleLightProtocol] = [
     BleLightProtocol(
         name="triones",
@@ -142,8 +127,7 @@ async def _probe(address: str, timeout: float) -> BleProbe:
         out.error = f"scan failed: {exc}"
         return out
     if dev is None:
-        # The commonest real case by far, and worth saying plainly: an unplugged
-        # or sleeping bulb is indistinguishable from a broken one otherwise.
+        # An unplugged or sleeping bulb looks like a broken one, so it is said plainly.
         out.error = ("not advertising — the bulb is powered off, out of range, or "
                      "already connected to another device")
         return out
@@ -199,8 +183,7 @@ async def _write(address: str, payload: bytes, timeout: float) -> dict:
     except Exception as exc:
         return {"ok": False, "error": f"GATT write failed: {exc}",
                 "protocol": proto.name, "characteristic": target}
-    # Deliberately not "the light is on": these bulbs give no read-back, so the
-    # only honest claim is which bytes went where.
+    # These bulbs give no read-back: the only claim is which bytes went where.
     return {"ok": True, "protocol": proto.name, "characteristic": target,
             "wrote": payload.hex(), "verified": False,
             "note": "command written; BLE bulbs report no state back, so this is "

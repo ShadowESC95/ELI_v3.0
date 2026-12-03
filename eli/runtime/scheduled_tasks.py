@@ -30,20 +30,12 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 _OVERNIGHT_HOUR = 2  # "overnight"/"tonight" → next 02:00
-# A one-shot task missed while ELI was off is armed at boot one of the owner's usual pauses later
-# (inference_broker.background_defer_window), and its worker then waits for the model the owner loads
-# and for their quiet since that load (the activity clock, _wait_foreground_idle). It waited a fixed
-# 180 s "for the model and Whisper to load", whatever the machine. Recurring jobs reschedule to their
-# next window (restore_scheduled_tasks).
+# A one-shot task missed while ELI was off is armed one of the owner's usual pauses after boot; recurring jobs go to their next window.
 
-# VRAM interlock: a background job must never trigger a separate or early model load while the
-# main (GUI) model hasn't claimed its VRAM, which starves VRAM and forces the main model onto
-# CPU (the boot-race bug). Every job waits for the main model to load and shares it.
+# VRAM interlock: a background job waits for the main model to load and shares it, never loading one early.
 _MODEL_WAIT_TIMEOUT = 900.0  # wait up to 15 min for the main model, then skip (re-arms nightly)
 _MODEL_WAIT_POLL = 15.0      # poll interval while waiting
-# Foreground interlock — a scheduled job must never call eng.process() (OPEN_APP, etc.)
-# while the user is mid-turn or streaming. Observed live: catch-up "open spotify" fired
-# during an active chat stream, opened Spotify, and the model confabulated about it.
+# Foreground interlock: a scheduled job never calls eng.process() while the user is mid-turn or streaming.
 _FOREGROUND_WAIT_TIMEOUT = 600.0  # wait up to 10 min for the user turn to finish
 _FOREGROUND_WAIT_POLL = 5.0
 _FOREGROUND_DEFER_SEC = 90.0      # re-arm this many seconds later if still busy
@@ -51,7 +43,7 @@ _STORE_LOCK = threading.RLock()
 _RESTORED = False
 
 
-# ── Durable store (survives restarts) ────────────────────────────────────────
+# Durable store (survives restarts)
 def _store_path() -> Path:
     import os as _o
     _env = _o.environ.get("ELI_ARTIFACTS_DIR")
@@ -102,7 +94,7 @@ def forget(pid: str) -> None:
         _save_store(entries)
 
 
-# ── Time parsing ─────────────────────────────────────────────────────────────
+# Time parsing
 def parse_when(text: str, *, now: Optional[datetime] = None) -> float:
     """Return a unix timestamp for when to run, parsed from natural language.
 
@@ -121,7 +113,7 @@ def parse_when_strict(text: str, *, now: Optional[datetime] = None) -> Optional[
     return _when.parse_when(text, now=now)
 
 
-# ── Kind inference ───────────────────────────────────────────────────────────
+# Kind inference
 def infer_kind(request: str) -> str:
     r = (request or "").lower()
     if re.search(r"\b(train|run)\s+(a\s+|the\s+)?lora\b|\blora\s+train(ing)?\b|"
@@ -143,7 +135,7 @@ def infer_kind(request: str) -> str:
     return "research"
 
 
-# ── Workers (run inside the background thread at fire time) ───────────────────
+# Workers (run inside the background thread at fire time)
 def _worker_code(request: str):
     try:
         from eli.coding import solve
@@ -214,9 +206,7 @@ def _worker_eval(request: str):
         evdir = repo / "artifacts" / "eval"
         evdir.mkdir(parents=True, exist_ok=True)
         res_json = evdir / "engine_eval_results.json"
-        # --history: append a timestamped record + trend line under artifacts/eval/history/
-        # and write regressions.json — so overnight runs build a trend (P3) and any
-        # failures become an actionable, surfaced list (P5) instead of a silent overwrite.
+        # --history: a timestamped record, a trend line and regressions.json under artifacts/eval/history/.
         r = subprocess.run(
             [_sys.executable, "tools/eval/run_eval.py", "--target", "engine",
              "--json", str(res_json), "--history"],
@@ -359,7 +349,7 @@ def _wait_foreground_idle() -> Optional[Dict[str, Any]]:
     _waited = 0.0
     while _waited < _FOREGROUND_WAIT_TIMEOUT:
         try:
-            # the owner's usual pause since their last turn or the model's load (inference_broker), not 45 s
+            # The owner's usual pause since their last turn or the model's load (inference_broker).
             if not _fra():
                 return None
         except Exception:
@@ -384,7 +374,7 @@ def _catchup_delay() -> float:
         return 0.0
 
 
-# ── Arming (shared by new schedules + boot restore) ──────────────────────────
+# Arming (shared by new schedules and boot restore)
 def _arm(pid: str, request: str, when_ts: float, when_spec: str, kind: str,
          catchup: bool = False, project: str = "", recurring: bool = False) -> int:
     """Create the in-process timed job. on_done removes the persisted entry, surfaces
@@ -399,10 +389,7 @@ def _arm(pid: str, request: str, when_ts: float, when_spec: str, kind: str,
         meta["project"] = project  # Phase 3: the project that owns this task
 
     def worker(req, *a, **k):
-        # VRAM interlock: wait for the main (GUI) model to be loaded before running, so a background
-        # job can't trigger a separate early cold load that starves VRAM. Once it's up the job shares it
-        # (single inference broker). If it never loads within the window, skip (a recurring job re-arms
-        # for its next nightly slot via _on_done).
+        # VRAM interlock: wait for the main model; if it never loads in the window, skip (a recurring job re-arms).
         try:
             from eli.cognition.gguf_inference import is_loaded as _model_loaded
         except Exception:
@@ -437,11 +424,7 @@ def _arm(pid: str, request: str, when_ts: float, when_spec: str, kind: str,
             return                      # still to do: the persisted entry is armed again at the next start
         busy = isinstance(res, dict) and res.get("reason") == "foreground_busy"
         if isinstance(res, dict) and res.get("skipped") and (busy or not recurring):
-            # Not run: still to do. The persisted entry stays (a restart arms it again) and it is
-            # armed again here: after a turn that kept the model busy, a little later; for a model
-            # that was not up, after as long again as it was waited for. (A recurring task has its
-            # next slot below.) The first skip of a task is said on the panel; the ones after it
-            # would only repeat it.
+            # Not run: still to do, armed again here (and on restart); only the first skip is said on the panel.
             if not busy and not meta.get("skip_said"):
                 meta["skip_said"] = True
                 try:
@@ -479,7 +462,7 @@ def _arm(pid: str, request: str, when_ts: float, when_spec: str, kind: str,
     )
 
 
-# ── Public API ───────────────────────────────────────────────────────────────
+# Public API
 def schedule_request(request: str, when_spec: str = "", kind: Optional[str] = None,
                      recurring: bool = False) -> Dict[str, Any]:
     """Schedule a heavy task to run at a parsed time. Persisted so it survives a
@@ -493,7 +476,7 @@ def schedule_request(request: str, when_spec: str = "", kind: Optional[str] = No
     fire_at = parse_when(when_spec)
     pid = uuid.uuid4().hex[:12]
 
-    # Phase 3: if a project is active, it owns this task.
+    # If a project is active, it owns this task.
     project = ""
     try:
         from eli.runtime.active_project import active_name
@@ -501,9 +484,7 @@ def schedule_request(request: str, when_spec: str = "", kind: Optional[str] = No
     except Exception:
         project = ""
 
-    # Dedup recurring jobs: a standing nightly job (testgen/eval/report) is re-armed on every boot
-    # and on completion, so it accumulated duplicates (4x testgen, 3x eval) and several heavy jobs
-    # piled up at 02:00. Keep exactly one entry per (kind, request) for recurring tasks.
+    # Keep exactly one entry per (kind, request) for recurring tasks.
     if recurring:
         try:
             with _STORE_LOCK:
@@ -541,9 +522,7 @@ def restore_scheduled_tasks() -> int:
             return 0
         _RESTORED = True
         entries = _load_store()
-        # Collapse any duplicate recurring entries that accumulated in an older store
-        # (one per (kind, request)); keep the first. Persist the cleaned store so the
-        # duplicates don't keep getting re-armed every boot.
+        # Collapse duplicate recurring entries from an older store (one per (kind, request)) and persist.
         _seen: set = set()
         _deduped: List[Dict[str, Any]] = []
         for _e in entries:
@@ -567,18 +546,14 @@ def restore_scheduled_tasks() -> int:
             catchup = wt <= now
             if catchup:
                 if _recurring:
-                    # A missed recurring job (the nightly testgen/eval/report jobs) must not catch up on boot: it
-                    # loads the GGUF and runs minutes of inference while the GUI's own model is still loading,
-                    # starving VRAM and forcing the main model onto CPU. Reschedule to its next future occurrence
-                    # (parse_when defaults to the next 02:00 slot).
+                    # A missed recurring job does not catch up on boot: it goes to its next occurrence.
                     try:
                         wt = parse_when(_when_spec)
                     except Exception:
                         wt = now + _catchup_delay()
                     catchup = False
                 else:
-                    # One-shot user task missed while off → catch up, after the model and the owner's
-                    # quiet after its load (its worker waits for both: not racing the boot load).
+                    # A one-shot task missed while off catches up after the model loads and the owner is quiet.
                     wt = now + _catchup_delay()
             _arm(str(e.get("pid") or uuid.uuid4().hex[:12]),
                  str(e.get("request") or ""), wt,

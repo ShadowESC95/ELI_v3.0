@@ -3,12 +3,8 @@ eli/runtime/action_outcomes.py
 ──────────────────────────────
 What became of ELI's actions, as something ELI learns from.
 
-The evidence ledger records every execution (eli/runtime/evidence_ledger.py: a tool_execution row
-with whether it worked and the chance predicted beforehand, an executor_action row with what it was
-about and what came back). That record answered "how reliable is this action" (action_reliability)
-and nothing else: a failure was logged, classified (runtime/failure_taxonomy) and, for a missing app
-or tool, met with an offer to install it (runtime/grounded_remediation), and the next request tried
-the same thing the same way. This reads the record back as knowledge ELI acts on:
+Reads the evidence ledger's record of every execution (eli/runtime/evidence_ledger.py) back as
+knowledge ELI acts on:
 
     target_class(action, args)      the kind of target a run was about: an app by name, a site by its
                                     host, a path by its extension or folder, a query, or the action alone
@@ -42,9 +38,6 @@ the same thing the same way. This reads the record back as knowledge ELI acts on
 What is learned for a request is learned from the runs of the user who made it (the owner's, or one
 API member's): another user's runs are never pooled into its chance or offered as what worked
 instead, and their arguments are never replayed.
-
-Nothing here phrases a reply beyond these words, and nothing is a hand-set limit: the shrinkage is
-the usual pseudo-count, the window the ledger's own, the significance the project's one.
 """
 from __future__ import annotations
 
@@ -61,17 +54,14 @@ log = get_logger(__name__)
 DAYS = 30.0                     # how far back runs count
 # A run's weight halves each week: the shared recency weight (eli/cognition/epistemics.recency_weight).
 from eli.cognition.epistemics import HALF_LIFE_DAYS, Z_SIG, phi, recency_weight  # noqa: E402
-# A target class with this many runs stands half on its own against its action's rate, and an action
-# with this many against every action's: the usual pseudo-count shrinkage, no more.
+# Usual pseudo-count shrinkage: a target class toward its action's rate, an action toward every action's.
 SHRINK_RUNS = 3.0
-# A success within this long of a failure in the same session, for the same thing, by an action that
-# does the same deed, is the same request tried another way: what worked instead.
+# A success soon after a failure in the same session, for the same thing, by an action of the same deed: what worked instead.
 ALTERNATIVE_WINDOW_S = 600.0
 CACHE_SECONDS = 30.0            # the ledger is read again after this long, as the agent bus reads it
 NOTHING_FOUND = "nothing_found"
 UNVERIFIED = "unverified"
-# Actions never run of ELI's own accord as an alternative: those that destroy, send, pay, or reach
-# outside, and those the catalogue keeps explicit-only.
+# Actions never run of ELI's own accord as an alternative.
 _NEVER_ON_ITS_OWN = re.compile(r"DELETE|REMOVE|SHELL|RUN_COMMAND|EXEC|SEND|EMAIL|PAY|BUY|UNINSTALL|FORMAT|KILL|"
                                r"SHUTDOWN|REBOOT|RESET|FORGET|WIPE|PURGE", re.I)
 _WRITES = re.compile(r"WRITE|CREATE|GENERATE|SAVE|CONVERT|DOWNLOAD|EXPORT|RENDER|SCREENSHOT", re.I)
@@ -86,13 +76,7 @@ _QUERY_KEYS = _ITEM_KEYS + ("instruction", "text", "message")
 # What a run carries as content, never replayed from an old run into a new one.
 _CONTENT_KEYS = ("text", "content", "body", "message", "instruction", "code")
 
-# Actions that do the same deed by other means. When one of a group fails, another of the same group
-# done for the same thing soon after is the same request tried another way; nothing else is. This is
-# declared, not read from the names: two actions that share a word need not do the same thing
-# (PLAY_MEDIA and PLAY_GAME, READ_FILE and DELETE_FILE), and an action that undoes another (CLOSE_APP
-# after OPEN_APP, STOP_MEDIA or PAUSE_MEDIA after PLAY_MEDIA) or writes, sends or destroys is never in
-# a group with it (tests/test_action_outcomes.py holds every group to that). An action in no group has
-# no alternative: its failure is told as it is.
+# Actions that do the same deed by other means, declared, never read from names; undoing or destructive ones are never grouped.
 SAME_DEED: Tuple[frozenset, ...] = (
     frozenset({"OPEN_APP", "OPEN_URL", "FOCUS_APP"}),        # bring a program or a site up
     frozenset({"WEB_SEARCH", "NEWS_FETCH"}),                 # find out about something
@@ -124,7 +108,7 @@ UNKNOWN_CAUSE = "stability"
 MISMATCH = "mismatch"
 
 
-# ── what a run was about ──────────────────────────────────────────────────────────────────────────
+# What a run was about
 
 def _first(args: Dict[str, Any], keys: Tuple[str, ...]) -> str:
     for key in keys:
@@ -180,7 +164,7 @@ def target_class(action: str, args: Optional[Dict[str, Any]]) -> str:
     return f"app:{name.lower()}" if name else ""
 
 
-# ── what a run did, checked ───────────────────────────────────────────────────────────────────────
+# What a run did, checked
 
 # Where a run that writes says it wrote: a place, so a bare file name ("filename": "x.py") is not one.
 _WRITTEN_KEYS = ("path", "script_path", "doc_path", "output_path", "saved_to", "pdf_path", "file", "filepath", "dest")
@@ -256,7 +240,7 @@ def cause_words(cause: str) -> str:
     return CAUSE_WORDS.get(str(cause or ""), CAUSE_WORDS[UNKNOWN_CAUSE])
 
 
-# ── the record, read once ─────────────────────────────────────────────────────────────────────────
+# The record, read once
 
 _cache: Dict[str, Any] = {"at": 0.0, "runs": [], "where": ""}
 
@@ -643,7 +627,7 @@ def said(advice_: Dict[str, Any], tried: Any = None) -> str:
     return ("; ".join(parts) + ".").strip() if parts else ""
 
 
-# ── the record, told ──────────────────────────────────────────────────────────────────────────────
+# The record, told
 
 def report(days: float = DAYS, action: str = "", *, limit: Optional[int] = 12, db_path=None,
            now: Optional[float] = None) -> Dict[str, Any]:

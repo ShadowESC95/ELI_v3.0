@@ -53,8 +53,7 @@ def _load_raw() -> List[dict]:
 
 
 def _save_raw(users: List[dict]) -> None:
-    # Holds token hashes — born 0600, never world-readable for any instant
-    # (the old temp-then-chmod left a brief window). See eli.core.secure_io.
+    # Holds token hashes: born 0600 (eli.core.secure_io).
     from eli.core.secure_io import secure_write_text as _secure_write
     _secure_write(_store_path(), json.dumps(users, indent=2), mode=0o600)
 
