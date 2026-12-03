@@ -30,8 +30,7 @@ def _h_self_analyze(a, args):
         _window_days = int((args or {}).get("days") or DEFAULT_ANALYSIS_DAYS)
         failures = engine.analyze_failures(limit=10, days=_window_days,
                                            min_cluster_size=1)
-        # State the lookback window. Without it "0 recent issues" reads as "nothing is wrong"
-        # while SELF_IMPROVE, with a different window, reports failures in the same breath.
+        # State the lookback window, or "0 recent issues" reads as "nothing is wrong".
         lines = [f"Self-Analysis Report ({len(failures)} open issue(s) "
                  f"in the last {_window_days} day(s)):"]
 
@@ -42,8 +41,7 @@ def _h_self_analyze(a, args):
         _rc_llm_budget = [3]  # cap LLM root-cause inferences per report (bounds latency)
 
         def _llm_root_cause(ui, err):
-            # Infer a real cause for failures the hardcoded signatures don't cover —
-            # reuses the inference broker (which auto-yields on background threads).
+            # Infer a cause for failures the signatures don't cover (inference broker, yields on background threads).
             low = f"{ui}\n{err}".lower()
             if any(x in low for x in (
                 "missing app name", "missing topic", "give the voice a name",
@@ -71,7 +69,7 @@ def _h_self_analyze(a, args):
                 return None
 
         def _descriptive_cause(err):
-            # Non-LLM fallback that still DIFFERS per failure (was an identical string).
+            # Non-LLM fallback that still differs per failure.
             err = (err or "").strip()
             first = err.splitlines()[0][:160] if err else ""
             m = re.search(r"\b([A-Za-z_]+Error|Exception)\b", err)
@@ -176,13 +174,10 @@ def _h_self_analyze(a, args):
                 lines.append(f"\nSuggested improvements ({len(imps)}):")
                 for imp in imps[:5]:
                     lines.append(f"  - {imp.get('description', '')}")
-        # The live self-model block (awareness.context_block()) is private prompt context; it
-        # leaked into this report as a raw "[Live self-model: ...]" dump. Don't append it here;
-        # the report stays a clean readable list.
+        # The live self-model block is private prompt context: never appended to this report.
 
         msg = "\n".join(lines)
-        # A review is not a repair, but without easing repair_pressure it accumulates and
-        # triggers an endless proactive SELF_ANALYZE loop.
+        # A review eases repair_pressure, or it builds into an endless proactive SELF_ANALYZE loop.
         try:
             from eli.world.world_event_bus import fire_world_event as _fwe_sa
             _fwe_sa(
@@ -253,7 +248,7 @@ def _h_self_patch(a, args):
     """"Fix your own code": the patch cycle proposes. Each fix it makes is kept whole as a candidate
     and listed with its change; nothing is applied until the owner says yes, and the yes is to those
     very candidates (APPROVE_CANDIDATE, which checks each on a copy of the tree and applies it through
-    the one gated applier). It ran the cycle with writes on, unconfirmed."""
+    the one gated applier)."""
     max_patches = int((args or {}).get("max_patches", 3))
     try:
         from eli.runtime.self_improvement import candidate_lines, get_self_improvement
@@ -346,10 +341,7 @@ def _h_self_report(a, args):
     rep = _runtime_status_report()
     runtime_eff = rep.get('runtime') or {}
     settings_req = rep.get('settings') or {}
-    # Active user's confirmed name belongs in identity evidence — without it
-    # "who are you / who am I" answers say "name not provided" and then
-    # confabulate a low-confidence story. This is the authoritative profile
-    # name (same source USER_IDENTITY_SUMMARY uses).
+    # The user's confirmed profile name belongs in identity evidence (the source USER_IDENTITY_SUMMARY uses).
     try:
         from eli.kernel.state import get_user_name as _gun_sr
         _active_user = str(_gun_sr("") or "").strip()
@@ -382,22 +374,14 @@ def _h_self_report(a, args):
             "batch_size": settings_req.get('batch_size', 'unknown'),
         },
     }
-    # Runtime HEALTH — surface recommended-vs-effective and an explicit
-    # utilization assessment. Without this the evidence only shows
-    # "requested == effective" (trivially consistent), so the model concludes
-    # "no discrepancy" even when the GPU is barely used or ctx is oversized.
-    # Giving it the recommendation + concerns lets it flag the problem instead
-    # of confidently declaring all-clear (it has no grounding to invent one).
+    # Runtime health: recommended vs effective, so the model can flag an underused GPU or oversized ctx.
     try:
         _eff_layers = int(runtime_eff.get('n_gpu_layers') or 0)
         _eff_ctx = int(runtime_eff.get('n_ctx') or 0)
         _rec_ctx = int(settings_req.get('hw_profile_n_ctx') or 0)
         _rec_layers = int(settings_req.get('hw_profile_n_gpu_layers') or 0)
         _concerns = []
-        # A larger context costs GPU layers only when fewer are on the card than the profile
-        # found room for. It was stated whenever the context was larger, layers lost or not:
-        # live, with 41 layers offloaded against 40 recommended, ELI reported that its
-        # "oversized KV cache crowds GPU layers out of VRAM".
+        # A larger context costs GPU layers only when fewer are on the card than the profile found room for.
         if _rec_ctx and _eff_ctx > _rec_ctx and _rec_layers and _eff_layers < _rec_layers:
             _concerns.append(
                 f"context {_eff_ctx} is above the hardware profile's {_rec_ctx} and {_eff_layers} of the "
@@ -435,8 +419,7 @@ def _h_self_report(a, args):
         ev["actions"] = _rep["actions"]
     except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
         log.debug("action outcomes unavailable to the self report", exc_info=True)
-    # content/response are user-facing — use the plain summary, never raw JSON.
-    # Structured data stays in report + evidence for grounding/introspection.
+    # content/response are the plain summary, never raw JSON; structured data stays in report + evidence.
     return {'ok': bool(rep.get('ok', True)), 'action': a, 'report': rep,
             'evidence': ev, 'content': summary, 'response': summary}
 
@@ -454,8 +437,7 @@ def _h_self_upgrade(a, args):
             result = inst.generate_patch(request)
         else:
             result = inst.upgrade(request)
-        # If the upgrade request also named files / asked to check/examine/
-        # review, run the code examiner and append a tiered report + fix offer.
+        # An upgrade request that also named files or asked to examine runs the code examiner too.
         try:
             from eli.runtime import code_examiner as _ce
             _low = str(request or "").lower()
@@ -467,8 +449,7 @@ def _h_self_upgrade(a, args):
                 _paths = _ce.resolve_targets(request)
                 if _paths:
                     _findings = _ce.examine(_paths)
-                    # Same report-only policy: only offer/pend a fix for genuine breakage on
-                    # explicitly-named files; a broad upgrade-audit is report-only.
+                    # Report-only policy: a fix is offered only for real breakage in named files.
                     _named = bool(_ce._extract_named_paths(request))
                     _fixable = [f for f in _findings if _ce.is_real_breakage(f)]
                     if _named and _fixable:
@@ -480,8 +461,7 @@ def _h_self_upgrade(a, args):
                                           allow_fix=(_named and bool(_fixable)))
         except Exception as _ex_exc:
             log.debug(f"[SELF_UPGRADE] examine stage skipped: {_ex_exc}")
-        # Report the REAL outcome. This used to be an unconditional ok=True,
-        # so an upgrade that installed nothing still came back as a success.
+        # Report the real outcome of the upgrade.
         _state = getattr(inst, 'upgrade_state', 'failed')
         return {'ok': _state in ('upgraded', 'current'), 'action': a,
                 'upgrade_state': _state, 'upgraded': bool(getattr(inst, 'upgraded', False)),

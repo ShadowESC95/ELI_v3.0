@@ -1,7 +1,4 @@
-"""Files effector — file open/read and safe screenshot (notes live in notes.py).
-
-Clean leaf lifted from executor_enhanced.py (v3 modularisation).
-"""
+"""Files effector: file open/read and safe screenshot (notes live in notes.py)."""
 from __future__ import annotations
 
 from eli.core.paths import resolve_user_repo_path
@@ -18,9 +15,7 @@ def _eli_safe_read_file(args=None):
     if not p.exists():
         return {"ok": False, "action": "READ_FILE", "content": f"File not found: {p}"}
     if p.is_dir():
-        # A directory was passed to READ_FILE — LIST it instead of refusing. The user asked
-        # to read/list the path; refusing (or letting the model confabulate) is worse than
-        # just showing the real contents.
+        # A directory passed to READ_FILE is listed instead.
         try:
             _entries = sorted(
                 (f"{x.name}/" if x.is_dir() else x.name) for x in p.iterdir())
@@ -30,8 +25,7 @@ def _eli_safe_read_file(args=None):
         except Exception as _ld_err:
             return {"ok": False, "action": "READ_FILE",
                     "content": f"Could not read directory {p}: {_ld_err}"}
-    # a document (PDF, Word, ...) is read as text by its reader; only the executor's copy of this
-    # function did, and that copy answered READ_FILE ahead of this effector
+    # A document (PDF, Word, ...) is read as text by its reader.
     from eli.execution.effectors._base import _read_document_text
     doc = _read_document_text(p)
     if doc is not None:

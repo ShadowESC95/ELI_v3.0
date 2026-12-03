@@ -38,11 +38,7 @@ def file_sha256(path: str | Path, block_size: int = 1024 * 1024) -> str:
 
 
 def score_image(path: str | Path) -> dict[str, Any]:
-    """Score a rendered image using lightweight visual heuristics.
-
-    Scores are intentionally simple and deterministic. They are useful for
-    ranking local candidates, not for judging aesthetics absolutely.
-    """
+    """Score a rendered image with simple, deterministic heuristics, for ranking local candidates."""
     with Image.open(path) as img:
         rgb = img.convert("RGB")
         rgb.thumbnail((768, 768))
@@ -57,8 +53,7 @@ def score_image(path: str | Path) -> dict[str, Any]:
     contrast = float(np.std(gray) * 2.2)
     saturation = float(np.mean(np.max(arr, axis=2) - np.min(arr, axis=2)) * 1.8)
 
-    # Exposure penalizes severely under/overexposed images: mid-grey scores 1, all black or all
-    # white 0 (at 1.8 a clipped frame still had a tenth of the credit).
+    # Exposure: mid-grey scores 1, all black or all white 0.
     exposure = float(1.0 - abs(np.mean(gray) - 0.50) * 2.0)
 
     # Entropy-like spread.

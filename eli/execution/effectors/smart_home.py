@@ -14,9 +14,7 @@ def _h_smart_home(a, args):
         srv = get_server()
         device = (args.get("device") or args.get("name") or "").strip()
         raw = (args.get("command") or args.get("action") or args.get("state") or "").strip().lower()
-        # Bluetooth verbs (connect/disconnect/pair/use_for_audio) — resolve the spoken name
-        # against discovered/registered Bluetooth devices and drive the OS BT stack. Handled
-        # HERE, before the on/off mapping below ("on" is a substring of "c-on-nect").
+        # Bluetooth verbs, handled before the on/off mapping ("on" is inside "connect").
         _btc = raw.replace(" ", "_").replace("-", "_")
         if args.get("bt") or _btc in ("connect", "disconnect", "pair", "trust", "use_for_audio"):
             if _btc in ("use_for_audio", "audio", "route_audio") and device:
@@ -24,10 +22,7 @@ def _h_smart_home(a, args):
                 _ar = route_audio_by_name(device)
                 if _ar.get("ok"):
                     _label = _ar.get("display_name") or _ar.get("alias") or device
-                    # Only claim it's *currently* playing when a live stream actually
-                    # moved; otherwise it's just the default for future playback.
-                    # Saying "now playing" with nothing playing is the "said
-                    # connected but no audio" complaint.
+                    # Say "now playing" only when a live stream actually moved.
                     if _ar.get("streams_moved"):
                         _say = f"Audio is now playing through {_label}."
                     else:

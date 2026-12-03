@@ -32,15 +32,12 @@ class Plugin:
         for action_name, handler in self.actions.items():
             if not callable(handler):
                 raise ValueError(f"Action '{action_name}' handler is not callable.")
-            # Ensure the handler is bound to the instance (if it's a method)
-            # This will be fixed when we instantiate the plugin.
 
     def register(self, registry: Dict[str, Dict[str, Any]]):
         """Register this plugin's actions with the capability registry."""
         from eli.tools.registry.capability_registry import register
         for action_name, handler in self.actions.items():
             full_action = f"{self.name.upper()}_{action_name.upper()}"
-            # Bind the handler to this instance
             bound_handler = handler.__get__(self, type(self))
             register(full_action, {"description": f"{self.description}: {action_name}", "handler": bound_handler})
 
@@ -51,9 +48,6 @@ class Plugin:
         handler = self.actions[action].__get__(self, type(self))
         return handler(args)
 
-# ------------------------------------------------------------------
-# Plugin loader
-# ------------------------------------------------------------------
 _plugins = None
 
 def load_plugins() -> Dict[str, Plugin]:

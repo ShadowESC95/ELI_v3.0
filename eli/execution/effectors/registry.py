@@ -1,14 +1,8 @@
-"""Action → handler registry, and what is declared of each action — the extensible dispatch layer (v3 §3.2).
+"""Action → handler registry, and what is declared of each action.
 
-Each effector registers handlers for the actions it owns; the executor consults this
-registry before its legacy if-chain. Adding a new action becomes: write a handler in an
-effector module and `register()` it, saying there what the action is — no edit to the
-executor's dispatch, and no list kept anywhere else.
-
-A handler is `(action: str, args: dict) -> dict` and returns the StructuredResult. The
-registry is populated at import time (effectors call `register`/`@handler` at module load);
-the executor imports the relevant effectors, so their handlers are registered before the
-first dispatch.
+Each effector registers handlers for the actions it owns at import; adding an action is a handler in
+an effector module and a `register()` call saying what it is. A handler is
+`(action: str, args: dict) -> dict` and returns the StructuredResult.
 
 What is declared of an action (keyword arguments to `register`, or to `declare` for an
 action whose handler is not an effector's, as the catalogue in
@@ -26,10 +20,7 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
   open      offered to an MCP client without the control opt-in: it only reads, and nothing of
             the user's own (integrations/mcp/server)
 
-Every list of actions sharing one of these used to be kept by hand where it was used
-(SUPPORTED_ACTIONS, the verbatim sets of the engine and the fast path, the resolver's internal
-and explicit-only sets, MCP's open set, the catalogue): a new action had to be written into
-each, and the copies drifted. They are read from here (`Declared`).
+Every list of actions sharing one of these is read from here (`Declared`).
 """
 from __future__ import annotations
 

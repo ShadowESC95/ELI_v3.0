@@ -1,7 +1,6 @@
-"""Shared YouTube playback helpers — mpv, yt-dlp clients, browser URLs.
+"""Shared YouTube playback helpers: mpv, yt-dlp clients, browser URLs.
 
-The one copy: effectors/media.py, system_open and media_runtime call these (media.py kept its own
-copies, which had drifted). Works on Linux, macOS, and Windows wherever mpv + yt-dlp are installed.
+Used by effectors/media.py, system_open and media_runtime; works wherever mpv + yt-dlp are installed.
 """
 from __future__ import annotations
 
@@ -17,45 +16,37 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-def yt_mpv_headless() -> bool:
-    """True → audio-only background mpv. Default False → visible video window."""
-    env = (os.environ.get("ELI_YOUTUBE_HEADLESS") or "").strip().lower()
+def _env_or_setting(env_name: str, key: str, default: bool) -> bool:
+    """The env var when it says on or off, else the saved setting, else `default`."""
+    env = (os.environ.get(env_name) or "").strip().lower()
     if env in {"1", "true", "on", "yes"}:
         return True
     if env in {"0", "false", "off", "no"}:
         return False
     try:
         from eli.core.config import get as _cfg_get
-        return bool(_cfg_get("youtube_mpv_headless", False))
+        return bool(_cfg_get(key, default))
     except Exception:
-        return False
+        return default
+
+
+def yt_mpv_headless() -> bool:
+    """True → audio-only background mpv. Default False → visible video window."""
+    return _env_or_setting("ELI_YOUTUBE_HEADLESS", "youtube_mpv_headless", False)
 
 
 def yt_autoplay_enabled() -> bool:
-    """Whether YouTube playback goes on into related tracks (its Mix). On by default: a single track
-    that stopped dead is what was reported. The setting is there for exactly one track, and with it
-    off the results page is not read for a Mix at all."""
-    env = (os.environ.get("ELI_YT_AUTOPLAY") or "").strip().lower()
-    if env in {"0", "false", "off", "no"}:
-        return False
-    if env in {"1", "true", "on", "yes"}:
-        return True
-    try:
-        from eli.core.config import get as _cfg_get
-        return bool(_cfg_get("youtube_autoplay", True))
-    except Exception:
-        return True
+    """Whether YouTube playback goes on into related tracks (its Mix); on by default. Off, the results
+    page is not read for a Mix at all."""
+    return _env_or_setting("ELI_YT_AUTOPLAY", "youtube_autoplay", True)
 
 
 def yt_player_clients() -> list[str]:
     """yt-dlp YouTube clients to try, in order; "" is whatever yt-dlp picks by itself.
 
-    A googlevideo "HTTP error 403 Forbidden" during playback does not mean the video is unavailable:
-    yt-dlp resolved a stream URL bound to the client that asked for it (seen with c=ANDROID_VR), and
-    ffmpeg inside mpv cannot repeat that request. Another client is tried only after such a refusal
-    (yt_is_client_bound_failure). Which clients work shifts as YouTube changes, so the order is
-    ELI_YT_PLAYER_CLIENTS (comma-separated, "default" for yt-dlp's own) when set. A stale yt-dlp is
-    the other common cause, which no client makes up for; the failure says so."""
+    A googlevideo 403 during playback means the stream URL is bound to the client that resolved it, so
+    another client is tried only after such a refusal (yt_is_client_bound_failure).
+    ELI_YT_PLAYER_CLIENTS (comma-separated, "default" for yt-dlp's own) overrides the order."""
     raw = (os.environ.get("ELI_YT_PLAYER_CLIENTS") or "").strip()
     if raw:
         return [("" if c.strip().lower() == "default" else c.strip())
@@ -90,8 +81,7 @@ def mpv_load_confirmed(sock_path: str) -> bool:
     return mpv_numeric(pos)
 
 
-# The results page is asked for as a browser asks for it (the browser path had this; the mpv path
-# asked as "ELI/1.0", and the two copies of the reader had drifted apart on it).
+# The results page is asked for with a browser's user agent.
 _RESULTS_PAGE_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
 
 

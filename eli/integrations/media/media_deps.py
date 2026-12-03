@@ -17,12 +17,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Binaries ELI may need for media + desktop control (mpv is never pip-installable).
-MEDIA_CLI_TOOLS = frozenset({
-    "mpv", "yt-dlp", "playerctl", "ffmpeg", "tesseract", "tesseract-ocr",
-    "xdotool", "ydotool", "wmctrl", "scrot", "grim", "slurp",
-})
-
 
 def _search_dirs() -> list[str]:
     dirs: list[str] = []
@@ -55,10 +49,8 @@ _STARTS: dict = {}
 
 
 def _starts(path: str) -> bool:
-    """A Python-script tool whose Python or package has gone (a system Python upgrade) is still an
-    executable file but cannot run: ~/.local/bin/yt-dlp and an old install's .venv/bin/yt-dlp after
-    Ubuntu 26.04 replaced Python 3.12. Such a script is tried once (per file version) and passed
-    over when it fails; anything else is trusted as found."""
+    """A script tool whose Python or package is gone still looks executable but cannot run: it is tried
+    once (per file version) and passed over when it fails; anything else is trusted as found."""
     try:
         with open(path, "rb") as f:
             first = f.read(256).split(b"\n", 1)[0]

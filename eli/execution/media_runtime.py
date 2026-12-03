@@ -130,8 +130,7 @@ def _launch_spotify() -> str:
             log.debug("suppressed exception", exc_info=True)
         return "Could not open spotify. Tried: spotify, flatpak com.spotify.Client, snap spotify, gtk-launch, xdg-open spotify:"
 
-    # macOS / Windows: reuse the cross-platform app launcher (open -a / Start-Apps),
-    # then fall back to the spotify: URI scheme.
+    # macOS / Windows: the cross-platform app launcher, then the spotify: URI scheme.
     try:
         if _pc.open_app("spotify") or _pc.open_app_uri("spotify:"):
             return "Opened app: spotify"
@@ -140,10 +139,7 @@ def _launch_spotify() -> str:
     return "Could not open spotify."
 
 
-# Streaming platforms ELI can't deep-control (login-gated, no local API) but can target:
-# "play X on netflix/prime/disney/hulu/paramount" opens that platform's search in the default
-# browser, and a named platform never falls through to YouTube. Canonical ids map to search URL
-# templates; aliases fold STT variants onto them so routing and execution agree on every OS.
+# Streaming platforms ELI can target but not deep-control: their search opens in the browser.
 
 _STREAMING_CANONICAL_URLS: dict[str, str] = {
     "netflix": "https://www.netflix.com/search?q={q}",
@@ -190,67 +186,51 @@ _STREAMING_DISPLAY_NAMES: dict[str, str] = {
 }
 
 _STREAMING_ALIASES: dict[str, str] = {
-    # Netflix
     "netflix": "netflix",
     "net flix": "netflix",
-    # Prime Video / Amazon
     "prime": "primevideo",
     "prime video": "primevideo",
     "primevideo": "primevideo",
     "amazon": "primevideo",
     "amazon prime": "primevideo",
-    # Disney+
     "disney": "disneyplus",
     "disney+": "disneyplus",
     "disney plus": "disneyplus",
     "disneyplus": "disneyplus",
-    # Hulu
     "hulu": "hulu",
-    # Max / HBO
     "hbo": "max",
     "hbo max": "max",
     "hbomax": "max",
     "max": "max",
-    # Paramount+
     "paramount": "paramountplus",
     "paramount+": "paramountplus",
     "paramount plus": "paramountplus",
     "paramountplus": "paramountplus",
-    # Peacock
     "peacock": "peacock",
     "peacock tv": "peacock",
-    # Apple TV
     "apple tv": "appletv",
     "apple tv+": "appletv",
     "appletv": "appletv",
-    # Plex
     "plex": "plex",
-    # Crunchyroll
     "crunchyroll": "crunchyroll",
-    # Discovery+
     "discovery": "discoveryplus",
     "discovery+": "discoveryplus",
     "discovery plus": "discoveryplus",
     "discoveryplus": "discoveryplus",
-    # Tubi / Pluto
     "tubi": "tubi",
     "tubi tv": "tubi",
     "pluto": "pluto",
     "pluto tv": "pluto",
     # Twitch (VOD search — still login-gated playback)
     "twitch": "twitch",
-    # SoundCloud
     "soundcloud": "soundcloud",
     "sound cloud": "soundcloud",
     # Apple Music (distinct from Apple TV above)
     "apple music": "applemusic",
     "applemusic": "applemusic",
-    # Tidal
     "tidal": "tidal",
-    # Deezer
     "deezer": "deezer",
-    # Amazon Music — "amazon"/"amazon prime" alone stay mapped to Prime Video above;
-    # only the explicit "music" phrasing routes here.
+    # "amazon"/"amazon prime" alone stay Prime Video; only the "music" phrasing routes here.
     "amazon music": "amazonmusic",
     "amazonmusic": "amazonmusic",
 }
@@ -462,11 +442,8 @@ _MEDIA_DELEGATE_ACTIONS = (
 
 def install_media_executor(original_execute_action: Callable[..., Any]) -> Callable[..., Any]:
     """
-    Return execute_action wrapper preserving current ELI media behaviour.
-
-    YouTube and Spotify play/transport delegate to executor_enhanced (play_specific,
-    pause_media, …) so production gets mpv verification, Mix autoplay, playlist
-    resolution, and honest playback status — not a search-and-blind-play shortcut.
+    Return the execute_action wrapper preserving ELI's media behaviour: YouTube and Spotify
+    play/transport delegate to the executor's media effector (play_specific, pause_media, …).
     """
 
     def execute_action(action: Any, args: Any = None, *a: Any, **kw: Any) -> Any:
@@ -484,8 +461,7 @@ def install_media_executor(original_execute_action: Callable[..., Any]) -> Calla
         if target in YOUTUBE_TARGETS | SPOTIFY_TARGETS and act in _MEDIA_DELEGATE_ACTIONS:
             return original_execute_action(action, args, *a, **kw)
 
-        # Explicit streaming platform (netflix/prime/disney/plex/...) → deep-link its search.
-        # Honours the media-target contract: a named platform NEVER falls through to YouTube.
+        # Explicit streaming platform → deep-link its search; a named platform never falls through to YouTube.
         if target and act in PLAY_ACTIONS and is_streaming_platform(target):
             browser = bool(data.get("browser"))
             msg = _play_on_streaming(target, query, browser=browser)
@@ -512,5 +488,4 @@ def install_media_executor(original_execute_action: Callable[..., Any]) -> Calla
 
         return original_execute_action(action, args, *a, **kw)
 
-    execute_action._eli_media_runtime_installed = True  # type: ignore[attr-defined]
     return execute_action

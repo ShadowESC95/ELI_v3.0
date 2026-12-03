@@ -1,8 +1,4 @@
-"""Fetch a diffusers image model's weights into the local models dir.
-
-This is a DELIBERATE, user-run network action (ELI is offline-by-default — nothing
-here runs automatically). It exists so the diffusion backend can be enabled with a
-single explicit command:
+"""Fetch a diffusers image model's weights into the local models dir (a user-run network action):
 
     python -m eli.tools.image_engine.fetch_model segmind/SSD-1B models/image/ssd-1b
 

@@ -31,9 +31,7 @@ def _h_confirm_habit(a, args):
                 msg = "I couldn't enable that habit (it may have been removed). Nothing activated."
                 return {'ok': False, 'action': a, 'content': msg, 'response': msg,
                         'evidence_source': 'habit_confirm'}
-            # Catch-up: if today's scheduled time has already passed, run it NOW so
-            # the user doesn't wait until tomorrow for the habit they just approved.
-            # Otherwise the live scheduler (polling every 30 s) fires it at the time.
+            # Catch-up: if today's time has passed, run it now; otherwise the scheduler fires it on time.
             _cmd = str(pending.get('command') or '').strip()
             _ran_now = False
             try:
@@ -58,8 +56,7 @@ def _h_confirm_habit(a, args):
                        f"Habits tab.")
             return {'ok': True, 'action': a, 'content': msg, 'response': msg,
                     'evidence_source': 'habit_confirm'}
-        else:  # DECLINE_HABIT — the suggestion stays, disabled. Deleting it let the next detection make
-            # the same rule again under a new id that had never been offered, and ELI asked again.
+        else:  # DECLINE_HABIT: the suggestion stays, disabled, so it is not offered again under a new id.
             clear_pending_habit()
             msg = f"No problem — I won't add “{name}”. I'll stop suggesting it."
             return {'ok': True, 'action': a, 'content': msg, 'response': msg,

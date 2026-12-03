@@ -1,13 +1,8 @@
-"""eli.api — a small, curated callable surface over ELI's action executor.
+"""eli.api: a small, curated callable surface over ELI's action executor.
 
-Sugar, not a new execution path: code written in code-mode reads cleanly —
-`api.call("SUMMARIZE_FILE", path=...)` or `api.summarize_file(path)` — instead of poking
-the raw dispatcher. EVERY call proxies to `eli.execution.executor_enhanced.execute()`
-(the canonical surface that already runs all 207 actions). Discovery: `api.actions()`
-lists the live action names from the capability registry / manifest.
-
-Used by the code-mode restricted executor (`eli.coding.restricted_exec`), which whitelists
-only `api.*` / `execute(...)` calls.
+Every call proxies to `eli.execution.executor_enhanced.execute()`; `api.actions()` lists the live
+action names. Used by the code-mode restricted executor (`eli.coding.restricted_exec`), which
+allows only `api.*` / `execute(...)` calls.
 """
 from __future__ import annotations
 
@@ -28,7 +23,7 @@ class ELIApi:
         """Run any action by name: api.call("SUMMARIZE_FILE", path="/x.pdf")."""
         return _execute(action, dict(args))
 
-    # ── convenience helpers over confirmed actions (read-mostly) ──
+    # Convenience helpers over confirmed actions (read-mostly)
     def summarize_file(self, path: str, **kw: Any) -> Dict[str, Any]:
         return _execute("SUMMARIZE_FILE", {"path": path, **kw})
 

@@ -1,12 +1,4 @@
-"""Pointer/keyboard input control and agent-attribution questions.
-
-Clicks, drags and typing, plus 'which agents contributed' introspection.
-
-Extracted verbatim from ``router_enhanced.route`` (v3 modularisation). This is an
-ordered stage: it returns a route dict when one of its guards matches, or None to
-let the next stage try. Order within the file is the legacy order and is load
-bearing — an earlier guard deliberately shadows later ones.
-"""
+"""Pointer/keyboard input control and agent-attribution questions ('which agents contributed')."""
 from __future__ import annotations
 
 import re
@@ -32,12 +24,8 @@ def route_input_agents(text: str, raw: str, low: str, text_l: str):
             return _mk("GAZE_CLICK", {"button": "left", "double": True}, 0.95, matched_by="gaze.click.double")
         if re.search(r"\bclick\s+(?:it|that|this|here|there)\b", low):
             return _mk("GAZE_CLICK", {"button": "left"}, 0.94, matched_by="gaze.click.left")
-    # ── end gaze engine control ───────────────────────────────────────────────
 
-    # File Audit must come before RUNTIME_AUDIT or the broad 'do ... audit' pattern steals it.
-    # "list" is kept out of bare "files?" matching so "list the files in my downloads folder" reaches
-    # LIST_DIR. Only audit|examine|inspect|scan|inventory pair with bare "files?"; "list" needs a
-    # code-specific noun or qualifier.
+    # File Audit before RUNTIME_AUDIT; "list" with bare "files?" needs a code noun (else LIST_DIR).
     if re.search(
         r"\b(audit|examine|inspect|scan|inventory)\b.{0,40}\b(files?|codebase|source|modules?|scripts?|project\s+files?)\b"
         r"|\b(list|inventory)\b.{0,40}\b(codebase|source|modules?|scripts?|project\s+files?)\b"
@@ -61,9 +49,7 @@ def route_input_agents(text: str, raw: str, low: str, text_l: str):
         r"|\b(perform|do|run|wanna run|want to run|let'?s run)\b.{0,30}\b(full.?time\s+audit|full\s+audit|runtime audit|system audit|audit)\b"
         r"|\b(fulltime|full.time)\s+audit\b"
         r"|\bdo an? audit\b"
-        # "run a full runtime <X>" / "do a full system <X>": the "full runtime|system" phrase IS
-        # the audit intent — the trailing word is often STT noise ("audit" mis-heard as "artist",
-        # which otherwise got launched as an app via the greedy OPEN_APP contract).
+        # "run a full runtime <X>": the phrase is the audit intent (the trailing word is often STT noise).
         r"|\b(?:run|do|perform|start|execute)\s+(?:a\s+)?full\s+(?:runtime|system)\b"
         r"|\bcheck (the\s+)?(runtime|system|modules?|pipeline)\b",
         low,
@@ -80,9 +66,7 @@ def route_input_agents(text: str, raw: str, low: str, text_l: str):
     if re.search(r"\b(memory system|memory runtime|how does your memory work internally|which files|which db tables|which functions)\b", low):
         return _mk("EXPLAIN_MEMORY_RUNTIME", {}, 0.99, matched_by="router.memory_status_to_grounded", allow_chat_without_evidence=False)
 
-    # Reasoning-mode status (ELI_ROUTER_REASONING_MODE_STATUS_FIX_20260505): answer the active mode
-    # label without hijacking into full runtime diagnostics. Only queries about the current mode
-    # are caught; "all modes", "how many" or differences go to CHAT so it reads the source files.
+    # Reasoning-mode status: only the current mode; "all modes", "how many" or differences go to CHAT.
     _asking_about_all_modes = re.search(
         r"\b(all|every|each|how many|list|explain|full|describe|detail|difference|differ|compare|what are|tell me about|tell me all|tell me everything|what do|how do|modes?\s+you\s+have|modes?\s+does|all.*mode|every.*mode)\b",
         low,
@@ -93,10 +77,7 @@ def route_input_agents(text: str, raw: str, low: str, text_l: str):
     ):
         return _mk("REASONING_MODE_STATUS", {}, 0.995, matched_by="reasoning.mode_status", allow_chat_without_evidence=False)
 
-    # Broad "explain / describe / list all reasoning modes" goes to EXPLAIN_ALL_REASONING_MODES so
-    # the answer is built from reasoning_modes.py. A frustrated correction that just mentions a mode
-    # ("you are not in quick mode") is relational CHAT. Needs a modes topic ("reasoning mode(s)" /
-    # plural "modes"), not a bare singular "<x> mode".
+    # "explain/list all reasoning modes" → EXPLAIN_ALL_REASONING_MODES; a correction is CHAT.
     _is_mode_correction = bool(re.search(
         r"\byou('?re| are| were)\s+not\b|\bnot\s+in\b|\bwhat\s+are\s+you\s+talking\s+about\b"
         r"|\bthat('?s| is| was)\s+not\b|\byou\s+said\b|\bnot\s+(?:quick|normal|advanced|research|expert)\b",
@@ -115,7 +96,5 @@ def route_input_agents(text: str, raw: str, low: str, text_l: str):
     if re.search(r"\b(cognition pipeline|input to output|every step|no vague descriptions)\b", low):
         return _mk("CHAT", {"message": raw}, 0.95, matched_by="router.cognition_status_to_chat")
 
-    # The report of what ELI keeps on the user ("show user info", "dump my profile") is
-    # route_contracts.identity_question's USER_INFO_REPORT, read by the router's identity stage; it
-    # was a MEMORY_RECALL here that the executor turned into the report before its registry.
+    # The user-info report is route_contracts.identity_question's USER_INFO_REPORT (the router's identity stage).
     return None

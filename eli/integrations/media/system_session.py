@@ -20,7 +20,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# ── Windows ─────────────────────────────────────────────────────────────────
+# Windows
 
 _WIN_PRELUDE = pc.POWERSHELL_UTF8 + r"""$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -73,7 +73,7 @@ def _windows(what: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-# ── macOS ───────────────────────────────────────────────────────────────────
+# macOS
 
 MACOS_PLAYERS = ("Spotify", "Music")
 
@@ -106,8 +106,7 @@ def macos_running_player() -> str:
 _MACOS_COMMAND = {"play": "play", "pause": "pause", "play-pause": "playpause", "next": "next track",
                   "previous": "previous track", "stop": "pause"}
 
-# NX_KEYTYPE_* of the media keys, posted as the keyboard's own system-defined events. (System Events
-# "key code 16/17/18" are the Y, U and T keys: in older builds that typed letters into the front app.)
+# NX_KEYTYPE_* of the media keys, posted as system-defined events (System Events key codes 16/17/18 type letters).
 _NX_KEY = {"play": 16, "pause": 16, "play-pause": 16, "stop": 16, "next": 17, "previous": 18,
            "volume_up": 0, "volume_down": 1, "mute": 7}
 
@@ -136,7 +135,7 @@ def macos_media_key(key: str) -> bool:
         return False
 
 
-# ── both ────────────────────────────────────────────────────────────────────
+# Both
 
 def info() -> Optional[Dict[str, Any]]:
     """{"player", "status" (playing/paused/stopped), "artist", "title"} of what the OS says is playing,

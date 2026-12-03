@@ -19,9 +19,7 @@ def _h_create_document(a, args):
         msg = "Missing topic for document generation"
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
 
-    # Consume the evidence gathered by the central evidence-routing hook
-    # (evidence_planner). If this handler was called directly without it (a
-    # non-engine caller / test), gather on the fly as a fallback.
+    # Evidence from the central evidence-routing hook; gathered here as a fallback when called without it.
     _doc_evidence = str(args.get("_evidence") or "")
     _doc_sources = list(args.get("_evidence_sources") or [])
     if args.get("_evidence") is None:
@@ -193,9 +191,7 @@ def _h_create_document(a, args):
         _model = _gguf.load_model()
         if _model is not None:
             content = ""
-            # Multi-stage grounded pipeline (outline, grounded sections, review/revise, polish) on the
-            # evidence the central hook gathered, with a deepen-retry that escalates agent tiers when
-            # evidence is thin. Falls back to a single pass on any miss or kill switch.
+            # Multi-stage grounded pipeline, with a deepen-retry when evidence is thin; a single pass on any miss.
             try:
                 from eli.runtime import report_pipeline as _rp
                 if _rp.enabled():
@@ -239,14 +235,11 @@ def _h_create_document(a, args):
                     )
                 else:
 
-                    # Save to file
                     safe_name = _re.sub(r"[^a-z0-9]+", "_", topic.lower())[:50].strip("_")
                     ext = ".md" if fmt == "md" else f".{fmt}"
                     fname = f"{safe_name}{ext}" if safe_name else f"document{ext}"
 
-                    # Use the canonical artifacts root (honours ELI_ARTIFACTS_DIR, monkeypatchable). The env var
-                    # alone is unreliable: load_settings() strips an out-of-project ELI_ARTIFACTS_DIR, so tests must
-                    # patch _artifacts_dir, not setenv.
+                    # The canonical artifacts root; tests patch _artifacts_dir, not the env value.
                     doc_dir = _artifacts_dir() / "documents"
                     doc_dir.mkdir(parents=True, exist_ok=True)
                     doc_path = doc_dir / fname

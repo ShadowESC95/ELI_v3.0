@@ -22,18 +22,6 @@ def _h_keyboard(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _h_mouse_control(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
-    # Rewritten after a live session in which "click enter", "click enter
-    # button" and "move cursor right" moved nothing at all while the
-    # executor reported every one of them as a success. Four faults:
-    #   * an unrecognised action fell into an `else` that set
-    #     "Mouse action '<x>' performed" and returned ok=True having
-    #     touched nothing;
-    #   * both click branches required x AND y, so a click without
-    #     coordinates matched nothing and hit that same else;
-    #   * relative movement was never implemented, so a direction-only
-    #     request ("move cursor right") had no branch to land in;
-    #   * "enter" arrived in the *button* slot. A key is not a mouse
-    #     button and can never be clicked, so it could only ever fail.
     # Nothing below reports success unless a backend actually acted.
     import subprocess as _sp
     import sys as _sys
@@ -48,8 +36,7 @@ def _h_mouse_control(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
     except Exception:
         _mc_amount = 0
 
-    # Keys that turn up in the button/action slot when the user says
-    # "click enter" — route them to the keyboard instead of failing.
+    # Keys that land in the button slot ("click enter") go to the keyboard.
     _MC_KEYNAMES = {
         "enter", "return", "escape", "esc", "space", "spacebar", "tab",
         "backspace", "delete", "del", "insert", "home", "end",
@@ -132,10 +119,7 @@ def _h_mouse_control(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
                         if wayland else
                         [tool, "mousemove", str(int(_mc_x)), str(int(_mc_y))])
             if wayland:
-                # ydotool click takes <flags|button>: 0x40 down, 0x80 up,
-                # buttons left/right/middle = 0/1/2. The previous codes
-                # (0x40001, 0x40002) sent a press with no release — a
-                # stuck mouse button — and named the wrong buttons.
+                # ydotool click <flags|button>: 0x40 down, 0x80 up; buttons left/right/middle = 0/1/2.
                 code = {"left": "0xC0", "right": "0xC1", "middle": "0xC2"}[_mc_button]
                 cmd = [tool, "click", code]
             else:
@@ -190,9 +174,7 @@ def _h_mouse_control(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         except Exception as _pe:
             return (False, f"Pointer control failed: {_pe}")
 
-    # On Linux the native tools are both more reliable and leak-free; the
-    # pyautogui/Xlib path left unclosed display sockets and file handles
-    # behind on every single call. Elsewhere pyautogui is the only option.
+    # On Linux the native tools first (the pyautogui/Xlib path leaked display sockets); elsewhere pyautogui only.
     _mc_order = ((_mc_native, _mc_pyautogui) if _sys.platform.startswith("linux")
                  else (_mc_pyautogui, _mc_native))
 
@@ -207,8 +189,7 @@ def _h_mouse_control(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         _mc_last = _msg
 
     if not _mc_last:
-        # Advice has to match the machine it is printed on. This used to
-        # tell Windows and macOS users to `apt install xdotool`.
+        # Install advice for the machine it is printed on.
         if _sys.platform.startswith("win"):
             _mc_last = ("No pointer-control backend is available. Install one with "
                         "`pip install pyautogui`.")

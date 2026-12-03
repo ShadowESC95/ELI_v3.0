@@ -30,8 +30,7 @@ def open_settings_panel(action: str, role: str, what: str) -> Dict[str, Any]:
 
 
 def _h_open_audio_settings(a, args):
-    # This OS's own sound settings: ms-settings:sound on Windows, the Sound pane on macOS, the
-    # desktop's sound panel (or a mixer) on Linux.
+    # This OS's own sound settings.
     return open_settings_panel(a, "sound settings", "sound settings")
 
 
@@ -62,9 +61,7 @@ def _h_open_browser(a, args):
         q = (args.get("query") or "").strip()
         if q:
             import urllib.parse as _up
-            # Safe search applies here too. The API path is filtered in
-            # eli/plugins/web/plugin.py, but this opens a real search page the filter never
-            # sees; kp=1 is DuckDuckGo's strict setting.
+            # Safe search applies to the opened page too: kp=1 is DuckDuckGo's strict setting.
             try:
                 from eli.plugins.web.plugin import _safe_search_enabled as _sse
                 _kp = "&kp=1" if _sse() else ""
@@ -158,9 +155,7 @@ def _h_open_file_system(a, args):
                 msg = f"Could not open folder: {raw_target}"
                 return {"ok": False, "action": a, "error": "path_not_found", "content": msg, "response": msg}
 
-        # Cross-platform folder open: xdg-open (Linux) / open (macOS) /
-        # os.startfile (Windows) via platform_compat — raw xdg-open was
-        # Linux-only and silently failed elsewhere.
+        # Cross-platform folder open via platform_compat.
         from eli.utils.platform_compat import open_file as _open_file
         if _open_file(resolved):
             msg = f"Opened folder: {resolved}"
@@ -189,8 +184,7 @@ def _h_open_media_hub(a, args):
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
 
-        # Spotify when installed (found as an app on every OS), else this OS's music player, else the
-        # Music folder. A bare `spotify` command is absent from PATH on Windows and macOS.
+        # Spotify when installed, else this OS's music player, else the Music folder.
         from eli.system.portable_app_control import open_app as _open_app, resolve_app
         from eli.utils.platform_compat import known_user_dir, open_role
         if resolve_app("spotify").source != "unknown":

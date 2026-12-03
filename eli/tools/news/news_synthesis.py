@@ -1,10 +1,9 @@
 """
 News synthesis cadence
 ======================
-Every 3 hours we summarise the news fetched during that window and store the
-summary as a "news reflection" in user memory. The morning report consolidates
-the eight 3-hour reflections from the prior 24h into a single digest, then
-hands that digest to ELI for expansion + follow-up questions.
+Every 3 hours the news fetched during that window is summarised and stored as a "news reflection"
+in user memory. The morning report consolidates the prior 24h of reflections into one digest and
+hands it to ELI for expansion + follow-up questions.
 
 Storage (all in canonical user.sqlite3):
   table news_reflections
@@ -14,8 +13,6 @@ Storage (all in canonical user.sqlite3):
     article_count INTEGER
     summary     TEXT
     sources     TEXT    -- JSON list of source names
-
-Article ingestion is unchanged (handled by news_fetcher).
 """
 
 from __future__ import annotations
@@ -31,7 +28,7 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-WINDOW_SECONDS = 3 * 3600  # 3 hours
+WINDOW_SECONDS = 3 * 3600
 
 
 _CREATE_REFLECTIONS = """
@@ -46,10 +43,7 @@ CREATE TABLE IF NOT EXISTS news_reflections (
 """
 
 
-# Max age (days) for an interest-matched ("relevant to you") article. The top-stories
-# half is already current; this keeps the interest half from surfacing a stale niche
-# match (e.g. a 2-week-old arXiv paper the FTS-rank fallback loved) as if it were fresh.
-# Slightly looser than same-day because academic/niche feeds publish less often.
+# Max age (days) of an interest-matched article; looser than same-day since niche feeds publish less often.
 _INTEREST_MAX_AGE_DAYS = 4
 
 
@@ -289,11 +283,7 @@ def build_morning_digest(hours: int = 24) -> Dict[str, Any]:
     }
 
 
-# Self-referential / ELI-development / interaction-style noise — these describe
-# how the user works WITH ELI, not external subjects they'd want news about. They
-# are filtered out so news queries reflect genuine interests (physics, AI, etc.).
-# NOTE: this is noise removal, not a hardcoded interest list — interests are
-# derived per-user from their own profile.
+# Noise about how the user works with ELI, not subjects they want news about.
 _INTEREST_NOISE = {
     "eli", "sqlite", "gguf", "runtime", "memory", "recall", "debugging", "debug",
     "tuning", "tune", "parameters", "parameter", "system", "systems", "code",
@@ -308,11 +298,9 @@ _INTEREST_NOISE = {
 
 
 def _conversation_focus_terms(user_id=None, limit: int = 5) -> list:
-    """What the user talks about, from the one estimator of their interests (eli/memory/interest.focus:
-    each topic's base-level activation over their own turns, once it came up on more than one day), so
+    """What the user talks about, from the one estimator of their interests (eli/memory/interest.focus), so
     the news follows the same interests the proactive daemon reports. Self-referential noise
-    (_INTEREST_NOISE) is left out. A second counter here (its own word list, two mentions in fourteen
-    days, ELI's own memories counted with the user's turns) disagreed with it."""
+    (_INTEREST_NOISE) is left out."""
     try:
         from eli.memory.interest import focus
         ranked = focus(limit * 3, str(user_id or ""))
@@ -417,9 +405,7 @@ def interest_news_block(user_id=None, max_items: int = 4) -> str:
     except Exception:
         return ""
 
-    # The terms are the user's own words (their profile, their conversations): they are matched
-    # against what came in, never sent out. Each became a Reddit address (/r/<term>) and an arXiv
-    # query. The general feeds are fetched once, with nothing of the user's in the request.
+    # The terms are the user's own words: matched against what came in, never sent out.
     try:
         fetch_news()                        # populate store (gated; no-op offline)
     except Exception:
@@ -427,9 +413,7 @@ def interest_news_block(user_id=None, max_items: int = 4) -> str:
     seen: set = set()
     articles: list = []
     for term in terms[:3]:
-        # Prefer get_recent (fetched_at-DESC = current) over search_stored_news, which
-        # orders by FTS rank and reliably returned week-old items — the exact staleness
-        # in the interest ("relevant to you") surface.
+        # get_recent (newest fetched first), not search_stored_news, whose FTS ranking returned week-old items.
         try:
             from eli.tools.news.news_fetcher import NewsFetcher
             hits = NewsFetcher().get_recent(limit=8, topic=term) or []
@@ -471,12 +455,7 @@ def interest_news_block(user_id=None, max_items: int = 4) -> str:
     return "\n".join(lines)
 
 
-# ── Ad-hoc conversational news briefing ──────────────────────────────────────
-# "What's the news?" should NOT raw-dump headlines. ELI reads a bounded set —
-# ~half top stories spread across domains, ~half matched to the user's own
-# interests — and synthesises a spoken read with a sentence of context each and
-# one or two content-tied follow-ups. Bounded input ⇒ no 10k-token OOM. No
-# timestamps in the output.
+# Ad-hoc news briefing: half top stories across domains, half matched to the user's interests.
 
 def _one_sentence_gist(summary: str, max_sentences: int = 1, cap: int = 240) -> str:
     """First sentence(s) of an article summary, whitespace-collapsed and capped."""
@@ -544,10 +523,7 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
 
     topic = str(topic or "").strip()
     fetcher = NewsFetcher()
-    # Capture whether the refresh actually brought anything LIVE. Offline (the Net
-    # toggle off) makes fetch() a no-op, so the read below is served entirely from the
-    # cached store — which can be days or weeks old. We record this so the synthesis
-    # DISCLOSES the staleness instead of narrating a stale cache as "the latest".
+    # Whether the refresh brought anything live: offline, the synthesis says how old the cache is.
     try:
         from eli.core.config import network_allowed as _net_allowed
         _online = bool(_net_allowed())
@@ -571,10 +547,7 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
         s = str(s or "").strip()
         if not s:
             return None
-        # RFC-822 (RSS <pubDate>, e.g. "Mon, 10 Aug 2026 14:02:57 GMT") always
-        # starts with a 3-letter weekday + comma — route straight to the RFC-822
-        # parser instead of trying fromisoformat first and eating a guaranteed
-        # exception on every single RSS-sourced article.
+        # RFC-822 (RSS pubDate) starts with a 3-letter weekday and a comma: straight to that parser.
         if len(s) > 4 and s[3] == "," and s[:3].isalpha():
             try:
                 from email.utils import parsedate_to_datetime as _pdt
@@ -600,9 +573,7 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
             title = str(a.get("title") or "").strip()
             src = str(a.get("source") or "").strip()
             gist = _one_sentence_gist(a.get("summary"))
-            # Prefer the article's actual PUBLICATION date/time (what "when was it released"
-            # means). Fall back to the fetch time ONLY when the source gave no usable pubDate
-            # — and then label it 'fetched' so it is never mistaken for the release time.
+            # The publication time; the fetch time only when the source gave none, labelled 'fetched'.
             ts = ""
             _pub = _parse_pub(a.get("published"))
             if _pub:
@@ -641,11 +612,7 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
         return out
 
     if topic:
-        # Topic-focused read — the topic's stories only, no interest half.
-        # Prefer get_recent(topic=…) (fetched_at-DESC = CURRENT) over search_stored_news,
-        # which orders by FTS RANK and kept returning the SAME week-old articles on a
-        # topic ask (the science/physics read came back a week stale). This mirrors the
-        # exact fix already applied to the interest half below.
+        # Topic-focused read: the topic's stories only, newest fetched first (get_recent), not by FTS rank.
         try:
             arts = fetcher.get_recent(limit=top_n + interest_n + 4, topic=topic) or []
         except Exception:
@@ -680,13 +647,7 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
         seen = {str(a.get("title") or "").strip().lower() for a in top}
         interest_terms = _derive_interest_terms(user_id)
         interest = []
-        # The interest ("relevant to you") half must be as FRESH as the top half.
-        # Both retrieval paths can surface a stale niche match — get_recent filters
-        # recent-fetched rows by topic (an old-published arXiv paper can slip in), and
-        # the search_stored_news fallback orders by FTS rank (documented to return the
-        # same week-old items). Gate every candidate on age: drop anything older than
-        # the window rather than parade a two-week-old paper as current. Better to show
-        # fewer fresh items than pad with stale ones.
+        # The interest half must be as fresh as the top half: drop any candidate older than the window.
         _now_dt = _dt.datetime.now()
 
         def _art_age_days(art):
@@ -700,8 +661,7 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
             return (_now_dt - d).days if d else None
 
         for term in interest_terms[:3]:
-            # The most RECENT matches in what the refresh above fetched (NOT relevance-ranked). The
-            # terms are the user's own words and are never sent out (see interest_news_block).
+            # The most recent matches in what the refresh fetched (not relevance-ranked); the terms are never sent out.
             try:
                 hits = fetcher.get_recent(limit=8, topic=term) or []
             except Exception:
@@ -750,11 +710,7 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
             "ELI'S NEWS BRIEF:"
         )
 
-    # ── Freshness disclosure ─────────────────────────────────────────────────
-    # Never let a stale cache be narrated as "the latest". Find the age of the freshest
-    # SELECTED item; when offline, or the newest item is >=2 days old, prepend a
-    # mandatory disclosure the persona must surface — and which forbids implying any
-    # story is from "today" (the exact confabulation that dressed a 2-week cache as live).
+    # Freshness disclosure: offline or 2+ days stale, no story may be called today's.
     def _newest_dt(items):
         newest = None
         for a in items:
@@ -832,10 +788,7 @@ def synthesise_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
     try:
         from eli.cognition.inference_broker import get_broker
         broker = get_broker()
-        # If the model isn't lazy-loaded yet (e.g. news is the FIRST query of the
-        # session), broker.infer would raise before triggering the load → we'd
-        # fall back to a raw dump. Trigger the canonical load first (idempotent /
-        # cached — the same loader the chat path uses, so no double-load).
+        # Load the model first if needed: broker.infer raises before triggering a load.
         if not broker.gguf_ready:
             try:
                 from eli.cognition import gguf_inference as _gi

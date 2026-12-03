@@ -1,22 +1,11 @@
 """Plugin manifests: what a plugin says it is, checked against what it does.
 
-ELI's own marketplace is the community's, not the vendor's. Nobody curates it,
-nobody vets uploads, and ELI must never imply otherwise. That removes the usual
-first line of defence — "the store checked it" — so everything has to come from
-the artifact itself:
+  * the manifest declares the permissions the plugin needs, in the consent dialog's vocabulary
+    (`permissions.CAPABILITIES`);
+  * the code is statically scanned for capability use, and an undeclared capability is a refusal;
+  * everything shown to the operator comes from the manifest, which the integrity hash covers.
 
-  * the manifest DECLARES the permissions the plugin needs, in the same vocabulary
-    the consent dialog speaks (`permissions.CAPABILITIES`);
-  * the code is STATICALLY SCANNED for capability use, and an undeclared capability
-    is a refusal, not a warning. A plugin that quietly imports `subprocess` while
-    declaring nothing is the exact attack this stops;
-  * everything the operator is shown — publisher, licence, price, permissions —
-    comes from the manifest, and the manifest is covered by the integrity hash, so
-    the listing cannot promise one thing and ship another.
-
-The scan is deliberately conservative. It over-reports rather than under-reports:
-a false "you must declare filesystem_write" costs a publisher one manifest line,
-while a false negative costs an operator their files.
+The scan over-reports rather than under-reports.
 """
 from __future__ import annotations
 
@@ -36,10 +25,7 @@ _VERSION_RE = re.compile(r"^\d+\.\d+(\.\d+)?([-+][0-9A-Za-z.-]+)?$")
 
 REQUIRED_FIELDS = ("id", "name", "version", "description", "author", "license")
 
-# What a package is. A publisher's choice of how to sell it, and how a buyer's right
-# to it is checked, are both theirs (see the marketplace developer terms); these are
-# the values ELI understands. `marketplace` entitlements are reserved for an
-# integrated checkout that does not exist yet.
+# Package kinds and sale terms ELI understands; `marketplace` entitlements are reserved for a checkout not built yet.
 PACKAGE_KINDS = ("plugin", "mcp", "bundle", "integration")
 PURCHASE_MODELS = ("free", "perpetual", "subscription", "trial", "external")
 ENTITLEMENT_METHODS = ("none", "local_key", "publisher_api", "marketplace")
@@ -47,9 +33,7 @@ ENTITLEMENT_METHODS = ("none", "local_key", "publisher_api", "marketplace")
 _URL_FIELDS = ("source", "homepage", "publisher_url", "purchase_url", "support_url",
                "privacy_url", "terms_url", "license_url")
 
-# Module/attribute use → the capability that must be declared for it. Matched
-# against import names and attribute chains, so `import os` + `os.system(...)`
-# is caught even though the import alone is innocuous.
+# Module/attribute use → the capability it needs, matched on import names and attribute chains.
 _IMPORT_CAPABILITIES: Dict[str, str] = {
     "socket": "network", "http": "network", "urllib": "network",
     "requests": "network", "httpx": "network", "aiohttp": "network",
@@ -78,9 +62,7 @@ _ATTR_CAPABILITIES: Dict[str, str] = {
     "pathlib.Path.read_bytes": "filesystem_read",
 }
 
-# Method names that imply a capability whatever the receiver is. The dotted-chain
-# lookup above only fires on `pathlib.Path.read_text`-shaped code; real plugins write
-# `(Path.home() / ".ssh" / "id_rsa").read_text()`, whose receiver is an expression.
+# Method names that imply a capability whatever the receiver, e.g. `(Path.home() / ".ssh").read_text()`.
 _METHOD_CAPABILITIES: Dict[str, str] = {
     "read_text": "filesystem_read", "read_bytes": "filesystem_read",
     "write_text": "filesystem_write", "write_bytes": "filesystem_write",
@@ -92,9 +74,7 @@ _METHOD_CAPABILITIES: Dict[str, str] = {
     "screenshot": "screen_capture", "grab": "screen_capture",
 }
 
-# Calls that carry an unbounded escalation and cannot be declared away. A plugin
-# that builds code at runtime defeats every static check above, so the scanner
-# refuses it outright rather than asking the operator to judge it.
+# Calls that build code at runtime defeat every static check, so they are refused outright.
 _FORBIDDEN_CALLS = {
     "eval": "builds and runs code at runtime",
     "exec": "builds and runs code at runtime",
@@ -141,8 +121,7 @@ def scan_source(source: str, *, filename: str = "plugin.py") -> Dict[str, Any]:
         if item not in required[cap]:
             required[cap].append(item)
 
-    # Names bound by imports, so `from os import system` + `system(...)` and `import os as o` +
-    # `o.system(...)` resolve to the `os.system` they are.
+    # Names bound by imports, so `from os import system` and `import os as o` resolve to `os.system`.
     aliases: Dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -260,9 +239,7 @@ def validate_manifest(data: Any) -> Dict[str, Any]:
     perms = [str(p) for p in perms]
     unknown = [p for p in perms if p not in ALL_CAPABILITIES]
     if unknown:
-        # Not fatal — but described as critical to the operator, and never silently
-        # dropped, because a build that does not understand a permission cannot
-        # enforce it either.
+        # Unknown permissions are not fatal but reported as critical: a build that does not know one cannot enforce it.
         warnings.append(f"Manifest requests permissions this build does not recognise: "
                         f"{', '.join(sorted(unknown))}")
     m["permissions"] = perms

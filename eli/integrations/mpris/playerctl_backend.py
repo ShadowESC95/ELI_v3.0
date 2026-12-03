@@ -32,9 +32,7 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-# ──────────────────────────────────────────────────────────────
 # Internal subprocess helpers
-# ──────────────────────────────────────────────────────────────
 
 def _run(argv: List[str], timeout: int = 8, input_bytes: Optional[bytes] = None) -> Tuple[bool, str, str]:
     """
@@ -73,9 +71,7 @@ def _err(msg: str, **kw) -> Dict[str, Any]:
     return {"ok": False, "error": msg, "content": msg, "response": msg, **kw}
 
 
-# ──────────────────────────────────────────────────────────────
 # Player discovery
-# ──────────────────────────────────────────────────────────────
 
 PLAYER_PRIORITY = [
     "spotify", "Spotify",
@@ -181,8 +177,7 @@ def _target_terms(target: Optional[str]) -> List[str]:
     if not target:
         return []
     t = target.strip().lower().replace("_", " ").replace("-", " ")
-    terms = {t, target.strip().lower()}   # keep the raw form (underscores/dots) too, so a
-                                          # partial id like "instance_1_125" still matches
+    terms = {t, target.strip().lower()}   # the raw form too, so a partial id like "instance_1_125" matches
     compact = t.replace(" ", "")
     if compact:
         terms.add(compact)
@@ -218,9 +213,7 @@ def resolve_player_target(target: Optional[str] = None, command: Optional[str] =
     if not infos:
         return None
 
-    # An exact player-name match wins. The dashboard passes the live MPRIS id
-    # ("firefox.instance_1_125"); the fuzzy matcher turns underscores into spaces, so an exact id
-    # failed to match its own name and control silently no-op'd (the "pause does nothing" bug).
+    # An exact player-name match wins: the fuzzy matcher turns underscores into spaces, so a live MPRIS id missed itself.
     if target:
         tl = str(target).strip().lower()
         for info in infos:
@@ -342,9 +335,7 @@ def _macos_media(cmd: str) -> Dict[str, Any]:
                 "Accessibility, or start Spotify or Music")
 
 
-# ──────────────────────────────────────────────────────────────
 # Status / metadata
-# ──────────────────────────────────────────────────────────────
 
 def get_player_status(player: Optional[str] = None) -> Dict[str, Any]:
     """
@@ -397,9 +388,7 @@ def get_player_status(player: Optional[str] = None) -> Dict[str, Any]:
     }
 
 
-# ──────────────────────────────────────────────────────────────
 # Playback control
-# ──────────────────────────────────────────────────────────────
 
 def _playerctl(cmd: str, player: Optional[str] = None, extra: Optional[List[str]] = None) -> Dict[str, Any]:
     """Run a playerctl command. Returns normalized result dict."""
@@ -421,8 +410,7 @@ def _playerctl(cmd: str, player: Optional[str] = None, extra: Optional[List[str]
         suffix = f" matching '{player}'" if player else ""
         return _err(f"No media player{suffix} is currently running")
 
-    # A player takes a moment to change track; read straight away, "next" named the track it
-    # had just left ("⏭ Next track — spotify (Orlo — Trouble)").
+    # A player takes a moment to change track; reading at once named the track just left.
     skips = cmd in ("next", "previous")
     before = _track_key(p) if skips else ""
     argv = ["playerctl", "-p", p, cmd] + (extra or [])
@@ -461,13 +449,8 @@ def pause(player: Optional[str] = None) -> Dict[str, Any]:
 
 
 def play_pause(player: Optional[str] = None) -> Dict[str, Any]:
-    """Toggle play/pause — status-aware.
-
-    playerctl's raw ``play-pause`` toggle is unreliable at *pausing* some players
-    (notably Spotify: it resumes fine but the toggle frequently no-ops on pause, which
-    is why the dashboard's play button worked but the pause button didn't). So resolve
-    the target's current status and issue an EXPLICIT pause/play — the same reliable
-    path voice control uses. Falls back to the raw toggle only if status is unknown.
+    """Toggle play/pause by status: an explicit pause/play, since the raw toggle often fails to pause
+    Spotify. Falls back to the raw toggle only if status is unknown.
     """
     st = get_player_status(player)
     if isinstance(st, dict) and st.get("ok"):
@@ -531,9 +514,7 @@ def seek(seconds: float, player: Optional[str] = None) -> Dict[str, Any]:
     return _err(f"Seek failed: {err}", player=p)
 
 
-# ──────────────────────────────────────────────────────────────
 # Volume control
-# ──────────────────────────────────────────────────────────────
 
 def _windows_volume_message(msg: str) -> str:
     """`msg` with why Windows' volume could not be reached, as found (platform.volume_problem)."""
@@ -674,9 +655,7 @@ def toggle_mute() -> Dict[str, Any]:
     return _err("Toggle mute unavailable")
 
 
-# ──────────────────────────────────────────────────────────────
 # Clipboard (X11/Wayland auto-detect)
-# ──────────────────────────────────────────────────────────────
 
 def _clipboard_backend() -> str:
     """Detect best available clipboard backend."""

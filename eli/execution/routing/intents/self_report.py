@@ -1,28 +1,9 @@
-"""Self-report and grounded-diagnostics contracts.
-
-Questions about what ELI actually did — updates, latency, inference state — which must reach real evidence rather than be improvised in chat.
-
-Extracted verbatim from ``router_enhanced.route`` (v3 modularisation). This is an
-ordered stage: it returns a route dict when one of its guards matches, or None to
-let the next stage try. Order within the file is the legacy order and is load
-bearing — an earlier guard deliberately shadows later ones.
-"""
+"""Self-report and grounded-diagnostics contracts: what ELI actually did (updates, latency, inference state), answered from real evidence."""
 from __future__ import annotations
 
 import re
 
-# Stems that make a turn a REQUEST rather than a remark. The personal-memory
-# precedence rule below is a substring test over a keyword table, and a bare
-# substring cannot tell a question from a passing mention: the statement
-#
-#   "My memory is fine, it is yours that we are concerned about"
-#
-# contains both "memory" and "my memory", so it routed to
-# PERSONAL_MEMORY_DEEP_EXPLAIN at 0.99 and answered a conversational aside with a
-# database report — while "my memory" there meant the USER's, in a sentence
-# explicitly saying the concern was ELI's. Same failure that once forced
-# SELF_REPORT over the question beside it; the fix is the same shape: require
-# that something was actually asked.
+# Stems that make a turn a request rather than a remark: a keyword alone cannot tell a question from a passing mention.
 _ASKING_STEMS = (
     "what", "which", "how", "why", "when", "where", "who", "whose",
     "can you", "could you", "do you", "did you", "are you", "is your",
@@ -30,10 +11,7 @@ _ASKING_STEMS = (
     "describe", "check", "report", "give me", "walk me",
 )
 
-# Word-boundary anchored, because a bare `in` test is the very defect this guard
-# exists to stop: "it is yourS that we are concerned" contains the substring
-# "is your", so the un-anchored version passed the sentence it was written to
-# reject.
+# Word-boundary anchored: "it is yourS" contains "is your".
 _ASKING_RE = re.compile(
     r"\b(?:" + "|".join(s.replace(" ", r"\s+") for s in _ASKING_STEMS) + r")\b",
     re.I,
@@ -54,12 +32,7 @@ def _pm_own_faculty(low: str) -> bool:
 
 
 def _pm_asks_something(low: str) -> bool:
-    """True when the turn is a question or an explicit request, not a remark.
-
-    Deliberately generous — a false negative just falls through to CHAT, which
-    still answers the user; a false positive replaces their sentence with a
-    runtime dump, which is the failure being fixed.
-    """
+    """True when the turn is a question or an explicit request, not a remark. Generous: a false negative only falls through to CHAT."""
     t = (low or "").strip()
     if not t:
         return False
@@ -67,8 +40,7 @@ def _pm_asks_something(low: str) -> bool:
         return True
     return bool(_ASKING_RE.search(t))
 
-# A sentence that states something: a subject and its verb ("your logs are still saying ...", "your
-# audio needs better upgrades"). Without asking or telling, it is not a request for a record.
+# A sentence that states something (a subject and its verb) is not a request for a record.
 _STATES = re.compile(r"\b(?:is|are|was|were|am|isn'?t|aren'?t|wasn'?t|weren'?t|has|have|had|keeps?|kept|says?|said|"
                      r"saying|seems?|needs?|needed|does|did|doesn'?t|didn'?t)\b", re.I)
 
@@ -76,10 +48,8 @@ _STATES = re.compile(r"\b(?:is|are|was|were|am|isn'?t|aren'?t|wasn'?t|weren'?t|h
 def _sentences_that_ask(raw: str) -> list:
     """The sentences of a message that ask for something, lower case: a question or a request
     (`_pm_asks_something`), an instruction ("show me the logs"), or a bare phrase naming what is
-    wanted ("logs for the last turn"). A report from ELI's records answers one of these. Its words
-    spread over a complaint matched the record rules: "your logs are still saying that you are
-    speaking the reply, but i am not hearing anything" got the last-response dump, and a complaint
-    about the wake word whose "?" was in an aside got the outcome log."""
+    wanted ("logs for the last turn"). A report from ELI's records answers one of these, not a
+    complaint that holds its words."""
     from eli.runtime.command_splitter import sentences, starts_with_command
     out = []
     for sentence in sentences(raw):
@@ -101,10 +71,7 @@ from eli.execution.routing._helpers import (
 
 
 def route_self_report(text: str, raw: str, low: str, text_l: str):
-    # ---- WHICH VERSION, WHAT CHANGED (early: the long-question guard and the multi-command prepass
-    # took these) ----
-    # "notice any updates to your code?", "check the diff / your status logs pre and post install", "what
-    # version are you": answered from the record of versions seen here, not a made-up status report.
+    # WHICH VERSION, WHAT CHANGED: answered from the record of versions seen here.
     if re.search(
             r"\b(?:notice|noticed|see|seen|aware\s+of|know\s+of|spot|spotted|any|been)\s+(?:any\s+|some\s+|new\s+|recent\s+)?"
             r"(?:updates?|changes?|upgrades?|new\s+code|modifications?|patches?)\s+(?:to|in|of|on)\s+"
@@ -150,8 +117,7 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
             r"|what have you checked|what have you updated)\b",
             low,
         )
-        # A bare "what have you been doing?" in conversation is small talk, not a
-        # request for a git/runtime evidence dump — see the shared disambiguator.
+        # A bare "what have you been doing?" is small talk (the shared disambiguator).
         and _eli_activity_question_is_about_dev_work(low)
     ):
         return {
@@ -170,13 +136,9 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
                 "forbid_fake_update_claims": True,
             },
         }
-    # --- end primary contract diagnostics: self-report recent updates ---
 
-    # Strict control actions never fall through to generic CHAT
-    # (ELI_PATCH_PERSONAL_MEMORY_ROUTE_PRECEDENCE_20260511). Personal-memory questions beat the
-    # generic memory-runtime route. System architecture ("your memory system... which files/db
-    # tables") is EXPLAIN_MEMORY_RUNTIME; the old block matched architecture keywords alone.
-    _pm_text = low  # `low` is always defined: low = raw.lower()
+    # Strict control actions never fall through to CHAT; personal memory beats the memory-runtime route.
+    _pm_text = low
     if (
         not _eli_memory_runtime_route_lock_should_trigger(_pm_text)
         and _pm_asks_something(_pm_text)
@@ -202,9 +164,7 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
             "query": text if 'text' in locals() else (_pm_text or ""),
         }
 
-    # Tolerate natural leading filler ("do a", "run a", "please", "now") and trailing punctuation so
-    # "do a self update" routes to SELF_UPDATE and not CHAT (which then says a fake "I'm updating
-    # myself now"). "self upgrade" intentionally doesn't match; it routes to SELF_UPGRADE below.
+    # Tolerate leading filler and trailing punctuation ("do a self update"); "self upgrade" routes to SELF_UPGRADE below.
     if re.fullmatch(
         r"(?:(?:please|pls|can you|could you|now)\s+)*"
         r"(?:(?:do|run|perform|execute|go)\s+(?:a|an|the)?\s*)?"
@@ -214,9 +174,7 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
         return _mk("SELF_UPDATE", {}, 0.99, matched_by="router.self_update", allow_chat_without_evidence=False)
 
 
-    # What has worked and what keeps failing, from ELI's own record of its runs (runtime/action_outcomes):
-    # "what has worked lately", "which of your commands keep failing", "what are you unreliable at".
-    # Read in the one sentence that asks: the words of a complaint spread over several are not the question.
+    # What has worked and what keeps failing, from runtime/action_outcomes, read in the one sentence that asks.
     if any(_pm_asks_something(asked)
             and re.search(r"\b(?:work(?:ed|s|ing)?|fail(?:ed|s|ing)?|failures?|unreliable|reliable|reliability|succeed(?:ed|s)?|"
                           r"broken|go(?:es|ing)?\s+wrong|went\s+wrong)\b", asked)
@@ -230,16 +188,12 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
     if re.search(r"\b(confidence in (?:your|my) last response|which agents contributed|what agents contributed|last response trace|previous response trace|last turn trace)\b", low):
         return _mk("EXPLAIN_LAST_RESPONSE", {}, 0.99, matched_by="router.explain_last_response", allow_chat_without_evidence=False)
 
-    # How long / why slow the last response was, answered from the real recorded timing (model calls
-    # and seconds in the turn record), not the model's guess. Live, "took you a minute and a half for
-    # that response?" went to chat and the model invented "one and a half seconds" for an 83 s reply.
+    # How long / why slow the last response was, from the recorded timing.
     if re.search(r"how\s+long\s+(?:did|does|will)\s+(?:that|this|it|your(?:\s+last)?\s+(?:response|reply|answer))\s+take|(?:took|take|taking)\s+(?:you\s+)?(?:about\s+|roughly\s+|like\s+)?(?:\d|a|an|half|couple|few|several|ages|forever|too\s+long|so\s+long)\b[^?.!\n]{0,45}\bfor\s+(?:that|this|your|the)\s+(?:last\s+)?(?:response|reply|answer|one)\b|(?:that|this|your)\s+(?:last\s+)?(?:response|reply|answer)\s+(?:took|was)\s+[^?.!\n]{0,20}\b(?:slow|forever|ages|too\s+long|so\s+long)\b", low):
         return _mk("EXPLAIN_LAST_RESPONSE", {}, 0.96, matched_by="router.explain_last_response.timing",
                    need_grounding=True, allow_chat_without_evidence=False)
 
-    # Where did ELI get its last statement, in plain words. The jargon route above missed "where are
-    # you getting this information?", so the model invented a source. The bus knows which agents
-    # contributed, so answer from that. Needs that/this/it to stay about the prior statement.
+    # Where ELI got its last statement, from the agents the bus recorded; needs that/this/it.
     if re.search(
         r"\bwhere\s+(?:are|did)\s+you\s+get(?:ting)?\s+(?:that|this|it|the\s+\w+)\b"
         r"|\bwhere\s+(?:is|did)\s+(?:that|this|it)\s+(?:com(?:e|ing)\s+)?from\b"
@@ -253,9 +207,7 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
                    matched_by="router.explain_last_response.provenance",
                    need_grounding=True, allow_chat_without_evidence=False)
 
-    # A request for raw metrics/agent logs/telemetry of a recent cycle must surface the real logged
-    # telemetry (agent_dispatches + runtime_events via EXPLAIN_LAST_RESPONSE), not the settings
-    # snapshot SELF_REPORT returns, which led ELI to claim "I have no logs".
+    # Raw metrics / agent logs of a recent cycle come from the logged telemetry (EXPLAIN_LAST_RESPONSE).
     if any(re.search(r"\b(metric|metrics|telemetry|agent log|agent logs|raw log|raw logs|"
                      r"dispatch log|breakdown|trace|logs?)\b", asked)
            and re.search(r"\b(that|this|last|previous|prior|the)\s+"
@@ -266,8 +218,7 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
                    matched_by="router.explain_last_response.metrics",
                    need_grounding=True, allow_chat_without_evidence=False)
 
-    # --- explicit grounded speech-act route authority ---
-    # This is routing authority, not a canned response layer.
+    # Explicit grounded speech-act route authority (routing, not canned replies)
     try:
         from eli.cognition.correction_patterns import (
             is_correction_query as _is_corr_q,
@@ -281,8 +232,7 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
         _is_runtime_recheck = lambda t: False  # noqa: E731
         _is_codebase_health = lambda t: False  # noqa: E731
     if _is_model_dispute(low):
-        # a dispute of which model ELI runs is said as a remark ("no, you are Mistral!"): its own
-        # vocabulary is the test (meta "spoken_as_remark", route_contracts.fits)
+        # A dispute of which model ELI runs is said as a remark ("no, you are Mistral!"): route_contracts.fits tests it.
         return _mk("RUNTIME_STATUS", {}, 0.98, matched_by="router.model_identity_dispute",
                    allow_chat_without_evidence=False, meta_extra={"spoken_as_remark": True})
     if _is_runtime_recheck(low):
@@ -308,8 +258,7 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
     ):
         return _mk("SELF_REPORT", {}, 0.99, matched_by="router.self_report_with_runtime", allow_chat_without_evidence=False)
 
-    # The runtime sense of each word (routing/_helpers.runtime_status_asked): bare "threads", "batch" and
-    # "provider" sent "who's the best internet provider in my area" here.
+    # The runtime sense of each word (routing/_helpers.runtime_status_asked).
     _runtime = runtime_status_asked(raw) or re.search(r"\bruntime\s+status\b", low)
     if _runtime and "model" in _runtime.group(0):
         return _mk("RUNTIME_STATUS", {"question": raw}, 0.99, matched_by="router.runtime_status_model_query",
@@ -325,9 +274,7 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
         return _mk("RUNTIME_STATUS", {"question": raw}, 0.98,
                    matched_by="router.runtime_status_model_check", allow_chat_without_evidence=False)
 
-    # Self-referential temperature: "what's your temperature", "your temperature out now",
-    # "what is your inference temperature", "what temp are you running at" etc.
-    # Must fire BEFORE the weather prepass which also matches "temperature".
+    # Self-referential temperature ("your inference temperature"), before the weather prepass.
     if re.search(
         r"\b(?:your|eli(?:'s)?|its)\s+(?:inference\s+)?temp(?:erature)?\b"
         r"|\binference\s+temp(?:erature)?\b"
@@ -349,9 +296,7 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
     if re.search(r"\b(explain your cognition pipeline|cognition pipeline from input to output|input to output.*every step|cognitive pipeline)\b", low):
         return _mk("EXPLAIN_COGNITION_RUNTIME", {}, 0.99, matched_by="router.cognition_runtime", allow_chat_without_evidence=False)
 
-    # "how do your agents work", "explain your agent bus": answered from the grounded cognition
-    # report (EXPLAIN_COGNITION_RUNTIME). Must beat web_search and system.capabilities. "write a
-    # report about your agent bus" is still GENERATE_DOCUMENT, so leave that alone.
+    # "how do your agents work" → EXPLAIN_COGNITION_RUNTIME, ahead of web_search.
     _doc_gen_intent = bool(re.search(
         r"\b(generate|create|write|make|draft|produce|compose|prepare|build)\b"
         r".{0,30}\b(document|doc|report|essay|article|paper|write-?up|brief|memo|"
@@ -367,27 +312,20 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
         return _mk("EXPLAIN_COGNITION_RUNTIME", {"question": raw}, 0.99,
                    matched_by="router.agents_architecture", allow_chat_without_evidence=False)
 
-    # Who the user is ("who am i", "what is my name", "my persona") is route_contracts.identity_question's,
-    # read by the router's identity stage before this one; what ELI holds about the user is the
-    # personal memory contract's.
+    # Who the user is: route_contracts.identity_question, read by the router's identity stage before this one.
 
-    # Static profile vs learned understanding is route_contracts.wants_user_model_provenance, taken
-    # by the precedence stage before this one (a second copy here routed "explain dynamic memory
-    # allocation in c" to the user's profile).
+    # Static profile vs learned understanding: route_contracts.wants_user_model_provenance, earlier.
 
-    # Pure persona questions (no runtime keywords) → CHAT so ELI answers from
-    # its own character and memory, not a raw JSON spec dump.
+    # Pure persona questions → CHAT, answered from character and memory.
     if re.search(r"\b(who are you|what are you(?!\s+\w)|what is your name|what's your name|tell me about yourself|what is your purpose)\b", low) and not re.search(r"\b(model|running on|provider|context|gpu|llm|specs?|technical|runtime|layers|threads|batch)\b", low):
         return _mk("CHAT", {"message": raw}, 0.99, matched_by="router.identity_persona_chat", allow_chat_without_evidence=True)
-    # Technical model/runtime queries → RUNTIME_STATUS (live mounted model evidence).
-    # ELI's own model, asked of ELI: "which model has the biggest context window" is about models.
+    # Technical model/runtime queries about ELI's own model → RUNTIME_STATUS.
     from eli.execution.route_contracts import asks_about_eli
     if re.search(r"\b(what model(?: are you| do you use| is this)|which model(?: are you| do you use| is this)|what are you running on|what are you actually)\b", low) or (
             re.search(r"\b(what model|which model|what llm|which llm)\b", low) and asks_about_eli(raw)):
         return _mk("RUNTIME_STATUS", {"question": raw}, 0.99, matched_by="router.runtime_status_model_query", allow_chat_without_evidence=False)
-    # --- end explicit grounded speech-act route authority ---
 
-    # --- dynamic evidence preempts ---
+    # Dynamic evidence preempts
     if re.search(r"\b(who are you.*running on right now|model.*context size.*gpu layers|what are you actually running on right now|you know who you are)\b", low):
         return _mk("CHAT", {"message": raw}, 0.95, matched_by="router.runtime_status_to_chat", allow_chat_without_evidence=False)
 

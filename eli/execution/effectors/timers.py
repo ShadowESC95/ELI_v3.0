@@ -53,10 +53,7 @@ def _h_set_alarm(a, args):
             return {"ok": True, "action": a, "content": msg, "response": msg}
 
         elif alarm_time:
-            # Parse a natural-language time and compute seconds until it. Handles
-            # "7am", "7 am", "7:30pm", "07:00", "07:00 hours", "19:00", "noon",
-            # "midnight", "tomorrow at 7am", "7am tomorrow", bare "7" (was: int()
-            # on the raw string → "Bad time format" for everything but "HH:MM").
+            # Parse a spoken time ("7am", "19:00", "noon", "tomorrow at 7am", bare "7") into seconds until it.
             from datetime import datetime as _dt, timedelta as _td
             import re as _re_alarm
             now = _dt.now()
@@ -88,8 +85,7 @@ def _h_set_alarm(a, args):
                     target = target + _td(days=1)   # timedelta (safe across month/year ends)
                 alarm_time = f"{target_h:02d}:{target_m:02d}"
                 secs = int((target - now).total_seconds())
-                # Kept in the agenda, not in a sleeping thread: an alarm set for 7am has to
-                # survive ELI being closed and reopened before then.
+                # Kept in the agenda, not a sleeping thread, so an alarm survives a restart.
                 from eli.execution.effectors.datetime_calendar import agenda_turn_context
                 from eli.runtime import agenda as _agenda
                 _agenda.add_reminder(args.get("label") or f"Alarm ({alarm_time})", target.timestamp(),

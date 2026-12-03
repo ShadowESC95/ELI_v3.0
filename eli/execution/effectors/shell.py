@@ -25,20 +25,14 @@ def _h_run_cmd(a, args):
     try:
         cmd = args.get("cmd") or args.get("command") or ""
 
-        # ── SECURITY GATE ──
-        # When cmd is a list, join to a string for pattern matching so that
-        # ["bash", "-c", "..."] cannot bypass regex checks via str(list) repr.
+        # A list cmd is joined for pattern matching, so ["bash", "-c", "..."] cannot slip past as a repr.
         if isinstance(cmd, (list, tuple)):
             _cmd_str = " ".join(str(x) for x in cmd)
         else:
             _cmd_str = str(cmd)
         _cmd_low = _cmd_str.lower().strip()
 
-        # ── SECURITY GATE — centralised, protected ──
-        # eli/execution/shell_gate.py (a protected file apply_code_patch refuses to
-        # auto-edit) reads the line the way the shell will and checks every command in
-        # it: the denylist, files written, and whether each one only reads or is on the
-        # owner's ELI_ALLOWED_CMDS. Full Control lifts the floor.
+        # Security gate: eli/execution/shell_gate.py (protected) checks every command in the line.
         from eli.execution.shell_gate import check_command as _shell_gate_check
         _gate = _shell_gate_check(cmd)
         if _gate is not None:
@@ -75,8 +69,7 @@ def _h_run_cmd(a, args):
                 argv = (["cmd.exe", "/d", "/s", "/c", cmd_str] if _pc_rc.WINDOWS
                         else ["/bin/sh", "-c", cmd_str])
             else:
-                # Windows paths keep their backslashes (POSIX splitting ate them), and cmd's
-                # built-ins (dir, type, echo...) are no programs, so they run inside cmd.
+                # Windows paths keep their backslashes, and cmd's built-ins run inside cmd.
                 argv = [t.strip('"') for t in shlex.split(cmd_str, posix=not _pc_rc.WINDOWS)]
                 if (_pc_rc.WINDOWS and argv and not shutil.which(argv[0])
                         and argv[0].lower() in _WINDOWS_CMD_BUILTINS):

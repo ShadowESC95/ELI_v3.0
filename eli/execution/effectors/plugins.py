@@ -9,13 +9,9 @@ log = get_logger(__name__)
 
 
 def _eli_marketplace_install(query: str):
-    """Install a community listing through the verified path, or None if not one.
+    """Install a community listing through the verified path, or None if not one (the caller falls through to the bundled-plugin path).
 
-    Returns None when the query does not match anything in a configured community
-    registry, so the caller falls through to the bundled-plugin path. Chat can
-    trigger a verified install but NEVER a permissioned one: anything that would
-    open the consent dialog is reported back as needing the desktop screen, because
-    a chat message cannot carry informed consent for granting capabilities.
+    Chat never grants capabilities: anything that would open the consent dialog is reported as needing the desktop screen.
     """
     try:
         from eli.plugins.marketplace import needs_review, preview_install, search
@@ -125,20 +121,13 @@ def _h_plugin_install(a, args):
                     "content": json.dumps({"missing_arg": "plugin", "action": a}, ensure_ascii=False),
                     "response": json.dumps({"missing_arg": "plugin", "action": a}, ensure_ascii=False)}
 
-        # Try exact match first
-        # Community listings go through the marketplace path — checksum, signature,
-        # static check, eleven scanners, consent — not manager.install(), which
-        # downloads over raw urllib and executes the result. A bundled built-in
-        # still uses the manager: it shipped with ELI.
+        # Community listings go through the marketplace's verified install; a bundled built-in uses the manager.
         market = _eli_marketplace_install(query)
         if market is not None:
             return {"ok": market["ok"], "action": a,
                     "content": market["message"], "response": market["message"]}
 
-        # The manager installs only what ships with ELI. A registry entry with a download ("source")
-        # would be fetched over plain urllib, unchecked and unscanned, and switched on at once; that
-        # is not done from a chat message. A downloadable plugin comes through the marketplace's
-        # verified install above, or not at all.
+        # The manager installs only what ships with ELI; downloads come through the marketplace above.
         entry = mgr.get_registry_entry(query.lower().replace(" ", "_"))
         if entry:
             if entry.get("source"):
@@ -284,15 +273,10 @@ def _h_plugin_disable(a, args):
 
 
 
-# ── MCP servers ──────────────────────────────────────────────────────────────
-# Separate processes ELI configures rather than code it loads, so they get their own
-# actions rather than being squeezed into the plugin ones.
+# MCP servers: separate processes ELI configures, so they get their own actions.
 
 def _h_mcp_list(a, args):
-    # Lifecycle view: what is CONFIGURED. The runtime view — what tools a live
-    # server exposes — is MCP_STATUS/MCP_TOOLS in effectors/mcp_tools.py, which
-    # owns those actions. Keeping them separate keeps "what did I install" and
-    # "what can it do right now" from being the same question.
+    # Lifecycle view: what is configured; the runtime view is MCP_STATUS/MCP_TOOLS (effectors/mcp_tools.py).
     try:
         from eli.plugins.mcp import config_path, list_servers
         servers = list_servers()
@@ -342,9 +326,7 @@ def _h_mcp_remove(a, args):
 
 
 def _h_mcp_add(a, args):
-    # Deliberately NOT installable from chat: adding an MCP server means running a
-    # program outside ELI's process, and the containment that applies is
-    # machine-dependent. Chat points at the screen that states what it will be.
+    # Not installable from chat: chat points at the screen that states the server's containment.
     try:
         from eli.plugins.mcp import network_caveat
         name = (args.get("server") or args.get("name") or "").strip()

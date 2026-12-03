@@ -10,10 +10,7 @@ log = get_logger(__name__)
 
 def _h_set_ai_mode(a, args):
     try:
-        # Public mode names are Quick / Normal / Advanced / Research / Expert.
-        # canonical_mode() accepts those AND every legacy alias (cot/tot/…) and
-        # maps to the stable internal strategy key; mode_display() gives the public
-        # label so the user never sees the internal name.
+        # canonical_mode() maps public names and old aliases to the internal key; mode_display() the label.
         from eli.cognition.reasoning_modes import canonical_mode as _cm, mode_display as _md
         raw = str(args.get("mode") or args.get("reasoning_mode") or args.get("value") or "quick")
         canonical = _cm(raw)

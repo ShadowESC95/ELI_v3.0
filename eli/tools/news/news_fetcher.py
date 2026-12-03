@@ -1,17 +1,8 @@
 """
-ELI Web Learning Module — News & Current Events Fetcher
-=========================================================
-100% offline-capable after fetch. Uses only stdlib urllib.
-No API keys required for the free sources.
+News & current events fetcher (stdlib urllib, no API keys).
 
-Sources (all free, no auth):
-  • HackerNews (Algolia API)      — tech/startup news
-  • Reddit JSON (r/worldnews etc) — world/tech/science
-  • arXiv API                     — research papers
-  • Open RSS feeds via feedparser  — general news (BBC, Reuters etc)
-
-Stores everything in user.sqlite3 in a `news_articles` table.
-ELI can then search/recall news via the memory system.
+Sources: HackerNews (Algolia API), Reddit JSON, arXiv API, open RSS feeds.
+Articles are stored in user.sqlite3 (`news_articles`) for recall through memory.
 """
 from __future__ import annotations
 
@@ -27,19 +18,18 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
-# ── DB path ──────────────────────────────────────────────────────────────────
+# DB path
 
 def _get_db() -> Path:
     try:
-        # the one accessor news_synthesis reads its tables through: the two took the override
-        # variables in opposite order, so with both set articles and reflections split in two files
+        # The one accessor news_synthesis reads its tables through, so both use the same file.
         from eli.core.paths import user_db_path
         return Path(user_db_path())
     except Exception:
         return Path(__file__).resolve().parents[3] / "artifacts" / "db" / "user.sqlite3"
 
 
-# ── Schema ────────────────────────────────────────────────────────────────────
+# Schema
 
 _CREATE_TABLE = """
 CREATE TABLE IF NOT EXISTS news_articles (
@@ -81,7 +71,7 @@ def _init_db(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-# ── HTTP helpers ──────────────────────────────────────────────────────────────
+# HTTP helpers
 
 _HEADERS = {
     "User-Agent": "ELI-AI-Assistant/1.0 (local; educational)",
@@ -110,7 +100,7 @@ def _strip_html(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-# ── Individual source fetchers ────────────────────────────────────────────────
+# Individual source fetchers
 
 def _fetch_hackernews(limit: int = 20) -> List[Dict]:
     """HackerNews top stories via Algolia API — no auth."""
@@ -233,12 +223,11 @@ def _fetch_rss(feed_url: str, source_name: str, category: str = "news",
     return articles
 
 
-# ── Source registry ───────────────────────────────────────────────────────────
+# Source registry
 
 # Free RSS feeds — no API key, no login
 _RSS_FEEDS = [
-    # General / world news — reputable, broad (not region-specific, so it works
-    # for any user). Location queries are filtered against these by topic match.
+    # General / world news, not region-specific; location queries are filtered against these by topic.
     ("https://feeds.bbci.co.uk/news/rss.xml",              "BBC News",       "world"),
     ("https://feeds.bbci.co.uk/news/world/rss.xml",        "BBC World",      "world"),
     ("https://www.theguardian.com/world/rss",              "The Guardian",   "world"),
@@ -344,7 +333,7 @@ def _rss_feeds_for_topic(topic: str) -> List[tuple[str, str, str]]:
     return _RSS_FEEDS
 
 
-# ── Main public API ───────────────────────────────────────────────────────────
+# Main public API
 
 class NewsFetcher:
     """Fetch current events from free sources and store in ELI's memory DB."""
@@ -410,8 +399,7 @@ class NewsFetcher:
             return {"skipped": "offline_mode", "fetched": 0, "stored_new": 0, "errors": []}
         sources = _topic_default_sources(topic, sources)
         if sources is None or "all" in sources:
-            # arXiv only for science/physics/AI topics; general & location news
-            # uses real news feeds (RSS + HN + reddit), never academic papers.
+            # arXiv only for science topics; general and location news use news feeds.
             if _is_science_topic(topic):
                 sources = ["hn", "reddit", "arxiv", "rss"]
             else:
@@ -554,7 +542,7 @@ class NewsFetcher:
         }
 
 
-# ── Module-level convenience functions ────────────────────────────────────────
+# Module-level convenience functions
 
 _fetcher: Optional[NewsFetcher] = None
 

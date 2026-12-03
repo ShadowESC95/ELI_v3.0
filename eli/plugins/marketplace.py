@@ -1,37 +1,14 @@
-"""ELI's plugin marketplace client — federated, community-hosted, consent-gated.
+"""ELI's plugin marketplace client: federated, community-hosted, consent-gated.
 
-There are two kinds of registry here, and they are held to different standards.
+  * The official registry is curated: every listing is signed by the maintainer after review, so an
+    official listing without a valid signature from the official key is refused. It is on by
+    default and can be disabled.
+  * Community registries are opt-in and not curated: ELI reports only what was checkable (checksum,
+    a trusted publisher's signature, or nothing).
+  * ELI takes no payment; where a package needs a key, ELI carries the buyer's key to the publisher.
+  * One id and version is one release (see eli.plugins.integrity).
 
-  * **The official registry is CURATED.** It is ELI's own marketplace, publicly
-    browsable, and every listing on it was submitted, quarantined, evaluated and
-    then signed by the maintainer before it appeared. Because that review is the
-    product, a listing from the official registry that is *not* validly signed by
-    the official key is a hard refusal — not a warning. An unsigned listing there
-    does not mean "unreviewed", it means the index or the artifact was tampered
-    with between the maintainer and this machine.
-
-  * **Community registries are NOT curated.** Operators may add any registry they
-    like, and ELI says about those listings exactly what was checkable — the
-    checksum matched, the signature was from a publisher you trust, or nothing was
-    verifiable at all — and never a verdict it has not earned. Adding one is
-    itself a trust decision, and ELI cannot make it for you.
-
-Keeping both is the point. Curation gives most users a store where someone is
-accountable for what is on the shelf; federation means that person cannot become
-the only door, and cannot quietly delist a competitor. The official registry is
-enabled by default and can be disabled; community registries are opt-in.
-
-  * **Selling is still the seller's problem.** Review is not escrow: a listing may
-    carry a price, a purchase model and a purchase URL, and ELI neither takes
-    payment nor can confirm one happened. Where a package needs a key, ELI carries
-    the buyer's key to the publisher; checking it is the publisher's job.
-
-  * **One id and version is one release.** A release signature covers everything
-    that decides what runs and what it may do, and a listing that changes under a
-    version this machine has seen before is refused (see eli.plugins.integrity).
-
-Everything that touches the network goes through `eli.core.netguard`, so an
-offline-by-default install stays offline and every fetch is audited.
+Every network fetch goes through `eli.core.netguard`.
 """
 from __future__ import annotations
 
@@ -52,9 +29,7 @@ _lock = threading.RLock()
 BUNDLED_REGISTRY_ID = "builtin"
 OFFICIAL_REGISTRY_ID = "eli-official"
 
-# ELI's own curated marketplace. Empty until it is stood up — see docs/MARKETPLACE.md
-# — and overridable so anyone can run their own curated registry from an ELI build.
-# The client half is complete either way; this is only the address it points at.
+# ELI's own curated marketplace (docs/MARKETPLACE.md); overridable to run your own.
 OFFICIAL_REGISTRY_URL = "https://plugins.geteli.tech/index.json"
 OFFICIAL_REGISTRY_LABEL = "ELI Marketplace"
 
@@ -97,7 +72,7 @@ def _licences_path() -> Path:
     return Path(config_dir()) / "plugin_licences.json"
 
 
-# ── registries ─────────────────────────────────────────────────────────────────
+# Registries
 
 def _bundled() -> Dict[str, Any]:
     return {
@@ -123,9 +98,7 @@ def _load_registries() -> List[Dict[str, Any]]:
             if official and OFFICIAL_REGISTRY_ID in disabled:
                 official["enabled"] = False
             for r in (data.get("registries") or []):
-                # A stored entry may not claim a reserved id, and may not claim to be
-                # curated: `curated` is what makes a signature mandatory, so a config
-                # file that could set it could also grant itself the official badge.
+                # A stored entry may not claim a reserved id, nor `curated` (which makes a signature mandatory).
                 if isinstance(r, dict) and r.get("id") not in reserved:
                     entry = dict(r)
                     entry.pop("curated", None)
@@ -152,17 +125,10 @@ def _save_registries(registries: List[Dict[str, Any]]) -> None:
 
 
 def marketplace_home() -> str:
-    """The community marketplace website, if the operator has pointed ELI at one.
+    """The community marketplace website, if the operator has pointed ELI at one (empty by default).
 
-    Empty by default and deliberately so. ELI ships no default store URL: the
-    marketplace belongs to the community, and baking in an address would make the
-    ELI author its gatekeeper, its moderator, and the party answerable for whatever
-    strangers publish there. The GUI shows this as a link only once it is set.
-
-    A website is discovery only. It can never trigger an install — it hands out a
-    registry URL and a listing id, and the desktop client does the fetching,
-    verifying, scanning and asking. If a page could push an install, the browser
-    would become the attack surface and the consent dialog would be spoofable.
+    A website is discovery only: it hands out a registry URL and a listing id, and the desktop client
+    does the fetching, verifying, scanning and asking.
     """
     override = os.environ.get("ELI_MARKETPLACE_HOME", "").strip()
     if override:
@@ -221,10 +187,7 @@ def add_registry(registry_id: str, url: str, label: str = "") -> Dict[str, Any]:
         warnings.append("This registry is plain http. Its listings can be altered in "
                         "transit by anyone on the network path.")
 
-    # A registry on this machine or the local network is legitimate — an operator
-    # running their own — but it must be an explicit, recorded decision. Fetches
-    # from public registries are never allowed to reach a private address, so a
-    # hostile listing cannot redirect ELI into the LAN (see netguard.safe_fetch).
+    # A local or LAN registry must be an explicit, recorded decision; public registries never reach a private address.
     local = False
     try:
         from eli.core.netguard import (assert_safe_url, UnsafeURLError,
@@ -232,8 +195,7 @@ def add_registry(registry_id: str, url: str, label: str = "") -> Dict[str, Any]:
         try:
             assert_safe_url(url)
         except UnresolvableHostError as exc:
-            # Unreachable is not local. Marking it private would hand a typo the
-            # same permissions as a deliberately-added LAN registry.
+            # Unreachable is not local: a typo must not get a LAN registry's permissions.
             warnings.append(f"This registry did not resolve ({exc}). It will be listed "
                             f"but cannot be reached until DNS works.")
         except UnsafeURLError as exc:
@@ -267,7 +229,7 @@ def remove_registry(registry_id: str) -> Dict[str, Any]:
     return {"ok": True, "problems": []}
 
 
-# ── browsing ───────────────────────────────────────────────────────────────────
+# Browsing
 
 def _fetch_one(registry: Dict[str, Any], timeout: float = 10) -> Dict[str, Any]:
     """Fetch one registry's index. Network access is netguard's decision, not ours."""
@@ -286,9 +248,7 @@ def _fetch_one(registry: Dict[str, Any], timeout: float = 10) -> Dict[str, Any]:
         return {"ok": False, "plugins": [], "error": f"netguard unavailable: {exc}"}
 
     try:
-        # safe_get_json pins the scheme, refuses non-public addresses, re-checks every
-        # redirect hop and caps the body. A registry index is attacker-controlled data
-        # from a host ELI does not own, so none of those are optional.
+        # safe_get_json pins the scheme, refuses non-public addresses, re-checks redirects and caps the body.
         data = safe_get_json(registry["url"],
                              headers={"User-Agent": "ELI-marketplace/1.0"},
                              timeout=timeout,
@@ -311,10 +271,9 @@ def _fetch_one(registry: Dict[str, Any], timeout: float = 10) -> Dict[str, Any]:
 def commerce(listing: Dict[str, Any]) -> Dict[str, Any]:
     """How a listing is sold, and whether installing it needs a key.
 
-    Reads the `purchase` and `entitlement` objects, falling back to the flat
-    `price` / `currency` / `purchase_url` fields older listings use. A paid listing
-    that does not say how it is checked keeps the old behaviour: the key is passed
-    to the publisher's download server.
+    Reads the `purchase` and `entitlement` objects, falling back to the flat `price` / `currency` /
+    `purchase_url` fields; a paid listing that does not say how it is checked passes the key to the
+    publisher's download server.
     """
     purchase = listing.get("purchase") if isinstance(listing.get("purchase"), dict) else {}
     entitlement = (listing.get("entitlement")
@@ -385,12 +344,7 @@ def compatibility(listing: Dict[str, Any], eli_version: Optional[str] = None) ->
 
 
 def browse(*, refresh: bool = True, timeout: float = 10) -> Dict[str, Any]:
-    """Every listing from every enabled registry, annotated with what was verifiable.
-
-    Listings are untrusted input written by strangers: they are carried through as
-    data and never interpreted as instructions, and the fields shown to the operator
-    are validated before display.
-    """
+    """Every listing from every enabled registry, annotated with what was verifiable; listings are data, validated before display."""
     from eli.plugins import integrity
     from eli.plugins.manifest import validate_manifest
     from eli.plugins.permissions import risk_of
@@ -425,18 +379,14 @@ def browse(*, refresh: bool = True, timeout: float = 10) -> Dict[str, Any]:
             m["purchase"] = sale
             m["price"] = sale["price"]
             m["currency"] = sale["currency"]
-            # What the listing itself proves, before any download: the release
-            # signature covers its checksum, permissions and dependencies, so this
-            # is checkable now. The file is checked against it at install.
+            # The release signature covers checksum, permissions and dependencies; the file is checked at install.
             release = integrity.verify_release(raw)
             m["trust"] = integrity.trust_state(raw, curated=bool(reg.get("curated")),
                                                release=release)
             m["trust_label"] = integrity.TRUST_LABELS[m["trust"]]
             m["official"] = m["trust"] == integrity.TRUST_OFFICIAL
             m["compatible"] = compatibility(raw)
-            # A registry may list MCP servers alongside Python plugins. They install
-            # very differently — an MCP server is a separate process ELI configures,
-            # not code loaded into it — so the kind travels with the listing.
+            # A registry may list MCP servers too; they install differently, so the kind travels with the listing.
             m["kind"] = integrity.listing_kind(raw)
             if m["kind"] == "mcp":
                 m["mcp"] = raw.get("mcp") or {}
@@ -456,7 +406,7 @@ def search(query: str, **kw) -> List[Dict[str, Any]]:
             or q in str(m.get("id", "")).lower()]
 
 
-# ── licence keys (the seller's server verifies; ELI only carries) ──────────────
+# Licence keys (the seller's server verifies; ELI only carries)
 
 def _load_licences() -> Dict[str, str]:
     p = _licences_path()
@@ -469,11 +419,7 @@ def _load_licences() -> Dict[str, str]:
 
 
 def set_licence_key(plugin_id: str, key: str) -> Dict[str, Any]:
-    """Store a licence key for a paid plugin.
-
-    ELI cannot verify a purchase — the seller's server does that when the key is
-    presented at download. Storing a key here is bookkeeping, not proof of anything.
-    """
+    """Store a licence key for a paid plugin; the seller's server checks it at download."""
     with _lock:
         data = _load_licences()
         data[str(plugin_id)] = str(key or "")
@@ -487,21 +433,15 @@ def licence_key(plugin_id: str) -> Optional[str]:
     return _load_licences().get(str(plugin_id)) or None
 
 
-# ── install ────────────────────────────────────────────────────────────────────
+# Install
 
 MAX_PLUGIN_BYTES = 8 * 1024 * 1024      # a plugin is source, not a payload
 
 
 def _download(url: str, *, licence: Optional[str], timeout: float = 30,
               allow_private: bool = False) -> bytes:
-    """Fetch plugin source through the hardened path.
-
-    The URL comes from a listing written by a stranger, so this is the highest-risk
-    fetch in the product: scheme pinned to http(s), non-public addresses refused,
-    every redirect re-validated, and the body capped while reading. `allow_private`
-    is inherited from the registry entry, and only ever set when the operator added
-    a local registry themselves.
-    """
+    """Fetch plugin source through the hardened path: http(s) only, non-public addresses refused, every
+    redirect re-validated, body capped. `allow_private` comes from an operator-added local registry."""
     from eli.core.netguard import safe_fetch
 
     headers = {"User-Agent": "ELI-marketplace/1.0"}
@@ -512,11 +452,10 @@ def _download(url: str, *, licence: Optional[str], timeout: float = 30,
 
 
 def preview_install(listing: Dict[str, Any], *, timeout: float = 30) -> Dict[str, Any]:
-    """Everything the operator needs to decide, WITHOUT installing anything.
+    """Everything the operator needs to decide, without installing.
 
-    Downloads the source, verifies integrity, statically checks it against its own
-    manifest, and returns the full picture. Nothing is written to disk and no
-    permission is granted — this is the material for the consent dialog.
+    Downloads the source, verifies integrity and checks it against its own manifest; nothing is written
+    and no permission is granted.
     """
     from eli.plugins import integrity
     from eli.plugins.manifest import validate_manifest, verify_against_source
@@ -529,8 +468,7 @@ def preview_install(listing: Dict[str, Any], *, timeout: float = 30) -> Dict[str
     m = check["manifest"]
     registry = str(listing.get("registry") or "")
 
-    # Only a plugin installs here. An MCP server is configured (install_mcp), and a
-    # bundle or integration is an application of its own with its own installer.
+    # Only a plugin installs here: an MCP server is configured (install_mcp).
     kind = integrity.listing_kind(listing)
     if kind != "plugin":
         where = commerce(listing)["purchase_url"] or str(listing.get("homepage") or "")
@@ -593,16 +531,7 @@ def preview_install(listing: Dict[str, Any], *, timeout: float = 30) -> Dict[str
         return {"ok": False, "stage": "integrity", "integrity": verdict,
                 "problems": verdict["warnings"], "warnings": []}
 
-    # A curated listing MUST carry a valid signature from the registry's own key.
-    # On a community registry an unsigned plugin is ordinary and gets a warning; on
-    # the official one it is evidence of tampering, because nothing reaches that
-    # index without being signed at approval time. Treating it as a warning there
-    # would let an attacker who can rewrite the index — or sit in the middle of the
-    # download — strip the signature and be waved through with a yellow badge.
-    #
-    # The signature that counts there is the RELEASE signature: it covers the
-    # checksum, so the file, and also the permissions and dependencies, which a
-    # signature over the file alone leaves open to anyone who can edit the index.
+    # A curated listing must carry a valid release signature from the registry's key.
     curated = is_curated(registry)
     if curated:
         refused = _curation_refusal(m["name"], listing, verdict.get("release") or {})
@@ -613,8 +542,7 @@ def preview_install(listing: Dict[str, Any], *, timeout: float = 30) -> Dict[str
             return {"ok": False, "stage": "curation", "integrity": verdict,
                     "warnings": [], "problems": refused}
 
-    # Bytes verified against the listing (and, on the curated registry, the listing
-    # against its signature): this is the release for this id and version from now on.
+    # Verified bytes (and on the curated registry, a signed listing): the release for this id and version from now on.
     integrity.remember_release(registry, listing)
 
     try:
@@ -626,8 +554,7 @@ def preview_install(listing: Dict[str, Any], *, timeout: float = 30) -> Dict[str
     code = verify_against_source(m, source)
     declared = list(m.get("permissions") or [])
 
-    # Malware scan. Runs on the operator's own machine as well as on whatever the
-    # registry did upstream — a scan you did not run yourself is a claim, not a result.
+    # Malware scan on the operator's own machine, whatever the registry did upstream.
     from eli.plugins import security_scan
     scan = security_scan.scan(raw, m, deep=True)
 
@@ -715,11 +642,9 @@ def install(listing: Dict[str, Any], *,
             confirm: Optional[Callable[[Dict[str, Any]], bool]] = None,
             allow_pip: bool = False,
             timeout: float = 30) -> Dict[str, Any]:
-    """Install a marketplace plugin, gated on the operator's explicit consent.
+    """Install a marketplace plugin on the operator's consent.
 
-    `confirm` is handed the full `preview_install` payload and returns True to
-    proceed. No confirm callback means refuse: an unattended install of untrusted
-    third-party code is exactly what must not be possible.
+    `confirm` is handed the `preview_install` payload and returns True to proceed; no callback means refuse.
     """
     preview = preview_install(listing, timeout=timeout)
     if not preview["ok"]:
@@ -740,9 +665,7 @@ def install(listing: Dict[str, Any], *,
     m = preview["manifest"]
     pid = m["id"]
 
-    # pip dependencies run publisher-chosen installer code in a child process, which
-    # netguard cannot gate (its socket guard is in-process only). Off unless the
-    # caller has separately confirmed it.
+    # pip dependencies run publisher code in a child process netguard cannot gate: off unless confirmed separately.
     if preview["pip"] and not allow_pip:
         return {"ok": False, "stage": "dependencies",
                 "problems": [
@@ -774,14 +697,7 @@ def install(listing: Dict[str, Any], *,
         return {"ok": False, "stage": "write",
                 "problems": [f"Could not write the plugin: {exc}"], "warnings": []}
 
-    # Installed, but DISABLED and with no permissions granted. Consent to install is
-    # not consent to run, and consent to run is not consent to any capability — those
-    # are asked for individually, at first use, by permissions.check().
-    #
-    # The disabled flag is written STRAIGHT TO STATE rather than via
-    # `get_manager().disable()`: constructing the manager runs `_auto_load()`, which
-    # would import and execute the module we just wrote before we ever got to mark it
-    # off. Module-level code in a freshly downloaded plugin must not run at install.
+    # Installed disabled; the flag goes straight to state, since get_manager() would import the module.
     try:
         from eli.plugins.manager import _load_state, _save_state
         state = _load_state()
@@ -819,24 +735,9 @@ def install(listing: Dict[str, Any], *,
 def needs_review(preview: Dict[str, Any]) -> List[str]:
     """Reasons this install should stop and ask, rather than proceeding.
 
-    The bar is "is there a decision here", not "is anything less than perfect".
-    Getting that wrong in either direction is bad: block on ambient conditions and
-    one click never fires, so the operator learns to click through the dialog
-    without reading it; block on nothing and the click is consent theatre.
-
-    Blocking, because each is a judgement only the operator can make:
-      - the scan is not clean
-      - the file cannot be matched to the listing (no checksum, or it failed)
-      - it wants permissions
-      - it installs packages from PyPI
-      - it costs money
-      - the source is plain http, so the download can be altered in transit
-
-    Deliberately NOT blocking, because these are the normal state of a community
-    marketplace and would make the quick path meaningless — they are reported in
-    the result instead:
-      - ClamAV / YARA / the blocklist not being installed (partial coverage)
-      - the plugin being unsigned (most community plugins are)
+    Blocking: the scan is not clean; the file cannot be matched to the listing; it wants permissions;
+    it installs PyPI packages; it costs money; the source is plain http.
+    Reported but not blocking: missing ClamAV / YARA / blocklist, and an unsigned plugin.
     """
     reasons: List[str] = []
     if not preview.get("ok"):
@@ -881,10 +782,8 @@ def review_notes(preview: Dict[str, Any]) -> List[str]:
 def quick_install(listing: Dict[str, Any], *, timeout: float = 30) -> Dict[str, Any]:
     """The one-click path: verify, scan, and install if there is nothing to decide.
 
-    Returns {ok, installed, review_needed, reasons, preview}. When `review_needed`
-    is true NOTHING has been written — the caller shows the full dialog. This is the
-    only place consent is implied, and only because every condition that would
-    require a judgement has been checked and found absent.
+    Returns {ok, installed, review_needed, reasons, preview}. When `review_needed` is true nothing has
+    been written; the caller shows the full dialog.
     """
     preview = preview_install(listing, timeout=timeout)
     reasons = needs_review(preview)
@@ -903,10 +802,8 @@ def install_mcp(listing: Dict[str, Any], *, verify: bool = True,
                 timeout: float = 30) -> Dict[str, Any]:
     """Add an MCP server from a marketplace listing.
 
-    Unlike a plugin there is no code to scan — ELI never sees the server's source,
-    only the command that starts it. What CAN be checked is that the runtime exists
-    and that the server answers a real MCP handshake, and that is what install_server
-    does before writing anything.
+    There is no code to scan, so install_server checks the runtime and a real MCP handshake before
+    writing anything.
     """
     from eli.plugins import integrity, mcp
 
@@ -914,8 +811,7 @@ def install_mcp(listing: Dict[str, Any], *, verify: bool = True,
     if not spec:
         return {"ok": False, "problems": ["This listing has no MCP server definition."]}
 
-    # There is no file to hash, so on the curated registry the release signature is
-    # the only thing proving that this launch command is the one that was reviewed.
+    # No file to hash: on the curated registry the release signature alone proves the launch command was reviewed.
     registry = str(listing.get("registry") or "")
     name = str(listing.get("name") or listing.get("id") or "this server")
     unchanged = integrity.check_release_unchanged(registry, listing)

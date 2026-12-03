@@ -1,38 +1,16 @@
-"""Containment for child processes — the gap netguard structurally cannot cover.
+"""Containment for child processes (MCP servers), which netguard cannot reach.
 
-`netguard` patches `socket.socket.connect` inside ELI's interpreter. An MCP server
-is a separate program, usually Node or Go, whose network stack never touches
-Python's socket module, so ELI's offline switch has no effect on it. That was
-documented as an open hole; this closes it on Linux, and says so honestly where it
-cannot.
+On Linux, bubblewrap (unprivileged, as Flatpak uses):
 
-The mechanism is **bubblewrap** — the same unprivileged sandbox Flatpak uses. No
-root, no daemon, no kernel module to install:
+  * Network: `--unshare-net` unless the server declared `network`.
+  * Filesystem: read-only root and a tmpfs over `$HOME`; declared paths are bound back, read-only
+    unless write was asked for.
+  * Session: `/run/user/*` and the system bus are masked and their addresses removed from the
+    environment (through the session bus a child could ask systemd to run something unsandboxed).
+  * Process: `--unshare-pid`, `--die-with-parent`, `--new-session` (no TIOCSTI keystroke injection).
+  * Privilege: `PR_SET_NO_NEW_PRIVS` on every POSIX launch, plus resource limits.
 
-  * **Network**: `--unshare-net` gives the child no network namespace at all. A
-    server that did not declare the `network` capability cannot reach anything,
-    regardless of what its code tries. This is real enforcement, not a Python-level
-    monkeypatch it could bypass.
-  * **Filesystem**: the root is bound read-only, then a tmpfs is laid over `$HOME`,
-    so ssh keys, cloud credentials, browser stores and wallets are simply not there.
-    Paths the server declared are bound back explicitly, read-only unless it asked
-    for write.
-  * **Session**: the per-user runtime directories (`/run/user/*`: the session bus,
-    the ssh and gpg agents, the PipeWire and Wayland sockets) and the system bus
-    are masked too, and their addresses are taken out of the child's environment.
-    A path-based Unix socket stays connectable through a read-only bind and is not
-    touched by `--unshare-net`; through the session bus a child could ask systemd to
-    start a command outside the sandbox.
-  * **Process**: `--unshare-pid` hides other processes, `--die-with-parent` means it
-    cannot outlive ELI, `--new-session` detaches it from the terminal so it cannot
-    inject keystrokes via TIOCSTI.
-  * **Privilege**: `PR_SET_NO_NEW_PRIVS` on every POSIX launch, so setuid binaries
-    cannot be used to regain privilege, plus resource limits.
-
-What this does NOT do, stated because a sandbox that oversells itself is worse than
-none: on macOS and Windows only the no-new-privs / rlimit layer applies, and
-`capabilities()` reports exactly that so callers can tell the operator the truth
-rather than implying containment they are not getting.
+On macOS and Windows only the no-new-privs / rlimit layer applies, and `capabilities()` says so.
 """
 from __future__ import annotations
 
@@ -49,12 +27,7 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-# Deliberately conservative. RLIMIT_NPROC is per-USER, not per-process, so capping
-# it makes every clone fail with EAGAIN the moment the account is already above the
-# cap — which is how bubblewrap's namespace creation broke. RLIMIT_AS is likewise
-# omitted: V8 and other JITs reserve enormous virtual address space up front and die
-# under a limit that looks generous. Containment comes from the namespaces; these are
-# only a runaway-resource backstop.
+# No RLIMIT_NPROC (per-user: broke bubblewrap) or RLIMIT_AS (JITs); these only cap runaways.
 DEFAULT_RLIMITS = {
     "cpu_seconds": 3600,
     "open_files": 4096,
@@ -140,18 +113,13 @@ def capabilities() -> Dict[str, Any]:
 def _make_preexec(new_session: bool, cpu_seconds: Optional[int] = None):
     """Applied in the child between fork and exec. POSIX only.
 
-    `new_session` is False when bubblewrap is doing it via --new-session; calling
-    setsid twice is harmless but calling it when bwrap has not yet run detaches the
-    wrong process. `cpu_seconds` is the caller's CPU budget for the child (the default
-    is DEFAULT_RLIMITS's runaway backstop).
+    `new_session` is False when bubblewrap does it (--new-session); `cpu_seconds` is the caller's CPU
+    budget for the child (default: DEFAULT_RLIMITS's backstop).
     """
     import resource   # POSIX only; this module is imported on Windows too
     cpu_limit = int(cpu_seconds) if cpu_seconds else DEFAULT_RLIMITS["cpu_seconds"]
     def _warn(message: str) -> None:
-        # This runs between fork and exec. The logging module can deadlock there —
-        # a lock held by another thread at fork time is never released in the child
-        # — so failures are reported with a direct write syscall instead of being
-        # swallowed. Observable without being unsafe.
+        # Runs between fork and exec, where logging can deadlock: failures go out by a direct write.
         try:
             os.write(2, ("[SANDBOX:child] " + message + "\n").encode("utf-8", "replace"))
         except Exception:
@@ -198,13 +166,8 @@ def _masked_roots() -> List[str]:
 
 
 def _executable_paths(argv: Sequence[str]) -> List[str]:
-    """Directories the child needs bound back after $HOME, /tmp and the session directories are
-    masked.
-
-    Covers the cases that actually bite: a virtualenv interpreter under the user's home, a
-    user-local runtime (nvm's node, uv's tool dir) that a home-wide tmpfs would otherwise erase,
-    and ELI's own bundle when the interpreter is ELI itself (an AppImage is mounted under /tmp).
-    """
+    """Directories the child needs bound back after $HOME, /tmp and the session directories are masked:
+    a venv interpreter, user-local runtimes (nvm's node, uv's tool dir), and ELI's own bundle."""
     out: List[str] = []
     home = os.path.expanduser("~")
     masked = _masked_roots()
@@ -221,9 +184,7 @@ def _executable_paths(argv: Sequence[str]) -> List[str]:
         if any(real == m or real.startswith(m + os.sep) for m in masked):
             out.append(real)
 
-    # Any argument that IS an existing path is something the child was told to use:
-    # a server script, a data directory, a config file. Masking $HOME and /tmp would
-    # otherwise hide exactly the thing it was asked to run.
+    # An argument that is an existing path is something the child was told to use, so it stays visible.
     for arg in list(argv)[1:]:
         text = str(arg)
         if text.startswith("-") or os.sep not in text:
@@ -242,8 +203,7 @@ def _executable_paths(argv: Sequence[str]) -> List[str]:
         parent = os.path.dirname(os.path.dirname(os.path.realpath(exe)))
         if parent and os.path.isdir(os.path.join(parent, "lib")):
             add(parent)
-    # The running interpreter's prefix, for `sys.executable`-style launches, and the bundle a
-    # frozen ELI runs from.
+    # The interpreter's prefix (sys.executable launches) and a frozen ELI's bundle.
     add(getattr(sys, "prefix", None))
     add(getattr(sys, "base_prefix", None))
     try:
@@ -281,13 +241,11 @@ def build_command(argv: Sequence[str], *, allow_network: bool = False,
     if bwrap:
         cmd = [bwrap, "--die-with-parent", "--new-session", "--unshare-pid",
                "--unshare-uts", "--unshare-ipc", "--unshare-cgroup-try"]
-        # Read-only system. Binding the whole root read-only keeps arbitrary runtimes
-        # (node, uv, python) working; the sensitive parts are masked below.
+        # A read-only root keeps arbitrary runtimes working; the sensitive parts are masked below.
         cmd += ["--ro-bind", "/", "/"]
         cmd += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
 
-        # Mask the home directory. Credentials live here, and a plugin has no default
-        # business reading them; declared paths are bound back explicitly.
+        # Mask the home directory (credentials); declared paths are bound back.
         home = os.path.expanduser("~")
         if home and home != "/":
             cmd += ["--tmpfs", home]
@@ -296,9 +254,7 @@ def build_command(argv: Sequence[str], *, allow_network: bool = False,
             cmd += ["--tmpfs", d]
             applied.append(f"session:masked:{d}")
 
-        # Masking $HOME also hides anything installed there — a venv interpreter, a
-        # user-local node, an npm cache. Bind the program's own tree back read-only,
-        # or the sandbox cannot start the very thing it is meant to contain.
+        # Bind the program's own tree back read-only, or masking $HOME hides the thing being contained.
         for needed in _executable_paths(argv):
             cmd += ["--ro-bind-try", needed, needed]
             applied.append(f"runtime:{needed}")
@@ -343,8 +299,7 @@ def build_command(argv: Sequence[str], *, allow_network: bool = False,
 
 # Names that carry a secret ELI holds; not the child's business.
 _SECRET_MARKERS = ("TOKEN", "SECRET", "PASSWORD", "PASSWD", "API_KEY", "APIKEY", "CREDENTIAL")
-# Addresses of the user's session: a child holding one can reach the session bus, an ssh or gpg
-# agent, the sound server or the display, whatever the filesystem masks say.
+# Session addresses: with one a child reaches the bus, ssh/gpg agents, sound or display despite the masks.
 SESSION_ENV = ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "SSH_AUTH_SOCK", "SSH_AGENT_PID",
                "GPG_AGENT_INFO", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY",
                "PULSE_SERVER", "PIPEWIRE_REMOTE")

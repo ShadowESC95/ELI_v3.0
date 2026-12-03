@@ -9,11 +9,7 @@ log = get_logger(__name__)
 
 
 def open_browser(url: str = "https://duckduckgo.com", urls: list = None) -> Dict[str, Any]:
-    """Open one or more URLs in the default browser.
-
-    One implementation (system_helpers), which reports a browser that did not open instead of
-    claiming success; this copy used to say "Opened browser" regardless.
-    """
+    """Open one or more URLs in the default browser (system_helpers, which reports a browser that did not open)."""
     from eli.execution.effectors.system_helpers import open_browser as _ob
     return _ob(url, urls=urls)
 
@@ -147,7 +143,7 @@ def _eli_open_url_action(raw_url=None, *, query=None):
 __all__ = ['open_browser', '_eli_open_url_action']
 
 
-# ── dispatch handlers (v3 registry) ──
+# Dispatch handlers
 from eli.execution.effectors.registry import register as _register
 
 
@@ -168,8 +164,7 @@ def _h_open_url(a, args):
 
 
 def _h_open_communication_hub(a, args):
-    # The mail app installed on this OS (Thunderbird/Evolution, Mail/Outlook, Outlook/Mail), else
-    # whatever the OS opens mailto: links with. It was three Linux apps, then a webmail site.
+    # The mail app installed on this OS, else whatever the OS opens mailto: links with.
     try:
         from eli.utils.platform_compat import open_app_uri, open_role
         opened = open_role("mail") or ("your mail app" if open_app_uri("mailto:") else "")

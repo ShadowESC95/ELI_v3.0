@@ -20,12 +20,7 @@ log = get_logger(__name__)
 
 
 def _probe_device(idx, seconds=0.6):
-    """Open a device briefly and return its mean RMS, or None if it can't read.
-
-    A dead device (raw ALSA "default" wired through dead JACK PCMs, or a stale
-    Bluetooth default source) either errors on open or blocks; we cap the read
-    count so probing can't hang.
-    """
+    """Open a device briefly and return its mean RMS, or None if it can't read; reads are capped so a dead device cannot hang the probe."""
     try:
         m = sr.Microphone(device_index=idx)
         with m as src:

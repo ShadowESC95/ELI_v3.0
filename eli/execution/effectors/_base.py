@@ -1,9 +1,9 @@
 """Cross-cutting effector primitives shared by every effector family.
 
 The Full Control state (_full_control), the allowlisted subprocess runner (_run),
-browser-open (_open_in_browser), artifacts and document text. Leaf module —
+browser-open (_open_in_browser), artifacts and document text. Leaf module:
 imports only stdlib + the logger, never the executor, so effectors can depend on it
-without an import cycle. Extracted from executor_enhanced.py (v3 modularisation).
+without an import cycle.
 """
 from __future__ import annotations
 
@@ -36,13 +36,11 @@ def _open_in_browser(url: str) -> bool:
     return False
 
 
-# ── app/security primitives (added with apps_windows family) ──
+# App/security primitives
 _security_manager = None
 
 
-# What a SecurityManager reads when it is made. The one kept here is made again when any of these
-# changes: it read ELI_ALLOWED_CMDS once, so a command allowed (or taken off the list) while ELI ran
-# was judged by the list as it stood at the first command.
+# What a SecurityManager reads when made; it is remade when any of these changes, so list edits apply at once.
 _SECURITY_INPUTS = ("ELI_ALLOWED_CMDS", "ELI_ALLOW_ROOTS", "ELI_ALLOWED_APPS", "ELI_ROOT")
 _security_inputs_seen = None
 
@@ -62,12 +60,7 @@ def _get_security_manager():
 
 
 def _shell_command_allowed_fallback(cmd: str) -> bool:
-    """Fail-closed allowlist check used when the SecurityManager can't load.
-
-    Mirrors SecurityManager.is_command_allowed so a degraded manager can never
-    become fail-OPEN: with neither ELI Full Control nor ELI_ALLOWED_CMDS set,
-    nothing runs.
-    """
+    """Fail-closed allowlist check used when the SecurityManager can't load: with neither Full Control nor ELI_ALLOWED_CMDS set, nothing runs."""
     if _full_control():
         return True
     raw = (os.environ.get("ELI_ALLOWED_CMDS") or "").strip()
@@ -80,9 +73,7 @@ def _shell_command_allowed_fallback(cmd: str) -> bool:
 
 
 def _run(argv: List[str], timeout: int = 15) -> Dict[str, Any]:
-    # Security gate: check command against allowlist before executing.
-    # Fail CLOSED — if the SecurityManager can't load, fall back to an inline
-    # allowlist check rather than running unchecked.
+    # Security gate, fail closed: without a SecurityManager an inline allowlist check runs.
     if argv:
         sm = _get_security_manager()
         allowed = sm.is_command_allowed(argv[0]) if sm is not None else _shell_command_allowed_fallback(argv[0])
@@ -178,9 +169,7 @@ def _save_artifact(content: str, subdir: str, filename: str, fmt: str = "md") ->
 
     return str(out_path)
 
-# .docx/.pdf/etc are binary containers: open(path).read() decodes them as mojibake and the model
-# confabulates from the garbage. The document_reader plugin has real per-format extraction; both
-# SUMMARIZE_FILE and READ_FILE route through it.
+# Binary documents go through the document_reader plugin's per-format extraction (SUMMARIZE_FILE and READ_FILE).
 _DOC_READER_SUFFIXES = (".pdf", ".docx", ".doc", ".odt", ".epub")
 
 

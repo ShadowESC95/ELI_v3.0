@@ -41,8 +41,7 @@ def sanitize_media_query(query: str) -> str:
             break
         q = q2
     q = _ON_SPOTIFY_TAIL_RE.sub("", q).strip()
-    # "well play x": the words before the verb are not the title (command_splitter.after_lead). Only
-    # before "play": a title may open on a lead and a verb ("so close", "just give me a reason").
+    # Lead words before "play" are not the title ("well play x"); only before the verb, since a title may open with one.
     from eli.runtime.command_splitter import after_lead
     told = after_lead(q)
     if re.match(r"(?:ply|play)\s", told, re.I):
@@ -64,12 +63,7 @@ def is_liked_songs(name: str) -> bool:
     return bool(_LIKED_SONGS_RE.match(str(name or "").strip()))
 
 
-# ── what a play request asks for ─────────────────────────────────────────────────────────────────
-#
-# One reading of the request, done once: what kind of thing is wanted and its parts. The player gets
-# the parts, never the raw words ("album" and "(the full album)" were searched as part of a title),
-# and whether it worked is judged by the kind (an album by its album, a radio by its seed), not by
-# the words of the request appearing in a track's title.
+# One reading of a play request: the kind wanted and its parts; success is judged by the kind, not by words in a title.
 
 MUSIC_KINDS = frozenset(("liked", "playlist", "album", "artist", "similar", "genre", "track"))
 VIDEO_KINDS = frozenset(("episode", "film"))
@@ -186,10 +180,8 @@ def media_request(query: str, kind: str | None = None) -> dict:
 
 
 def spotify_searches(asked: dict) -> list[str]:
-    """What to ask Spotify's search for a request read by media_request, best first: its words, then,
-    for a song or an album, the same with Spotify's search filters ("track:" or "album:", and "artist:"),
-    which hold the title to the song's or album's own name: the words alone started another of the
-    artist's songs. What starts is judged either way (cross_platform.track_matches, album_matches)."""
+    """What to ask Spotify's search for a request read by media_request, best first: its words, then for a
+    song or album the same with Spotify's search filters ("track:" or "album:", and "artist:")."""
     plain = str(asked.get("search") or "").strip()
     out = [plain] if plain else []
     field = {"track": "track", "album": "album"}.get(str(asked.get("kind") or ""))

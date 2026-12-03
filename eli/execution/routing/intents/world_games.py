@@ -17,8 +17,7 @@ def _someone_there() -> bool:
     return bool(embodiment.present())
 
 
-# "stop the game" names what it stops and asks for it whatever is on (ELI then says whether a game
-# was); "i give up", "game over" are remarks that stop a game only while one is on.
+# "stop the game" asks whatever is on; "i give up", "game over" stop a game only while one is on.
 _NAMES_THE_GAME = re.compile(r"\b(?:the|this|that|our|your)\s+(?:game|round|range)\b", re.I)
 
 

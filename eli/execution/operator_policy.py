@@ -13,10 +13,7 @@ VALID_POLICY_MODES = {
 }
 
 def policy_path() -> Path:
-    """Where the autonomy level is kept: ELI's data folder (runtime/), with its other runtime state.
-    It was the install's own tree (project root/artifacts), which is the data folder only by default:
-    where the data folder is set elsewhere (ELI_DATA_DIR, a test run's throwaway one) the level was
-    read and written in the install, and every test run left an empty artifacts/runtime there."""
+    """Where the autonomy level is kept: ELI's data folder (runtime/), with its other runtime state."""
     from eli.core.paths import data_dir
     return Path(data_dir()) / "runtime" / "operator_policy.json"
 

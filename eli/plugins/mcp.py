@@ -1,27 +1,9 @@
 """MCP servers: one config ELI owns, and an install that proves it works.
 
-An MCP server is not a Python plugin. It is a separate process — usually `npx` or
-`uvx` — that ELI talks to over JSON-RPC. That difference is why MCP installs fail
-in practice, and it is worth naming the four ways:
-
-  1. the config was written somewhere the host does not read;
-  2. the runtime the server needs (node, uv, python) is not installed;
-  3. paths and environment variables were never resolved, so it starts and dies;
-  4. nobody checked whether it actually answered — the entry looked installed and
-     silently did nothing.
-
-This module removes all four. There is exactly ONE config file and ELI owns it
-(`config_path()`), so "the correct location" is never in question. Installing runs
-a preflight for the runtime, writes the entry atomically, then LAUNCHES the server
-and performs a real MCP `initialize` handshake followed by `tools/list`. An entry
-is only marked working when a server has answered with its tool list. Nothing is
-taken on faith.
-
-One thing this cannot do, and says so plainly: an MCP server is a child process, so
-`netguard`'s socket guard — a monkeypatch inside ELI's own interpreter — does not
-apply to it. A server that wants the network will reach it whatever ELI's offline
-toggle says. Consent text for MCP installs must state that rather than imply a
-containment that does not exist.
+There is one config file (`config_path()`). Installing checks the runtime, writes the entry
+atomically, then launches the server for a real `initialize` + `tools/list` handshake; an entry is
+marked working only when the server answers. netguard does not reach a child process, so consent
+text must not imply network containment that is not applied (see network_caveat).
 """
 from __future__ import annotations
 
@@ -47,13 +29,7 @@ PROTOCOL_VERSION = "2025-06-18"
 
 
 def start_timeout(explicit: Optional[float] = None) -> float:
-    """Seconds an MCP server gets to start and answer the handshake.
-
-    An explicit argument always wins, so a caller with a reason (a test, a probe it
-    wants bounded tightly) is never overridden. Otherwise the operator's setting
-    decides, because the right value depends on the server: a resident binary
-    answers instantly, `npx some-server` on a cold npm cache does not.
-    """
+    """Seconds an MCP server gets to start and answer the handshake: an explicit argument wins, else the operator's setting."""
     if explicit is not None:
         return float(explicit)
     try:
@@ -73,7 +49,7 @@ def config_path() -> Path:
     return Path(config_dir()) / "mcp_servers.json"
 
 
-# ── config i/o ─────────────────────────────────────────────────────────────────
+# Config i/o
 
 def _read() -> Dict[str, Dict[str, Any]]:
     p = config_path()
@@ -117,7 +93,7 @@ def get_server(server_id: str) -> Optional[Dict[str, Any]]:
         return {"id": str(server_id), **entry} if entry else None
 
 
-# ── validation + runtime preflight ─────────────────────────────────────────────
+# Validation + runtime preflight
 
 def validate_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
     problems: List[str] = []
@@ -164,11 +140,7 @@ def validate_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def check_runtime(entry: Dict[str, Any]) -> Dict[str, Any]:
-    """Is the thing this server needs actually installed on this machine?
-
-    Checked BEFORE anything is written, so a missing Node is a clear message at the
-    point of install rather than a server that silently never starts.
-    """
+    """Is the runtime this server needs installed? Checked before anything is written."""
     if str(entry.get("transport") or STDIO) == HTTP:
         return {"ok": True, "runtime": "http", "found": entry.get("url"),
                 "reason": "Remote server; nothing to install locally."}
@@ -203,7 +175,7 @@ def check_runtime(entry: Dict[str, Any]) -> Dict[str, Any]:
             "reason": f"'{command}' is not installed or not on PATH. {hint}".strip()}
 
 
-# ── the handshake: proof it actually works ─────────────────────────────────────
+# The handshake: proof it actually works
 
 def _rpc(payload: Dict[str, Any]) -> str:
     return json.dumps(payload, ensure_ascii=False) + "\n"
@@ -212,9 +184,7 @@ def _rpc(payload: Dict[str, Any]) -> str:
 def probe(entry: Dict[str, Any], *, timeout: Optional[float] = None) -> Dict[str, Any]:
     """Start the server and complete a real MCP handshake.
 
-    initialize → notifications/initialized → tools/list. Returns the tools the
-    server actually offers. This is what distinguishes "configured" from "working";
-    without it an entry is only a hope.
+    initialize → notifications/initialized → tools/list. Returns the tools the server offers.
     """
     timeout = start_timeout(timeout)
     check = validate_entry(entry)
@@ -235,10 +205,7 @@ def probe(entry: Dict[str, Any], *, timeout: Optional[float] = None) -> Dict[str
     env.update(e.get("env") or {})
     argv = [rt["found"]] + list(e.get("args") or [])
 
-    # Containment. An MCP server is a separate process, so netguard cannot touch it —
-    # the kernel can. A server that did not declare `network` gets no network
-    # namespace at all, and its filesystem view is read-only with $HOME masked
-    # except for paths it declared. See eli/plugins/subprocess_sandbox.py.
+    # Kernel containment: no `network` permission, no network; $HOME masked except declared paths.
     allow_network = "network" in (e.get("permissions") or [])
     read_paths = list(e.get("read_paths") or [])
     write_paths = list(e.get("write_paths") or [])
@@ -349,16 +316,11 @@ def probe(entry: Dict[str, Any], *, timeout: Optional[float] = None) -> Dict[str
                     log.debug("[MCP] could not kill probe process", exc_info=True)
 
 
-# ── install / manage ───────────────────────────────────────────────────────────
+# Install / manage
 
 def install_server(entry: Dict[str, Any], *, verify: bool = True,
                    enable: bool = False, timeout: Optional[float] = None) -> Dict[str, Any]:
-    """Add an MCP server to the one config ELI reads, verifying it first.
-
-    Order is deliberate: validate, check the runtime, run the handshake, and only
-    then write. A server that cannot answer never reaches the config, so the config
-    never contains entries that quietly do nothing.
-    """
+    """Add an MCP server to the one config ELI reads: validate, check the runtime, run the handshake, and only then write."""
     timeout = start_timeout(timeout)
     check = validate_entry(entry)
     if not check["ok"]:
@@ -382,8 +344,7 @@ def install_server(entry: Dict[str, Any], *, verify: bool = True,
         servers = _read()
         servers[sid] = {
             **e,
-            # Installed disabled by default: reaching ELI's action surface is a
-            # separate decision from being configured.
+            # Installed disabled by default: reaching ELI's actions is a separate decision.
             "enabled": bool(enable),
             "installed": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "verified": bool(probe_result.get("ok")),
@@ -461,13 +422,7 @@ def doctor(*, timeout: Optional[float] = None) -> Dict[str, Any]:
 
 
 def network_caveat(allow_network: bool = False) -> str:
-    """The sentence any MCP consent screen must carry — accurate to this machine.
-
-    It used to say flatly that ELI could not stop a server reaching the internet.
-    That is still true where no sandbox is available, and no longer true on Linux
-    with bubblewrap, so the text is derived from what will actually be applied
-    rather than asserted.
-    """
+    """The sentence any MCP consent screen must carry, derived from the sandbox that will actually apply here."""
     base = "An MCP server runs as its own program, outside ELI's own process. "
     try:
         from eli.plugins import subprocess_sandbox

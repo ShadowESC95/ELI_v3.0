@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """
-capability_updater.py
-Regenerates capability_manifest.json. (The inventory is written by capability_sync.CapabilitySync, invoked from tools/bootstrap_claims_artifacts.py at build time.)
+capability_updater.py: regenerates capability_manifest.json; the GUI/self-upgrade entry point.
 
-The canonical discovery implementation lives in eli.runtime.capability_sync.
-This module is kept as the stable GUI/self-upgrade entry point.
+Discovery lives in eli.runtime.capability_sync (the inventory is written by capability_sync.CapabilitySync,
+invoked from tools/bootstrap_claims_artifacts.py at build time).
 """
 
 import json
@@ -13,8 +12,7 @@ from pathlib import Path
 
 from eli.core.paths import project_root
 
-# The env-honouring root: __file__ resolves into the read-only bundle in frozen builds, where
-# manifest/inventory writes then fail.
+# The env-honouring root: __file__ is in the read-only bundle in frozen builds.
 ELI_ROOT = Path(project_root())
 
 
@@ -39,20 +37,10 @@ def current_manifest_path() -> Path:
 
 
 def _plugin_permission_rollup(plugin_id: str) -> str:
-    """permission_state for a plugin-sourced action.
+    """permission_state for a plugin-sourced action, rolled up per plugin.
 
-    PermissionStore is keyed by (plugin_id, capability-CLASS) — one of 14
-    generic classes (network, filesystem_write, ...) a plugin declares in
-    its manifest — not by individual action name, and there is no existing
-    mapping from "this action" to "which of those 14 classes it needs" (a
-    plugin can expose several actions under one set of capability grants).
-    So this is a plugin-level rollup, not a per-action lookup: "denied" if
-    the plugin has any deny_always on record (the more cautious signal when
-    grants are mixed), "granted" if it has at least one allow_always and no
-    deny_always, "undetermined" if nothing persistent has been decided yet.
-    Coarser than per-action, but every value here is grounded in a real
-    stored decision — nothing invented to fill in a mapping that doesn't
-    exist.
+    Grants are keyed by (plugin_id, capability class), not by action, so: "denied" if the plugin has any
+    deny_always, "granted" if it has an allow_always and no deny_always, "undetermined" otherwise.
     """
     try:
         from eli.plugins.permissions import DENY_ALWAYS, ALLOW_ALWAYS, store
@@ -95,10 +83,8 @@ def _missing_modules(needs) -> list:
 
 def manifest_entry(action: str, meta: dict) -> dict:
     """What the code says about one action, for the shipped manifest: where it lives, how it is reached,
-    the third-party modules its own branch imports. Whether it has worked here, and whether what it needs
-    is present, belong to this machine and are kept in its capability state (capability_status). The
-    manifest used to carry both: every action read "active", and a test run's results were written into
-    the tracked file as verified successes."""
+    the third-party modules its own branch imports. Whether it worked here, and whether what it needs is
+    present, belong to this machine's capability state (capability_status)."""
     return {
         "action": action,
         "source": meta.get("source", "unknown"),
@@ -176,17 +162,12 @@ def update_capability_manifest(path=None):
         "capabilities": capabilities,
     }
 
-    # Only write when the capabilities themselves changed. A fresh timestamp over
-    # an identical manifest is not an update: this file is tracked, so rewriting
-    # it on every start left it permanently modified in git, and a real
-    # capability change would have been indistinguishable from that noise.
+    # Write only when the capabilities changed: the file is tracked, and a fresh timestamp alone is not an update.
     if not _manifest_matches(target, manifest):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
-    # Keep the human-readable reference table in sync with the manifest. Best-effort:
-    # any newly-discovered routable action without a curated activation phrase is
-    # still emitted (flagged) so the doc never goes stale.
+    # Keep the reference table in sync (best-effort); actions without a curated phrase are still emitted, flagged.
     doc_needs_phrase = []
     try:
         from eli.tools.registry.capabilities_doc import generate_capabilities_doc

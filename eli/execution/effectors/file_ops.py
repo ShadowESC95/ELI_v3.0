@@ -90,19 +90,13 @@ def _h_convert_document(a, args):
 def _h_list_dir(a, args):
     path = str((args or {}).get("path") or "~")
     try:
-        # One reader of "~/eli/...": eli.core.paths.resolve_user_repo_path (the project only where no
-        # folder ~/eli of the user's exists). This kept its own copy, which took every path under ~/eli
-        # for the project: a folder of the user's named ~/eli was listed from inside ELI instead.
+        # One reader of "~/eli/...": eli.core.paths.resolve_user_repo_path.
         p = Path(resolve_user_repo_path(path)).resolve()
 
         if not p.exists():
             return {"ok": False, "action": a, "error": f"Path not found: {p}", "content": f"Path not found: {p}", "response": f"Path not found: {p}"}
         if not p.is_dir():
-            # A FILE (not a dir) was handed to LIST_DIR — almost always a
-            # mis-route of "read/show <file>" (e.g. a conversation .json or a
-            # generated .docx). Redirect to READ_FILE rather than returning an
-            # error: erroring here surfaced a "Not a directory" failure that
-            # the proactive daemon then replayed as a recurring error forever.
+            # A file handed to LIST_DIR is a mis-routed "read <file>": read it instead of failing.
             if p.is_file():
                 return _execute_impl("READ_FILE", {"path": str(p)})
             return {"ok": False, "action": a, "error": f"Not a directory: {p}", "content": f"Not a directory: {p}", "response": f"Not a directory: {p}"}
@@ -113,8 +107,7 @@ def _h_list_dir(a, args):
         ])
 
         content = f"Contents of {p} ({len(items)} items):\n" + "\n".join(items[:500])
-        # Kept open, so "the third one" lists that folder or reads that file (LIST_DIR hands a
-        # file to READ_FILE above).
+        # Kept open, so "the third one" lists that folder or reads that file.
         return {"ok": True, "action": a, "path": str(p), "content": content, "response": content,
                 "listed": [{"title": name, "ref": str(p / name.rstrip("/"))} for name in items[:50]],
                 "follow_up": {"action": "LIST_DIR", "arg": "path", "field": "ref"}}
@@ -133,8 +126,7 @@ def _h_create_file(a, args):
     if not path:
         msg = "Specify a file path to create (e.g. /tmp/note.txt)."
         return {"ok": False, "action": a, "error": "missing path", "content": msg, "response": msg}
-    # What ELI wrote is saved as written ("verbatim"); the substitutions below are for a file
-    # described in words ("a file containing today's date"), and would change code.
+    # What ELI wrote is saved verbatim; the substitutions below are for a file described in words.
     _verbatim = bool(args.get("verbatim"))
     if not _verbatim:
         content = _content_from_line_spec(content)
@@ -165,8 +157,7 @@ def _h_create_file(a, args):
         p = p.resolve()
     except Exception:
         log.debug("suppressed exception", exc_info=True)
-    # Security: allow under home / project / ELI_ALLOW_ROOTS (SecurityManager)
-    # or the system temp dir; refuse elsewhere unless ELI Full Control is on.
+    # Allowed under home / project / ELI_ALLOW_ROOTS or the temp dir; elsewhere only with Full Control.
     _allowed = False
     try:
         from eli.runtime.security import SecurityManager as _SM_cf
@@ -183,9 +174,7 @@ def _h_create_file(a, args):
         msg = (f"Refused: {p} is outside allowed roots (home, project, or temp). "
                "Enable ELI Full Control to override.")
         return {"ok": False, "action": a, "error": "path_not_allowed", "content": msg, "response": msg}
-    # A file already there is not created: it is left as it is unless replacing it was asked for
-    # outright ("overwrite"). It used to be written over and reported as "Created", from a typed
-    # request and from a re-plan the model proposed alike.
+    # An existing file is left as it is unless "overwrite" was asked for outright.
     if p.exists() and not bool(args.get("overwrite") or args.get("replace")):
         _what = "a folder" if p.is_dir() else f"a file ({p.stat().st_size:,} bytes)"
         msg = f"Did not create {p}: {_what} is already there, and I left it as it is."
@@ -242,19 +231,15 @@ def _h_summarize_file(a, args):
     if not _os2.path.exists(expanded):
         return {"ok": False, "action": a, "error": f"Path not found: {expanded}",
                 "content": f"Path not found: {expanded}", "response": f"Path not found: {expanded}"}
-    # Images are binary — never read them as text. Delegate to OCR-based
-    # image analysis so we describe them honestly instead of dumping bytes.
+    # Images are binary: describe them through OCR-based image analysis.
     if expanded.lower().endswith(
             (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tiff", ".tif")):
         return _execute_impl("ANALYZE_IMAGE", {"path": expanded})
-    # A folder is read, not described from its names: its PDFs, or for a folder with none the files
-    # that define it (eli.runtime.folder_analysis), with a summary that cites the files it read. It
-    # used to send `ls -R` to the model and ask for the folder's "inferred purpose".
+    # A folder is read, not described from its names (eli.runtime.folder_analysis), with a summary citing the files read.
     if _os2.path.isdir(expanded):
         return _execute_impl("ANALYZE_PDF_FOLDER", {"folder": expanded, "recursive": True,
                                                     "instruction": _sf_instruction})
-    # Anchor the conversational "current file" so a later proof-challenge
-    # ("prove you read it") audits THIS file rather than the GUI default.
+    # Anchor the current file, so a later "prove you read it" audits this file.
     try:
         from eli.runtime import code_examiner as _ce_sf
         _ce_sf.set_last_file(str(expanded))
@@ -268,9 +253,7 @@ def _h_summarize_file(a, args):
                         "content": _sf_doc.get("content"), "response": _sf_doc.get("response")}
             _sf_raw = _sf_doc.get("content", "")
         else:
-            # Read the WHOLE file — no 8000-byte truncation. The summariser does
-            # hierarchical map-reduce sized to the model context, so an arbitrarily
-            # large plain-text file is fully covered instead of just its first 10%.
+            # Read the whole file: the summariser map-reduces to the model's context.
             with open(expanded, errors="replace") as _sf:
                 _sf_raw = _sf.read()
         _sf_summary = None
