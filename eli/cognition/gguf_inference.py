@@ -68,7 +68,16 @@ from pathlib import Path
 from eli.plugins.sandbox import entry_point
 from typing import Optional, Dict, Any, Generator, List, Sequence, Union
 
-from llama_cpp import Llama, LlamaGrammar, LogitsProcessorList
+# The engine's native library may not load: Windows refuses a file it does not trust (Smart App Control,
+# an Application Control policy), a library beside it is missing, or it was built for another processor.
+# ELI still opens; no model loads, and a load says why (core/llama_cpu_compat.runtime_failure_notice).
+try:
+    from llama_cpp import Llama, LlamaGrammar, LogitsProcessorList
+    RUNTIME_ERROR = ""
+except Exception as _runtime_err:
+    Llama = LlamaGrammar = LogitsProcessorList = None
+    RUNTIME_ERROR = f"{type(_runtime_err).__name__}: {_runtime_err}"
+    _SWLOG.warning("llama.cpp's library did not load; ELI runs without a model: %s", RUNTIME_ERROR)
 
 
 def _env_int(name: str, default: Optional[int] = None) -> Optional[int]:
@@ -1256,9 +1265,15 @@ def _load_model_now(request=None):
         cannot_run as _cannot_run,
         preflight_gguf_model as _preflight_gguf_model,
     )
-    # (the processor check first: a runtime this processor cannot run is not called at all)
-    from eli.core.llama_cpu_compat import preflight_runtime as _cpu_preflight
-    for _check in (lambda: _preflight_gguf_model(model_path), _cpu_preflight, lambda: _cannot_run(model_path)):
+    # (the processor check first: a runtime this processor cannot run is not called at all; a runtime that
+    # did not load in this process is said as it is, with its remedy)
+    from eli.core.llama_cpu_compat import preflight_runtime as _cpu_preflight, runtime_failure_notice
+
+    def _runtime_loaded():
+        return ". ".join(runtime_failure_notice(RUNTIME_ERROR)) if RUNTIME_ERROR else None
+
+    for _check in (_runtime_loaded, lambda: _preflight_gguf_model(model_path), _cpu_preflight,
+                   lambda: _cannot_run(model_path)):
         _preflight_msg = _check()
         if _preflight_msg:
             globals()["_last_load_error"] = _preflight_msg
@@ -2438,7 +2453,7 @@ class _CallTiming:
         this call holds the model lock."""
         try:
             ctx = getattr(getattr(self.llm, "_ctx", None), "ctx", None)
-            if ctx is None or not isinstance(self.llm, Llama):
+            if ctx is None or Llama is None or not isinstance(self.llm, Llama):
                 return None
             import llama_cpp as _native
             data = _native.llama_perf_context(ctx)
@@ -2700,7 +2715,7 @@ def _generate_legacy(
         yield {"response": _clean_eli_output(_raw_text)}
 
 
-_json_grammar = LlamaGrammar.from_string(
+_json_grammar = None if LlamaGrammar is None else LlamaGrammar.from_string(
     r"""
 root   ::= object
 value  ::= object | array | string | number | ("true" | "false" | "null") ws
