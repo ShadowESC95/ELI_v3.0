@@ -111,9 +111,12 @@ def test_phase71_nonquick_grounded_contracts(case, mode, phase71_engine):
         low = _visible_text(nonquick).lower()
         assert sum(1 for t in case["tokens"] if t in low) >= 1
 
+        # A reply worded from the evidence is not Quick's dump. With no model loaded the evidence is the reply,
+        # as it is in Quick, when both modes reach the same report (the shortcuts follow the router).
         q_text = _visible_text(quick).strip()
         nq_text = _visible_text(nonquick).strip()
-        if q_text and nq_text:
+        worded = nq_text != str((nonquick.get("meta") or {}).get("raw_tool_text") or "").strip()
+        if q_text and nq_text and worded:
             assert q_text != nq_text
 
 

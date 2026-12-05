@@ -4,11 +4,7 @@ from __future__ import annotations
 import pytest
 
 from eli.execution.router_enhanced import route
-from eli.runtime.control_contracts import (
-    is_identity_depth_followup,
-    is_persona_self_knowledge_query,
-    route_control_text,
-)
+from eli.execution.routing.command_parser import is_identity_depth_followup
 
 
 @pytest.mark.parametrize("question", [
@@ -18,14 +14,12 @@ from eli.runtime.control_contracts import (
     "describe yourself",
 ])
 def test_persona_self_knowledge_stays_chat(question):
-    assert is_persona_self_knowledge_query(question)
     r = route(question)
     assert r["action"] == "CHAT"
     assert r["meta"]["matched_by"] in {
         "identity.persona_chat",
         "eli.followup.identity_depth",
     }
-    assert route_control_text(question, "CHAT") is None
 
 
 @pytest.mark.parametrize("question", [
@@ -38,12 +32,13 @@ def test_identity_depth_followup_stays_conversational(question):
     assert is_identity_depth_followup(question)
     r = route(question)
     assert r["action"] == "CHAT"
-    assert route_control_text(question, "CHAT") is None
 
 
-def test_runtime_self_report_still_reaches_self_report():
-    assert route_control_text("who are you", "CHAT") == "SELF_REPORT"
-    assert route_control_text("do you know who you are?", "CHAT") == "SELF_REPORT"
+def test_who_are_you_is_a_conversation_not_the_runtime_report():
+    """A control contract after routing turned these into the runtime report; the person who asked
+    rejected it as a tech dump and wanted ELI to talk about itself."""
+    assert route("who are you")["action"] == "CHAT"
+    assert route("do you know who you are?")["action"] == "CHAT"
 
 
 def test_reasoning_modes_request_not_hijacked_by_depth_guard():

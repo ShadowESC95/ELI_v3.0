@@ -8,7 +8,7 @@ import os
 
 os.environ.setdefault("ELI_TEST_MODE", "1")
 
-from eli.runtime.control_contracts import is_identity_depth_followup, is_persona_self_knowledge_query
+from eli.execution.routing.command_parser import is_identity_depth_followup
 from eli.execution.router_enhanced import route
 
 FRESH_QUESTIONS = [
@@ -30,7 +30,6 @@ SHORT_NUDGES = [
 def test_fresh_questions_do_not_match_the_depth_followup_helpers():
     for msg in FRESH_QUESTIONS:
         assert not is_identity_depth_followup(msg), msg
-        assert not is_persona_self_knowledge_query(msg), msg
 
 
 def test_fresh_questions_are_not_routed_as_the_identity_depth_followup():

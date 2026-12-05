@@ -87,17 +87,32 @@ def test_the_state_check_cannot_carry_an_object():
     assert not phatic("you better fix the parser")
 
 
-# ── the fast-path has to actually be reachable ─────────────────────────────
-def test_the_resolver_is_skipped_when_the_prompt_is_phatic():
-    import inspect
+# ── and no generation is spent on one ──────────────────────────────────────
+def test_the_resolver_is_skipped_when_the_prompt_is_phatic(monkeypatch):
+    """A greeting the rules leave to chat is read as talk by the router (command_parser.read_as_talk) and
+    the engine takes the router's answer, so the resolver is never asked. The engine's own fast path
+    sent every greeting to chat before the router: "what's new?" never reached the news there, while
+    route() gave the news."""
+    import eli.cognition.llm_intent as llm_intent
+    from eli.kernel.engine import CognitiveEngine
+    asked = []
+    monkeypatch.setattr(llm_intent, "parse_cached", lambda *a, **k: asked.append(a))
+    ce = CognitiveEngine.__new__(CognitiveEngine)
+    for text in ("hey buddy, you better now?", "how's tricks", "you sorted yet?"):
+        intent = ce._parse_intent(text, [])
+        assert intent.get("action") == "CHAT", (text, intent)
+        assert (intent.get("meta") or {}).get("matched_by") == "parser.talk", (text, intent)
+    assert not asked
 
-    from eli.kernel import engine
 
-    src = inspect.getsource(engine)
-    idx = src.index("phatic fast-path → CHAT (skipped router + LLM intent resolver)")
-    window = src[max(0, idx - 600):idx]
-    assert "_is_brief_phatic_prompt" in window, \
-        "the fast-path no longer consults the detector"
+@pytest.mark.parametrize("said", ["what's new?", "thanks", "How is the codebase?"])
+def test_the_engine_routes_a_greeting_shaped_request_as_route_does(said):
+    """The engine's greeting fast path took these before the router: "what's new?" was chat in the
+    engine and the news through route()."""
+    from eli.execution.router_enhanced import route
+    from eli.kernel.engine import CognitiveEngine
+    ce = CognitiveEngine.__new__(CognitiveEngine)
+    assert ce._parse_intent(said, [])["action"] == route(said)["action"]
 
 
 def test_compound_phatic_beats_self_report_router():
@@ -108,7 +123,7 @@ def test_compound_phatic_beats_self_report_router():
     ce = CognitiveEngine.__new__(CognitiveEngine)
     intent = ce._parse_intent(text, [])
     assert intent.get("action") == "CHAT"
-    assert (intent.get("meta") or {}).get("matched_by") == "phatic.fastpath"
+    assert (intent.get("meta") or {}).get("matched_by") == "parser.talk"
 
 
 def test_casual_notice_changes_recently_not_self_report():

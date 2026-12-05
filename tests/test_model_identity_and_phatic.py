@@ -86,8 +86,8 @@ def test_real_model_disputes_still_are():
 
 
 def test_the_session_complaint_is_chat_not_a_status_dump():
-    from eli.kernel.engine import _mw_rs_is_runtime_status_question
-    assert not _mw_rs_is_runtime_status_question(SESSION)
+    from eli.execution.router_enhanced import route
+    assert (route(SESSION) or {}).get("action") != "RUNTIME_STATUS"
 
 
 def test_what_eli_said_about_itself_is_not_about_the_user():

@@ -91,10 +91,11 @@ def test_the_users_own_words_are_split_from_what_they_pasted():
 def test_a_paste_mentioning_elis_runtime_and_memory_is_no_report_request():
     """Four runtime and personal-memory dumps answered a pasted ChatGPT critique in one evening."""
     from eli.cognition.correction_patterns import shortcut_text
-    from eli.runtime.control_contracts import route_control_text
+    from eli.execution.router_enhanced import route
     for message in (CHATGPT_CRITIQUE, "Right, go all out on this know-it-all, here's its response --> " + CHATGPT_CRITIQUE):
         said = shortcut_text(message)
-        assert not said or route_control_text(said, "CHAT") in (None, "", "CHAT")
+        assert not said or route(said)["action"] not in ("RUNTIME_STATUS", "SELF_REPORT", "PERSONAL_MEMORY_SUMMARY",
+                                                        "PERSONAL_MEMORY_DEEP_EXPLAIN", "MEMORY_STATUS")
 
 
 def test_a_recap_of_the_last_few_messages_is_read_from_the_conversation():

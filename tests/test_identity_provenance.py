@@ -7,7 +7,8 @@ from eli.runtime.identity_validation import (
     normalize_identity_candidate,
 )
 from eli.runtime.profile_extractor import extract_patterns_from_text
-from eli.runtime.control_contracts import output_violates_evidence, route_control_text
+from eli.execution.router_enhanced import route
+from eli.runtime.control_contracts import output_violates_evidence
 from eli.cognition.agent_bus import _eli_memory_should_run, _select_agents_for_intent
 from eli.kernel.engine import CognitiveEngine, _eli_bad_identity_self_report_output
 
@@ -61,14 +62,14 @@ def test_profile_extractor_tracks_anti_stub_persona_preferences():
         "User wants ELI to keep a deeper, more characterful persona while staying technically grounded.")
 
 
-def test_eli_identity_questions_route_to_self_report():
-    assert route_control_text("your identity or mine? how has your persona evolved ?", "CHAT") == "SELF_REPORT"
-    assert route_control_text("Do you know who you are?", "CHAT") == "SELF_REPORT"
-    assert route_control_text("Tell me who you are as a person", "CHAT") == "SELF_REPORT"
-    assert route_control_text(
-        "Who are you and what are you actually running on right now — model, context size, GPU layers, everything.",
-        "RUNTIME_STATUS",
-    ) == "SELF_REPORT"
+def test_eli_identity_questions_are_a_conversation_and_runtime_questions_get_the_runtime():
+    """Who ELI is, is told in its own voice from its verified self-facts; the runtime report answers
+    what it runs on. A contract after routing once made all four the self-report."""
+    for asked in ("your identity or mine? how has your persona evolved ?", "Do you know who you are?",
+                  "Tell me who you are as a person"):
+        assert route(asked)["action"] == "CHAT", asked
+    assert route("Who are you and what are you actually running on right now — model, context size, GPU layers, "
+                 "everything.")["action"] == "RUNTIME_STATUS"
 
 
 def test_self_report_runs_memory_and_reflection_agents():

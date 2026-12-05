@@ -202,29 +202,26 @@ def _extract_path_from_text(raw: str) -> Optional[str]:
 
 def _extract_pdf_paths(raw: str) -> list[str]:
     """
-    Robust PDF path extractor.
+    The PDFs a message names, from its words alone: typed paths (absolute, ~/, ./ and ../), several
+    in one message, and a bare file name ("[PDF content — orbit_paper.pdf]", "summarise
+    orbit_paper.pdf") as it was said. The disk is never read here: the action finds a bare name when
+    it runs (document_index.find_named_document). Routing looked for it in the user's folders and
+    their subfolders on every call, and the router is called several times a message.
 
     Fixes the old bug where:
         <path-to-pdf-file>
     became:
         /File.pdf
-
-    Supports:
-    - absolute paths
-    - ~/ paths
-    - ./ and ../ paths
-    - multiple PDFs in one prompt
-    - basename fallback search for bracketed PDF-content prompts
     """
     import os
     import re
-    from pathlib import Path
 
     text = str(raw or "")
     # ELI PATCH: correct common STT errors
     if 'taste' in text and ('today' in text or 'now' in text):
         text = text.replace('taste','date')
     found: list[str] = []
+    typed: list[tuple] = []
 
     full_path_re = re.compile(
         r'(?P<path>(?:~|/|\.{1,2}/)[^\n\r\t"\'<>]*?\.pdf)\b',
@@ -236,50 +233,11 @@ def _extract_pdf_paths(raw: str) -> list[str]:
         p = p.strip(" ,.;:)]}>")
         p = os.path.abspath(os.path.expanduser(p))
         found.append(p)
+        typed.append(m.span())
 
-    # Basename fallback for prompts like:
-    #   [PDF content — Exergetic_Coherence_Revoloution.pdf]
-    # Only used to help route; executor still verifies existence.
-    name_re = re.compile(r'(?P<name>[A-Za-z0-9_. -]+\.pdf)\b', re.IGNORECASE)
-    # Where a bare name is looked for: the working folder, the home folder, the user's own document
-    # folders and ELI's documents folder; below that, only inside the user's document folders. Two
-    # folders of one machine's owner were named here, and the whole home folder was searched while routing.
-    user_folders = [Path.home() / d for d in ("Desktop", "Documents", "Downloads")]
-    roots = [Path.cwd(), Path.home(), *user_folders]
-    try:
-        from eli.core.paths import documents_dir as _documents_dir
-        roots.append(Path(_documents_dir()))
-    except Exception:
-        log.debug("documents folder unavailable for a PDF name", exc_info=True)
-
-    def _look_for(name: str) -> Optional[str]:
-        for root in roots:
-            if not root.exists():
-                continue
-            try:
-                direct = root / name
-                if direct.exists():
-                    return str(direct.resolve())
-                if root in user_folders:
-                    matches = list(root.rglob(name))
-                    if matches:
-                        return str(matches[0].resolve())
-            except Exception:
-                continue
-        return None
-
-    for m in name_re.finditer(text):
-        name = m.group("name").strip().strip(" ,.;:)]}>")
-        if any(Path(x).name == name for x in found):
-            continue
-        # The name may have spaces, so the words before it come with it ("summarise orbit_paper.pdf"):
-        # the longest run of the words that names a file is the name.
-        words = name.split(" ")
-        for start in range(len(words)):
-            hit = _look_for(" ".join(words[start:]))
-            if hit:
-                found.append(hit)
-                break
+    for m in re.finditer(r'(?<![\w/~.-])(?P<name>[\w.-]+\.pdf)\b', text, re.IGNORECASE):
+        if not any(a <= m.start() < b for a, b in typed):
+            found.append(m.group("name"))
 
     deduped: list[str] = []
     seen: set[str] = set()

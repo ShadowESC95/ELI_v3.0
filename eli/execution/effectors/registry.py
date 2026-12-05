@@ -19,6 +19,11 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
             changes ELI's setup or code, or erases data (cognition/llm_intent)
   open      offered to an MCP client without the control opt-in: it only reads, and nothing of
             the user's own (integrations/mcp/server)
+  reports   {"your memories": {args}, "my nickname": {args}}: the things of ELI's or the user's that
+            the action reports, and the arguments for each; a question asking for one of them is
+            that report (execution/routing/command_parser.route_report_question)
+  counts    {"memories": {args}}: the things of ELI's the action counts, and the arguments for each; a
+            question asking how many of one there are is that count, unless it names someone else's
 
 Every list of actions sharing one of these is read from here (`Declared`).
 """
@@ -32,7 +37,7 @@ Handler = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 
 _HANDLERS: Dict[str, Handler] = {}
 
-FACETS = ("about", "shown", "direct", "offered", "explicit", "open")
+FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts")
 _SHOWN = (None, "always", "quick")
 # action -> {facet: value}; set once per facet (a second, different value is refused)
 _DECLARED: Dict[str, Dict[str, Any]] = {}

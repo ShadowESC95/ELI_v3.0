@@ -1422,57 +1422,6 @@ def _route_plugin_bridge_prepass(raw: str, low: str):
     return None
 
 
-def _eli_react_to_content_prepass(original_text: str, raw: str, low: str):
-    """Force CHAT when the user asks ELI to react to / give an opinion on text
-    they have pasted or referenced.
-
-    Quoted material must never be scanned for status/command intent: the words
-    inside a pasted block belong to the thing being judged, not to an
-    instruction. Without this, a long paste that happens to mention ELI's
-    internals ("memory", "faiss", "runtime", "context") trips a status regex
-    and the turn is hijacked into a deterministic data dump instead of an
-    actual reply. Routing to CHAT with the full (whitespace-normalised) text as
-    the message also guarantees the referenced content is present in the prompt
-    so the model can genuinely evaluate it rather than confabulate.
-    """
-    if not low:
-        return None
-    react_frame = re.search(
-        r"\b(what(?:'s| is| do| are)?\s+(?:you|your)\s+(?:think|reckon|make|take|opinion|view|thoughts?)"
-        r"|what do you (?:think|reckon|make) of"
-        r"|your (?:thoughts?|opinion|take|view)\b"
-        r"|thoughts on\b"
-        r"|respond to\b|react to\b|reply to\b"
-        r"|the following (?:reply|response|message|text|paragraph)"
-        r"|this (?:reply|response|message|paste|text)\b"
-        r"|(?:reply|response|message|text) (?:from|by) \w+"
-        r"|i (?:just )?(?:sent|pasted|posted|shared|wrote)\b"
-        r"|(?:message|reply|response|text) (?:above|earlier)\b"
-        r"|(?:above|earlier) (?:message|reply|response)\b"
-        r"|read (?:this|the following)\b)",
-        low,
-    )
-    if not react_frame:
-        return None
-    src = original_text or ""
-    has_paste = ("-->" in src) or (src.count("\n") >= 2) or (len(src) > 600)
-    points_at_content = bool(re.search(
-        r"\b(the following|this (?:reply|response|message|paste|text)"
-        r"|(?:reply|response|message|text) (?:from|by) \w+"
-        r"|i (?:just )?(?:sent|pasted|posted|shared)"
-        r"|above|earlier|chatgpt|gpt|that (?:reply|response|message))\b",
-        low,
-    ))
-    if not (has_paste or points_at_content):
-        return None
-    return _mk(
-        "CHAT",
-        {"message": raw},
-        0.9,
-        matched_by="chat.react_to_pasted_content",
-    )
-
-
 _LINK_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
 _OPEN_LINK_RE = re.compile(r"^\s*(?:open|launch|visit|browse|go\s+to|navigate\s+to|show)\b", re.I)
 
@@ -1822,13 +1771,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     _plugin_prepass = _route_plugin_bridge_prepass(raw, low)
     if _plugin_prepass is not None:
         return _plugin_prepass
-
-    # React-to-pasted-content guard: opinion/evaluation requests over quoted or
-    # referenced text are conversational. Run before any status/grounding regex
-    # so quoted ELI-internal vocabulary can't hijack the turn into a data dump.
-    _react_prepass = _eli_react_to_content_prepass(text, raw, low)
-    if _react_prepass is not None:
-        return _react_prepass
 
 
     # Asking ELI to explain something it said isn't a runtime-diagnostics request, even if it
@@ -5686,7 +5628,7 @@ def _eli_phase38_followup_passthrough_contract(raw):
     # continuation — "give me an in depth response about X" was matching here and getting the
     # quick, evidence-free follow-up treatment instead of a real answer. Gate it on brevity, the
     # same signal the literal short_contextual set above already relies on.
-    from eli.runtime.control_contracts import is_identity_depth_followup
+    from eli.execution.routing.command_parser import is_identity_depth_followup
     if is_identity_depth_followup(low):
         return _mk(
             "CHAT",
@@ -6292,6 +6234,18 @@ try:
                 return {"action": "MCP_CALL", "args": args, "confidence": 0.97,
                         "matched_by": "mcp.call_explicit"}
 
+            def _stage_parser(text, *_a, **_k):
+                # The command language reads every message before any rule, for what it is sure of: a command
+                # whose object is an atom (an address, a path, a time, a volume). Its verb frames that take any
+                # object (an app, a search, something to play) read after the rules (intents' tail) until the
+                # rules' object readers (media targets, tabs, times to do it at) are the parser's: read first,
+                # they lost what those readers give. A catalogue phrase said whole has the last word (below).
+                from eli.execution.routing.command_parser import asking_the_rules, route_command
+                if asking_the_rules():
+                    return None          # a frame put its command to the rules: they answer it
+                raw, low = _normalize_text(text)
+                return route_command(str(text or ""), raw, low, low, strict=True)
+
             def _stage_computer_use_explicit(text, *_a, **_k):
                 # An explicit "computer use: <goal>" prefix is the user stating the
                 # mechanism outright, so it must outrank keyword heuristics further
@@ -6814,26 +6768,14 @@ try:
                     return None
                 return None
 
-            def _stage_react_to_pasted_content(text, *_a, **_k):
-                """Highest-priority conversational guard: when the user asks ELI
-                to react to / give an opinion on text they pasted or referenced,
-                force CHAT before any status/memory/grounding stage can scan the
-                quoted material and hijack the turn into a data dump."""
-                try:
-                    _raw, _low = _normalize_text(text)
-                    return _eli_react_to_content_prepass(text, _raw, _low)
-                except Exception:
-                    return None
-
             return (
                 ("pending_habit_confirm", _stage_pending_habit_confirm),
                 ("pending_code_fix_confirm", _stage_pending_code_fix_confirm),
                 ("pending_remediation_confirm", _stage_pending_remediation_confirm),
                 ("timestamp_and_shell_followup", _stage_timestamp_and_shell_followup),
                 ("pending_proposal_confirm", _stage_pending_proposal_confirm),
-                # before pasted text: a link to read is not text to react to
                 ("read_linked_page", lambda t, *a, **k: _eli_linked_page_prepass(str(t or ""))),
-                ("react_to_pasted_content", _stage_react_to_pasted_content),
+                ("parser", _stage_parser),
                 ("mcp_explicit", _stage_mcp_explicit),
                 ("computer_use_explicit", _stage_computer_use_explicit),
                 ("precedence", _stage_precedence),
@@ -6880,6 +6822,9 @@ try:
             )
 
         _ELI_ROUTE_PRIORITY_STAGES = _eli_route_priority_stages()
+        # The stages that answer what the conversation has open (a confirmation, a follow-up, a linked page).
+        _ELI_STATE_STAGES = frozenset(("pending_habit_confirm", "pending_code_fix_confirm", "pending_remediation_confirm",
+                                       "timestamp_and_shell_followup", "pending_proposal_confirm", "read_linked_page"))
 
         def _eli_route_apply_post_contracts(raw, out):
             out = _eli_media_contract_post(raw, out)
@@ -7113,9 +7058,21 @@ try:
             except Exception:
                 _SWLOG.debug("correction lead not read", exc_info=True)
             whole = _eli_route_with_courtesy(raw, *args, **kwargs)
-            return (_eli_instructions_and_talk(str(raw or ""), whole, *args, **kwargs)
-                    or _eli_misspelt_command(str(raw or ""), whole, *args, **kwargs)
-                    or whole)
+            said = str(raw or "")
+            routed = _eli_instructions_and_talk(said, whole, *args, **kwargs)
+            if routed:
+                return routed
+            # Talk is read on what every rule left to the chat fallback (routing/command_parser.read_as_talk):
+            # a greeting, a remark or a complaint goes to chat as talk, not to the resolver to be guessed into
+            # an action. It is read on the words as written, so before the guess that a word was misspelt:
+            # "cheers mate" was muted as "cheers mute".
+            try:
+                from eli.execution.routing.command_parser import read_as_talk
+                talked = read_as_talk(said, whole)
+            except (ImportError, AttributeError, TypeError, ValueError, OSError):
+                _SWLOG.debug("talk not read", exc_info=True)
+                talked = whole
+            return talked if talked is not whole else (_eli_misspelt_command(said, whole, *args, **kwargs) or whole)
 
         def _eli_priority_route_core(raw="", *args, **kwargs):
             text = str(raw or "")
@@ -7177,6 +7134,17 @@ try:
             # The final contracts normalise what was chosen. One that turns the result into another
             # action is held to the same tests as a stage: "my car was hit by a truck" was made a
             # song request after the stages had all passed it by.
+            # A catalogue phrase said whole names its own action. Where a rule took the message to another one,
+            # the phrase's action stands ("minimise the window" was MINIMIZE_APP of an app called "the window",
+            # "tell me the time" TIME); where the rule agrees it keeps the arguments it read ("move the mouse
+            # up", "mute"). The stages that answer an open question or a link are left as they are.
+            if matched_by not in _ELI_STATE_STAGES and isinstance(result, dict):
+                from eli.execution.routing.command_parser import catalogue_phrase
+                named = catalogue_phrase(text)
+                if (named is not None and str(result.get("action") or "").upper() != named["action"]
+                        and _eli_told("catalogue_phrase", text, named)):
+                    result, matched_by = named, "catalogue_phrase"
+
             contracted = _eli_route_apply_post_contracts(text, result)
             if (isinstance(contracted, dict) and isinstance(result, dict)
                     and str(contracted.get("action") or "").upper() != str(result.get("action") or "").upper()

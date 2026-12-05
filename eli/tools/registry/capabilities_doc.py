@@ -198,8 +198,8 @@ _add("System status & info", "HARDWARE_PROFILE", "Detected hardware profile", "�
 _add("System status & info", "GET_STATUS", "General status", "“status”")
 _add("System status & info", "TIME", "Current time", "“what time is it”", shown="quick", direct=True, open=True)
 _add("System status & info", "GET_TIME", "Current time (alt)", "“tell me the time”", shown="quick", direct=True, open=True)
-_add("System status & info", "DATE", "Current date", "“what's the date”", shown="quick", direct=True, open=True)
-_add("System status & info", "GET_DATE", "Current date (alt)", "“what day is it”", shown="quick", direct=True, open=True)
+_add("System status & info", "DATE", "Current date", "“what's the date”", "“what day is it”", shown="quick", direct=True, open=True)
+_add("System status & info", "GET_DATE", "Current date (alt)", "“get the date”", shown="quick", direct=True, open=True)
 _add("System status & info", "GET_WEATHER", "Weather for a place", "“weather in Paris”", shown="quick", direct=True)
 _add("System status & info", "NEWS_FETCH", "Synthesised news digest of the latest stories and headlines; topic-scoped re-fetch of a story after a briefing when you go deeper", "“what's the news”", "“catch me up”", "“go deeper into Hubble”", "“more on the transformer story”", shown="always", direct=True)
 _add("System status & info", "WEB_SEARCH", "Web search (Net-gated)", "“search the web for X”", direct=True)
@@ -222,10 +222,13 @@ _add("Grounded introspection", "COGNITION_STATUS", "Cognition runtime status", "
 _add("Grounded introspection", "EXPLAIN_COGNITION_RUNTIME", "Explain the cognition runtime verbatim", "“explain your cognition runtime”", shown="quick", direct=True, open=True)
 _add("Grounded introspection", "EXPLAIN_GGUF_DIAGNOSTICS", "Live GGUF load/inference compatibility report (runtime version, preflight, last load error)", "“gguf errors”", "“why won't nemotron load”", "“empty response from the model”", shown="quick", direct=True)
 _add("Grounded introspection", "EXPLAIN_FAILURE_LOG", "Grounded executor failure log from agent.sqlite3 (not GGUF console lines)", "“what are the failures”", "“show the failure log”", "“what's tripping you up”", shown="quick", direct=True)
-_add("Grounded introspection", "EXPLAIN_LAST_FAILURE", "Explain the most recent grounded or executor failure", "“what was the last failure”", "“why did that fail”", shown="quick", direct=True)
-_add("Grounded introspection", "MEMORY_STATUS", "Memory subsystem status / counts", "“how does your memory work”", shown="quick", direct=True)
+_add("Grounded introspection", "EXPLAIN_LAST_FAILURE", "Explain the most recent grounded or executor failure", "“what was the last failure”", shown="quick", direct=True)
+_add("Grounded introspection", "MEMORY_STATUS", "Memory subsystem status / counts, and what the memories hold", "“how is your memory doing”", "“what do your memories contain”", shown="quick", direct=True,
+     reports={"your memories": {"memory_scope": "contents"}, "your memory": {"memory_scope": "contents"}},
+     counts={"memories": {"memory_scope": "count_only"}, "memory rows": {"memory_scope": "count_only"},
+             "conversation turns": {"memory_scope": "count_only"}})
 _add("Grounded introspection", "MEMORY_STATS", "Memory statistics", "“memory stats”", open=True)
-_add("Grounded introspection", "EXPLAIN_MEMORY_RUNTIME", "Explain the memory runtime verbatim (4 DBs)", "“explain exactly how your memory works internally”", shown="quick", direct=True)
+_add("Grounded introspection", "EXPLAIN_MEMORY_RUNTIME", "Explain the memory runtime verbatim (4 DBs)", "“how does your memory work”", "“explain exactly how your memory works internally”", shown="quick", direct=True)
 _add("Grounded introspection", "AWARENESS_STATUS", "What ELI is currently aware of", "“what are you aware of”", shown="quick")
 _add("Grounded introspection", "FRONTIER_STATUS", "Full system wiring matrix", "“run a full system wiring matrix”", shown="quick")
 _add("Grounded introspection", "ELI_IDENTITY_AUDIT", "Audit ELI's identity provenance", "“audit your identity”", shown="quick")
@@ -241,7 +244,8 @@ _add("Memory & profile", "MEMORY_RECALL", "Recall stored facts", "“what do you
 _add("Memory & profile", "MEMORY_FORGET", "Delete matching memories and everything derived from them, after confirmation", "“forget that my locker is 212”", shown="always", explicit=True)
 _add("Memory & profile", "PERSONAL_MEMORY_SUMMARY", "Summary of what ELI knows about you", "“what do you know about me”", shown="quick", direct=True)
 _add("Memory & profile", "PERSONAL_MEMORY_DEEP_EXPLAIN", "Deep, sourced profile explanation", "“explain everything you know about me and where it's stored”", shown="quick", direct=True)
-_add("Memory & profile", "USER_IDENTITY_SUMMARY", "Who the user is", "“who am I”", shown="quick", direct=True)
+_add("Memory & profile", "USER_IDENTITY_SUMMARY", "Who the user is", "“who am I”", "“what's my nickname”", shown="quick", direct=True,
+     reports={"my name": {}, "my nickname": {}, "my preferred name": {}})
 _add("Memory & profile", "REFRESH_USER_INFO", "Re-extract the user profile", "“refresh my user info”", shown="quick")
 _add("Memory & profile", "SET_USER_NAME", "Set/correct the user's name", "“my name is Alex”", "“call me Alex”", shown="quick", explicit=True)
 

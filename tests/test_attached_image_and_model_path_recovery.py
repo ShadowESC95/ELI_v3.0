@@ -235,18 +235,65 @@ def test_the_intent_model_does_not_take_an_attached_image_marker_as_a_request():
 
 def test_a_pdf_named_alone_is_found_in_the_users_own_folders_and_nowhere_else(tmp_path, monkeypatch):
     """The router named two folders of one machine's owner as places to look, and searched the whole home
-    folder and the working folder while routing a message. A bare PDF name is looked for in the working
-    folder, home, the user's Desktop, Documents and Downloads (with their subfolders) and ELI's documents
-    folder, and no deeper elsewhere; the words before it ("summarise ...") are not part of its name."""
+    folder and the working folder while routing a message. A bare PDF name is looked for when the action
+    runs, in the working folder, home, the user's Desktop, Documents and Downloads (with their subfolders)
+    and ELI's documents folder, and no deeper elsewhere; the words before it ("summarise ...") are not
+    part of its name unless a file is named by them."""
     from eli.execution.routing._helpers import _extract_pdf_paths
+    from eli.memory.document_index import find_named_document
     home = tmp_path / "home"
     nested = home / "Desktop" / "Projects" / "Reading"
     nested.mkdir(parents=True)
     (nested / "orbit_paper.pdf").write_bytes(b"%PDF-1.4\n")
+    (nested / "orbit notes.pdf").write_bytes(b"%PDF-1.4\n")
     elsewhere = home / "work" / "archive"
     elsewhere.mkdir(parents=True)
     (elsewhere / "harbour_notes.pdf").write_bytes(b"%PDF-1.4\n")
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_DESKTOP_DIR", str(home / "Desktop"))
     monkeypatch.chdir(tmp_path)
-    assert _extract_pdf_paths("summarise orbit_paper.pdf") == [str((nested / "orbit_paper.pdf").resolve())]
-    assert _extract_pdf_paths("summarise harbour_notes.pdf") == []
+    assert _extract_pdf_paths("summarise orbit_paper.pdf") == ["orbit_paper.pdf"], "the words, not the disk"
+    assert find_named_document("orbit_paper.pdf", "summarise orbit_paper.pdf") == str((nested / "orbit_paper.pdf").resolve())
+    assert find_named_document("notes.pdf", "summarise orbit notes.pdf please") == str((nested / "orbit notes.pdf").resolve())
+    assert find_named_document("harbour_notes.pdf", "summarise harbour_notes.pdf") is None
+
+
+def test_routing_a_bare_document_name_reads_no_folder():
+    """A bare PDF name made the router search the user's Desktop, Documents and Downloads with their
+    subfolders on every call, and the router is called several times a message: seconds on a full home
+    folder, and the tests searched this machine's. Routing decides from the words (the action finds the
+    file), so it reads no folder outside the run's sandbox, and takes no longer than other messages do."""
+    import statistics
+    import sys
+    import time
+    from pathlib import Path
+    from tests.conftest import SANDBOX
+    ordinary = ["what time is it", "play some jazz", "open the notes app", "remind me at 8 to call the garage",
+                "what did we talk about yesterday", "it rained all afternoon here", "turn the volume down",
+                "how much memory is free", "write a short story about a lighthouse", "search for cute cats"]
+    said = "summarise orbit_paper.pdf"
+    route(said)                                       # what it imports, imported before the count
+    imports = [str(Path(p).resolve()) for p in sys.path if p]
+    read: list = []
+    watching = [False]
+
+    def _note(event, args):
+        if watching[0] and event in ("os.scandir", "os.listdir") and args and args[0] is not None:
+            read.append(str(Path(os.fsdecode(args[0]) if not isinstance(args[0], int) else ".").resolve()))
+    sys.addaudithook(_note)
+
+    def _took(text):
+        t0 = time.perf_counter()
+        route(text)
+        return time.perf_counter() - t0
+    took = [_took(t) for t in ordinary * 2]
+    watching[0] = True
+    try:
+        got = route(said)
+        mine = [_took(said) for _ in range(5)]
+    finally:
+        watching[0] = False
+    outside = [p for p in read if not p.startswith(str(SANDBOX.resolve())) and not any(p.startswith(i) for i in imports)]
+    assert not outside, outside[:5]
+    assert got["action"] == "ANALYZE_PDF" and got["args"]["path"] == "orbit_paper.pdf", got
+    assert statistics.median(mine) <= statistics.quantiles(took, n=20)[-1], (mine, sorted(took)[-3:])

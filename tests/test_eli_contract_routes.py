@@ -128,9 +128,7 @@ def test_a_question_about_the_last_response_time_is_grounded_not_guessed(asked):
     """Live: "took you a minute and a half for that response?" went to chat and the model invented
     "one and a half seconds" for an 83 s reply. It must reach the real recorded timing."""
     from eli.execution.router_enhanced import route
-    from eli.runtime.control_contracts import route_control_text
     assert route(asked)["action"] in ("EXPLAIN_LAST_RESPONSE", "ROUTING_FAULT_EXPLAIN")
-    assert route_control_text(asked) in ("EXPLAIN_LAST_RESPONSE", "ROUTING_FAULT_EXPLAIN")
 
 
 @pytest.mark.parametrize("asked", [

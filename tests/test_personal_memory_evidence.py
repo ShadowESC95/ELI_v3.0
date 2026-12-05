@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from eli.runtime.control_contracts import route_control_text
+from eli.execution.router_enhanced import route
 from eli.runtime.personal_memory_clean_response import _extract_fact
 
 
@@ -30,38 +30,34 @@ USER_QUESTION = ("What do you know about me, eli ? My name, preferrences, music,
 
 # ── 1. Routing ───────────────────────────────────────────────────────────────
 
-def test_user_question_is_not_hijacked_to_self_report():
-    assert route_control_text(USER_QUESTION, "PERSONAL_MEMORY_SUMMARY") == "PERSONAL_MEMORY_SUMMARY"
+_REPORTS = ("SELF_REPORT", "RUNTIME_STATUS")
 
 
-def test_user_question_routes_to_personal_memory_from_chat():
-    assert route_control_text(USER_QUESTION, "CHAT") == "PERSONAL_MEMORY_SUMMARY"
+def test_user_question_routes_to_personal_memory():
+    assert route(USER_QUESTION)["action"] == "PERSONAL_MEMORY_SUMMARY"
 
 
 def test_bare_about_me_still_routes_to_personal_memory():
-    assert route_control_text("what do you know about me", "CHAT") == "PERSONAL_MEMORY_SUMMARY"
+    assert route("what do you know about me")["action"] == "PERSONAL_MEMORY_SUMMARY"
 
 
 def test_who_i_am_and_who_you_are_is_answered_not_dumped():
     """"you remember who i am, and who you are?" was routed to one answer in ELI's voice
-    (identity.relational_both), then forced to the runtime report: the guard for questions about the
-    user knew "who am i" but not "who i am", and "who you are" matched the report. The owner got model
-    paths and action counts, and asked what kind of hardcoded answer that was."""
+    (identity.relational_both), then forced to the runtime report after routing. The owner got model
+    paths and action counts, and asked what kind of hardcoded answer that was. Nothing after the router
+    changes its route now."""
     for q in ("you remember who i am, and who you are?",
               "do you know who I am and who you are",
               "remember who i'm and who you are?"):
-        assert route_control_text(q, "CHAT") is None, q
+        assert route(q)["action"] not in _REPORTS, q
 
 
-def test_eli_identity_questions_still_reach_self_report():
-    """The narrowing must not cost ELI its own identity route."""
-    for q in ("who are you",
-              "who are you as a person",
-              "how has your persona evolved"):
-        assert route_control_text(q, "CHAT") == "SELF_REPORT", q
-    # Open-ended self-description is a conversation grounded in verified self-facts, not the runtime one-liner.
-    for q in ("tell me about yourself", "you, as a person, what are you"):
-        assert route_control_text(q, "CHAT") is None, q
+def test_eli_identity_questions_are_answered_in_elis_own_voice():
+    """"Who are you" is a conversation grounded in ELI's verified self-facts, not the runtime report:
+    the report it got was rejected as a tech dump when the person wanted to hear about ELI itself."""
+    for q in ("who are you", "who are you as a person", "how has your persona evolved",
+              "tell me about yourself", "you, as a person, what are you"):
+        assert route(q)["action"] == "CHAT", q
 
 
 # ── 2. Evidence assembly ─────────────────────────────────────────────────────

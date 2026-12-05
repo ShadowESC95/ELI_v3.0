@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-import json
 import re
 import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-
-from eli.runtime.identity_validation import normalize_identity_candidate
 
 
 try:
@@ -14,28 +11,6 @@ try:
     PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
 except Exception:
     PROJECT_ROOT = Path(__file__).resolve().parents[2]
-
-
-def _profile_paths() -> List[Path]:
-    paths: List[Path] = []
-    try:
-        from eli.kernel.state import _profile_path
-        paths.append(Path(_profile_path()))
-    except Exception:
-        paths.append(PROJECT_ROOT / "artifacts" / "runtime" / "user_profile.json")
-    paths.extend([
-        PROJECT_ROOT / "artifacts" / "user_profile.json",
-        PROJECT_ROOT / "config" / "user_profile.json",
-        PROJECT_ROOT / "user_profile.json",
-    ])
-    seen = set()
-    out = []
-    for p in paths:
-        key = str(p)
-        if key not in seen:
-            seen.add(key)
-            out.append(p)
-    return out
 
 
 def _db_paths() -> List[Path]:
@@ -47,19 +22,6 @@ def _db_paths() -> List[Path]:
             PROJECT_ROOT / "artifacts" / "db" / "user.sqlite3",
             PROJECT_ROOT / "artifacts" / "db" / "agent.sqlite3",
         ]
-
-
-def _load_profile() -> Dict[str, Any]:
-    for p in _profile_paths():
-        if p.exists() and p.is_file():
-            try:
-                data = json.loads(p.read_text(encoding="utf-8"))
-                if isinstance(data, dict):
-                    data["_source"] = str(p)
-                    return data
-            except Exception:
-                pass
-    return {}
 
 
 def _connect(db: Path) -> Optional[sqlite3.Connection]:
@@ -199,171 +161,6 @@ def _memory_counts() -> Dict[str, Any]:
     return out
 
 
-def _clean_identity_candidate(value: str) -> str:
-    return normalize_identity_candidate(value)
-
-
-def _extract_identity_candidates_from_text(txt: str) -> dict:
-    txt = " ".join(str(txt or "").split())
-    low = txt.lower()
-
-    poison = (
-        "the user's name is the",
-        "your name is the",
-        "name is the",
-        "traditional file-based persona",
-        "--- eli persona ---",
-        "i'm an artificial intelligence",
-        "i am an artificial intelligence",
-        "what is my name",
-        "what is my preferred name",
-        "preferred name or nickname",
-    )
-
-    if not txt or any(bad in low for bad in poison):
-        return {}
-
-    # Avoid treating questions/corrections as evidence.
-    if "?" in txt and not any(x in low for x in ("my name is", "call me", "i go by")):
-        return {}
-
-    patterns = {
-        "preferred_name": [
-            r"\bpreferred name is\s+([A-Za-z][A-Za-z0-9_\-']{1,40})",
-            r"\bnickname is\s+([A-Za-z][A-Za-z0-9_\-']{1,40})",
-            r"\bcall me\s+([A-Za-z][A-Za-z0-9_\-']{1,40})",
-            r"\bi go by\s+([A-Za-z][A-Za-z0-9_\-']{1,40})",
-            r"\buser goes by\s+([A-Za-z][A-Za-z0-9_\-']{1,40})",
-        ],
-        "name": [
-            r"\bmy name is\s+([A-Za-z][A-Za-z0-9_\-']{1,40})",
-            r"\buser'?s name is\s+([A-Za-z][A-Za-z0-9_\-']{1,40})",
-        ],
-    }
-
-    out = {}
-
-    for key, pats in patterns.items():
-        for pat in pats:
-            m = re.search(pat, txt, flags=re.I)
-            if not m:
-                continue
-            candidate = _clean_identity_candidate(m.group(1))
-            if candidate:
-                out[key] = candidate
-                break
-
-    return out
-
-
-def _infer_identity_from_memory() -> tuple[dict, list[str]]:
-    found = {}
-    evidence = []
-
-    for db in _db_paths():
-        con = _connect(db)
-        if con is None:
-            continue
-
-        try:
-            for table in _tables(con):
-                col = _best_text_column(con, table)
-                if not col:
-                    continue
-                cols = set(_columns(con, table))
-                source_filter = ""
-                if "role" in cols:
-                    source_filter = "AND lower(COALESCE(role,'')) = 'user'"
-                elif table == "memories" and "source" in cols:
-                    source_filter = (
-                        "AND lower(COALESCE(source,'')) IN "
-                        "('user','runtime_identity_extractor','working_memory','identity')"
-                    )
-
-                try:
-                    q = f"""
-                    SELECT {col} AS txt
-                    FROM {table}
-                    WHERE (
-                       lower({col}) LIKE '%my name is%'
-                       OR lower({col}) LIKE '%user''s name is%'
-                       OR lower({col}) LIKE '%preferred name is%'
-                       OR lower({col}) LIKE '%nickname is%'
-                       OR lower({col}) LIKE '%call me%'
-                       OR lower({col}) LIKE '%go by%'
-                    )
-                    {source_filter}
-                    ORDER BY rowid DESC
-                    LIMIT 80
-                    """
-                    for r in con.execute(q).fetchall():
-                        txt = " ".join(str(r["txt"]).split())
-                        extracted = _extract_identity_candidates_from_text(txt)
-                        if not extracted:
-                            continue
-
-                        for k, v in extracted.items():
-                            found.setdefault(k, v)
-
-                        evidence.append(f"- {db.name}:{table}: {txt[:240]}")
-
-                        if found.get("preferred_name") and found.get("name"):
-                            return found, evidence[:12]
-                except Exception:
-                    pass
-        finally:
-            con.close()
-
-    return found, evidence[:12]
-
-
-def format_user_identity() -> str:
-    """
-    Dynamic user identity report.
-
-    Redistributable rule:
-    - Never hardcode a user's name.
-    - Never infer a personal name from the Linux username.
-    - Only report a name/preferred_name when it exists in a local profile
-      or grounded memory evidence.
-    """
-    import getpass
-
-    profile = _load_profile()
-    source = profile.get("_source", "")
-
-    preferred = (
-        _clean_identity_candidate(profile.get("preferred_name", ""))
-        or _clean_identity_candidate(profile.get("nickname", ""))
-    )
-    name = _clean_identity_candidate(profile.get("name", ""))
-
-    memory_identity, evidence_rows = _infer_identity_from_memory()
-
-    if not preferred:
-        preferred = memory_identity.get("preferred_name", "")
-
-    if not name:
-        name = memory_identity.get("name", "")
-
-    # linux_user is deliberately left out: the model must not infer the user's name from the OS username.
-    _ = getpass.getuser()
-
-    lines = ["Grounded user identity:"]
-    lines.append(f"- preferred_name: {preferred or 'unknown'}")
-    lines.append(f"- name: {name or 'unknown'}")
-    lines.append(f"- profile_source: {source or 'none'}")
-    lines.append("")
-    lines.append("Evidence snippets:")
-
-    if evidence_rows:
-        lines.extend(evidence_rows[:12])
-    else:
-        lines.append("- No verified identity evidence found in profile or memory.")
-
-    return "\n".join(lines).strip()
-
-
 def format_memory_inventory(limit: int = 16) -> str:
     """
     Structured memory inventory.
@@ -375,14 +172,12 @@ def format_memory_inventory(limit: int = 16) -> str:
     """
     counts = _memory_counts()
 
+    # Rows that hold no memory: bad name extractions, ELI's own startup and reflection lines, questions put to
+    # ELI and ELI's own statements of how many memories it has.
     noise = (
         "the user's name is the",
         "your name is the",
         "i don't remember your name",
-        "i have 1,442 memories stored",
-        "what is my preferred name or nickname",
-        "how do you have 1442 memories",
-        "what the fuck is in the memories",
         "traditional file-based persona",
         "--- eli persona ---",
         "i'm an artificial intelligence",
@@ -399,10 +194,13 @@ def format_memory_inventory(limit: int = 16) -> str:
 
     def is_noise(txt: str) -> bool:
         low = clean(txt).lower()
-        return (not low) or any(x in low for x in noise)
+        return ((not low) or any(x in low for x in noise) or low.endswith("?")
+                or bool(re.search(r"\b\d[\d,]*\s+memories\b", low)))
 
-    def collect_samples(table: str, max_rows: int, db_name: str = "user.sqlite3") -> list[str]:
-        db = PROJECT_ROOT / "artifacts" / "db" / db_name
+    user_db = _db_paths()[0]
+
+    def collect_samples(table: str, max_rows: int) -> list[str]:
+        db = user_db
         con = _connect(db)
         if con is None:
             return []
@@ -438,8 +236,8 @@ def format_memory_inventory(limit: int = 16) -> str:
 
         return out
 
-    def table_distribution(table: str, column: str, db_name: str = "user.sqlite3", max_rows: int = 12) -> list[str]:
-        db = PROJECT_ROOT / "artifacts" / "db" / db_name
+    def table_distribution(table: str, column: str, max_rows: int = 12) -> list[str]:
+        db = user_db
         con = _connect(db)
         if con is None:
             return []
@@ -528,36 +326,3 @@ def format_memory_inventory(limit: int = 16) -> str:
         lines.append("- No non-noise conversation samples found.")
 
     return "\n".join(lines).strip()
-
-
-def direct_grounded_answer(user_text: str) -> Optional[str]:
-    low = (user_text or "").lower().strip()
-
-    identity_triggers = (
-        "what is my name",
-        "who am i",
-        "preferred name",
-        "nickname",
-        "do you know my name",
-        "you do not know my name",
-        "you don't know my name",
-    )
-
-    memory_inventory_triggers = (
-        "what do they contain",
-        "what is in the memories",
-        "what's in the memories",
-        "what the fuck is in the memories",
-        "tell me everything from your memory",
-        "what do your memories contain",
-        "what is stored in memory",
-        "memory contents",
-    )
-
-    if any(x in low for x in identity_triggers):
-        return format_user_identity()
-
-    if any(x in low for x in memory_inventory_triggers):
-        return format_memory_inventory(limit=18)
-
-    return None

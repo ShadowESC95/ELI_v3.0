@@ -18,7 +18,6 @@ from eli.cognition.output_governor import govern_output
 from eli.cognition.output_governor import normalize_assistant_text as _output_governor_normalize
 from eli.execution.router_enhanced import route as route_intent
 from eli.execution.executor_enhanced import chat as ollama_chat
-from eli.execution.executor_enhanced import execute as execute_action
 
 from eli.kernel.stages._common import (
     _HAS_GOVERNANCE,
@@ -43,13 +42,7 @@ from eli.kernel.stages.guards import (
     _failed_executor_relevant_block,
     _failed_executor_surface,
 )
-from eli.kernel.stages.fast_actions import (
-    _held_to_requested_format,
-    _PHASE45_DIRECT_FAST_ACTIONS,
-    _PHASE45_SILENT_FAST_ACTIONS,
-    _phase45_action_name,
-    _phase45_force_direct_result,
-)
+from eli.kernel.stages.fast_actions import _held_to_requested_format
 from eli.cognition.evidence_format import this_conversation as _this_conversation
 from eli.kernel import request_context as _request_context
 from eli.utils.log import get_logger
@@ -2009,40 +2002,10 @@ class GenerationMixin:
                      pre_built_memory_context: str = "",
                      pre_built_bus_result: Optional[Any] = None) -> Generator[str, None, None]:
 
-        # Silent OS/audio controls run before the GGUF/stream fallback, or the no-visible-output guard reads their success as a broken generation.
-        try:
-            _p41_text = str(user_input or "").strip()
-            if _p41_text:
-                from eli.execution.router_enhanced import route as _p41_route
-                from eli.execution.executor_enhanced import execute as _p41_execute
-        
-                _p41_r = _p41_route(_p41_text)
-                _p41_action = None
-                _p41_args = {}
-        
-                if isinstance(_p41_r, dict):
-                    _p41_action = _p41_r.get("action")
-                    _p41_args = _p41_r.get("args") or {}
-                elif isinstance(_p41_r, (tuple, list)) and _p41_r:
-                    _p41_action = _p41_r[0]
-                    if len(_p41_r) > 1 and isinstance(_p41_r[1], dict):
-                        _p41_args = _p41_r[1]
-                else:
-                    _p41_action = getattr(_p41_r, "action", None)
-                    _p41_args = getattr(_p41_r, "args", {}) or {}
-        
-                _p41_silent_actions = {"VOLUME"}
-                if str(_p41_action or "").upper() in _p41_silent_actions:
-                    _p41_res = _p41_execute(str(_p41_action).upper(), _p41_args)
-                    log.debug(f"[COGNITIVE][PHASE41] silent direct action {_p41_action} executed; suppressing GUI output: {_p41_res}")
-                    # A zero-width space keeps the GUI generator non-empty (no stream=False double call).
-                    yield "\u200b"
-                    return
-        except Exception as _p41_err:
-            log.debug(f"[COGNITIVE][PHASE41] silent direct fastpath skipped: {_p41_err}")
-
         """
-        Canonical single-dispatch streaming path.
+        Canonical single-dispatch streaming path. The engine has decided this turn is chat before it gets
+        here, so nothing routes the words again or runs a command: a second routing here carried out what
+        the engine had just read as talk ("the volume of the ocean").
 
         Rules:
         - process() may already have run AgentBus; reuse that context.
@@ -2074,29 +2037,6 @@ class GenerationMixin:
 
         if not prompt:
             return
-
-        # Streaming GUI path must also bypass inference for commands.
-        try:
-            _p45_intent = route_intent(prompt)
-            _p45_action = _phase45_action_name((_p45_intent or {}).get("action"))
-            if _p45_action in _PHASE45_DIRECT_FAST_ACTIONS:
-                _p45_args = (_p45_intent or {}).get("args", {}) or {}
-                _p45_started = _time.perf_counter()
-                _p45_raw = execute_action(_p45_action, _p45_args)
-                _p45_result = _phase45_force_direct_result(_p45_action, _p45_raw)
-                _p45_text = str(_p45_result.get("response") or _p45_result.get("content") or "")
-                log.debug(f"[PHASE45] stream direct command {_p45_action} completed in {_time.perf_counter() - _p45_started:.3f}s")
-                # Silent commands yield a zero-width marker so the GUI does not report a failed stream.
-                if not _p45_text and _p45_action in _PHASE45_SILENT_FAST_ACTIONS:
-                    yield "\u200b"
-                    return
-                if _p45_text:
-                    yield _p45_text
-                    return
-                yield "\u200b"
-                return
-        except Exception as _p45_stream_err:
-            log.debug(f"[PHASE45] stream command fastpath failed: {_p45_stream_err}")
 
         # Reasoning-mode recovery: some indirect stream paths omit reasoning_mode, and process() stamps the active mode on self.
         if not reasoning_mode:

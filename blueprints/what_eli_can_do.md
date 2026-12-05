@@ -340,7 +340,7 @@ technical map: `capability_catalogue.md`.*
 
 - **Thread-aware web queries:** underspecified follow-ups (“reviews for season 3”) expand with the active show/topic before search.
 - **Proactive web on corrections:** grounding demands and explicit search requests route to `WEB_SEARCH` with a distilled query, not CHAT confabulation.
-- **Single intent path:** orchestrator reuses the engine’s resolved intent — no second parse that disagrees with Phase-13 vetoes or proactive routing.
+- **Single intent path:** orchestrator reuses the engine’s resolved intent — no second parse that disagrees with proactive routing, and nothing after routing replaces the router's route.
 - **Consolidated escalation gates:** shared factual exclusion logic across `classify_factual` and `classify_web_candidate`.
 
 ---

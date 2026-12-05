@@ -55,8 +55,10 @@ class TestStreamingNeverCollapses:
             "this triggers the GUI double-call fallback"
         )
 
-    def test_silent_phase41_action_yields_sentinel(self):
-        """Silent PHASE41 actions (e.g. VOLUME) must not yield an empty generator."""
+    def test_a_chat_turn_that_names_a_command_streams_and_runs_nothing(self):
+        """The stream path is reached only once the engine has decided the turn is chat. It routed the words
+        again and ran VOLUME and the other fast actions itself, carrying out what the engine had read as talk;
+        it streams a reply, never empty, and runs nothing."""
         engine, _ = self._make_engine()
 
         silent_actions = ["VOLUME", "STOP_MEDIA", "PAUSE_MEDIA", "PLAY_MEDIA"]
@@ -79,6 +81,11 @@ class TestStreamingNeverCollapses:
                         )
                 except Exception:
                     pass  # Engine may route differently; no crash = pass
+                assert not executor_mock.called, f"the chat stream ran {action}"
+        executor_mock = MagicMock(return_value={"ok": True, "action": "VOLUME", "response": ""})
+        with patch("eli.execution.executor_enhanced.execute", executor_mock):
+            _collect_stream(engine._stream_chat("turn the volume up to 40", args={}, context=[]))
+        assert not executor_mock.called, "the chat stream ran the volume command the engine had read as chat"
 
 
 # ---------------------------------------------------------------------------

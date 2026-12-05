@@ -160,7 +160,7 @@ _ROUTE_WORDS = {
     "chat.long_question_guard": "a long question, sent to chat",
     "fallback.chat": "no command rule matched, sent to chat",
     "llm_intent.resolver": "no command rule matched; the model chose the action",
-    "phatic.fastpath": "a greeting, answered without retrieval",
+    "parser.talk": "a greeting, a remark or a complaint the rules found nothing in, sent to chat as talk",
     "identity.set_user_name": "the name-setting rule",
     "identity.final_user_summary": "the who-am-I rule",
     "memory.temporal_recall_as_chat": "a question about a period, sent to chat",

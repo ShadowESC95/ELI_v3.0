@@ -60,7 +60,10 @@ assembles the live config block (model_path, n_ctx, gpu_layers, …).
 
 ### `runtime/control_contracts.py` (1,426 lines)
 The deterministic control path:
-- `is_control_action` / `route_control_text` — recognise control/status intents.
+- `is_control_action` — whether an action is a control/status action. Which action a message asks for
+  is the router's to say: nothing after routing puts another in its place (the control-contract override
+  `route_control_text` was removed; a message that is only talk, and that no rule reads as a request,
+  goes to chat as talk: `read_as_talk` in `eli/execution/routing/command_parser.py`).
 - `build_control_evidence(engine, action, args, …)` — gather the evidence packet
   (runtime paths, DB state, bus result, trace).
 - **`output_violates_evidence(text, evidence_text)`** — the gate that returns
@@ -206,8 +209,8 @@ exist, and said "the audit trail is now active" for logging that was always on.
   alone and is held to them, in every mode, and the rows themselves (or a diagnostic packet) are
   shown only when the person asks for the trace or the raw output (`control_contracts.EXPLAINED_IN_WORDS`,
   `asks_for_raw`). A request said outright in the same message ("what is wrong with you?? search
-  for the new film!") is carried out and is not turned into a diagnostic (`asked_outright`). None
-  of these turns is ever escalated to a web search.
+  for the new film!") is carried out: the router's route is what runs, and nothing after routing turns
+  it into a diagnostic. None of these turns is ever escalated to a web search.
 - **Asked about its own speed, model, hardware use or load** (`asks_about_own_runtime`: "how could that
   response take 2 minutes?", "why were none of the layers loaded?", "how many active parameters does
   your model have?"), the turn is about ELI as above, and the model is also given the loader's report of
@@ -348,6 +351,14 @@ exist, and said "the audit trail is now active" for logging that was always on.
   (phantom `api_client.py`) that then failed to apply. It now returns `no_groundable_file` and
   routes the failure to goal-autogenesis / self-heal instead; when a file IS grounded it is
   **pinned** in the prompt so the model can't drift to a different path.
+- **Talk never reaches the resolver:** every rule reads a message first ("what's new?" is the news,
+  "thanks" has its own route); what they leave to the chat fallback, if it is a remark, a complaint or a
+  greeting, is read as talk by the command parser (`read_as_talk` in
+  `eli/execution/routing/command_parser.py`, at the end of `route()`, before the misspelt-word guess)
+  and goes to chat, not to the `llm_intent` resolver. The engine takes the same route (the turn's one
+  routing, `_route_once`); it has no greeting fast path of its own. What the resolver picks for a
+  message that does tell ELI to do something is held to `route_contracts.fits` (an action that changes
+  something needs a sentence telling ELI to do it).
 - **Banter guard:** the `llm_intent` resolver occasionally maps playful input to a generative
   action; the engine now downgrades GENERATE_SCRIPT/PROJECT/DOCUMENT/CODE_SOLVE to CHAT when the
   text carries no create-intent keyword (real "write me a script" is preserved).

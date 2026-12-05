@@ -30,6 +30,15 @@ def _h_analyze_pdf(a, args):
                 _given["folder"] = path
             return {**_h_analyze_pdf_folder("ANALYZE_PDF_FOLDER", _given), "action": a}
 
+        # A bare name ("orbit_paper.pdf") is found now, where the user keeps files; routing never reads the disk.
+        if not os.path.isabs(os.path.expanduser(path)) and not os.path.isfile(path):
+            from eli.memory.document_index import find_named_document
+            found = find_named_document(path, _instruction)
+            if not found:
+                msg = f"I can't find {path}."
+                return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
+            path = found
+
         _instr_low = _instruction.lower()
 
         analysis = analyze(path)

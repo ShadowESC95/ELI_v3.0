@@ -114,7 +114,8 @@ def test_a_literal_names_its_action_in_the_action_s_own_words():
 # ── what the rules already route is left as it was ───────────────────────────────────────────────
 def _without_parser(monkeypatch):
     import eli.execution.router_enhanced as rh
-    monkeypatch.setattr(rh, "INTENT_STAGES_EARLY", tuple(s for s in rh.INTENT_STAGES_EARLY if s[0] != "command_parser"))
+    monkeypatch.setattr(rh, "_ELI_ROUTE_PRIORITY_STAGES",
+                        tuple(s for s in rh._ELI_ROUTE_PRIORITY_STAGES if s[0] != "parser"))
     monkeypatch.setattr(rh, "INTENT_STAGES_TAIL", tuple(s for s in rh.INTENT_STAGES_TAIL if s[0] != "command_parser_tail"))
 
 
@@ -139,6 +140,11 @@ def _catalogue_phrases():
 _READ_BETTER = {
     "open the IDE": "OPEN_IDE",
     "status": "GET_STATUS",
+    # the catalogue's phrases for the active window; a rule made them MINIMIZE_APP of an app named "this"
+    "minimise the window": "MINIMISE_WINDOW",
+    "minimise this": "MINIMISE_WINDOW",
+    "minimize this window": "MINIMIZE_WINDOW",
+    "open the file manager": "OPEN_FILE_SYSTEM",       # the same action; the parser says its folder (~)
 }
 
 
@@ -158,13 +164,18 @@ def test_the_rules_route_the_catalogue_s_phrases_as_before(monkeypatch):
 
 def test_the_parser_only_adds_where_the_rules_had_nothing():
     gained = [p for a, p in _catalogue_phrases()
-              if str((_routed(p).get("meta") or {}).get("matched_by") or "").startswith("parser.")]
+              if str((_routed(p).get("meta") or {}).get("matched_by") or "").startswith("parser.")
+              and (_routed(p).get("meta") or {}).get("matched_by") != "parser.talk"]
     # the catalogue phrases the rules did not route and the parser now does
     for p in ("stop the pomodoro", "show my habits", "give me my briefing", "go back a song", "audit your identity",
               "refresh my user info", "explain your cognition runtime"):
         assert p in gained, p
-    assert all(_routed(p)["action"] == a for a, p in _catalogue_phrases() if p in gained), \
-        [(a, p, _routed(p)["action"]) for a, p in _catalogue_phrases() if p in gained and _routed(p)["action"] != a]
+    # the same command: the catalogue's action or another name of it (MINIMISE_APP, MINIMIZE_APP and HIDE_APP
+    # are one handler)
+    from eli.execution.effectors.registry import get as handler
+    assert all(handler(_routed(p)["action"]) is handler(a) for a, p in _catalogue_phrases() if p in gained), \
+        [(a, p, _routed(p)["action"]) for a, p in _catalogue_phrases()
+         if p in gained and handler(_routed(p)["action"]) is not handler(a)]
 
 
 # ── what the parser takes that the rules missed ──────────────────────────────────────────────────
@@ -408,3 +419,112 @@ def test_a_word_of_grammar_is_never_read_as_a_misspelt_command(said):
 def test_a_command_word_with_a_letter_wrong_is_still_read():
     from eli.runtime.command_splitter import misspelt_commands
     assert ("vol down", "down") in misspelt_commands("vol don")
+
+
+# ── talk ─────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("said, why", [
+    ("it rained all afternoon here", "a statement"),
+    ("i think the second chapter was the best one", "a statement"),
+    ("you did not actually play the whole album, you just played one song from it", "a statement"),
+    ("half right, you did not actually play the album, you only played one song from it", "a complaint"),
+    ("good morning", "a greeting"),
+    ("here's the reply from the other assistant --> it says the plan is fine\nand nothing else\nthanks",
+     "a reaction to what was supplied"),
+])
+def test_a_message_that_asks_nothing_and_tells_nothing_is_talk(said, why):
+    assert cp.talk(said) == why
+
+
+@pytest.mark.parametrize("said", [
+    "play some jazz",                            # an instruction
+    "could you open the notes app",              # a request by its frame
+    "you add it to the calendar!",               # ELI told what to do, its subject said
+    "you need to analyse the failures and start fixing them",
+    "what time is it",                           # a question, said without a question mark
+    "is the lamp on?",
+    "the meeting is at 8",                       # a time named: the agenda reads it
+    "no you are wrong, check again",             # a re-check asked for
+    "vol up",                                    # command words only
+])
+def test_an_instruction_a_question_a_time_or_a_recheck_is_not_talk(said):
+    assert cp.talk(said) == ""
+
+
+def test_talk_never_takes_a_catalogue_phrase_the_rules_carry_out(monkeypatch):
+    """Talk is read on what the rules left to chat: a catalogue phrase it takes goes to chat without it."""
+    talked = [p for _a, p in _catalogue_phrases() if (_routed(p).get("meta") or {}).get("matched_by") == "parser.talk"]
+    monkeypatch.setattr(cp, "talk", lambda text: "")
+    for p in talked:
+        assert route(p)["action"] == "CHAT", p
+
+
+def test_talk_is_read_on_what_the_rules_leave_to_chat_and_before_a_misspelling_is_guessed():
+    """Talk yields to every rule ("what's new?" is the news, "thanks" has its own route) and takes what
+    they leave to chat, before the guess that a word was misspelt: "cheers mate" was muted as "cheers mute"."""
+    for said in ("half right, you did not actually play the album, you only played one song from it", "cheers mate"):
+        r = route(said)
+        assert (r["action"], r["meta"]["matched_by"]) == ("CHAT", "parser.talk"), (said, r)
+
+
+def test_a_reply_to_something_eli_left_open_is_not_talk(monkeypatch):
+    """With an offer open, "that sounds fine" may be its answer: the pending readers read it."""
+    import eli.runtime.pending_proposal as pp
+    monkeypatch.setattr(pp, "get_follow_up", lambda: {"command": "open the notes app", "offer": True})
+    assert cp.talk("that sounds fine to me") == ""
+    monkeypatch.setattr(pp, "get_follow_up", lambda: None)
+    assert cp.talk("that sounds fine to me") == "a statement"
+
+
+def test_a_view_is_asked_of_supplied_text_and_a_mention_of_a_response_is_not_one():
+    assert cp.reacts_to_supplied("what do you think of this reply from the other assistant")
+    assert cp.reacts_to_supplied("here is its answer --> the plan is fine\nsee above\nok")
+    assert not cp.reacts_to_supplied("empty response from the model")
+
+
+def test_a_catalogue_phrase_said_as_a_question_names_its_action():
+    """Only a control contract after routing reached this phrase; the catalogue literal reads it now."""
+    assert route("what is the latest image status")["action"] == "IMAGE_STATUS"
+
+
+def test_a_short_nudge_to_go_on_is_read_and_a_fresh_question_is_not():
+    for said in ("go deeper", "tell me more", "elaborate", "be more in depth"):
+        assert cp.is_identity_depth_followup(said), said
+    assert not cp.is_identity_depth_followup("give me an in depth answer about the history of the river trade")
+    assert not cp.is_identity_depth_followup("explain all your reasoning modes in depth")
+
+
+def test_the_command_language_reads_every_message_before_any_rule():
+    """The parser's sure pass ran inside the core router, after forty earlier stages had read the words. It now
+    reads first, behind only the stages that need the conversation's state (an open confirmation, a linked
+    page); its verb frames still read after the rules."""
+    import eli.execution.router_enhanced as rh
+    names = [n for n, _ in rh._ELI_ROUTE_PRIORITY_STAGES]
+    assert "parser" in names and names.index("parser") < names.index("mcp_explicit")
+    assert names.index("parser") > names.index("pending_proposal_confirm")
+    assert route("open https://example.com")["meta"]["priority_pipeline_stage"] == "parser"
+
+
+def test_a_catalogue_phrase_said_whole_names_its_own_action_and_keeps_the_rules_arguments():
+    """A rule took "minimise the window" to MINIMIZE_APP of an app called "the window" and "tell me the time"
+    to TIME; the phrase's own action stands. Where the rule names the same action it keeps what it read."""
+    r = route("tell me the time")
+    assert r["action"] == "GET_TIME" and r["meta"]["priority_pipeline_stage"] == "catalogue_phrase"
+    assert route("minimise the window")["action"] == "MINIMISE_WINDOW"
+    mouse = route("move the mouse up")
+    assert mouse["action"] == "MOUSE_CONTROL" and mouse["args"].get("direction") == "up"
+
+
+def test_a_question_for_a_report_names_the_thing_it_wants_and_a_yes_no_question_is_a_view():
+    """The engine's shortcuts answered these from their own word lists; the report actions now declare the
+    things they report (the registry's `reports`), and the parser reads a question asking for one."""
+    from eli.execution.router_enhanced import route
+    nick = route("what's my nickname") or {}
+    assert nick.get("action") == "USER_IDENTITY_SUMMARY"
+    for text in ("what do your memories contain", "what's in the memories", "tell me everything from your memory"):
+        held = route(text) or {}
+        assert held.get("action") == "MEMORY_STATUS" and held["args"]["memory_scope"] == "contents", text
+    assert (route("do your memories ever fade?") or {}).get("action") != "MEMORY_STATUS"
+    for text in ("how many conversation turns are stored", "what is the total number of memories"):
+        counted = route(text) or {}
+        assert counted.get("action") == "MEMORY_STATUS" and counted["args"]["memory_scope"] == "count_only", text
+    assert (route("how many memories can a human brain hold") or {}).get("action") != "MEMORY_STATUS"

@@ -20,12 +20,11 @@ from eli.execution.routing.intents.session_ops import route_session_ops
 from eli.execution.routing.intents.world_models import route_world_models
 from eli.execution.routing.intents.world_games import route_world_games
 from eli.execution.routing.intents.world_held import route_world_held
-from eli.execution.routing.command_parser import route_command_strict, route_command_tail
+from eli.execution.routing.command_parser import route_command_tail, route_report_question
 
 # Run before the inline code-generation block.
 INTENT_STAGES_EARLY = (
-    # The command language, strict pass: only commands whose object is an atom.
-    ("command_parser", route_command_strict),
+    # (the command language reads every message before all of these: router_enhanced's parser stage)
     ("world_held", route_world_held),       # a question about the sheet in the user's hand: conversation, from its record
     ("self_report", route_self_report),
     ("runtime_voice", route_runtime_voice),
@@ -42,7 +41,9 @@ INTENT_STAGES_TAIL = (
     ("world_models", route_world_models),
     ("capture_input", route_capture_input),
     ("session_ops", route_session_ops),
-    # The command language again, for what no rule took.
+    # Questions that ask for one of ELI's reports by the thing they name, then the command language's verb
+    # frames, for what no rule took (its sure pass runs before every rule).
+    ("report_question", route_report_question),
     ("command_parser_tail", route_command_tail),
 )
 

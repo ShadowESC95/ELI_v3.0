@@ -13,10 +13,12 @@ def test_quick_personal_memory_still_returns_direct_visible_text():
         reasoning_mode="quick",
     )
 
-    assert isinstance(out, str)
-    assert out.strip()
-    assert "{'ok'" not in out[:120]
-    assert "memory" in out.lower() or "remember" in out.lower()
+    # the router's PERSONAL_MEMORY_SUMMARY answers it now (the shortcuts follow the router), as a result whose
+    # text is shown as it is
+    text = out if isinstance(out, str) else str((out or {}).get("content") or "")
+    assert text.strip()
+    assert "{'ok'" not in text[:120]
+    assert "memory" in text.lower() or "remember" in text.lower()
 
 
 def test_quick_routing_fault_still_returns_direct_visible_text():

@@ -81,6 +81,11 @@ def _h_open_power_settings(a, args):
     return open_settings_panel(a, "power settings", "power settings")
 
 
+# What opens the home folder in the file manager (the command parser reads an object by the same names).
+HOME_NAMES = frozenset(("home", "/home", "home directory", "home folder", "home dir", "my home", "my files", "files",
+                        "~", "~/", "file manager", "file explorer"))
+
+
 def _h_open_file_system(a, args):
     try:
         raw_target = str(
@@ -107,9 +112,7 @@ def _h_open_file_system(a, args):
             return {"ok": False, "action": a, "error": probe.get("stderr") or probe.get("error") or "trash_open_failed",
                     "content": "Could not open trash.", "response": "Could not open trash."}
 
-        if low_target in {"home", "/home", "home directory", "home folder",
-                          "home dir", "my home", "my files", "files", "~", "~/",
-                          "file manager", "file explorer", ""}:
+        if low_target in HOME_NAMES or not low_target:
             resolved = str(Path.home())
         else:
             cleaned = re.sub(r"\b(folder|directory|path)\b", "", raw_target, flags=re.I).strip()

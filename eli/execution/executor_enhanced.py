@@ -6977,6 +6977,14 @@ try:
             return {"ok": True, "action": "MEMORY_STATUS", "evidence_source": "memory_truth",
                     "content": content, "response": content}
 
+        def _eli_exec_mw_memory_contents(ctx, nxt):
+            if ctx["action"] != "MEMORY_STATUS" or str((ctx.get("args") or {}).get("memory_scope") or "") != "contents":
+                return nxt(ctx)
+            from eli.cognition.grounded_status import format_memory_inventory
+            content = format_memory_inventory()
+            return {"ok": True, "action": "MEMORY_STATUS", "evidence_source": "memory_inventory",
+                    "content": content, "response": content}
+
         def _eli_exec_mw_memory_count(ctx, nxt):
             if ctx["action"] != "MEMORY_STATUS":
                 return nxt(ctx)
@@ -7059,6 +7067,7 @@ try:
             ("self_report_recent_updates", _eli_exec_mw_self_report_recent_updates),
             ("recent_memory_processing", _eli_exec_mw_recent_memory_processing),
             ("memory_health", _eli_exec_mw_memory_health),
+            ("memory_contents", _eli_exec_mw_memory_contents),
             ("memory_count", _eli_exec_mw_memory_count),
             ("memory_runtime_sanitizer", _eli_exec_mw_memory_runtime_sanitizer),
             ("profile_scope", _eli_exec_mw_profile_scope),

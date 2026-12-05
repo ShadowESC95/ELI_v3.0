@@ -165,8 +165,26 @@ def test_every_memory_count_answer_reads_the_one_counter(tmp_path, monkeypatch):
     _path, counts = engine._eli_mc_counts_v4()
     assert counts["long_term_memory_rows"] == have["memories"] and counts["conversation_turns"] == 2
     assert counts["conversation_records"] == 2, "conversations are the sessions the turns belong to"
-    turns = engine._mw_mc_turns_result("quick")["report"]
-    assert (turns["memories"], turns["conversation_turns"]) == (have["memories"], 2)
+    said = engine._eli_mc_payload_v5("how many memories do you have", "quick")["content"]
+    assert f"{have['memories']} long-term memory rows and 2 conversation turns" in said
     stats = status_reports._h_memory_stats("MEMORY_STATS", {})["counts"]
     assert stats["conversations"] == 2 and stats["failures"] == truth["databases"]["agent"]["counts"]["failures"] == 1
     assert stats["memories"] == have["memories"]
+
+
+def test_what_the_memories_hold_is_read_from_the_store_in_use(tmp_path, monkeypatch):
+    """It read a database under the program's own folder, which an installed ELI does not have, so it
+    found nothing; and a question put to ELI, or ELI saying how many memories it has, is no memory."""
+    from eli.execution.executor_enhanced import execute
+    from eli.memory.memory import Memory
+    user = tmp_path / "user.sqlite3"
+    monkeypatch.setenv("ELI_USER_DB", str(user))
+    monkeypatch.setenv("ELI_MEMORY_DB", str(user))
+    monkeypatch.setattr("eli.memory.vector_store.get_vector_store", lambda: None)
+    mem = Memory(db_path=user)
+    mem.store_memory("The blue kettle lives on the kitchen windowsill now.", source="user")
+    mem.store_memory("what is on the windowsill?", source="user")
+    mem.store_memory("I have 1,234 memories stored.", source="assistant")
+    said = execute("MEMORY_STATUS", {"memory_scope": "contents", "question": "what do your memories contain"})["content"]
+    assert "blue kettle lives on the kitchen windowsill" in said
+    assert "what is on the windowsill" not in said and "1,234 memories" not in said

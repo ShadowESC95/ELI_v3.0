@@ -10,8 +10,8 @@ def test_stage_order_is_the_legacy_order():
     from eli.execution.routing.intents import INTENT_STAGES
 
     assert [name for name, _ in INTENT_STAGES] == [
-        # early group — before the inline code-generation block
-        "command_parser",          # the command language's strict pass: atoms only, ahead of the rules
+        # early group — before the inline code-generation block (the command language reads every message
+        # before any rule: router_enhanced's parser stage)
         "world_held",              # a question about the sheet of ELI's in the user's hand: conversation, from its record
         "self_report",
         "runtime_voice",
@@ -25,7 +25,8 @@ def test_stage_order_is_the_legacy_order():
         "world_models",
         "capture_input",
         "session_ops",
-        "command_parser_tail",     # its lenient pass: what no rule took, before the chat fallback
+        "report_question",         # a question for one of ELI's reports by the thing it names
+        "command_parser_tail",     # the parser's verb frames: what no rule took, before the chat fallback
     ]
 
 

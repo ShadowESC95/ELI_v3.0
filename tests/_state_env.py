@@ -17,6 +17,7 @@ from typing import Dict, Iterator, List, Tuple
 
 def state_env(root: Path) -> Dict[str, str]:
     """The environment that puts every store under `root`."""
+    from eli.utils.platform_compat import _XDG_KEYS
     root = Path(root)
     db = root / "db"
     return {
@@ -55,6 +56,10 @@ def state_env(root: Path) -> Dict[str, str]:
         "ELI_AGENDA_NOTIFY": "0",
         # nor this machine's settings (Net toggle, Full Control, model paths)
         "ELI_SETTINGS_FILE": str(root / "settings.json"),
+        # The user's own folders (Desktop, Documents, Downloads...), which ELI saves to and looks through for
+        # a file named by its name, as platform_compat.user_dirs finds them on Linux: the router searched
+        # this machine's Desktop, Documents and Downloads whenever a test named a PDF.
+        **{f"XDG_{key}_DIR": str(root / "home" / name.capitalize()) for name, key in _XDG_KEYS.items()},
     }
 
 
