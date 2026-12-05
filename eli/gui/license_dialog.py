@@ -235,15 +235,19 @@ def show_trial_started(*, days: int, reference: str = "") -> None:
         return
     try:
         _ensure_app(qt)
-        ref = f"\n\nTrial reference: {reference}" if reference else ""
-        qt["QMessageBox"].information(
-            None,
+        ref = f"<p>Trial reference: {reference}</p>" if reference else ""
+        box = qt["QMessageBox"](
+            qt["QMessageBox"].Icon.Information,
             "ELI v3 — Trial started",
-            f"Your {days}-day ELI v3 trial has started on this machine.\n\n"
-            "Everything is unlocked for the trial period. When it ends you can "
-            "purchase the full platform to keep going."
-            f"{ref}\n\nPurchase: {PURCHASE_URL}",
+            f"<p>Your {days}-day ELI v3 trial has started on this machine.</p>"
+            "<p>Everything is unlocked for the trial period. When it ends you can "
+            "purchase the full platform to keep going.</p>"
+            f'{ref}<p>Purchase: <a href="{PURCHASE_URL}">{PURCHASE_URL}</a></p>',
         )
+        # the link opens the browser, as in the purchase dialogs
+        box.setTextFormat(qt["Qt"].TextFormat.RichText)
+        box.setTextInteractionFlags(qt["Qt"].TextInteractionFlag.TextBrowserInteraction)
+        _run(box)
     except Exception:
         log.debug("trial-started dialog could not be shown", exc_info=True)
 

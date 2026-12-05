@@ -352,11 +352,19 @@ def test_stopping_a_server_ends_what_it_started(tmp_path):
     psutil = pytest.importorskip("psutil")
     assert psutil.pid_exists(child)
     subprocess_sandbox.terminate_tree(proc)
+
+    def ended() -> bool:
+        # it may end between asking whether it exists and asking its state
+        try:
+            return psutil.Process(child).status() == psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:
+            return True
+
     for _ in range(100):
-        if not psutil.pid_exists(child) or psutil.Process(child).status() == psutil.STATUS_ZOMBIE:
+        if ended():
             break
         time.sleep(0.05)
-    assert not psutil.pid_exists(child) or psutil.Process(child).status() == psutil.STATUS_ZOMBIE
+    assert ended()
 
 
 def test_a_contained_child_cannot_read_home_write_outside_or_reach_the_network(tmp_path, monkeypatch):

@@ -22,6 +22,8 @@
 #define MyServerExeName "ELI-Server.exe"
 #define MyAppPublisher "ShadowESC95"
 #define MyAppURL "https://github.com/ShadowESC95/ELI_v3.0"
+; the website, linked from every page of the wizard and from Windows' list of installed programs
+#define MyWebsite "https://geteli.tech"
 #define BundleDir "..\..\dist\ELI"
 
 #if !FileExists(BundleDir + "\" + MyAppExeName)
@@ -41,8 +43,9 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-AppPublisherURL={#MyAppURL}
+AppPublisherURL={#MyWebsite}
 AppSupportURL={#MyAppURL}
+AppUpdatesURL={#MyAppURL}/releases
 AppCopyright=Copyright (C) 2026 Jason Fitzgibbon Bridgeman (GitHub: ShadowESC95) <jaybridgeman0095@gmail.com>. All rights reserved.
 LicenseFile=LICENSE.txt
 DefaultDirName={localappdata}\Programs\ELI_v3
@@ -74,9 +77,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: checkedonce
-; Only shown when an NVIDIA driver is present (nvcuda.dll). Downloads the CUDA
-; llama.cpp build (~several hundred MB) into the per-user data root.
-Name: "gpupack"; Description: "Download NVIDIA GPU acceleration now (recommended for NVIDIA cards)"; GroupDescription: "GPU:"; Check: HasNvidiaDriver
+; Only shown when an NVIDIA driver is present (nvcuda.dll) and Windows would let the download run (not
+; with Smart App Control on: ELI's programs are not code-signed). Downloads the CUDA llama.cpp build into
+; the per-user data root.
+Name: "gpupack"; Description: "Download NVIDIA GPU acceleration now (recommended for NVIDIA cards)"; GroupDescription: "GPU:"; Check: CanOfferGpuPack
 ; Game-save semantics: by default an upgrade KEEPS your settings/memory/models.
 ; Tick for a clean slate (models and GPU pack are kept — static downloads).
 Name: "freshinstall"; Description: "Fresh install — reset ELI's settings and memory (keeps downloaded AI models)"; GroupDescription: "Existing data:"; Flags: unchecked; Check: HasExistingData
@@ -91,19 +95,101 @@ Type: filesandordirs; Name: "{app}\_internal"
 Source: "{#BundleDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Microsoft Visual C++ 2015-2022 runtime — required by llama.cpp/onnxruntime
 ; on machines that never installed it (CI downloads this next to the bundle).
-Source: "..\..\build\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
-
-[Run]
-Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; \
-  StatusMsg: "Installing Microsoft Visual C++ runtime (required)..."; Flags: waituntilterminated
-; ELI-Server.exe is the console build — the user sees download progress.
-Filename: "{app}\ELI-Server.exe"; Parameters: "--install-gpu-pack"; Tasks: gpupack; \
-  StatusMsg: "Downloading NVIDIA GPU acceleration pack..."; Flags: waituntilterminated
+; Setup's own temporary folder is removed when it closes; it is run from [Code] below.
+Source: "..\..\build\vc_redist.x64.exe"; DestDir: "{tmp}"
 
 [Code]
+var
+  SmartAppControlPage: TOutputMsgWizardPage;
+  AfterInstallNote: String;
+
+{ Smart App Control as Windows records it: 0 off, 1 on, 2 evaluating. When it is on, Windows runs a program
+  only when it already trusts it or the program is code-signed, and ELI's are not. }
+function SmartAppControlOn: Boolean;
+var
+  State: Cardinal;
+begin
+  Result := RegQueryDWordValue(HKLM, 'SYSTEM\CurrentControlSet\Control\CI\Policy',
+    'VerifiedAndReputablePolicyState', State) and (State = 1);
+end;
+
 function HasNvidiaDriver: Boolean;
 begin
   Result := FileExists(ExpandConstant('{sys}\nvcuda.dll'));
+end;
+
+function CanOfferGpuPack: Boolean;
+begin
+  Result := HasNvidiaDriver and not SmartAppControlOn;
+end;
+
+procedure WebsiteClick(Sender: TObject);
+var
+  ErrorCode: Integer;
+begin
+  ShellExec('open', '{#MyWebsite}', '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+end;
+
+procedure InitializeWizard;
+var
+  Link: TNewStaticText;
+begin
+  { the website, at the foot of every page }
+  Link := TNewStaticText.Create(WizardForm);
+  Link.Parent := WizardForm;
+  Link.Caption := '{#MyWebsite}';
+  Link.Cursor := crHand;
+  Link.Font.Style := Link.Font.Style + [fsUnderline];
+  Link.Font.Color := clHotLight;
+  Link.OnClick := @WebsiteClick;
+  Link.Left := ScaleX(16);
+  Link.Top := WizardForm.CancelButton.Top + (WizardForm.CancelButton.Height - Link.Height) div 2;
+  Link.Anchors := [akLeft, akBottom];
+
+  SmartAppControlPage := CreateOutputMsgPage(wpWelcome, 'Smart App Control is on',
+    'Windows may refuse to run ELI on this PC.',
+    'Smart App Control lets a program run only when Windows already trusts it or the program is ' +
+    'code-signed, and this build of ELI is not code-signed. Windows may refuse ELI''s programs and its ' +
+    'inference engine; ELI says so when it opens. The GPU acceleration download is not offered while it is on.' + #13#10#13#10 +
+    'For ELI to run here, Smart App Control has to be off: Windows Security > App & browser control > ' +
+    'Smart App Control. Read Windows'' note there before you switch it: on some versions of Windows it can ' +
+    'only be switched on again by resetting Windows.' + #13#10#13#10 +
+    'Click Next to install anyway, or Cancel to stop.');
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (SmartAppControlPage <> nil) and (PageID = SmartAppControlPage.ID) and not SmartAppControlOn;
+end;
+
+{ Run from here rather than [Run]: a program Windows refuses to start is then a note on the last page, not
+  Setup's "Unable to execute file" error in the middle of the install. }
+procedure RunAfterInstall;
+var
+  ResultCode: Integer;
+begin
+  WizardForm.StatusLabel.Caption := 'Installing Microsoft Visual C++ runtime (required)...';
+  if not Exec(ExpandConstant('{tmp}\vc_redist.x64.exe'), '/install /quiet /norestart', '', SW_HIDE,
+              ewWaitUntilTerminated, ResultCode) then
+    Log('The Visual C++ runtime installer did not start: ' + SysErrorMessage(ResultCode));
+  if WizardIsTaskSelected('gpupack') then
+  begin
+    { ELI-Server.exe is the console build: the user sees the download's progress }
+    WizardForm.StatusLabel.Caption := 'Downloading NVIDIA GPU acceleration pack...';
+    if not Exec(ExpandConstant('{app}\{#MyServerExeName}'), '--install-gpu-pack', ExpandConstant('{app}'),
+                SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode) then
+      AfterInstallNote := 'Windows did not let ELI start the GPU acceleration download (' +
+        SysErrorMessage(ResultCode) + '). ELI offers it again when it opens.'
+    else if ResultCode <> 0 then
+      AfterInstallNote := 'The GPU acceleration pack was not installed; ELI offers it again when it opens. ' +
+        'What happened is in ' + ExpandConstant('{localappdata}\ELI_v3\runtime\gpu-pack.log') + '.';
+  end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and (AfterInstallNote <> '') then
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 + AfterInstallNote;
 end;
 
 function HasExistingData: Boolean;
@@ -115,6 +201,8 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Root: string;
 begin
+  if CurStep = ssPostInstall then
+    RunAfterInstall;
   { Fresh install: wipe settings/memory/artifacts BEFORE the app first runs.
     models/ and runtime/ (GPU pack) survive - static downloads, no state. }
   if (CurStep = ssInstall) and WizardIsTaskSelected('freshinstall') then
