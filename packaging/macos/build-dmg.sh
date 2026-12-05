@@ -3,7 +3,7 @@
 #
 # Prerequisite: `pyinstaller --noconfirm ELI.spec` (produces dist/ELI.app).
 # Usage:        bash packaging/macos/build-dmg.sh
-# Output:       dist/ELI_v2-<version>-macos-<arch>.dmg  (+ .sha256)
+# Output:       dist/ELI_v3-<version>-macos-<arch>.dmg  (+ .sha256)
 #
 # Signing: the app is ad-hoc signed (required on Apple Silicon). Distribution
 # without Gatekeeper warnings needs a Developer ID certificate + notarization —
@@ -47,6 +47,28 @@ for _doc in LICENSE COMMERCIAL_EULA.md NOTICE THIRD_PARTY_NOTICES.md; do
         fail "$_doc missing from the repo root — the dmg must ship the licence"
     fi
 done
+
+# The app is not notarized by Apple (that needs an Apple Developer ID), so macOS stops it the first time it is
+# opened. From macOS 15 a right-click > Open no longer lets it through: the way is in System Settings, and the
+# volume says so where the app is dragged from.
+cat > "$STAGE/Read me first - opening ELI.txt" <<'README'
+Opening ELI the first time
+
+1. Drag ELI into the Applications folder, and open it from there.
+
+2. macOS says it cannot verify ELI, because ELI is not notarized by Apple. Click Done
+   (not Move to Trash).
+
+3. Open System Settings > Privacy & Security, scroll down to Security, and click
+   "Open Anyway" beside the line about ELI. Confirm with your password or Touch ID.
+   On macOS 14 and earlier you can instead Control-click ELI in Applications and choose Open.
+
+ELI opens normally from then on. Instead of steps 2 and 3, Terminal can do the same:
+    xattr -dr com.apple.quarantine /Applications/ELI.app
+
+ELI asks for the microphone, the camera, screen recording or control of other apps only
+when you use the feature that needs it; macOS asks you first each time.
+README
 
 echo "[build-dmg] creating $DMG"
 rm -f "$DMG"
