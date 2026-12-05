@@ -68,7 +68,7 @@ INSTALL_MESSAGES: Dict[str, List[str]] = {
         "Termux detected — headless runtime only. No PySide6 circus, no CUDA cosplay.",
         "Android profile skips desktop GUI, voice packs, and global screen control.",
         "CPU llama-cpp builds from source here — grab a coffee, clang is doing honest work.",
-        "Use a small model (qwen2.5-3b class). Your phone is brave, not infinite.",
+        "Use a small model (qwen3.5-4b class). Your phone is brave, not infinite.",
         "Run with: python -m eli.cli.headless — local AI in your pocket, offline.",
     ],
     "witty": [
