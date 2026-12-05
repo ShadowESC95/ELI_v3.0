@@ -163,7 +163,7 @@ flowchart TD
     E --> H
     F --> H
     G --> H
-    H -->|No| I[Offer: starter model<br/>sized to your hardware]
+    H -->|No| I[Choose a model: every one by tier,<br/>with where it runs here, one recommended]
     H -->|Yes| J
     I --> J[Quick interview]
     J --> K([Ready - say hello])
@@ -777,41 +777,51 @@ no cloud:
 ## 14. Models: picking, switching, and training your own
 
 🟡 The **model** is the "brain" ELI thinks with — a file on your computer. Bigger = smarter but
-needs more graphics memory (VRAM). ELI picks a suitable one at install; change it anytime.
+needs more memory. ELI offers a choice at first launch and recommends one for your computer; change
+it anytime.
 
 ### Which model should I get?
 
+ELI lists 22 open models by **tier**: how much memory your computer gives a model (your graphics
+cards' free memory together, or your RAM when there is no graphics card or it shares the RAM). Beside
+each one it says where it would run on *your* computer:
+
+- **runs on your GPU**: the whole model on the graphics card, the fastest;
+- **runs on your GPU with its experts in RAM**: a *mixture-of-experts* model (MoE) whose layers sit on
+  the card and whose experts sit in RAM; only a few experts are read per word, so it stays quick. This
+  is how a 35B-A3B model runs on one 8 GB card;
+- **runs partly on your GPU, partly in RAM (slower)** or **runs on the processor (slower)**;
+- **needs more memory than this machine has free**: shown, not offered.
+
 ```mermaid
 flowchart TD
-    A([How much graphics memory<br/>VRAM do you have?]) --> B{Amount?}
-    B -->|None / CPU only| C[qwen2.5-3b<br/>small and fast]
-    B -->|~8 GB| D[qwen2.5-7b default<br/>or qwen3-8b]
-    B -->|~12 GB| E[falcon3-10b<br/>or phi-4]
-    B -->|24 GB+| F[qwen3.6-35b-a3b<br/>or falcon-h1-34b]
-    C --> G([ELI auto-sizes it to your<br/>hardware — you tune nothing])
+    A([Memory your computer<br/>gives a model]) --> B{Tier}
+    B -->|up to 4 GB| C[Phi-4-mini, Qwen3.5-4B,<br/>Gemma 4 E2B, Granite 4.2 3B, SmolLM3-3B]
+    B -->|4 to 12 GB| D[Qwen3.5-9B, Gemma 4 12B, Phi-4 ...<br/>MoE: Qwen3.6-35B-A3B, gpt-oss-20b]
+    B -->|12 to 24 GB| E[Qwen3.8-27B, Gemma 4 31B,<br/>OLMo 3.1 32B, Granite 4.2 30B]
+    B -->|24 GB or more| F[gpt-oss-120b, Qwen3.5-122B-A10B,<br/>Mistral Small 4 119B]
+    C --> G([ELI recommends one and sizes it<br/>to your hardware — you tune nothing])
     D --> G
     E --> G
     F --> G
 ```
 
+The recommended one is the most capable model that runs on your graphics card (whole, or with its
+experts in RAM); with no graphics card, the one that answers quickest on the processor. Every model is
+under Apache-2.0 or MIT, checked against its published checksum as it downloads, and kept with its
+licence beside it. The full list, with sizes and sources: **models/MODEL_LICENSES.md**.
+
 ### Downloading
+- **At first launch** ELI shows the list and you pick one (or *Later*). The start-up window has the same
+  list under *download one now*.
 - **Pick from a menu (choose any number of models):** `python -m eli.core.model_download --choose`
   — this is what the installer uses; you tick the ones you want (or `all` / `auto` / `none`).
-- Let ELI choose one best-fit for your hardware: `python -m eli.core.model_download --auto`
-- See the menu without downloading: `python -m eli.core.model_download --list`
-- Grab a specific one: `python -m eli.core.model_download qwen2.5-7b`
+- Let ELI download the recommended one: `python -m eli.core.model_download --auto`
+- See the list without downloading: `python -m eli.core.model_download --list`
+- Grab a specific one: `python -m eli.core.model_download qwen3.5-9b`
 
 You're not limited to one — download several and switch between them anytime (§"Switching models").
-
-| Command name | Model | Roughly needs |
-|---|---|---|
-| `qwen2.5-3b` | small & fast | 4 GB graphics / or CPU |
-| `qwen2.5-7b` *(default)* | great all-rounder | 8 GB graphics |
-| `qwen3-8b` | newer, big context, good reasoning | 8 GB graphics |
-| `falcon3-10b` | a step up | 12 GB graphics |
-| `phi-4` | strong reasoning for its size | 12 GB graphics |
-| `qwen3.6-35b-a3b` | very capable (mixture-of-experts) | 24 GB / or slow on CPU |
-| `falcon-h1-34b` | largest option | 24 GB / or slow on CPU |
+A download that stops resumes where it stopped.
 
 You can also just **drop any `.gguf` file** into the `models/` folder and ELI finds it.
 

@@ -81,7 +81,7 @@ That one command does all of this for you:
    slow CPU version by accident.
 6. **Installs the helper tools** ELI uses to control your desktop — media playback,
    screenshots, clipboard, OCR (screen reading), microphone support.
-7. **Offers to download a model** sized to your graphics card.
+7. **Offers the models by tier**, each with where it would run on your computer, and recommends one.
 8. **Fetches the small required extras** — the memory "embedder" (~85 MB, needed for
    ELI's long-term memory) and the voice files (speech-to-text + a speaking voice).
 9. **Sets up fresh, empty databases** — ELI starts knowing nothing about you.
@@ -95,8 +95,8 @@ You can add these to the end of `bash install.sh`:
 | `--yes` | "Don't ask me questions, just use the sensible defaults." |
 | `--cpu-only` | "Ignore my GPU, run on the processor." (slower, but always works) |
 | `--install-cuda` | "I have an NVIDIA card but no CUDA toolkit — install that for me too." |
-| `--model=qwen2.5-7b` | "Download this specific model while you're at it." |
-| `--auto-model` | "Pick the best model for my hardware and download it." |
+| `--model=qwen3.5-9b` | "Download this specific model while you're at it." |
+| `--auto-model` | "Download the model ELI recommends for my computer." |
 | `--no-model` | "Don't download anything big — I'll add a model myself later." |
 | `--latest` | "Use the newest versions of everything instead of the tested, frozen set." |
 | `--skip-torch` | "Skip PyTorch." (saves space; disables self-training features) |
@@ -134,38 +134,40 @@ Screen Recording and Accessibility in System Settings → Privacy — grant them
 ELI needs a model file (a `.gguf` file) to think with. If you didn't grab one during
 install, you have three easy options:
 
-**Option A — let ELI pick for you** (measures your graphics card, picks what fits):
+**Option A — let ELI pick for you** (measures your graphics card and memory, recommends the
+most capable model that runs on the card):
 
 ```bash
 .venv/bin/python -m eli.core.model_download --auto
 ```
 
-**Option B — see the menu and choose yourself:**
+**Option B — see the list and choose yourself:** every model by tier, with where it would run on
+your computer (on the graphics card; on the card with a mixture-of-experts model's experts in RAM;
+partly on the processor; or not at all), and the recommended one marked.
 
 ```bash
 .venv/bin/python -m eli.core.model_download --list      # see what's on offer
 .venv/bin/python -m eli.core.model_download --choose    # pick any number of them
 ```
 
-| Model | Size | What you need | Who it's for |
-|---|---|---|---|
-| Qwen2.5-3B | ~1.8 GB | 4 GB GPU or CPU | Older machines, laptops |
-| Qwen2.5-7B *(default)* | ~4.4 GB | 8 GB GPU | The sweet spot for most people |
-| Qwen3-8B | ~4.7 GB | 8 GB GPU | Adds deeper reasoning |
-| Falcon3-10B | ~5.9 GB | 12 GB GPU | Stronger answers |
-| Phi-4 (14B) | ~8.4 GB | 12 GB GPU | High quality, MIT licensed |
-| Qwen3.6-35B-A3B | ~20.6 GB | 24 GB GPU / big CPU | Enthusiast tier |
-| Falcon-H1-34B | ~18.9 GB | 24 GB GPU / big CPU | Enthusiast tier |
+| Tier (memory for a model) | Among the picks | Who it's for |
+|---|---|---|
+| up to 4 GB | Phi-4-mini, Qwen3.5-4B, Gemma 4 E2B/E4B, Granite 4.2 3B, SmolLM3-3B | Laptops, older machines, no graphics card |
+| 4 to 12 GB | Qwen3.5-9B, Gemma 4 12B, Phi-4, Ministral 3 14B; MoE with experts in RAM: Qwen3.6-35B-A3B, gpt-oss-20b | Most gaming PCs (an 8 GB card runs the 35B-A3B) |
+| 12 to 24 GB | Qwen3.8-27B, Gemma 4 31B, OLMo 3.1 32B, Granite 4.2 30B | High-end cards |
+| 24 GB or more | gpt-oss-120b, Qwen3.5-122B-A10B, Mistral Small 4 119B | Workstations, several cards |
+
+All 22 are under Apache-2.0 or MIT; the full list is in `models/MODEL_LICENSES.md`.
 
 **Option C — bring your own.** Download any chat/instruct `.gguf` file from the internet
 (Hugging Face is the usual place) and drop it into the `models/` folder. ELI finds it
 automatically and adapts itself to fit it into whatever memory you have. It is not locked
 to any brand of model.
 
-**The starter pack:** the release page also has a tag called `local-assets-v2.1`
-containing a small starter model, the memory embedder, and voice files. If you have the
-GitHub `gh` tool set up, `./RUN_ELI.sh --with-github-assets` (portable package) fetches
-it all in one go.
+**Without a download:** ELI v3 publishes no starter pack; the first launch downloads the model you
+choose, the memory embedder and the voice. A copy of ELI kept offline can be given them from an asset
+release of your own (`local-assets-v3.0`, `scripts/upload_github_assets.sh`), restored with
+`./RUN_ELI.sh --with-github-assets`.
 
 ---
 

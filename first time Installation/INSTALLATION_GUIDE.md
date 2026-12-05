@@ -38,7 +38,7 @@ Legacy names (`INSTALL_ELI.sh`, `install_eli.sh`, `eli_one_click_setup.sh`) only
 | Databases | Blank local SQLite stores |
 | Memory | **nomic** embedder (`model_download --aux`) |
 | Voice | **Kokoro** TTS files (pinned, checksum-checked) + **Whisper** STT cache |
-| Chat | Starter **GGUF** sized by hardware (`--auto-model`) — any compatible GGUF later |
+| Chat | A **GGUF** you choose from the models listed by tier, with where each runs here (`--auto-model`: the recommended one) — any compatible GGUF later |
 | Shortcuts | App menu / Start Menu where the OS supports it |
 
 **Hardware policy (same on every entrypoint):**

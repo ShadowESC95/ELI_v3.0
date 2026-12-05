@@ -75,8 +75,8 @@ On Iris Xe / ≤8 GB prefer `./scripts/eli_setup.sh` or `bash install.sh --yes
 | `--cpu-only` | Force the CPU build (ignore GPU) |
 | `--gpu` | Force the GPU build even if none is auto-detected |
 | `--install-cuda` / `--cuda` | Best-effort install the CUDA toolkit (nvcc), then rebuild llama-cpp with CUDA |
-| `--auto-model` | Download one model sized to your VRAM after install |
-| `--model=KEY` | Download a specific model (e.g. `--model=qwen2.5-7b`) |
+| `--auto-model` | Download the model recommended for this computer after install |
+| `--model=KEY` | Download a specific model (e.g. `--model=qwen3.5-9b`) |
 | `--no-model` | Never download a model (also skips embedder/voice) — fully offline install |
 | `--latest` | Use version ranges instead of the frozen reproducible lock |
 | `--skip-torch` | Skip PyTorch (smaller install; disables self-training) |
@@ -102,7 +102,7 @@ Or call the PowerShell installer directly:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File install.ps1 [-CpuOnly] [-Gpu] `
-  [-InstallCuda] [-Yes] [-AutoModel] [-NoModel] [-Model qwen2.5-7b] [-Latest]
+  [-InstallCuda] [-Yes] [-AutoModel] [-NoModel] [-Model qwen3.5-9b] [-Latest]
 ```
 
 Launch with `eli.bat`.
@@ -155,8 +155,8 @@ bash scripts/install_android.sh
 ## 4. Models
 
 ```bash
-.venv/bin/python -m eli.core.model_download --list     # show the catalog
-.venv/bin/python -m eli.core.model_download --auto     # one best-fit for your VRAM
+.venv/bin/python -m eli.core.model_download --list     # every model by tier, with where each runs here
+.venv/bin/python -m eli.core.model_download --auto     # the one recommended for this computer
 .venv/bin/python -m eli.core.model_download --choose   # multi-select menu (pick any number)
 .venv/bin/python -m eli.core.model_download --aux      # just the memory embedder (~85 MB)
 ```

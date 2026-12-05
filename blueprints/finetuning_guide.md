@@ -113,7 +113,7 @@ export NAME="eli-$(basename "$BASE" | tr '[:upper:]' '[:lower:]')"   # output gg
 | Strong reasoning, more VRAM | `microsoft/phi-4` | 14B dense, MIT-licensed |
 | Try something else | any HF instruct repo | **must have `n_ctx_train` ≥ 16k** |
 
-> The GGUF keys in ELI's download catalog (`qwen3-8b`, `phi-4`, …) are *inference* builds. For
+> The GGUF keys in ELI's download catalog (`qwen3.5-9b`, `phi-4`, …) are *inference* builds. For
 > **training** you need the matching **HF** repo (the `BASE` above), not the GGUF.
 
 ### 0b. Download the base HF weights (~16 GB for an 8B; the one online step)

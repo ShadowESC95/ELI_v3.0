@@ -150,11 +150,20 @@ bash packaging/linux/build-appimage-pyinstaller.sh              # Linux AppImage
 
 Unsigned builds work but trip OS trust prompts:
 
-* **Windows**: SmartScreen shows "unknown publisher". To sign: buy an
-  OV/EV code-signing certificate, then `signtool sign /fd SHA256 /a
-  dist\ELI\ELI.exe` before ISCC and the produced `ELI-Setup-*.exe` after
-  (store the cert as a GitHub secret and add a signing step to
-  `release.yml`).
+* **Windows**: SmartScreen shows "unknown publisher", and **Smart App Control** (or an organisation's
+  Application Control policy) refuses unsigned files outright: a tester's PC refused
+  `llama_cpp\lib\llama.dll` with `WinError 4551`, so no model could load
+  (`blueprints/common_errors_and_fixes.md`). Smart App Control checks every file a process loads, so
+  signing has to cover **every unsigned PE in the bundle** (`ELI.exe`, each `.dll` and `.pyd` under
+  `dist\ELI\`, the GPU packs' libraries), then the produced `ELI-Setup-*.exe`, with an **RSA**
+  certificate from a provider Windows trusts (it does not count ECC signatures or self-signed
+  certificates). The certificate is the owner's decision still open:
+  - **Azure Artifact Signing** (formerly Trusted Signing): a signing service for CI. Individual
+    developers must be in the US or Canada; organisations in the regions Microsoft lists.
+  - **An OV code-signing certificate from a CA**: since 2023 its key is kept on a hardware token or a
+    cloud HSM (the CA's own signing service), whose tool `release.yml` would call for each file.
+  Signed files still build reputation with SmartScreen over time; signing is what Smart App Control
+  requires first.
 * **macOS**: the .app is ad-hoc signed only; Gatekeeper requires
   right-click → Open on first launch. Proper distribution needs an Apple
   Developer ID Application certificate + `codesign --options runtime`, then

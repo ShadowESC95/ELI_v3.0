@@ -579,7 +579,7 @@ HARDWARE_TIERS: List[Dict[str, Any]] = [
     {"key": "t1", "label": "up to 4 GB", "up_to_gb": 4},
     {"key": "t2", "label": "4 to 12 GB", "up_to_gb": 12},
     {"key": "t3", "label": "12 to 24 GB", "up_to_gb": 24},
-    {"key": "t4", "label": "24 GB and more", "up_to_gb": None},
+    {"key": "t4", "label": "24 GB or more", "up_to_gb": None},
 ]
 
 
@@ -905,6 +905,29 @@ def options(mach: Optional[Dict[str, float]] = None) -> List[Dict[str, Any]]:
 
 def tier_label(key: str) -> str:
     return next((t["label"] for t in HARDWARE_TIERS if t["key"] == key), key)
+
+
+CATALOGUE_DOC_START = "<!-- catalogue: written by eli.core.model_download.catalogue_markdown -->"
+CATALOGUE_DOC_END = "<!-- end of catalogue -->"
+
+
+def catalogue_markdown() -> str:
+    """The chat models as models/MODEL_LICENSES.md lists them: by the hardware tiers, each with its size,
+    licence and pinned source (tests/test_model_download.py holds the document to this)."""
+    lines = [CATALOGUE_DOC_START, ""]
+    for t in HARDWARE_TIERS:
+        lines += [f"**For {t['label']} of memory**", "",
+                  "| Model | Key | Size | Licence | Source (pinned revision) |", "|---|---|---|---|---|"]
+        for e in CATALOG:
+            if (e.get("tiers") or [""])[0] != t["key"]:
+                continue
+            moe = " (MoE)" if (e.get("facts") or {}).get("experts") else ""
+            lines.append(f"| {e['name'].replace(' (mixture of experts)', '')}{moe} | `{e['key']}` | "
+                         f"{_fmt_size_gib(e['size_gb'])} | {e['licence']} | "
+                         f"[{e['repo']}](https://huggingface.co/{e['repo']}/tree/{e['revision']}) |")
+        lines.append("")
+    lines.append(CATALOGUE_DOC_END)
+    return "\n".join(lines)
 
 
 def _size_result_fields(final_path: Path, entry: Dict[str, Any], on_disk: Optional[int] = None) -> Dict[str, Any]:

@@ -105,3 +105,9 @@ def test_the_terminal_list_is_by_tier_with_where_each_runs(arg, monkeypatch, cap
     assert md.main([arg]) == 0
     out = capsys.readouterr().out
     assert "4 to 12 GB" in out and "runs on your GPU with its experts in RAM" in out and "[recommended]" in out
+
+
+def test_the_licence_document_lists_the_catalogue_as_it_is():
+    from pathlib import Path
+    doc = (Path(__file__).resolve().parents[1] / "models" / "MODEL_LICENSES.md").read_text(encoding="utf-8")
+    assert md.catalogue_markdown() in doc, "models/MODEL_LICENSES.md: write the table from catalogue_markdown()"

@@ -518,8 +518,12 @@ books are not found for them. A client that says it keeps the records it was sen
 - **`hardware_profile.py`, `startup_hardware_optimizer.py`**:
   detect GPU and VRAM and pick context, GPU layers and batch (one fit calculation shared by
   the loader and the startup dialog).
-- **`model_download.py`**: curated GGUF downloader (7 catalogue entries, resumable, magic and
-  size validated, netguard-gated). Install-time menu only.
+- **`model_download.py`**: the chat models offered at setup (22, each pinned to a revision, under
+  Apache-2.0 or MIT) by the owner's hardware tiers, each judged against the machine before it
+  downloads (`placement`: on the GPU, a mixture of experts with its experts in RAM, partly on the
+  processor, or too big; from facts read from its header and llama.cpp's simulated load) with one
+  recommended (`recommend`); downloads are resumable, every part of a model in parts, checked by each
+  file's SHA-256, netguard-gated, and write the model's licence beside it. Install-time menu only.
 - **`grounding.py`**: shared grounding helpers.
 
 ---

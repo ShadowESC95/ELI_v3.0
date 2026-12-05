@@ -721,7 +721,7 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `core/llama_cpu_compat.py` — CPU compatibility for llama-cpp-python — parity with GPU probe/fallback policy.
 - `core/load_probe.py` — Verify a set of load parameters actually works, without dying if it doesn't.
 - `core/memory_reset.py` — ELI memory / identity factory-reset — reusable core.
-- `core/model_download.py` — Curated GGUF model download helper: an install-time menu only, not part of the inference path
+- `core/model_download.py` — The chat models offered at setup, by hardware tier, each judged against the machine; checked, licensed downloads. An install-time menu only, not part of the inference path
 - `core/model_tier.py` — Model-capability tier — the single signal that lets ELI's cognition budgets
 - `core/netguard.py` — Central network gating for ELI (offline by default: eli.core.config.network_allowed).
 - `core/paths.py` — ELI Path Resolution — Single Source of Truth

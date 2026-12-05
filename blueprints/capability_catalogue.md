@@ -402,7 +402,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `paths.py` | 905 | Single-source-of-truth path resolution (data/config/cache/db/models/voices…). |
 | `startup_hardware_optimizer.py` | 251 | Boot-time hardware optimiser (GPU select, layer/ctx allocation, mode presets). |
 | `config.py` | 240 | Thin config shim over runtime_settings (canonical key mapping). |
-| `model_download.py` | 638 | Curated GGUF catalogue + VRAM-based recommend + download. |
+| `model_download.py` | 638 | Chat models by hardware tier, each judged against the machine with one recommended; downloads checked by SHA-256, licence written beside. |
 | `dag.py` | 416 | **Generic DAG engine** (Kahn topo-order, parallel layers, critical path) — shared by the agent bus + coding engine. |
 | `load_plan.py` | 1157 | What a model loads with on this machine, measured by llama.cpp's load simulation on every GPU. |
 | `netguard.py` | 615 | **Offline-by-default** socket-level network gate (fail-closed) + `guarded_urlopen`/`http_get_json`. |

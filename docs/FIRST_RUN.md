@@ -12,7 +12,7 @@ bash install.sh --yes --no-model    # venv + deps + DB schema; skip large model 
 ./scripts/eli_launch.sh             # desktop GUI
 ```
 
-Flags: `--cpu-only` · `--install-cuda` · `--model=qwen2.5-7b` · `--no-model` (no embedder/voice download either).
+Flags: `--cpu-only` · `--install-cuda` · `--model=qwen3.5-9b` · `--no-model` (no embedder/voice download either).
 
 ## Portable (no build)
 
@@ -21,7 +21,7 @@ Download **ELI v3 — Linux portable** from [GitHub Releases](https://github.com
 ```bash
 tar -xzf ELI_v3.0-*-linux-portable.tar.gz && cd ELI_v3.0-*-linux-portable
 ./INSTALL_ELI.sh
-./RUN_ELI.sh --with-github-assets   # optional starter models + voices
+./RUN_ELI.sh --with-github-assets   # optional: models + voices from an asset release of your own
 ./RUN_ELI.sh
 ```
 

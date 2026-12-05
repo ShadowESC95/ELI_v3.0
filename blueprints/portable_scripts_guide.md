@@ -5,8 +5,8 @@
 > the `.dmg` (macOS, Apple Silicon), the `.AppImage` (Linux). The Linux AppImage and
 > Windows installer are built and launch-tested in CI; the macOS `.dmg` is built on a
 > Mac and provided best-effort (not verified in CI). First launch offers GPU acceleration (NVIDIA CUDA /
-> AMD Vulkan; Apple Metal is built in) and a starter model sized to your
-> hardware. Data lives in a per-user `ELI_v3` folder and survives upgrades;
+> AMD Vulkan; Apple Metal is built in) and a choice of models by tier, each
+> with where it would run on your hardware and one recommended. Data lives in a per-user `ELI_v3` folder and survives upgrades;
 > `--fresh-start` resets it. Everything below remains valid for
 > **source installs** (clone + `install.sh`) and the classic portable tarball.
 
@@ -200,8 +200,9 @@ expanded, friendly version of it.
 - **"Virtual environment not found":** you launched before installing — run `./ELI_Setup.sh`
   (or `./INSTALL_ELI.sh`) first.
 - **No NVIDIA GPU / install fails on GPU bits:** reinstall with `./INSTALL_ELI.sh --cpu-only`.
-- **ELI has no model / won't answer:** fetch one with `./RUN_ELI.sh --with-github-assets`
-  (after `gh auth login`) or `.venv/bin/python -m eli.core.model_download --auto`.
+- **ELI has no model / won't answer:** fetch one with `.venv/bin/python -m eli.core.model_download --auto`
+  (or `--choose`), or from an asset release of your own with `./RUN_ELI.sh --with-github-assets`
+  (after `gh auth login`).
 - **Odd behaviour at startup:** try `./RUN_ELI.sh --safe-mode`, or `--trace` for detailed logs
   written under `artifacts/startup/logs/`.
 

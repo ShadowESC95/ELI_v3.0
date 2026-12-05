@@ -274,7 +274,7 @@ the boundary with a single network toggle.
 ## Quick Start
 
 **Linux / macOS** — `install.sh` gives you a system report → a plan → installs the right CPU/GPU
-build → offers to download a model sized to your hardware:
+build → offers the models by tier, each with where it would run on your computer:
 
 ```bash
 cd ELI_v3.0                    # private distribution — obtain from the licensor
@@ -282,7 +282,7 @@ bash install.sh                 # interactive: report → plan → install → p
 ./scripts/eli_launch.sh         # launch the desktop app (first run shows a quick setup)
 ```
 Flags: `--yes` (no prompts) · `--install-cuda` (auto-install CUDA toolkit) · `--cpu-only` ·
-`--model=qwen2.5-7b` / `--no-model`.
+`--model=qwen3.5-9b` / `--no-model`.
 With several Pythons installed, the installer uses the one the most of ELI's packages come
 ready-made for on your machine, and the newest PyTorch build your GPU and driver can run.
 
@@ -297,23 +297,27 @@ That's it — the first run is a **blank slate** (no preloaded data) with a 10-s
 
 ## Choose your model
 
-ELI needs one local **model** (the brain). The installer offers to fetch one sized to your
-hardware, or pick your own — you can grab several and switch anytime:
+ELI needs one local **model** (the brain). The first launch, the start-up window and the installer
+offer 22 open models by hardware tier (the memory a computer gives a model: up to 4 GB, 4–12 GB,
+12–24 GB, 24 GB or more), each with where it would run on your computer and one recommended. A
+mixture-of-experts model can run on a small card with its experts in RAM: a 35B-A3B on one 8 GB GPU.
+Grab several and switch any time:
 
 ```bash
-python -m eli.core.model_download --choose   # multi-select menu — pick ANY number
-python -m eli.core.model_download --auto      # one best-fit for your VRAM
+python -m eli.core.model_download --choose   # every model by tier, with where each runs; pick ANY number
+python -m eli.core.model_download --auto      # the one recommended for this computer
 ```
 
-| key | model | size | needs |
-|---|---|---|---|
-| `qwen2.5-3b` | Qwen2.5-3B-Instruct | ~1.8 GB | 4 GB GPU / CPU |
-| `qwen2.5-7b` | Qwen2.5-7B-Instruct *(default)* | ~4.4 GB | 8 GB GPU |
-| `qwen3-8b` | Qwen3-8B (40K ctx, reasoning; LoRA base) | ~4.7 GB | 8 GB GPU |
-| `falcon3-10b` | Falcon3-10B-Instruct | ~5.9 GB | 12 GB GPU |
-| `phi-4` | Phi-4 (14B dense, MIT) | ~8.4 GB | 12 GB GPU |
-| `qwen3.6-35b-a3b` | Qwen3.6-35B-A3B (MoE, Apache-2.0) | ~20.6 GB | 24 GB GPU / CPU |
-| `falcon-h1-34b` | Falcon-H1-34B-Instruct | ~18.9 GB | 24 GB GPU / CPU |
+| tier (memory for a model) | among the picks |
+|---|---|
+| up to 4 GB | Phi-4-mini, Qwen3.5-4B, Gemma 4 E2B/E4B, Granite 4.2 3B, SmolLM3-3B |
+| 4 to 12 GB | Qwen3.5-9B, Gemma 4 12B, Granite 4.2 8B, OLMo 3 7B, Ministral 3 14B, Phi-4; with their experts in RAM, Qwen3.6-35B-A3B, gpt-oss-20b, Gemma 4 26B-A4B |
+| 12 to 24 GB | Qwen3.8-27B, Gemma 4 31B, OLMo 3.1 32B, Granite 4.2 30B |
+| 24 GB or more | gpt-oss-120b, Qwen3.5-122B-A10B, Mistral Small 4 119B |
+
+Every one is under Apache-2.0 or MIT, pinned to a revision, checked by its SHA-256 on download, and
+kept with its licence beside it: the full list with sizes and sources is in
+**[models/MODEL_LICENSES.md](models/MODEL_LICENSES.md)**.
 
 You can also drop **any `.gguf`** into `models/`, or point ELI at your own catalog
 (`ELI_MODEL_CATALOG`). The tiny **embedder** (memory/RAG) installs automatically to

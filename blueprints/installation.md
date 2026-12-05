@@ -59,10 +59,12 @@ Every release ships the platform assets below plus `SHA256SUMS.txt`.
 - **No download bundles a chat model.** First launch / wizard fetches one.
 - Windows: desktop shortcut is **ELI only** (Server is Start Menu). A second start exits: the packaged app keeps one window at a time with a lock the system holds, released when the app ends, a crash included.
 
-> **Model size vs. your GPU matters more than which download you pick.** Choose a model that
-> fits your VRAM — e.g. **Qwen3-8B / Qwen2.5-7B** on an 8 GB GPU. Very large models (30B+) run
-> mostly on CPU and will be slow, and the local **web server** may appear to hang on the first
-> message while such a model loads.
+> **Model size vs. your GPU matters more than which download you pick.** The setup lists every
+> model by tier with where it would run on this computer and recommends one: on an 8 GB GPU a dense
+> model such as **Qwen3.5-9B** runs whole on the card, and a mixture of experts such as
+> **Qwen3.6-35B-A3B** runs with its experts in RAM. A large dense model that runs mostly on the
+> processor is slow, and the local **web server** may appear to hang on the first message while such
+> a model loads.
 
 ## Linux — Arch and other lean distros
 
@@ -174,7 +176,7 @@ installs the toolkit and builds again with CUDA.
 9. Fetches **voice weights**: the Kokoro voice's files (model, 36 voices, spaCy's tagger,
    the unknown-word model; pinned, checksum-checked) + faster-whisper `small.en` via
    `python -m eli.runtime.voice_assets` (idempotent; skipped if already present).
-10. Optionally downloads a **chat GGUF** (wizard / `--model=` / `--auto`).
+10. Optionally downloads a **chat GGUF** (wizard / `--model=` / `--auto`, the one recommended for this computer).
 11. Prints how to launch + how to add more models.
 
 ## Three local asset layers (not in git)
@@ -206,7 +208,8 @@ never from that release — see `models/MODEL_LICENSES.md`.
 `./eli.sh` or `source .venv/bin/activate && eli`. First run shows the **setup wizard**
 if no chat GGUF is present. Wizard also verifies embedder + voice and can fetch them.
 
-Chat model: `python -m eli.core.model_download --auto` (or `--list`, or a named model).
+Chat model: `python -m eli.core.model_download --auto` (the recommended one), `--choose` (every model by tier,
+with where each runs here), `--list`, or a named model.
 ELI stays offline by default; downloads are deliberate one-time actions.
 
 
