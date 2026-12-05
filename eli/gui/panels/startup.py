@@ -1647,26 +1647,31 @@ class FirstBootWizard(QDialog):
 
         dl_row = QHBoxLayout()
         self._dl_combo = QComboBox()
+        # Every chat model by the owner's hardware tiers, each with where it would run on this machine and
+        # the recommended one chosen (core/model_download.options); one too big for it is shown, not offered.
         self._dl_catalog: List[Dict[str, Any]] = []
+        _offered: List[Dict[str, Any]] = []
         try:
-            from eli.core.model_download import list_catalog
-            self._dl_catalog = list_catalog()
+            from eli.core.model_download import _fmt_size_gib as _fmt_gib, options, tier_label
+            _offered = options()
         except Exception as _cat_err:
             log.debug(f"[wizard] model catalog unavailable: {_cat_err}")
-        try:
-            from eli.core.model_download import _fmt_size_gib as _fmt_gib
-        except Exception:
-            _fmt_gib = lambda gb: f"~{float(gb or 0)*1e9/(1024**3):.1f} GiB"
-        for _e in self._dl_catalog:
-            _label = f"{_e.get('name','?')}  · {_fmt_gib(_e.get('size_gb'))} · VRAM {_e.get('vram_gb',0)}GB+"
-            if _e.get("default"):
+        _tier = None
+        for _o in _offered:
+            _e = _o["entry"]
+            if _o["tier"] != _tier:
+                _tier = _o["tier"]
+                self._dl_combo.addItem(f"— for {tier_label(_tier)} of memory —", None)
+                self._dl_combo.model().item(self._dl_combo.count() - 1).setEnabled(False)
+            _label = f"{_e.get('name','?')}  · {_fmt_gib(_e.get('size_gb'))} · {_e.get('licence', '')} · {_o['words']}"
+            if _o["recommended"]:
                 _label += "  (recommended)"
             self._dl_combo.addItem(_label, _e.get("key"))
-        # Preselect the recommended default
-        for _i, _e in enumerate(self._dl_catalog):
-            if _e.get("default"):
-                self._dl_combo.setCurrentIndex(_i)
-                break
+            if _o["placement"] == "too_big":
+                self._dl_combo.model().item(self._dl_combo.count() - 1).setEnabled(False)
+            self._dl_catalog.append(_e)
+            if _o["recommended"]:
+                self._dl_combo.setCurrentIndex(self._dl_combo.count() - 1)
         self._dl_btn = QPushButton("Download")
         self._dl_btn.setObjectName("wizPrimary")
         self._dl_btn.clicked.connect(self._start_download)

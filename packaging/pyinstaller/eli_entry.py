@@ -726,11 +726,72 @@ def _first_run_integrate_offer() -> None:
         print(f"[ELI] app-menu integration offer failed: {exc}", file=sys.stderr)
 
 
+def _choose_model_dialog(offered, title: str) -> str:
+    """The chat models by the owner's hardware tiers, each with its size, licence and where it would run on
+    this machine; the recommended one chosen to begin with. The key chosen, or "" for Later."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QTreeWidget, QTreeWidgetItem,
+                                   QVBoxLayout)
+    from eli.core.model_download import _fmt_size_gib, tier_label
+    _qt_app()
+    dlg = QDialog()
+    dlg.setWindowTitle(title)
+    box = QVBoxLayout(dlg)
+    intro = QLabel("No AI model is installed yet. Choose one to download now: each says where it would run "
+                   "on this computer, and the recommended one is chosen. You can add or switch models any "
+                   "time in the app.")
+    intro.setWordWrap(True)
+    box.addWidget(intro)
+    tree = QTreeWidget()
+    tree.setHeaderLabels(["Model", "Size", "Licence", "On this computer"])
+    tree.setRootIsDecorated(False)
+    chosen_item, groups = None, {}
+    for o in offered:
+        e = o["entry"]
+        group = groups.get(o["tier"])
+        if group is None:
+            group = groups[o["tier"]] = QTreeWidgetItem(tree, [f"For {tier_label(o['tier'])} of memory"])
+            group.setFlags(Qt.ItemIsEnabled)
+            group.setFirstColumnSpanned(True)
+            group.setExpanded(True)
+        name = e.get("name") or e.get("key")
+        item = QTreeWidgetItem(group, [name + ("  (recommended)" if o["recommended"] else ""),
+                                       _fmt_size_gib(e.get("size_gb")), str(e.get("licence") or ""), o["words"]])
+        item.setData(0, Qt.UserRole, e.get("key"))
+        item.setToolTip(0, str(e.get("note") or ""))
+        if o["placement"] == "too_big":
+            item.setFlags(Qt.NoItemFlags)
+        if o["recommended"]:
+            font = item.font(0)
+            font.setBold(True)
+            item.setFont(0, font)
+            chosen_item = item
+    for col in range(4):
+        tree.resizeColumnToContents(col)
+    if chosen_item is not None:
+        tree.setCurrentItem(chosen_item)
+    box.addWidget(tree)
+    buttons = QDialogButtonBox()
+    download = buttons.addButton("Download", QDialogButtonBox.AcceptRole)
+    buttons.addButton("Later, in the app", QDialogButtonBox.RejectRole)
+    download.setDefault(True)
+    buttons.accepted.connect(dlg.accept)
+    buttons.rejected.connect(dlg.reject)
+    tree.currentItemChanged.connect(
+        lambda cur, _prev: download.setEnabled(bool(cur and cur.data(0, Qt.UserRole))))
+    box.addWidget(buttons)
+    dlg.resize(max(dlg.sizeHint().width(), tree.sizeHint().width()), dlg.sizeHint().height())
+    if dlg.exec() != QDialog.Accepted or tree.currentItem() is None:
+        return ""
+    return str(tree.currentItem().data(0, Qt.UserRole) or "")
+
+
 def _first_run_model_offer() -> None:
-    """First launch with no chat model installed: offer to download the
-    recommended starter model (VRAM-matched via the canonical hardware
-    profile) with a progress dialog — installers cannot bundle multi-GB
-    weights (GitHub's 2 GiB asset limit), so first boot provides them."""
+    """First launch with no chat model installed: offer the catalogue's chat models by the owner's hardware
+    tiers, each with where it would run on this machine (on the GPU, with its experts in RAM, partly on the
+    processor), the recommended one chosen (core/model_download.options), and download the one chosen with a
+    progress dialog. Installers cannot bundle multi-GB weights (GitHub's 2 GiB asset limit), so first boot
+    provides them."""
     if not getattr(sys, "frozen", False):
         return
     try:
@@ -746,29 +807,19 @@ def _first_run_model_offer() -> None:
         marker = root / "runtime" / ".model_choice"
         if has_model or marker.exists():
             return
-        from eli.core.hardware_profile import detect_hardware
-        from eli.core.model_download import recommend_for_vram
-        hp = detect_hardware()
-        entry = recommend_for_vram((hp.free_vram_mb or 0) / 1024.0 if hp.has_gpu else None)
-        name = entry.get("name") or entry.get("key") or "recommended model"
-        size = entry.get("size_gb") or entry.get("vram_gb") or "?"
-        key = entry.get("key")
-        if not key:
+        from eli.core.model_download import get_entry, options
+        offered = options()
+        if not offered:
             return
         marker.parent.mkdir(parents=True, exist_ok=True)
-        if not _message_box_ask(
-            title="ELI - first model",
-            text="No AI model is installed yet.",
-            informative=(
-                f"Download the recommended starter model now?\n\n"
-                f"{name} (~{size} GB) — matched to your hardware.\n\n"
-                "You can add or switch models any time in the app."
-            ),
-            yes_text="Download now (recommended)",
-            no_text="Later, in the app",
-        ):
+        key = _choose_model_dialog(offered, "ELI - first model")
+        entry = get_entry(key) if key else None
+        if not entry:
             marker.write_text("later", encoding="utf-8")
             return
+        name = entry.get("name") or key
+
+        failed: dict = {}
 
         def _download_work(state: dict) -> int:
             from eli.core.model_download import download_model
@@ -778,6 +829,7 @@ def _first_run_model_offer() -> None:
                     state["pct"] = int(done * 100 / total)
 
             res = download_model(key, progress_cb=cb)
+            failed["error"] = res.get("error") or ""
             return 0 if res.get("ok", True) else 1
 
         rc = _run_progress_dialog(
@@ -789,8 +841,10 @@ def _first_run_model_offer() -> None:
         if rc != 0:
             _message_box_warning(
                 "ELI - first model",
-                "The download did not finish — ELI will open anyway; use the model "
-                "picker inside the app to download or choose a model.",
+                "The download did not finish"
+                + (f": {failed['error']}" if failed.get("error") else "")
+                + "\n\nELI will open anyway; use the model picker inside the app to download or choose a "
+                "model (a download resumes where it stopped).",
             )
     except Exception:
         pass  # never block the GUI boot
