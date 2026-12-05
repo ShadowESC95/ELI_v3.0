@@ -22,20 +22,20 @@ subsystem, and OS control. All local, no APIs, no third-party accounts.
 | `qwen3_runtime.py`, `qwen3_worker.py`, `qwen3_runtime.txt` | ~250, ~130 | the isolated runtime Qwen3-TTS runs in (a pinned uv, its own Python and pins) and its worker |
 | `reply_language.py` | ~95 | the language a reply is written in (its script; else langdetect where fewer than half its words are English) |
 | `gpu_room.py` | ~90 | room on a GPU for a support model beside the language model (Whisper, Qwen3-TTS) |
-| `voice_fx.py` | 252 | **voice styles** (calm / robotic / energetic / synthetic / refined) — base voice + ffmpeg effect chain; user preset store |
+| `voice_fx.py` | 236 | **voice styles** (calm / robotic / energetic / synthetic / refined) — base voice + ffmpeg effect chain; user preset store |
 | `tts_xtts.py` | ~150 | the **cloned-voice registry** (`add_clone()` keeps a reference clip); Qwen3-TTS speaks a clone, and where it cannot the default voice speaks — **loudly**, not silently, which was a live fault. The Coqui XTTS-v2 engine it once held is gone: its model is non-commercial, and ELI had agreed to that licence on the user's behalf |
-| `vision.py` | 726 |
-| `os_controller.py` | 1110 |
-| `screen_locator.py` | 497 | locate UI elements on screen (AT-SPI → local VL-ground → OCR) |
+| `vision.py` | 664 |
+| `os_controller.py` | 1087 |
+| `screen_locator.py` | 490 | locate UI elements on screen (AT-SPI → local VL-ground → OCR) |
 | `screen_analysis.py` | ~190 | depth modes, prior-screen memory, research-context prompts |
 | `ui_ground.py` | ~320 | local GGUF precision click + computer-use agent (no HTTP) |
 | `desktop_capabilities.py` | ~180 | cross-OS input/screenshot/locate probe; feeds the awareness briefing and SELF_TEST |
 | `media_deps.py` | ~200 | bundled-python + PATH discovery for yt-dlp/mpv/desktop CLIs |
-| `gaze_engine.py` | 351 |
-| `log_rotation.py` | 224 | log housekeeping |
+| `gaze_engine.py` | 349 |
+| `log_rotation.py` | 209 | log housekeeping |
 | `analyze_pdfs.py`, `analyze_image.py`, `analyze_csv.py` | 381 | file-type analysers |
-| `ambient_vision.py` | 239 | periodic screen glances (off by default) |
-| `local_whisper_stt.py` | 589 |
+| `ambient_vision.py` | 235 | periodic screen glances (off by default) |
+| `local_whisper_stt.py` | 554 |
 | `voice_worker_streaming.py` | small | streaming voice worker |
 
 ## Vision (`vision.py` + `ambient_vision.py` + `analyze_image.py`)

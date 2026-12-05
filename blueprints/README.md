@@ -7,7 +7,7 @@ package's structure + the algorithm-bearing bodies; claims are grounded in what 
 inspected.
 
 > Cognition unified with the v2 line (gradient orchestrator, shared
-> retrieval, S01–S12 tracing, memory storage policy). **233,521 lines across 608 `.py` files** in `eli/`,
+> retrieval, S01–S12 tracing, memory storage policy). **237,632 lines across 608 `.py` files** in `eli/`,
 > **242** capabilities (**200** routable, **224** in `SUPPORTED_ACTIONS`, **230** in either). See
 > **[docs/ARCHITECTURE_MAP.md](../docs/ARCHITECTURE_MAP.md)**.
 >
@@ -48,7 +48,7 @@ inspected.
 - **[capability_catalogue.md](capability_catalogue.md)** — exhaustive, ground-truth
   catalogue of all actions (242) + every package's modules.
 - **[project_overview.md](project_overview.md)** — start here for the engineering
-  view. What ELI is, scale (~234k LOC / 608 files + web app), architecture by layer, the
+  view. What ELI is, scale (~234k LOC / 638 files + web app), architecture by layer, the
   honest verdict on "frontier", and the highest-leverage work.
 - **[orchestration_and_agents.md](orchestration_and_agents.md)** — the real
   topology: gradient `AgentOrchestrator` (all CHAT modes) composing the 15-agent `AgentBus` after shared retrieval; see `orchestration_and_agents.md`.

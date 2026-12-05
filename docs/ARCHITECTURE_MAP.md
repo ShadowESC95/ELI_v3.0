@@ -1,7 +1,7 @@
 # ELI v3 — architecture map
 
 **Read this before adding anything.** Measured from the **v3** tree at
-3.0.185 — not v2 monolith numbers.
+3.0.186 — not v2 monolith numbers.
 
 > Cognition policy matches v2.3.44+ (gradient
 > orchestrator, shared retrieval, S01–S12). Layout differs: decomposed
@@ -13,7 +13,7 @@
 
 | | |
 |---|---|
-| `eli/` Python | **233,521 lines** · **608 modules** |
+| `eli/` Python | **237,632 lines** · **638 modules** |
 | `api/server.py` | **5,647 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **242** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **230** |

@@ -11,7 +11,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **233,521 lines across 608 Python files in `eli/`**, plus `api/server.py` (5,647 lines).
+> **237,632 lines across 638 Python files in `eli/`**, plus `api/server.py` (5,647 lines).
 > 242 capabilities in `capability_manifest.json`, 200 of them routable and 224 in the
 > executor's supported list.
 
@@ -600,13 +600,13 @@ tts_kokoro/ the Kokoro voice's files a release build carries (not in git)
 
 | Module | Lines | Role |
 |---|---:|---|
-| `manager.py` | 610 | discovery, enable and disable, install and uninstall |
-| `permissions.py` | 411 | capability vocabulary, consent decisions, grants, audit ledger |
-| `manifest.py` | 385 | manifest schema and static capability verification against source |
+| `manager.py` | 543 | discovery, enable and disable, install and uninstall |
+| `permissions.py` | 361 | capability vocabulary, consent decisions, grants, audit ledger |
+| `manifest.py` | 362 | manifest schema and static capability verification against source |
 | `integrity.py` | 464 | sha256 pinning, ed25519 signatures, operator-trusted publishers |
-| `security_scan.py` | 547 | multi-engine malware scanner |
-| `marketplace.py` | 947 | federated registries, preview and install, licence keys |
-| `mcp.py` | 494 | MCP server config, runtime preflight, handshake verification |
+| `security_scan.py` | 528 | multi-engine malware scanner |
+| `marketplace.py` | 843 | federated registries, preview and install, licence keys |
+| `mcp.py` | 459 | MCP server config, runtime preflight, handshake verification |
 
 `_plugins_dir()` resolves through `paths.plugins_dir()`, and `_plugin_search_dirs()` scans
 bundled built-ins and user installs, so a downloaded plugin is never written into a
@@ -616,8 +616,8 @@ read-only installation.
 
 | Module | Lines | Role |
 |---|---:|---|
-| `agent_spec.py` | 436 | `AgentSpec`: objective, prompt, triggers, success criteria, examples |
-| `agent_trust.py` | 261 | path-keyed trust with provenance, scanning, revocation |
+| `agent_spec.py` | 425 | `AgentSpec`: objective, prompt, triggers, success criteria, examples |
+| `agent_trust.py` | 247 | path-keyed trust with provenance, scanning, revocation |
 
 `agent_bus.SpecAgent` runs a spec against the local model and scores the output against the
 spec's own criteria. Spec agents execute no arbitrary code and bypass the trust chain.

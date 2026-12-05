@@ -246,56 +246,56 @@ layer that wraps the probabilistic model. Grouped by function:
 ## Grounding & anti-confabulation
 | Module | LOC | Role |
 |---|---|---|
-| `deterministic_grounding_gate.py` | 2561 | Renders control/status answers directly from live runtime (bypasses the model). One ordered `render_action` pipeline of layers composed by `_stack`; an unhandled action returns a `missing_deterministic_renderer` surface. |
-| `grounding_escalation.py` | 891 | When a **checkable factual** question is poorly grounded by the bus, escalates through agent tiers instead of letting the model confabulate (the "Orlo's real name" failure class). A clarification of an earlier question (`clarifies_a_question`) and "the new one" of what the talk is about are looked up. |
-| `diagnostic_patterns.py` | 89 | Regexes that catch vague/dynamic status confabulation ("currently processing updates…") and image-status fabrication. |
+| `deterministic_grounding_gate.py` | 2479 | Renders control/status answers directly from live runtime (bypasses the model). One ordered `render_action` pipeline of layers composed by `_stack`; an unhandled action returns a `missing_deterministic_renderer` surface. |
+| `grounding_escalation.py` | 826 | When a **checkable factual** question is poorly grounded by the bus, escalates through agent tiers instead of letting the model confabulate (the "Orlo's real name" failure class). A clarification of an earlier question (`clarifies_a_question`) and "the new one" of what the talk is about are looked up. |
+| `diagnostic_patterns.py` | 88 | Regexes that catch vague/dynamic status confabulation ("currently processing updates…") and image-status fabrication. |
 | `control_contracts.py` | 1428 | Control-action evidence contract: build evidence → validate the model's output doesn't violate it → finalise. |
-| `persistence_gate.py` | 208 | Gates what gets stored — refuses to persist internal dumps / error-pattern noise as memory. |
+| `persistence_gate.py` | 198 | Gates what gets stored — refuses to persist internal dumps / error-pattern noise as memory. |
 
 ## Self-honesty / introspection / self-reporting
 | Module | LOC | Role |
 |---|---|---|
-| `live_introspection.py` | 622 | Live runtime snapshot, last trace, stored user name, mines user-fact candidates, agents-for-action, build_report. |
-| `deterministic_introspection.py` | 614 | The engine's live diagnostic dispatcher (`handle_diagnostic_action`) — deterministic answers for RUNTIME_STATUS / EXPLAIN_* / IMPORT_AUDIT. |
-| `truth_report.py` | 422 | Runtime truth report (git, nvidia, GGUF runtime, import health). |
-| `frontier_status.py` | 417 | Full cross-system status matrix (runtime/memory/awareness/proactive/image/world/chatflow). |
+| `live_introspection.py` | 619 | Live runtime snapshot, last trace, stored user name, mines user-fact candidates, agents-for-action, build_report. |
+| `deterministic_introspection.py` | 592 | The engine's live diagnostic dispatcher (`handle_diagnostic_action`) — deterministic answers for RUNTIME_STATUS / EXPLAIN_* / IMPORT_AUDIT. |
+| `truth_report.py` | 534 | Runtime truth report (git, nvidia, GGUF runtime, import health). |
+| `frontier_status.py` | 391 | Full cross-system status matrix (runtime/memory/awareness/proactive/image/world/chatflow). |
 | `eli_identity_audit.py` | 416 | Identity-classification audit (source inventory, contract counts, capability matrix). |
-| `reasoning_status.py` | 137 | Current reasoning-mode reporting. |
+| `reasoning_status.py` | 135 | Current reasoning-mode reporting. |
 | `experimental_inventory.py` | 139 | Inventory of experimental projects. |
 
 ## Self-improvement & code-awareness
 | Module | LOC | Role |
 |---|---|---|
-| `self_improvement.py` | 2087 | Failure logging/clustering, patch generate→verify→apply→**auto-revert**, full patch cycle, plugin-stub gen. |
-| `code_examiner.py` | 948 | Tiered file error scan (syntax/import → lint → gated LLM) → offer → verified fix. |
-| `code_monitor.py` | 268 | Detects source changes via git diff, classifies by subsystem, summarises for memory/context (ELI is aware of its own code changes). |
-| `capability_sync.py` | 520 | **AST-discovers** the live capability surface, diffs, writes `capability_manifest.json` — this is why the count is *measured*, not asserted. |
-| `generated_script_guard.py` | 214 | Checks a generated script or document after it is written and **quarantines invalid scripts**; writes none itself (the one generator is `execution/effectors/coding.py`). |
+| `self_improvement.py` | 1998 | Failure logging/clustering, patch generate→verify→apply→**auto-revert**, full patch cycle, plugin-stub gen. |
+| `code_examiner.py` | 923 | Tiered file error scan (syntax/import → lint → gated LLM) → offer → verified fix. |
+| `code_monitor.py` | 262 | Detects source changes via git diff, classifies by subsystem, summarises for memory/context (ELI is aware of its own code changes). |
+| `capability_sync.py` | 492 | **AST-discovers** the live capability surface, diffs, writes `capability_manifest.json` — this is why the count is *measured*, not asserted. |
+| `generated_script_guard.py` | 213 | Checks a generated script or document after it is written and **quarantines invalid scripts**; writes none itself (the one generator is `execution/effectors/coding.py`). |
 
 ## Self-healing remediation
 | Module | LOC | Role |
 |---|---|---|
-| `grounded_remediation.py` | 1654 | Diagnoses failures (missing app/path/browser) → builds an apt/snap/flatpak repair plan → offers → **executes** (sudo terminal, lock-handling, verify). |
+| `grounded_remediation.py` | 1673 | Diagnoses failures (missing app/path/browser) → builds an apt/snap/flatpak repair plan → offers → **executes** (sudo terminal, lock-handling, verify). |
 | `incident_log.py` | 21 | Writes incident records. |
 
 ## Awareness & boot
 | Module | LOC | Role |
 |---|---|---|
-| `awareness_boot.py` | 385 | Boots all awareness subsystems at startup, returns an `AwarenessState` the engine queries. Its live self-model line goes in every prompt and does not name the avatar's room (the room reaches the model only when the person asks about ELI's world). |
-| `action_commitment.py` | 358 | Detects when ELI's reply commits to an action. The engine then runs it only if it is a read (news, weather, calendar listing) or something the user's own message asked for; anything that changes state waits for a "yes". |
+| `awareness_boot.py` | 364 | Boots all awareness subsystems at startup, returns an `AwarenessState` the engine queries. Its live self-model line goes in every prompt and does not name the avatar's room (the room reaches the model only when the person asks about ELI's world). |
+| `action_commitment.py` | 328 | Detects when ELI's reply commits to an action. The engine then runs it only if it is a read (news, weather, calendar listing) or something the user's own message asked for; anything that changes state waits for a "yes". |
 
 ## Autonomy / operator (governed)
 | Module | LOC | Role |
 |---|---|---|
 | `operator_state.py`, `operator_feed.py` | ~160 | Operator console state: proposals, goals, self-model status, event feed. |
-| `pending_proposal.py` | 1009 | What ELI's last reply left open, for 30 minutes: the steps it offered (`read_reply`: actions, tasks ELI does by writing, explicit-only, what it said it would do before a "Deal?"), the question it ended on, a detail an action asked for, and where to save what it wrote (`destination`, `what_was_written`). Reads the user's reply against it: `is_consent`, `chosen_items`, `selection`, `is_the_detail`. |
-| `agenda.py` | 1073 | ELI's calendar and reminders: SQLite store, plain-language dates and times (`parse_when`), a notifier thread that delivers what is due (and what was missed while shut), `calendar.ics` mirror, the next 36 hours as a prompt line. |
-| `approval_engine.py` | 93 | Who may propose / evaluate a proposal record (governance). |
+| `pending_proposal.py` | 961 | What ELI's last reply left open, for 30 minutes: the steps it offered (`read_reply`: actions, tasks ELI does by writing, explicit-only, what it said it would do before a "Deal?"), the question it ended on, a detail an action asked for, and where to save what it wrote (`destination`, `what_was_written`). Reads the user's reply against it: `is_consent`, `chosen_items`, `selection`, `is_the_detail`. |
+| `agenda.py` | 1067 | ELI's calendar and reminders: SQLite store, plain-language dates and times (`parse_when`), a notifier thread that delivers what is due (and what was missed while shut), `calendar.ics` mirror, the next 36 hours as a prompt line. |
+| `approval_engine.py` | 111 | Who may propose / evaluate a proposal record (governance). |
 
 ## Response surfaces & governance
 | Module | LOC | Role |
 |---|---|---|
-| `user_visible_response_surface.py` | 207 | Installs the engine's user-visible response surface (runtime/identity/name-source formatting + streaming coercion). |
+| `user_visible_response_surface.py` | 202 | Installs the engine's user-visible response surface (runtime/identity/name-source formatting + streaming coercion). |
 | `visible_output.py`, `visible_text.py` | ~96 | Central visible-output contract; stringify/sanitise streamed output. |
 | `response_contracts.py` | 71 | Per-action response contracts (`contract_for_action`, `is_quick_action`). |
 | `final_response_provider.py` | ~85 | Assemble the final prompt; per-action generation decoration; fastpath context. |
@@ -303,26 +303,26 @@ layer that wraps the probabilistic model. Grouped by function:
 ## Personal-memory surfaces
 | Module | LOC | Role |
 |---|---|---|
-| `personal_memory_surface.py` | 468 | "Is this a personal-memory query" + surface builder. |
-| `personal_memory_clean_response.py` | 398 | Clean "what do you know about me" report (reset-aware, poison-filtered, dynamic-fact aging). |
-| `personal_memory_deep_response.py` | 194 | Deep memory-internals explain (schema/tables/functions) + routing-fault explain. |
-| `profile_extractor.py` | 2051 | Extracts user facts from turns (role/interests/field/"remember that I…"), writes user_patterns + LLM session summaries; recency refresh. |
-| `identity_validation.py` | 236 | Validate identity candidates. |
+| `personal_memory_surface.py` | 467 | "Is this a personal-memory query" + surface builder. |
+| `personal_memory_clean_response.py` | 381 | Clean "what do you know about me" report (reset-aware, poison-filtered, dynamic-fact aging). |
+| `personal_memory_deep_response.py` | 189 | Deep memory-internals explain (schema/tables/functions) + routing-fault explain. |
+| `profile_extractor.py` | 2028 | Extracts user facts from turns (role/interests/field/"remember that I…"), writes user_patterns + LLM session summaries; recency refresh. |
+| `identity_validation.py` | 215 | Validate identity candidates. |
 
 ## Typed pipeline plumbing (evidence/packets)
 | Module | LOC | Role |
 |---|---|---|
-| `evidence_ledger.py` | 914 | Records artifacts/events with signatures; recent generated artifacts; status evidence; reliability and success prediction per action; the figures and outcomes the calibration reads; every execution read back for the learning loop (`executor_runs`). |
-| `action_outcomes.py` | 721 | What became of ELI's actions, as something it learns from: a run checked against the world, the cause of a failure by the one taxonomy, the chance a run like this works here (by target, shrunk toward the action and every action), what worked instead after such a failure, the alternative to try now or the advice to give, and the record told in words (see `epistemic_dynamics.md` §9). |
-| `evidence_arbitration.py` | 74 | Scores competing evidence (stage packets + tool results + goals), dedup-by-fingerprint, keep-max. |
+| `evidence_ledger.py` | 896 | Records artifacts/events with signatures; recent generated artifacts; status evidence; reliability and success prediction per action; the figures and outcomes the calibration reads; every execution read back for the learning loop (`executor_runs`). |
+| `action_outcomes.py` | 705 | What became of ELI's actions, as something it learns from: a run checked against the world, the cause of a failure by the one taxonomy, the chance a run like this works here (by target, shrunk toward the action and every action), what worked instead after such a failure, the alternative to try now or the advice to give, and the record told in words (see `epistemic_dynamics.md` §9). |
+| `evidence_arbitration.py` | 68 | Scores competing evidence (stage packets + tool results + goals), dedup-by-fingerprint, keep-max. |
 | `pipeline_models.py` | 45 | The typed route and plan records (`RouteDecision`, `PlanStep`, `ExecutionPlan`). |
-| `background_tasks.py` | 567 | In-process multi-threaded task manager (heavy work → job id → `CHECK_JOB`). |
-| `runtime_policy.py` | 124 | Per-turn budgets/timeouts/context size from runtime snapshot. |
+| `background_tasks.py` | 552 | In-process multi-threaded task manager (heavy work → job id → `CHECK_JOB`). |
+| `runtime_policy.py` | 120 | Per-turn budgets/timeouts/context size from runtime snapshot. |
 
 ## Security
 | Module | LOC | Role |
 |---|---|---|
-| `security.py` | 210 | `SecurityManager` — fail-closed command/path/app allowlist sandbox. |
+| `security.py` | 199 | `SecurityManager` — fail-closed command/path/app allowlist sandbox. |
 
 ---
 
@@ -333,51 +333,51 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 ## Orchestration & agents
 | Module | LOC | Role |
 |---|---|---|
-| `agent_bus.py` | 3731 | 15 specialist agents on a dependency DAG (topological layers) + calibrated weight-free confidence aggregation + per-action agent selection. |
-| `orchestrator.py` | 1452 | Gradient 12-stage pipeline (all CHAT modes): planner → `retrieve_for_turn()` → `dispatch_specialists()` → heuristic rerank → context assembly. Composes the specialist bus; no longer Quick-only bypass. |
-| `learning_coordinator.py` | 104 | S12 `finalize_turn()` — store assistant turn, publish meta, `_learn_from_result()`. |
+| `agent_bus.py` | 3593 | 15 specialist agents on a dependency DAG (topological layers) + calibrated weight-free confidence aggregation + per-action agent selection. |
+| `orchestrator.py` | 1390 | Gradient 12-stage pipeline (all CHAT modes): planner → `retrieve_for_turn()` → `dispatch_specialists()` → heuristic rerank → context assembly. Composes the specialist bus; no longer Quick-only bypass. |
+| `learning_coordinator.py` | 96 | S12 `finalize_turn()` — store assistant turn, publish meta, `_learn_from_result()`. |
 | `hyde.py` | 36 | Hypothetical-document-embedding query expansion. |
-| `reranker.py` | 248 | Candidate reranking (token overlap, source priority, and how readily a memory comes to mind when the recall worked it out). |
+| `reranker.py` | 228 | Candidate reranking (token overlap, source priority, and how readily a memory comes to mind when the recall worked it out). |
 | `introspection_agent.py` | 120 | Wraps introspection for the bus (pipeline/memory/runtime/audit). |
 | `llm_intent.py` | 399 | LLM intent parsing fallback (GGUF, cached). |
 
 ## Inference
 | Module | LOC | Role |
 |---|---|---|
-| `gguf_inference.py` | 3533 | Model-agnostic GGUF inference: model resolution (no baked model), family-aware chat templating, graceful GPU-layer fallback, streaming, output cleaning, token budgeting. |
-| `inference_broker.py` | 447 | Thin GGUF broker (`infer`) used by agents/coding/patching. |
+| `gguf_inference.py` | 3375 | Model-agnostic GGUF inference: model resolution (no baked model), family-aware chat templating, graceful GPU-layer fallback, streaming, output cleaning, token budgeting. |
+| `inference_broker.py` | 609 | Thin GGUF broker (`infer`) used by agents/coding/patching. |
 
 ## Reasoning & engagement
 | Module | LOC | Role |
 |---|---|---|
 | `reasoning_modes.py` | 702 | The 5 modes — canonicalisation, per-mode private system instruction, execution contract (samples/branches/stages + dynamic token budget), reasoning-leak stripping. |
-| `engagement_tracker.py` | 249 | Session depth tracking → **auto-escalates reasoning mode** (Quick→Normal→Advanced→Research) as a conversation deepens; session narrative. |
-| `working_memory.py` | 462 | Turn-scoped pinned facts (pin/absorb/evict/persist/restore). |
+| `engagement_tracker.py` | 242 | Session depth tracking → **auto-escalates reasoning mode** (Quick→Normal→Advanced→Research) as a conversation deepens; session narrative. |
+| `working_memory.py` | 430 | Turn-scoped pinned facts (pin/absorb/evict/persist/restore). |
 
 ## Context & grounding
 | Module | LOC | Role |
 |---|---|---|
-| `context_synthesiser.py` | 630 | Builds the precise prompt context: persona handoff, turns block, vector block, live-runtime brief, budgeting. |
-| `grounded_status.py` | 565 | Identity + memory-inventory rendered directly from profile/DBs (direct grounded answers). |
+| `context_synthesiser.py` | 600 | Builds the precise prompt context: persona handoff, turns block, vector block, live-runtime brief, budgeting. |
+| `grounded_status.py` | 563 | Identity + memory-inventory rendered directly from profile/DBs (direct grounded answers). |
 
 ## Persona (the living voice)
 | Module | LOC | Role |
 |---|---|---|
-| `persona.py` | 222 | Canonical persona authority — base + auto sections, preferences, compose/refresh. |
-| `persona_updater.py` | 729 | Re-derives the persona overlay from memory/reflection/habits/runtime patterns; KG population; stale-fact aging. |
-| `persona_hygiene.py` | 93 | Cleans/dedups/prunes the auto-persona. |
+| `persona.py` | 221 | Canonical persona authority — base + auto sections, preferences, compose/refresh. |
+| `persona_updater.py` | 687 | Re-derives the persona overlay from memory/reflection/habits/runtime patterns; KG population; stale-fact aging. |
+| `persona_hygiene.py` | 92 | Cleans/dedups/prunes the auto-persona. |
 | `persona_status.py`, `persona_values.py` | ~110 | Persona status report; values store. |
 
 ## Output governance (consolidated this session)
 | Module | LOC | Role |
 |---|---|---|
-| `output_governor.py` | 1563 | **Canonical** governance: sanitize, role-prefix/identity-drift repair, self↔user confusion repair, style cleanup, confabulation detection, quality scoring, memory-worthiness, GGUF-artifact cleaning (`clean_gguf_artifacts`), evidence validation. |
-| `tone_analyzer.py` | 369 | Analyses recent user turns → tone preferences ELI adapts to over time. |
+| `output_governor.py` | 1456 | **Canonical** governance: sanitize, role-prefix/identity-drift repair, self↔user confusion repair, style cleanup, confabulation detection, quality scoring, memory-worthiness, GGUF-artifact cleaning (`clean_gguf_artifacts`), evidence validation. |
+| `tone_analyzer.py` | 354 | Analyses recent user turns → tone preferences ELI adapts to over time. |
 
 ## Profile
 | Module | LOC | Role |
 |---|---|---|
-| `user_info_builder.py` | 754 | The living, versioned user profile: multi-source gather, noise filter, categorise, hash, diff-on-change. |
+| `user_info_builder.py` | 743 | The living, versioned user profile: multi-source gather, noise filter, categorise, hash, diff-on-change. |
 
 ---
 
@@ -386,90 +386,90 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 ## `kernel/` (the engine + boot) — 19.6k lines
 | Module | LOC | Role |
 |---|---|---|
-| `engine.py` | 8525 | `CognitiveEngine` — the conductor: persona, generation settings, the 5 `_run_*` reasoning passes, grounding overrides, synthesis prompt build + the context-bloat cap, fragment/placeholder guards, dispatch gate to bus vs orchestrator, startup loops (reflection/habit/scheduler/self-improve/proactive). |
-| `world_model.py` | 319 | Symbolic self-model: Identity/Runtime/Memory/Goal/Capability states + snapshot/merge. |
+| `engine.py` | 8544 | `CognitiveEngine` — the conductor: persona, generation settings, the 5 `_run_*` reasoning passes, grounding overrides, synthesis prompt build + the context-bloat cap, fragment/placeholder guards, dispatch gate to bus vs orchestrator, startup loops (reflection/habit/scheduler/self-improve/proactive). |
+| `world_model.py` | 289 | Symbolic self-model: Identity/Runtime/Memory/Goal/Capability states + snapshot/merge. |
 | `pipeline_trace.py` | 56 | Canonical S01–S12 stage names and `log_pipeline_stage()` observability. |
-| `state.py` | 336 | User/runtime state + profile (active user id, name, profile text). |
-| `self_upgrade.py` | 545 | Self-upgrade orchestrator (git pull, pip, rebuild FAISS/KG, manifest, system index). |
-| `scheduler.py` | 65 | Kernel thread-pool/timer scheduler (generic). |
-| `pipeline.py` | 146 | Pipeline step description. |
+| `state.py` | 328 | User/runtime state + profile (active user id, name, profile text). |
+| `self_upgrade.py` | 494 | Self-upgrade orchestrator (git pull, pip, rebuild FAISS/KG, manifest, system index). |
+| `scheduler.py` | 62 | Kernel thread-pool/timer scheduler (generic). |
+| `pipeline.py` | 140 | Pipeline step description. |
 
 ## `core/` (paths, settings, hardware, safety) — 13.3k lines
 | Module | LOC | Role |
 |---|---|---|
-| `runtime_settings.py` | 1290 | Canonical settings.json load/save, legacy-key migration, portable-path healing/sanitising. |
-| `hardware_profile.py` | 3431 | Auto-detect GPU/VRAM/RAM → fit ctx/gpu_layers/batch (KV-cache + compute-buffer reserve); model discovery; hardware authority enforcement. |
-| `paths.py` | 905 | Single-source-of-truth path resolution (data/config/cache/db/models/voices…). |
-| `startup_hardware_optimizer.py` | 251 | Boot-time hardware optimiser (GPU select, layer/ctx allocation, mode presets). |
-| `config.py` | 240 | Thin config shim over runtime_settings (canonical key mapping). |
-| `model_download.py` | 638 | Chat models by hardware tier, each judged against the machine with one recommended; downloads checked by SHA-256, licence written beside. |
-| `dag.py` | 416 | **Generic DAG engine** (Kahn topo-order, parallel layers, critical path) — shared by the agent bus + coding engine. |
-| `load_plan.py` | 1157 | What a model loads with on this machine, measured by llama.cpp's load simulation on every GPU. |
-| `netguard.py` | 615 | **Offline-by-default** socket-level network gate (fail-closed) + `guarded_urlopen`/`http_get_json`. |
-| `memory_reset.py` | 434 | Factory-reset of memory/identity (scrub names, clear DBs, backup). |
-| `cognition_tunables.py` | 342 | User-tunable knowledge-gathering limits + synthesis cap registry (GUI-surfaced). |
-| `grounding.py` | 145 | `is_grounded_query` classifier. |
-| `crisis_guard.py` | 113 | STT-robust self-harm detector + persona steering directive. |
+| `runtime_settings.py` | 1194 | Canonical settings.json load/save, legacy-key migration, portable-path healing/sanitising. |
+| `hardware_profile.py` | 3191 | Auto-detect GPU/VRAM/RAM → fit ctx/gpu_layers/batch (KV-cache + compute-buffer reserve); model discovery; hardware authority enforcement. |
+| `paths.py` | 847 | Single-source-of-truth path resolution (data/config/cache/db/models/voices…). |
+| `startup_hardware_optimizer.py` | 233 | Boot-time hardware optimiser (GPU select, layer/ctx allocation, mode presets). |
+| `config.py` | 234 | Thin config shim over runtime_settings (canonical key mapping). |
+| `model_download.py` | 1304 | Chat models by hardware tier, each judged against the machine with one recommended; downloads checked by SHA-256, licence written beside. |
+| `dag.py` | 407 | **Generic DAG engine** (Kahn topo-order, parallel layers, critical path) — shared by the agent bus + coding engine. |
+| `load_plan.py` | 1657 | What a model loads with on this machine, measured by llama.cpp's load simulation on every GPU. |
+| `netguard.py` | 557 | **Offline-by-default** socket-level network gate (fail-closed) + `guarded_urlopen`/`http_get_json`. |
+| `memory_reset.py` | 424 | Factory-reset of memory/identity (scrub names, clear DBs, backup). |
+| `cognition_tunables.py` | 323 | User-tunable knowledge-gathering limits + synthesis cap registry (GUI-surfaced). |
+| `grounding.py` | 134 | `is_grounded_query` classifier. |
+| `crisis_guard.py` | 96 | STT-robust self-harm detector + persona steering directive. |
 | `portable_paths.py`, `legacy_paths.py` | small | Path helpers. The user database path is `paths.user_db_path()`. |
 
 ## `memory/` — 11.6k lines
 | Module | LOC | Role |
 |---|---|---|
 | `memory.py` | 5549 | The `Memory` class (95 public methods): semantic store/recall, conversations, habits, failures/improvements, storage policy, upkeep, weight decay, KG bridge, `mark_failure_resolved`, `disable_invalid_habit_rules`. |
-| `knowledge_graph.py` | 901 | Entity/relation graph + multi-hop BFS (`related`) + `context_for_prompt` + extract-from-memory. |
+| `knowledge_graph.py` | 868 | Entity/relation graph + multi-hop BFS (`related`) + `context_for_prompt` + extract-from-memory. |
 | `retrieval.py` | 420 | Shared turn retrieval (`retrieve_for_turn`) with an 8 s cache, time window and `memory_diag` stats. |
 | `policy.py` | 360 | Storage policy: origin, dedupe key, forgetting curve, archive rule. |
-| `claims.py` | 1044 | Bitemporal claims about the user: valid interval, learned-at, supersession, disputes, extraction. |
-| `unified_retrieval.py` | 466 | Orchestrator stages consume `retrieve_for_turn` through it. |
-| `vector_store.py` | 970 | FAISS index (L2, 1/(1+dist) sim) + nomic embedder + keyword fallback + auto-rebuild. |
-| `system_index.py` | 283 | OS app/exe/dir index (the launcher backing — your machine's executables, thousands, indexed live per machine). |
+| `claims.py` | 1003 | Bitemporal claims about the user: valid interval, learned-at, supersession, disputes, extraction. |
+| `unified_retrieval.py` | 474 | Orchestrator stages consume `retrieve_for_turn` through it. |
+| `vector_store.py` | 916 | FAISS index (L2, 1/(1+dist) sim) + nomic embedder + keyword fallback + auto-rebuild. |
+| `system_index.py` | 276 | OS app/exe/dir index (the launcher backing — your machine's executables, thousands, indexed live per machine). |
 | `memory_truth.py` | 195 | Inspection helpers. |
 
 ## `perception/` — 12.2k lines
 | Module | LOC | Role |
 |---|---|---|
-| `audio_stt.py` | 2869 | faster-whisper STT + VoiceGate (wake-word, debounce, incomplete-command wait), self-echo suppression, output ducking at the wake word (the acoustic model on the live mic, then the transcript; a conversation turn's onset in conversation mode), the mic read without a break, per-user voice profile bias learnt from accepted utterances. |
-| `near_speech.py` | 310 | Speech at the mic that the machine's own output does not explain: the default sink's monitor as reference, the music's share learnt per band, onsets of the owner's speech over ELI's music. |
-| `vision.py` | 726 | Local GGUF VL (Moondream fast / primary), hot-swap with text model, CPU-pinned CLIP, OCR. |
-| `tts_router.py` | 1234 | Voice router (Kokoro / Qwen3-TTS / system voice), voice selection, sentence-ahead rendering, unspeakable-fragment guard; plays through the sound server (never a card it holds), at the device's own rate when it refuses the voice's. |
-| `tts_kokoro.py` | 444 | Kokoro-82M on the CPU: misaki phonemes without espeak-ng, the unknown-word guess, 36 voices (English and Mandarin). |
-| `tts_qwen3.py` | 294 | Qwen3-TTS natural voices and cloning, on a GPU with room for it. |
-| `gpu_room.py` | 86 | Room on a GPU for a support model beside the language model. |
-| `audio_samples.py` | 74 | A sound file as one channel of float32 samples at the rate a consumer needs (speech input, playback, the wake word, the voice profile): PCM WAV read with the standard library, other formats with soundfile. |
-| `os_controller.py` | 1110 | Screenshot/volume/keys/mouse/clipboard + `gaze_click`. |
-| `screen_locator.py` | 497 | OCR (tesseract) → locate a named UI element on screen. |
-| `gaze_engine.py` | 351 | MediaPipe face-gaze + calibration mapper + One-Euro smoothing → `latest_gaze.json` @10Hz. |
+| `audio_stt.py` | 3033 | faster-whisper STT + VoiceGate (wake-word, debounce, incomplete-command wait), self-echo suppression, output ducking at the wake word (the acoustic model on the live mic, then the transcript; a conversation turn's onset in conversation mode), the mic read without a break, per-user voice profile bias learnt from accepted utterances. |
+| `near_speech.py` | 355 | Speech at the mic that the machine's own output does not explain: the default sink's monitor as reference, the music's share learnt per band, onsets of the owner's speech over ELI's music. |
+| `vision.py` | 664 | Local GGUF VL (Moondream fast / primary), hot-swap with text model, CPU-pinned CLIP, OCR. |
+| `tts_router.py` | 1592 | Voice router (Kokoro / Qwen3-TTS / system voice), voice selection, sentence-ahead rendering, unspeakable-fragment guard; plays through the sound server (never a card it holds), at the device's own rate when it refuses the voice's. |
+| `tts_kokoro.py` | 504 | Kokoro-82M on the CPU: misaki phonemes without espeak-ng, the unknown-word guess, 36 voices (English and Mandarin). |
+| `tts_qwen3.py` | 376 | Qwen3-TTS natural voices and cloning, on a GPU with room for it. |
+| `gpu_room.py` | 89 | Room on a GPU for a support model beside the language model. |
+| `audio_samples.py` | 100 | A sound file as one channel of float32 samples at the rate a consumer needs (speech input, playback, the wake word, the voice profile): PCM WAV read with the standard library, other formats with soundfile. |
+| `os_controller.py` | 1087 | Screenshot/volume/keys/mouse/clipboard + `gaze_click`. |
+| `screen_locator.py` | 490 | OCR (tesseract) → locate a named UI element on screen. |
+| `gaze_engine.py` | 349 | MediaPipe face-gaze + calibration mapper + One-Euro smoothing → `latest_gaze.json` @10Hz. |
 | `local_whisper_stt.py`, `ambient_vision.py`, `analyze_{pdfs,image,mesh,csv}.py`, `log_rotation.py`, `voice_worker*.py` | ~1.2k | Whisper backend; ambient glances; file analysers; log rotation; voice workers. |
 
 ## `planning/` (autonomy, habits, proactive) — 5.2k lines
 | Module | LOC | Role |
 |---|---|---|
-| `proactive_daemon.py` | 1573 | Background 10-min loop: pattern/code analysis, habit detect+offer, morning report, error tracking. |
-| `autonomy_scheduler.py` | 354 | Policy-gated (observe/proposal/goal-driven) goal scheduler w/ cooldown + attention queue. |
+| `proactive_daemon.py` | 1521 | Background 10-min loop: pattern/code analysis, habit detect+offer, morning report, error tracking. |
+| `autonomy_scheduler.py` | 336 | Policy-gated (observe/proposal/goal-driven) goal scheduler w/ cooldown + attention queue. |
 | `habits.py` | 381 | Habit detection (timestamp→HH:MM clustering), offer/pending state, disabled-by-default. |
-| `routine_stats.py` | 125 | Circular clustering, routine shift and lapse detection. |
-| `habits_scheduler.py` | 192 | Fires active habits at their time (self-heals legacy rows, once-per-minute dedupe). |
+| `routine_stats.py` | 120 | Circular clustering, routine shift and lapse detection. |
+| `habits_scheduler.py` | 178 | Fires active habits at their time (self-heals legacy rows, once-per-minute dedupe). |
 | `goal_store.py`, `goal_models.py`, `goal_tick.py`, `operator_goal_actions.py` | ~700 | Mission goals (priority/cadence/risk/constraints/success-criteria) → governed proposals. |
 | `attention_queue.py`, `proposal_queue.py`, `proposal_*.py`, `jobqueue*.py`, `autonomy_controller.py` | ~1000 | Attention ranking; proposal queue/archive; job queue; safe autonomy ticks. |
 
 ## `coding/` (the frontier coder) — 2.9k lines
 | Module | LOC | Role |
 |---|---|---|
-| `agent.py` | 267 | `CodeAgent.solve` — composes the loop; broker-backed generator; full provenance. |
+| `agent.py` | 263 | `CodeAgent.solve` — composes the loop; broker-backed generator; full provenance. |
 | `bug_memory.py` | 340 | Bug classification + (signature→fix) long-term SQLite memory w/ fuzzy recall. |
-| `verification.py` | 409 | Gate ladder (syntax→exec→tests) + weighted scoring + test synthesis. |
+| `verification.py` | 399 | Gate ladder (syntax→exec→tests) + weighted scoring + test synthesis. |
 | `sandbox.py` | 308 | Bounded isolated execution (scrubbed env, CPU limit, timeout). |
-| `search.py` | 200 | UCB1 tree search over a temperature-ladder beam. |
-| `plan_graph.py` | 174 | Subtask DAG decompose + topological solve + compose. |
+| `search.py` | 196 | UCB1 tree search over a temperature-ladder beam. |
+| `plan_graph.py` | 165 | Subtask DAG decompose + topological solve + compose. |
 | `planner.py`, `cost.py` | ~230 | Planner/implementer split; cost → foreground/background decision. |
 
 ## `learning/` (real LoRA self-training) — 4.2k lines
 | Module | LOC | Role |
 |---|---|---|
-| `lora_trainer.py` | 835 | Real torch/PEFT/transformers `Trainer` LoRA run. |
-| `lora_trainer_guard.py` | 567 | `TrainerTarget` plans + safety validation. |
-| `dataset_builder.py` | 549 | Build supervised dataset from logged turns/corrections (PII-redacted, deduped). |
-| `lora_eval.py` | 507 | Adapter eval suite. |
+| `lora_trainer.py` | 812 | Real torch/PEFT/transformers `Trainer` LoRA run. |
+| `lora_trainer_guard.py` | 553 | `TrainerTarget` plans + safety validation. |
+| `dataset_builder.py` | 533 | Build supervised dataset from logged turns/corrections (PII-redacted, deduped). |
+| `lora_eval.py` | 505 | Adapter eval suite. |
 | `bootstrap_phi3_base.py`, `base_model_resolver.py`, `dataset_filters.py`, `export_trainable_dataset.py`, `merge_reviewed_datasets.py`, `training_preflight.py` | ~1.4k | Trainable base download/resolve, quality gates, export/merge, preflight. |
 
 ## `contracts/`, `integrations/`, `system/`, `utils/`, `cli/`
@@ -499,7 +499,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 |---|---|---|
 | `main_window/` | package | Main window (`window.py` plus the `_mixins/`): the top-level tabs + adapters (CentralMemory/LocalModel/Ollama/Executor bridges), chat, drag-drop, reasoning-mode auto-select, all toggles. |
 | `labs/` | package | Labs workspace (`labs/container.py` hosts the sub-tabs): Notebook, Memory & Conversations, Jupyter, Calculator(+constants), Physics tables, File Chat, Workspaces, Sim/IDE, Orchestration, Test & Review, Training; `labs/report_tab.py` is the **Report Builder** (evidence-grounded docs). |
-| `app.py` | 373 | Launcher / first-boot auto-tune / `main()`. |
+| `app.py` | 352 | Launcher / first-boot auto-tune / `main()`. |
 | `panels/startup.py` | 2186 | StartupModelSelectionDialog, FirstBootWizard, HardwareTuningDock. |
 | `panels/settings.py` | 652 | Advanced Settings (Agents/Models/**Cognition**/Plugins/Self-Upgrade). |
 | `docks/operator_console_dock.py` | 294 | Governed operator console (proposals/goals/policy/attention). |
@@ -522,123 +522,123 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | Module | Lines | Role |
 |---|---:|---|
 | `active_project.py` | 78 | Active project signal. |
-| `api_users.py` | 145 | API users + roles (admin / member RBAC) for the web server. |
+| `api_users.py` | 144 | API users + roles (admin / member RBAC) for the web server. |
 | `authority_gate.py` | 242 | The one decision whether an action may run, for the owner, an API account, an MCP client or goal work; recorded in the signed ledger. |
-| `autopilot_debugger.py` | 473 | Autopilot debugger — one loop that turns a failure into a plan. |
-| `ble_light.py` | 247 | BLE light control — the GATT writes ELI never had. |
-| `bt_platform.py` | 1374 | Cross-platform Bluetooth radio detection, recovery, and classic discovery. |
-| `codebase_graph.py` | 297 | Codebase self-graph — ELI's live, grounded model of how its OWN code connects. |
+| `autopilot_debugger.py` | 466 | Autopilot debugger — one loop that turns a failure into a plan. |
+| `ble_light.py` | 230 | BLE light control — the GATT writes ELI never had. |
+| `bt_platform.py` | 1362 | Cross-platform Bluetooth radio detection, recovery, and classic discovery. |
+| `codebase_graph.py` | 284 | Codebase self-graph — ELI's live, grounded model of how its OWN code connects. |
 | `cognition/thoughts.py` | 406 | One shape for a thought of ELI's wherever it is had and shown: kind, what, why, chance, decision, reason, settled later by what became of it; by the room of the house it belongs in; what the world feed carries and ELI VR's screens show (see `epistemic_dynamics.md` §10). |
 | `cognition/curiosity.py` | 86 | What ELI is curious about, measured: the surprises about a subject, each weighed by recency, plus its open conflicts; what orders the moments ELI acts on, and the sitting's curiosity bar (§11). |
 | `memory/salience.py` | 289 | Surprise makes a memory matter more: a prediction error raises the importance of the memories about its subject by the Rescorla–Wagner gain, and is a thought in the Anomaly Room and an event the world hears (§11). |
 | `memory/interest.py` | 158 | The user's interest measured as memory is: each topic of their own turns with its base-level activation over its mentions; their focus, and the share of their attention a text's topics hold, which a new memory and the recall read (§11). |
 | `cognition/affect_state.py` | 316 | The user's affect as a latent state: a Kalman filter over the turns' emotion reads (valence from the label at the reader's sureness, arousal from the voice), its time constant and wander identified from this user's own reads, a change caught by the innovation test; what the emotion timeline, the affect policy and the world read instead of raw per-turn reads (see `epistemic_dynamics.md` §7). |
 | `core/model_folders.py` | 244 | Where ELI looks for models, in one list every scanner reads: its own folders, the folders of the models the settings name, the loaded model's, and the folders the user names; add, remove, remember the folder of a model chosen by file; `chat_models()` across all of them (see `architecture.md` §4). |
-| `command_splitter.py` | 449 | Split one utterance that chains several commands into its parts; read a message as sentences and tell an instruction from a statement or a question. Holds the one list of verbs a command starts with. |
+| `command_splitter.py` | 409 | Split one utterance that chains several commands into its parts; read a message as sentences and tell an instruction from a statement or a question. Holds the one list of verbs a command starts with. |
 | `execution/routing/command_parser.py` | 743 | The command language: a sentence read by its form (verb, object, modifiers, a pronoun for what the last command was about) and carried to the action its frame names, with the catalogue's activation phrases as the vocabulary; a strict pass ahead of the rules for atoms, a lenient pass after them for what no rule took (see `architecture.md` §4). |
-| `conversation_thread.py` | 330 | Conversation thread awareness — topic carryover, proactive grounding, web queries. |
-| `desktop_launchers.py` | 776 | Redistribution-safe desktop / Start Menu launchers. |
-| `device_drivers.py` | 1091 | Pluggable LOCAL-control drivers for ELI's device server — control devices that don't |
-| `device_names.py` | 228 | User-chosen device names — stable keys for voice control across hardware/OS. |
-| `device_server.py` | 1498 | ELI's own device server — original, MQTT-first. No Home Assistant. |
-| `eval_review.py` | 117 | Eval + LLM-judge board, in the shape Labs ▸ Test & Review already renders. |
-| `evidence_planner.py` | 302 | Evidence planner + gatherer — the DAG/plan principle for generative & grounded tasks. |
-| `failure_taxonomy.py` | 255 | Classify a runtime failure by what actually went wrong, and where. |
-| `gguf_runtime_report.py` | 257 | Portable GGUF / inference diagnostics — model-agnostic, path-agnostic. |
+| `conversation_thread.py` | 324 | Conversation thread awareness — topic carryover, proactive grounding, web queries. |
+| `desktop_launchers.py` | 831 | Redistribution-safe desktop / Start Menu launchers. |
+| `device_drivers.py` | 1074 | Pluggable LOCAL-control drivers for ELI's device server — control devices that don't |
+| `device_names.py` | 226 | User-chosen device names — stable keys for voice control across hardware/OS. |
+| `device_server.py` | 1469 | ELI's own device server — original, MQTT-first. No Home Assistant. |
+| `eval_review.py` | 105 | Eval + LLM-judge board, in the shape Labs ▸ Test & Review already renders. |
+| `evidence_planner.py` | 290 | Evidence planner + gatherer — the DAG/plan principle for generative & grounded tasks. |
+| `failure_taxonomy.py` | 232 | Classify a runtime failure by what actually went wrong, and where. |
+| `gguf_runtime_report.py` | 259 | Portable GGUF / inference diagnostics — model-agnostic, path-agnostic. |
 | `home_intel.py` | 147 | ELI home intelligence — weave the LLM into the home/device system. |
 | `home_mesh.py` | 403 | ELI home mesh — tiered brains with LAN failover. |
-| `inference_footprint.py` | 395 | Live inference RAM — read from the loaded llama.cpp model and this process, never guessed. |
-| `last_trace.py` | 62 | Persists the last response trace, keyed to the process id so a restart never reports a closed session's turn. |
-| `license_info.py` | 133 | Locate and print ELI's licence, wherever ELI happens to be running from. |
-| `local_connectivity.py` | 721 | Local-only WiFi and audio routing — sovereign stack, no cloud. |
-| `memory_provenance.py` | 153 | Memory provenance and verification tier for grounded recall. |
-| `mqtt_setup.py` | 404 | Cross-platform MQTT broker onboarding for ELI redistribution. |
-| `native_locks.py` | 105 | Process-wide locks for native llama.cpp and FAISS entry points, preventing cross-context heap corruption. |
-| `reflection.py` | 411 | Reflection engine — analyses memories, conversations, and patterns to extract insights. |
-| `lessons.py` | 847 | Expiring lessons from recurring failures, scoped, checked against their baseline and on sibling actions. |
-| `relational_facts.py` | 86 | Extract relational facts the user mentions in passing. |
+| `inference_footprint.py` | 379 | Live inference RAM — read from the loaded llama.cpp model and this process, never guessed. |
+| `last_trace.py` | 57 | Persists the last response trace, keyed to the process id so a restart never reports a closed session's turn. |
+| `license_info.py` | 134 | Locate and print ELI's licence, wherever ELI happens to be running from. |
+| `local_connectivity.py` | 778 | Local-only WiFi and audio routing — sovereign stack, no cloud. |
+| `memory_provenance.py` | 133 | Memory provenance and verification tier for grounded recall. |
+| `mqtt_setup.py` | 401 | Cross-platform MQTT broker onboarding for ELI redistribution. |
+| `native_locks.py` | 119 | Process-wide locks for native llama.cpp and FAISS entry points, preventing cross-context heap corruption. |
+| `reflection.py` | 367 | Reflection engine — analyses memories, conversations, and patterns to extract insights. |
+| `lessons.py` | 846 | Expiring lessons from recurring failures, scoped, checked against their baseline and on sibling actions. |
+| `relational_facts.py` | 83 | Extract relational facts the user mentions in passing. |
 | `repair_playbook.py` | 240 | ELI repair playbook — decision guide for self-maintenance, code examine, and upgrades. |
-| `report_pipeline.py` | 198 | Multi-stage grounded document pipeline (Report-Builder discipline, chat scale). |
-| `research_corpus.py` | 426 | Local research corpus workspaces. |
-| `scheduled_tasks.py` | 566 | Scheduled / overnight advanced tasks. |
-| `self_facts.py` | 411 | Verified facts about ELI's own construction, assembled from live sources. |
+| `report_pipeline.py` | 186 | Multi-stage grounded document pipeline (Report-Builder discipline, chat scale). |
+| `research_corpus.py` | 425 | Local research corpus workspaces. |
+| `scheduled_tasks.py` | 572 | Scheduled / overnight advanced tasks. |
+| `self_facts.py` | 378 | Verified facts about ELI's own construction, assembled from live sources. |
 | `self_maintenance.py` | 188 | Unified self-maintenance orchestration for ELI. |
 | `self_maintenance_config.py` | 6 | Shared constants for ELI self-maintenance (analysis windows, cluster gates). |
 | `self_model_refresh.py` | 53 | `refresh_all_overlays_nonfatal`: refreshes the persona and user-profile overlays without raising. |
 | `self_status.py` | 177 | Real, measured self-status for ELI. |
-| `server_util.py` | 278 | Helpers for detecting an existing ELI web server and firewall guidance. |
-| `session_continuity.py` | 223 | Session continuity — live thread memory injected into every CHAT turn. |
+| `server_util.py` | 305 | Helpers for detecting an existing ELI web server and firewall guidance. |
+| `session_continuity.py` | 216 | Session continuity — live thread memory injected into every CHAT turn. |
 | `shell_followup.py` | 100 | Resolve deictic shell follow-ups ("run that command") from prior assistant output. |
 | `site_address.py` | 119 | The address behind a site's name or a reference to one ("nasa website", "that website"): from the conversation, then a web search. Never built from the words. |
 | `state_providers.py` | 80 | State providers — the hook that lets components expose save/restore state to a |
-| `test_generator.py` | 298 | ELI-assisted behavioural test generation (Phase 4). |
-| `test_review.py` | 249 | Full test/project run → review workflow. |
-| `user_model.py` | 409 | Continuous User Model — ELI's living, semantic, auto-updating model of the user. |
-| `voice_assets.py` | 572 | Ensure the local voice models (STT + TTS weights) are present. |
-| `capability_state.py` | 180 | Per-capability state built up one fact at a time: what is known about each action now, kept across manifest regenerations. |
+| `test_generator.py` | 281 | ELI-assisted behavioural test generation (Phase 4). |
+| `test_review.py` | 245 | Full test/project run → review workflow. |
+| `user_model.py` | 382 | Continuous User Model — ELI's living, semantic, auto-updating model of the user. |
+| `voice_assets.py` | 514 | Ensure the local voice models (STT + TTS weights) are present. |
+| `capability_state.py` | 165 | Per-capability state built up one fact at a time: what is known about each action now, kept across manifest regenerations. |
 | `folder_analysis.py` | 396 | Reading a folder: its PDFs, or the files that make it up, each kept in the document index, with one summary that cites them and the result as a PDF. |
-| `live_reads.py` | 81 | What ELI can read about the present in a moment, read for the turn that is about it. |
-| `memory_audit.py` | 108 | User-visible memory audit: why ELI believed something. |
-| `orchestrator_audit_ledger.py` | 319 | Tamper-evident audit chain for the orchestrator pipeline (metadata only). |
+| `live_reads.py` | 94 | What ELI can read about the present in a moment, read for the turn that is about it. |
+| `memory_audit.py` | 98 | User-visible memory audit: why ELI believed something. |
+| `orchestrator_audit_ledger.py` | 295 | Tamper-evident audit chain for the orchestrator pipeline (metadata only). |
 | `package_bootstrap.py` | 130 | Best-effort pip bootstrap for optional runtime and test packages. |
-| `personal_memory_render.py` | 78 | One rendering of personal-memory and belief-audit answers. |
+| `personal_memory_render.py` | 61 | One rendering of personal-memory and belief-audit answers. |
 | `response_pipeline.py` | 47 | The one contract for a user-visible reply on every surface. |
 | `rich_document.py` | 416 | Markdown with LaTeX maths, typeset without a TeX installation. |
-| `task_admin.py` | 139 | Headless list/cancel/reschedule for scheduled background tasks. |
+| `task_admin.py` | 138 | Headless list/cancel/reschedule for scheduled background tasks. |
 | `version_record.py` | 112 | Which ELI this is and which it was: the running version, when it was installed, and the versions recorded before it. |
 | `web_answer_check.py` | 62 | Catches a reply that denies what a web search just found. |
 
 ## `cognition/`
 | Module | Lines | Role |
 |---|---:|---|
-| `agent_spec.py` | 436 | A real specification for a custom agent — objective, prompt, triggers, measures. |
-| `agent_trust.py` | 261 | Trust for custom agent code — provenance, not just a hash in a dict. |
-| `belief.py` | 283 | Belief revision — what ELI holds, how strongly, and what it takes to change it. |
-| `epistemics.py` | 907 | What ELI's figures mean and whether they are borne out: the chance a reply, a claim, a recalled memory, a route, an act or a proposal is right, each kind with its own features, calibrated on what became of such figures; base rates; the test a gate asks before holding a reply to a line (`worse_below`); Brier, ECE, reliability; the entropy of a vote. |
-| `chat_grounding_gate.py` | 183 | Fail-closed CHAT gate — skip LLM when user-fact grounding is required but absent. |
-| `context_budget.py` | 147 | Sizing and trimming the memory block that goes into a prompt. |
-| `correction_patterns.py` | 655 | Shared patterns for user correction / dispute turns. |
-| `emotion_palette.py` | 254 | Emotion / tone palette — the shared taxonomy ELI expresses through. |
-| `emotion_timeline.py` | 452 | Emotion timeline — the durable record of how the USER has been feeling. |
-| `evidence_format.py` | 239 | Dates on evidence lines, from each row's own timestamp; `time_facts` (clock times in the user's message worked out against now); `this_conversation` (the dialogue block holds this conversation, not turns from days ago). |
+| `agent_spec.py` | 425 | A real specification for a custom agent — objective, prompt, triggers, measures. |
+| `agent_trust.py` | 247 | Trust for custom agent code — provenance, not just a hash in a dict. |
+| `belief.py` | 250 | Belief revision — what ELI holds, how strongly, and what it takes to change it. |
+| `epistemics.py` | 878 | What ELI's figures mean and whether they are borne out: the chance a reply, a claim, a recalled memory, a route, an act or a proposal is right, each kind with its own features, calibrated on what became of such figures; base rates; the test a gate asks before holding a reply to a line (`worse_below`); Brier, ECE, reliability; the entropy of a vote. |
+| `chat_grounding_gate.py` | 181 | Fail-closed CHAT gate — skip LLM when user-fact grounding is required but absent. |
+| `context_budget.py` | 145 | Sizing and trimming the memory block that goes into a prompt. |
+| `correction_patterns.py` | 615 | Shared patterns for user correction / dispute turns. |
+| `emotion_palette.py` | 251 | Emotion / tone palette — the shared taxonomy ELI expresses through. |
+| `emotion_timeline.py` | 433 | Emotion timeline — the durable record of how the USER has been feeling. |
+| `evidence_format.py` | 238 | Dates on evidence lines, from each row's own timestamp; `time_facts` (clock times in the user's message worked out against now); `this_conversation` (the dialogue block holds this conversation, not turns from days ago). |
 | `expression_state.py` | 63 | Live avatar/expression state — the thin bridge that lets ELI's face react in |
 | `memory_diag.py` | 80 | What memory retrieval actually did this turn, from telemetry, so ELI never has to guess why. |
-| `model_identity.py` | 240 | Model-agnostic identity: chat family + thinking from GGUF metadata. |
-| `model_load_diagnostics.py` | 714 | Say why a GGUF would not load — for ANY model, not a known list of them. |
-| `model_output_tokens.py` | 321 | Canonical special tokens, stop sequences, and persona drift patterns for all GGUF families. |
+| `model_identity.py` | 238 | Model-agnostic identity: chat family + thinking from GGUF metadata. |
+| `model_load_diagnostics.py` | 737 | Say why a GGUF would not load — for ANY model, not a known list of them. |
+| `model_output_tokens.py` | 316 | Canonical special tokens, stop sequences, and persona drift patterns for all GGUF families. |
 | `personal_context_gate.py` | 118 | Gate when past-session plans/projects may enter the persona handoff. |
-| `query_planner.py` | 358 | Deterministic query planning: the time window a question asks about. |
-| `scoring.py` | 133 | Canonical scoring + confidence primitives for ELI. |
-| `stance_capture.py` | 190 | Notice when ELI has taken a position, so it survives the conversation. |
-| `stance_store.py` | 375 | Persistence for beliefs — ELI's own positions, and the record of revisions. |
-| `tone_adaptor.py` | 472 | Tone adaptor — decides the emotion ELI *expresses* and feeds every output channel. |
-| `turn_dossier.py` | 457 | Turn dossier — single assembly point for awareness, memory, and cognition context. |
+| `query_planner.py` | 351 | Deterministic query planning: the time window a question asks about. |
+| `scoring.py` | 128 | Canonical scoring + confidence primitives for ELI. |
+| `stance_capture.py` | 171 | Notice when ELI has taken a position, so it survives the conversation. |
+| `stance_store.py` | 357 | Persistence for beliefs — ELI's own positions, and the record of revisions. |
+| `tone_adaptor.py` | 437 | Tone adaptor — decides the emotion ELI *expresses* and feeds every output channel. |
+| `turn_dossier.py` | 450 | Turn dossier — single assembly point for awareness, memory, and cognition context. |
 | `user_claim_validator.py` | 258 | Post-generation validation of user-attribution claims in CHAT output. |
-| `action_trust.py` | 175 | Whether the loaded model can be left to choose an action. |
-| `affect_policy.py` | 180 | Where the user's affect changes what ELI does, not only how it sounds. |
-| `chat_template.py` | 320 | A model's own chat format, rendered from the template stored in its GGUF file. |
+| `action_trust.py` | 214 | Whether the loaded model can be left to choose an action. |
+| `affect_policy.py` | 163 | Where the user's affect changes what ELI does, not only how it sounds. |
+| `chat_template.py` | 429 | A model's own chat format, rendered from the template stored in its GGUF file. |
 | `exact_recall_value.py` | 51 | A single value asked for by name, read from what the person said earlier. |
-| `explicit_output_contract.py` | 85 | Exact-answer formatting from the model's own output, applied conservatively. |
-| `prompt_dedupe.py` | 94 | One copy of each line of evidence or dialogue per prompt. |
-| `self_claims.py` | 1868 | What ELI may say about its own workings, and the record it says it from. |
+| `explicit_output_contract.py` | 82 | Exact-answer formatting from the model's own output, applied conservatively. |
+| `prompt_dedupe.py` | 90 | One copy of each line of evidence or dialogue per prompt. |
+| `self_claims.py` | 2671 | What ELI may say about its own workings, and the record it says it from. |
 | `supplied_in_message.py` | 224 | What a message brings with it: facts to reason from, and text that is material rather than orders. |
 
 ## `execution/`
 | Module | Lines | Role |
 |---|---:|---|
-| `app_aliases.py` | 119 | Speech-damage layer for app names, on top of the cross-platform resolver. |
+| `app_aliases.py` | 87 | Speech-damage layer for app names, on top of the cross-platform resolver. |
 | `command_dependency_graph.py` | 60 | MULTI_COMMAND's `infer_dependencies()` — one optional LLM call for dependency edges among an already-split command list, validated via `eli.core.dag` (ported from v2, 2026-09-30). |
 | `command_sequence_log.py` | 102 | MULTI_COMMAND's durable per-step log — crash-survival and skip-already-done on resubmit (ported from v2, 2026-09-30). |
 | `effectors/system_helpers.py` | 223 | Cross-platform system helpers shared by executor and effectors (v3). |
-| `execution_planner.py` | 111 | Builds `RouteDecision` and the typed `ExecutionPlan`/`PlanStep` artifacts — `.agent_profile` (agent-name filter) is the only field anything reads; `.steps` is never executed, only rendered as decorative text by `EXECUTE_GOAL`. |
-| `executor_enhanced.py` | 7512 | The flat `if a == "ACTION":` dispatch every routed action runs through. |
-| `media_runtime.py` | 516 | Media runtime control for ELI. |
+| `execution_planner.py` | 107 | Builds `RouteDecision` and the typed `ExecutionPlan`/`PlanStep` artifacts — `.agent_profile` (agent-name filter) is the only field anything reads; `.steps` is never executed, only rendered as decorative text by `EXECUTE_GOAL`. |
+| `executor_enhanced.py` | 7240 | The flat `if a == "ACTION":` dispatch every routed action runs through. |
+| `media_runtime.py` | 491 | Media runtime control for ELI. |
 | `operator_actions.py` | 90 | Valid states and helpers for operator (proposal) actions: pending, approved, rejected, blocked, pending_confirmation. |
-| `operator_policy.py` | 63 | The valid operator policy modes: `proposal_only`, `operator_supervised`, `goal_driven`, `observe_only`. Only `observe_only` (silences the autonomy loop) and `goal_driven` (elevated + self-upgrade scheduling) have distinct behavior — `proposal_only`/`operator_supervised` are currently identical code paths. |
-| `portable_intent_contract.py` | 826 | Portable intent rules; hard-blocks document, code and analysis prompts from `PLAY_MEDIA`. The one reading of an "open ..." target that is a website (`web_open_target`) and of the window a command names (`window_target`). |
-| `route_contracts.py` | 436 | Small predicates that classify a request for the router; whether an action changes anything (`changes_something`) and whether a sentence tells ELI to do what was matched in it (`fits`). |
+| `operator_policy.py` | 60 | The valid operator policy modes: `proposal_only`, `operator_supervised`, `goal_driven`, `observe_only`. Only `observe_only` (silences the autonomy loop) and `goal_driven` (elevated + self-upgrade scheduling) have distinct behavior — `proposal_only`/`operator_supervised` are currently identical code paths. |
+| `portable_intent_contract.py` | 747 | Portable intent rules; hard-blocks document, code and analysis prompts from `PLAY_MEDIA`. The one reading of an "open ..." target that is a website (`web_open_target`) and of the window a command names (`window_target`). |
+| `route_contracts.py` | 385 | Small predicates that classify a request for the router; whether an action changes anything (`changes_something`) and whether a sentence tells ELI to do what was matched in it (`fits`). |
 | `router_enhanced.py` | 7206 | The router: `route(text)` priority pipeline of prepasses, the command parser's strict pass, the word-pattern rules, the parser's lenient pass and the chat fallback, with the engine's grammar-held intent model beyond it (see `architecture.md` §4). |
-| `shell_gate.py` | 718 | Centralised shell-command safety gate. |
+| `shell_gate.py` | 705 | Centralised shell-command safety gate. |
 | `effectors/ai_mode.py` | 39 | `SET_AI_MODE` (reasoning-mode selection). |
 | `effectors/apps_windows.py` | 200 | Opening a URL or a named site, the mail app and the browser. |
 | `effectors/coding.py` | 1263 | Code solve/generate/examine/fix and the pending-fix confirm/cancel. |
@@ -696,77 +696,77 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 |---|---:|---|
 | `confidence.py` | 9 | The one confidence-score to label mapping. |
 | `full_control.py` | 46 | ELI Full Control — a single master override that lifts ELI's safety barriers. |
-| `gpu_pack_runtime.py` | 85 | Activate the optional GPU pack before llama_cpp is imported (AppImage/portable). |
-| `init_data.py` | 283 | First-run data initialiser — build ELI's FULL database architecture up front. |
-| `llama_cpu_compat.py` | 240 | CPU compatibility for llama-cpp-python — parity with GPU probe/fallback policy. |
-| `model_tier.py` | 141 | Model-capability tier — the single signal that lets ELI's cognition budgets |
-| `secure_io.py` | 94 | Race-free writing of files that must never be world-readable. |
-| `self_provenance.py` | 207 | Is this row ELI's own bookkeeping, or evidence about the user? |
-| `sqlite_util.py` | 160 | Shared SQLite pragmas — WAL with a portable-safe fallback. |
+| `gpu_pack_runtime.py` | 82 | Activate the optional GPU pack before llama_cpp is imported (AppImage/portable). |
+| `init_data.py` | 254 | First-run data initialiser — build ELI's FULL database architecture up front. |
+| `llama_cpu_compat.py` | 320 | CPU compatibility for llama-cpp-python — parity with GPU probe/fallback policy. |
+| `model_tier.py` | 139 | Model-capability tier — the single signal that lets ELI's cognition budgets |
+| `secure_io.py` | 80 | Race-free writing of files that must never be world-readable. |
+| `self_provenance.py` | 164 | Is this row ELI's own bookkeeping, or evidence about the user? |
+| `sqlite_util.py` | 141 | Shared SQLite pragmas — WAL with a portable-safe fallback. |
 | `toml_util.py` | 16 | Load TOML with the standard library's tomllib (Python 3.11+). |
 | `worldclock.py` | 348 | Place-aware wall-clock answers. |
 | `failure_ring.py` | 94 | Ring buffer of structured failures, so a suppressed exception can be seen at runtime. |
-| `gguf_sizes.py` | 441 | What a GGUF model costs in memory, read from the file and corrected by what llama.cpp reports. |
-| `host_env.py` | 141 | The environment a program ELI starts should see: the machine's own, not the bundle's. |
-| `mem_units.py` | 50 | One place to turn bytes into the memory and model-size figures ELI reports and compares. |
-| `moe_offload.py` | 162 | Keeps a mixture-of-experts model's expert tensors in RAM and everything else on the GPU. |
+| `gguf_sizes.py` | 516 | What a GGUF model costs in memory, read from the file and corrected by what llama.cpp reports. |
+| `host_env.py` | 136 | The environment a program ELI starts should see: the machine's own, not the bundle's. |
+| `mem_units.py` | 42 | One place to turn bytes into the memory and model-size figures ELI reports and compares. |
+| `moe_offload.py` | 163 | Keeps a mixture-of-experts model's expert tensors in RAM and everything else on the GPU. |
 | `observability.py` | 37 | Failure ring and operator-facing diagnostics. |
-| `singleton_refs.py` | 58 | Keeps `None`, `True` and `False` from being freed by an extension that drops references to them. |
-| `when.py` | 207 | Natural-language "when" parsing for scheduling times. |
+| `singleton_refs.py` | 55 | Keeps `None`, `True` and `False` from being freed by an extension that drops references to them. |
+| `when.py` | 191 | Natural-language "when" parsing for scheduling times. |
 
 ## `memory/`
 | Module | Lines | Role |
 |---|---:|---|
-| `unified_retrieval.py` | 466 | Unified memory retrieval for orchestrator and agent bus. |
+| `unified_retrieval.py` | 474 | Unified memory retrieval for orchestrator and agent bus. |
 | `document_index.py` | 911 | Every document ELI has read, kept whole and found again by passage. |
 
 ## `perception/`
 | Module | Lines | Role |
 |---|---:|---|
 | `desktop_capabilities.py` | 182 | Cross-OS desktop control capability probe — one place for per-platform truth. |
-| `mic_resolver.py` | 625 | ELI microphone resolver — pick a capture device that actually delivers audio, |
+| `mic_resolver.py` | 564 | ELI microphone resolver — pick a capture device that actually delivers audio, |
 | `screen_analysis.py` | 194 | Local screen analysis — depth modes, memory recall, research context. |
-| `tts_xtts.py` | 149 | The cloned-voice registry (Qwen3-TTS speaks the clones). |
-| `ui_ground.py` | 322 | Optional UI grounding backends — 100% local by default. |
-| `ui_tree.py` | 403 | Accessibility-tree UI targeting (Linux / AT-SPI). |
-| `voice_fx.py` | 252 | Character-voice effects layer. |
-| `voice_profile.py` | 487 | Voice profile + prosody — the foundation for tone/emotion detection. |
-| `voice_worker_streaming.py` | 37 | Stream-aware voice worker for ELI. |
-| `wakeword.py` | 469 | Self-trained, fully-local wake-word detector (openWakeWord features + a custom head). |
-| `analyze_csv.py` | 103 | `analyze_csv_file`: the CSV analysis behind `ANALYZE_CSV`. |
-| `analyze_image.py` | 147 | Image analysis helper. |
-| `analyze_pdfs.py` | 131 | PDF text extraction and analysis helper. |
-| `speaker_id.py` | 384 | Speaker identification for shared machines. |
+| `tts_xtts.py` | 147 | The cloned-voice registry (Qwen3-TTS speaks the clones). |
+| `ui_ground.py` | 303 | Optional UI grounding backends — 100% local by default. |
+| `ui_tree.py` | 358 | Accessibility-tree UI targeting (Linux / AT-SPI). |
+| `voice_fx.py` | 236 | Character-voice effects layer. |
+| `voice_profile.py` | 464 | Voice profile + prosody — the foundation for tone/emotion detection. |
+| `voice_worker_streaming.py` | 35 | Stream-aware voice worker for ELI. |
+| `wakeword.py` | 588 | Self-trained, fully-local wake-word detector (openWakeWord features + a custom head). |
+| `analyze_csv.py` | 97 | `analyze_csv_file`: the CSV analysis behind `ANALYZE_CSV`. |
+| `analyze_image.py` | 140 | Image analysis helper. |
+| `analyze_pdfs.py` | 126 | PDF text extraction and analysis helper. |
+| `speaker_id.py` | 379 | Speaker identification for shared machines. |
 | `voice_intent.py` | 122 | Partial STT, barge-in and TTS cancel hooks. |
 
 ## `planning/`
 | Module | Lines | Role |
 |---|---:|---|
-| `goal_autogenesis.py` | 256 | eli.planning.goal_autogenesis |
-| `insight_synthesis.py` | 143 | Cached, background-synthesised reflection insight. |
-| `jobqueue.py` | 186 | Durable SQLite-backed job queue for external subprocess jobs; files under `<data>/jobs`. |
+| `goal_autogenesis.py` | 243 | eli.planning.goal_autogenesis |
+| `insight_synthesis.py` | 136 | Cached, background-synthesised reflection insight. |
+| `jobqueue.py` | 185 | Durable SQLite-backed job queue for external subprocess jobs; files under `<data>/jobs`. |
 | `jobqueue_cli.py` | 59 | Durable background jobs that run as separate processes and survive a restart. |
-| `proposal_adapters.py` | 127 | Adapters that make proposal execution results look like `subprocess.CompletedProcess`. |
+| `proposal_adapters.py` | 126 | Adapters that make proposal execution results look like `subprocess.CompletedProcess`. |
 | `proposal_memory_bridge.py` | 64 | Bridge that records proposal outcomes into memory through safe calls. |
 | `proposal_models.py` | 48 | `ProposalRecord`: kind, payload, source, priority. |
-| `goal_execution.py` | 272 | What makes `goal_driven` drive goals. |
-| `work_loop.py` | 289 | Sustained progress on a goal across sessions. |
+| `goal_execution.py` | 284 | What makes `goal_driven` drive goals. |
+| `work_loop.py` | 286 | Sustained progress on a goal across sessions. |
 
 ## `coding/`
 | Module | Lines | Role |
 |---|---:|---|
 | `code_mode.py` | 92 | Code-mode — the model writes a small program against ELI's own capabilities. |
-| `repo_context.py` | 123 | Repo-context retrieval for the coding agent (Advancement C). |
-| `restricted_exec.py` | 251 | In-process restricted execution for code-mode. |
+| `repo_context.py` | 119 | Repo-context retrieval for the coding agent (Advancement C). |
+| `restricted_exec.py` | 237 | In-process restricted execution for code-mode. |
 | `patches.py` | 143 | What a coding-agent candidate would change in one of ELI's own files, as a proposal; nothing here writes. |
 | `repo_index.py` | 210 | Persistent repo index for the coding agent. |
 
 ## `learning/`
 | Module | Lines | Role |
 |---|---:|---|
-| `lora_pipeline.py` | 149 | LoRA training pipeline — the DAG that chains the standalone learning stages. |
-| `review_queue.py` | 270 | The human review gate that had no way to be passed. |
-| `target_registry.py` | 266 | User-declared LoRA training targets — the registry that replaces the Phi-3 lock. |
+| `lora_pipeline.py` | 141 | LoRA training pipeline — the DAG that chains the standalone learning stages. |
+| `review_queue.py` | 260 | The human review gate that had no way to be passed. |
+| `target_registry.py` | 251 | User-declared LoRA training targets — the registry that replaces the Phi-3 lock. |
 
 ## `integrations/`
 | Module | Lines | Role |
@@ -782,18 +782,18 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 ## `system/`
 | Module | Lines | Role |
 |---|---:|---|
-| `process_guard.py` | 500 | Verified process-kill safety for CLOSE_APP and friends. |
+| `process_guard.py` | 475 | Verified process-kill safety for CLOSE_APP and friends. |
 
 ## `utils/`
 | Module | Lines | Role |
 |---|---:|---|
 | `jsonio.py` | 40 | Small tolerant JSON readers shared across the runtime. |
-| `native_io.py` | 74 | Silence stderr written by C extensions, at the file-descriptor level. |
+| `native_io.py` | 62 | Silence stderr written by C extensions, at the file-descriptor level. |
 
 ## `onboarding/`
 | Module | Lines | Role |
 |---|---:|---|
-| `interview.py` | 757 | Light, skippable first-run onboarding interview. |
+| `interview.py` | 700 | Light, skippable first-run onboarding interview. |
 
 ## `setup/`
 | Module | Lines | Role |
@@ -803,9 +803,9 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `install_backend.py` | 172 | Cross-platform install backend — streams install.sh / install.ps1 into GUI progress. |
 | `install_messages.py` | 110 | Curated installer copy — ELI voice: direct, dry, nerdy, occasionally a pisstaker. |
 | `platform_profile.py` | 142 | Install-time platform detection — routes GUI, headless, and Android profiles. |
-| `status.py` | 134 | Read-only setup completeness checks for first-run / grandparent setup. |
-| `unified_installer.py` | 686 | One-click GUI installer — backend terminal work with OS-style progress and ELI wit. |
-| `wizard.py` | 298 | Grandparent-ready graphical setup wizard — every first-run stage in one place. |
+| `status.py` | 133 | Read-only setup completeness checks for first-run / grandparent setup. |
+| `unified_installer.py` | 687 | One-click GUI installer — backend terminal work with OS-style progress and ELI wit. |
+| `wizard.py` | 299 | Grandparent-ready graphical setup wizard — every first-run stage in one place. |
 
 ## `world/`
 | Module | Lines | Role |
@@ -817,17 +817,17 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `persistence/provenance.py` | 22 | World provenance ledger (`ledger_path`, provenance ids). |
 | `persistence/snapshots.py` | 37 | World snapshots (`snapshot_dir`, `create_snapshot`). |
 | `persistence/storage.py` | 305 | World state directory resolution and load and save of world state. |
-| `books.py` | 561 | ELI's records as books, for the rooms of its house to keep on their shelves. |
+| `books.py` | 556 | ELI's records as books, for the rooms of its house to keep on their shelves. |
 | `mind.py` | 110 | Which model is ELI's mind now, which it could use, and choosing one, for a client that gives ELI a body. |
-| `stories.py` | 334 | What ELI writes of its own records when nobody needs it: short stories, its likings, the names of its shelves. |
-| `surfaces.py` | 16 | Where a turn was said: the surface its session id names. |
+| `stories.py` | 330 | What ELI writes of its own records when nobody needs it: short stories, its likings, the names of its shelves. |
+| `surfaces.py` | 17 | Where a turn was said: the surface its session id names. |
 
 ## `gui/`
 | Module | Lines | Role |
 |---|---:|---|
-| `branding.py` | 128 | Shared ELI branding assets (window icon, Freedesktop theme, Windows .ico). |
-| `code_editor.py` | 220 | Native code editor for the IDE — PySide6/PyQt, no QScintilla required. |
-| `coding_tab.py` | 178 | ELI v3.0 — Coding tab. |
+| `branding.py` | 118 | Shared ELI branding assets (window icon, Freedesktop theme, Windows .ico). |
+| `code_editor.py` | 216 | Native code editor for the IDE — PySide6/PyQt, no QScintilla required. |
+| `coding_tab.py` | 174 | ELI v3.0 — Coding tab. |
 | `panels/_qt.py` | 33 | Shared Qt import shim for eli.gui.panels modules. |
 | `panels/permission_dialog.py` | 232 | The consent dialog — the moment the operator actually decides. |
 | `tabs/eli_world_tab.py` | 11 | The Eli's World tab: wraps `EliWorldPanel`. |
@@ -852,7 +852,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `labs/sim_ide_tab.py` | 351 | Simulation / IDE tab. |
 | `labs/test_review_tab.py` | 259 | Test & Review tab. |
 | `labs/workspaces_tab.py` | 440 | Workspaces tab. |
-| `license_dialog.py` | 253 | Licence activation and purchase dialogs. |
+| `license_dialog.py` | 267 | Licence activation and purchase dialogs. |
 | `main_window/_common.py` | 571 | Shared imports, constants and helpers of the main window. |
 | `main_window/_mixins/chrome_io.py` | 2095 | `ChromeIoMixin`: window chrome, input and output. |
 | `main_window/_mixins/conversation.py` | 1278 | `ConversationMixin`: sending a message, the reply, and the media controls that run without a model. |
@@ -874,15 +874,15 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `calendar/plugin.py` | 27 | Calendar plugin: hands `ADD_EVENT` and `LIST_EVENTS` to `runtime/agenda.py`. |
 | `document_reader/plugin.py` | 415 | Document reader plugin: reads and indexes PDF and docx files. |
 | `integrity.py` | 464 | Integrity and publisher identity for community plugins. |
-| `manifest.py` | 385 | Plugin manifests: what a plugin says it is, checked against what it does. |
-| `marketplace.py` | 947 | ELI's plugin marketplace client — federated, community-hosted, consent-gated. |
-| `mcp.py` | 494 | MCP servers: one config ELI owns, and an install that proves it works. |
+| `manifest.py` | 362 | Plugin manifests: what a plugin says it is, checked against what it does. |
+| `marketplace.py` | 843 | ELI's plugin marketplace client — federated, community-hosted, consent-gated. |
+| `mcp.py` | 459 | MCP servers: one config ELI owns, and an install that proves it works. |
 | `media/plugin.py` | 171 | Media control plugin for ELI. |
 | `notes/plugin.py` | 91 | Notes plugin: markdown notes with `NEW_NOTE`, `WRITE_NOTE`, `LIST_NOTES`, `SEARCH_NOTES`. |
-| `permissions.py` | 411 | Android-style consent for plugins: allow always, allow once, reject. |
+| `permissions.py` | 361 | Android-style consent for plugins: allow always, allow once, reject. |
 | `pomodoro/plugin.py` | 92 | Pomodoro plugin: `POMODORO_START`, `POMODORO_STOP`, `POMODORO_STATUS` focus timers. |
-| `security_scan.py` | 547 | Multi-engine malware scanner for community plugins. |
-| `subprocess_sandbox.py` | 402 | Containment for child processes — the gap netguard structurally cannot cover. |
+| `security_scan.py` | 528 | Multi-engine malware scanner for community plugins. |
+| `subprocess_sandbox.py` | 519 | Containment for child processes — the gap netguard structurally cannot cover. |
 | `system_stats/plugin.py` | 77 | System stats plugin: `CPU_USAGE`, `RAM_USAGE`, `SYSTEM_STATS`. |
 | `tts/plugin.py` | 43 | TTS (Text-to-Speech) plugin for ELI. |
 | `weather/plugin.py` | 202 | Weather plugin: `GET_WEATHER` (geocode plus open-meteo, toggle-gated). Current conditions, or the forecast for a named day; a day word is never the place. |
@@ -892,8 +892,8 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 ## `kernel/`
 | Module | Lines | Role |
 |---|---:|---|
-| `prompt_rules.py` | 218 | Conditional assembly of the system-prompt rule block. |
-| `request_context.py` | 166 | Per-request state for `CognitiveEngine`. |
+| `prompt_rules.py` | 184 | Conditional assembly of the system-prompt rule block. |
+| `request_context.py` | 121 | Per-request state for `CognitiveEngine`. |
 | `stages/_common.py` | 466 | Shared primitives of the engine stages. |
 | `stages/fast_actions.py` | 232 | The direct fast path: the actions whose executor result is the answer. |
 | `stages/generation.py` | 2693 | Model generation: chat response, streaming, finalisation. |
@@ -909,25 +909,25 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | Module | Lines | Role |
 |---|---:|---|
 | `activation.py` | 587 | Activating and deactivating a licence key on this machine, and whether a build requires one. |
-| `flags.py` | 123 | Command-line licence flags, shared by every entry point. |
-| `launch_gate.py` | 166 | The licence gate the GUI and CLI entry points share. |
-| `machine_id.py` | 202 | Stable machine identity for licence binding. |
+| `flags.py` | 132 | Command-line licence flags, shared by every entry point. |
+| `launch_gate.py` | 177 | The licence gate the GUI and CLI entry points share. |
+| `machine_id.py` | 185 | Stable machine identity for licence binding. |
 | `products.py` | 83 | The ELI products a licence key can name. |
-| `signature.py` | 175 | Reading and verifying a signed licence key. |
+| `signature.py` | 203 | Reading and verifying a signed licence key. |
 | `tiers.py` | 64 | Tier policy: seats, EULA references, checkout defaults. |
 | `trial.py` | 382 | Per-install trial grant, expiry and revocation. |
-| `types.py` | 155 | The licence payload, machine binding and activation state types. |
+| `types.py` | 172 | The licence payload, machine binding and activation state types. |
 
 ## `bundles/`
 | Module | Lines | Role |
 |---|---:|---|
-| `chooser.py` | 144 | At start-up, when bundles are installed: open ELI v3, or one of them, in its place. |
+| `chooser.py` | 156 | At start-up, when bundles are installed: open ELI v3, or one of them, in its place. |
 | `core_server.py` | 84 | ELI's local server, for a bundle that reaches the core over it. |
 
 ## `tools/`
 | Module | Lines | Role |
 |---|---:|---|
-| `api.py` | 73 | eli.api — a small, curated callable surface over ELI's action executor. |
+| `api.py` | 68 | eli.api — a small, curated callable surface over ELI's action executor. |
 | `image_engine/fetch_model.py` | 59 | Fetch a diffusers image model's weights into the local models dir. |
 | `image_engine/gui_bridge.py` | 460 | Bridge between the GUI image tab and the engine: `ImageGenerationRequest`, model and preset discovery, recent outputs. |
 | `image_engine/image_engine/__main__.py` | 3 | `python -m` entry for the image engine CLI. |
@@ -940,7 +940,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `image_engine/image_engine/service.py` | 369 | `ImageEngine`: runs image jobs and records artifacts. |
 | `image_engine/image_engine/visual_core.py` | 1473 | The procedural renderer: scene types, composition, palettes, atmosphere and post-processing. |
 | `image_engine/runtime_paths.py` | 130 | Resolves image-engine paths from the project root or the data directory. |
-| `mic_diag.py` | 149 | ELI Microphone Diagnostic |
+| `mic_diag.py` | 144 | ELI Microphone Diagnostic |
 | `news/news_fetcher.py` | 579 | ELI Web Learning Module — News & Current Events Fetcher |
 | `news/news_synthesis.py` | 860 | News synthesis cadence |
 | `registry/capabilities_doc.py` | 458 | capabilities_doc.py — regenerate blueprints/capabilities_and_actions.md. |

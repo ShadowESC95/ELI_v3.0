@@ -48,7 +48,7 @@ flowchart TD
 
 | File | LOC | Role |
 |---|---:|---|
-| `app.py` | 369 | launcher, load plan for the chosen model, entry `main()` |
+| `app.py` | 352 | launcher, load plan for the chosen model, entry `main()` |
 | `main_window/window.py` | 1178 | `EliMainWindow` and `main()`, composed from the mixins below |
 | `main_window/_mixins/settings_model.py` | 3131 | settings pages and model loading |
 | `main_window/_mixins/chrome_io.py` | 2095 | window chrome, input/output plumbing |
@@ -66,7 +66,7 @@ flowchart TD
 | `panels/permission_dialog.py` | 232 | plugin consent dialog and its thread bridge |
 | `docks/operator_console_dock.py` | 294 | operator console dock |
 | `widgets/ollama_model_selector.py` | 509 | optional Ollama model picker |
-| `license_dialog.py` | 253 | licence activation and purchase dialogs |
+| `license_dialog.py` | 267 | licence activation and purchase dialogs |
 | `off_thread.py` | 41 | blocking work off the window's thread |
 
 ## Launcher (`app.py`)
