@@ -52,6 +52,9 @@ def test_a_model_the_catalog_names_is_published_only_under_a_licence_eli_may_pas
     for entry in model_download.CATALOG:
         published = manifest._classify(f"models/{entry['filename']}")["upload_recommended"]
         assert published == policy.redistributable(entry), entry["key"]
+    # the policy reads the catalogue's own licence field: it read `license`, which no entry has, and
+    # counted every model unlicensed
+    assert all(policy.redistributable(e) for e in model_download.CATALOG)
 
 
 @pytest.mark.parametrize("rel", ["models/some-other-download.bin", "models/notes.json",

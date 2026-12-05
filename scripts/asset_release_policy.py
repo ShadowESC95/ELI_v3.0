@@ -43,7 +43,7 @@ def is_private_user_asset(rel: str) -> bool:
 # ── which catalog models a closed, paid product may pass on ─────────────────────
 # A catalog entry's licence, as eli/core/model_download.py keeps it from the upstream model card (the
 # model installer's field). An entry without one counts as unknown, and is never published or bundled.
-CATALOG_LICENCE_FIELD = "license"
+CATALOG_LICENCE_FIELD = "licence"
 
 
 @lru_cache(maxsize=1)
