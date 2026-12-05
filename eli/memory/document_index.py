@@ -514,7 +514,8 @@ class DocumentIndex:
             else:
                 from eli.memory.vector_store import get_vector_store
                 store = get_vector_store()
-                vec = store._embed(text if query else "search_document: " + text) if store else None
+                # the embedder's own wording for a question or a passage (memory/vector_store)
+                vec = store._embed(text, role="query" if query else "document") if store else None
             if vec is None:
                 return None
             arr = np.asarray(vec, dtype="float32").reshape(-1)

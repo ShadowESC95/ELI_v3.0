@@ -40,8 +40,8 @@ on the user's machine (below).
 | **faster-whisper** speech models (`small.en` by default; any size the Models page offers) | [Systran](https://huggingface.co/Systran) (e.g. [faster-whisper-small.en](https://huggingface.co/Systran/faster-whisper-small.en)), converted from [openai/whisper](https://github.com/openai/whisper) | **MIT** (© 2022 OpenAI) | `models/whisper/` (`python -m eli.runtime.voice_assets`, the installers' step) |
 | **Kokoro-82M**, its voices, en_core_web_sm and the G2P model (as above), on a source install | as above | as above | `models/tts/kokoro/` |
 | **Qwen3-TTS** 12Hz 1.7B / 0.6B, CustomVoice (built-in speakers) and Base (voice cloning) — only on a GPU with room, in the runtime ELI makes for it (`eli/perception/qwen3_runtime.py`) | [Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice), [-0.6B-CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice), [-1.7B-Base](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base), [-0.6B-Base](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base) (pinned revisions in `eli/perception/tts_qwen3.py`) | **Apache-2.0** (the model cards' licence) | the pinned snapshot's folder |
-| **nomic-embed-text v1.5** (`model_download --aux`) | as above | **Apache-2.0** | by the model installer (`eli/core/model_download.py`) |
-| **Qwen2.5-VL-7B** + its mmproj (`model_download --aux vision`) | [unsloth/Qwen2.5-VL-7B-Instruct-GGUF](https://huggingface.co/unsloth/Qwen2.5-VL-7B-Instruct-GGUF) | **Apache-2.0** | by the model installer |
+| **The embedder for ELI's memory**: nomic-embed-text v1.5 unless another is chosen at setup (`model_download --aux`, or `--choose`) | the embedders in the catalogue below | each its own (below) | by the model installer (`eli/core/model_download.py`) |
+| **A vision model** with its projector, if one is chosen at setup (`model_download --choose`, or its key) | the vision models in the catalogue below | each its own (below) | by the model installer |
 | **SSD-1B** (image generation, fetched on demand) | [segmind/SSD-1B](https://huggingface.co/segmind/SSD-1B) | **Apache-2.0** (the model card's licence) | — |
 | **Phi-3-mini-4k-instruct** (the LoRA trainer's base, opt-in) | [microsoft/Phi-3-mini-4k-instruct](https://huggingface.co/microsoft/Phi-3-mini-4k-instruct) | **MIT** (its own `LICENSE` is in the download) | — |
 
@@ -54,59 +54,142 @@ deployed anywhere"* (hexgrad/Kokoro-82M model card).
 
 ## Download catalogue
 
-The chat models the setup offers (`eli/core/model_download.py`), by the owner's hardware tiers: the
-first launch, the start-up window and `python -m eli.core.model_download --choose` list every one with
-where it would run on the computer in front of them, and recommend one. Each was read from its source
-at the pinned revision below (its files' sizes and SHA-256, and its licence, which lets a paid, closed
-product pass it on), and checked to be one ELI's llama.cpp builds. A download is checked against each
-file's SHA-256, and the model installer writes its licence beside it (`LICENSE.<key>.txt`; the Phi
-models' MIT text with Microsoft's notice, `eli/runtime/licence_texts/MIT-Microsoft-Phi.txt`). A package
-bundles a catalog model as its starter, and the asset release publishes one, only when its licence (the
-entry's `licence` field) is permissive (`scripts/asset_release_policy.py`).
+The models the setup offers (`eli/core/model_download.py`): chat and vision models by the owner's
+hardware tiers, from a computer with no graphics card of its own (the processor, integrated graphics, a
+Mac) to graphics with 24 GB or more, each tier offering them as fast, normal and large; and the embedders
+for ELI's memory, by the same roles. The first launch (a tab for each), the start-up window (chat models)
+and `python -m eli.core.model_download --choose` list every one with where it would run on the computer in
+front of them, and recommend one of each. Each was read from its source at the pinned revision below (its
+files' sizes and SHA-256, and its licence, which lets a paid, closed product pass it on) and checked to be
+one ELI's llama.cpp builds; each embedder was also checked to rank the passage that answers a question
+first. A download is checked against each file's SHA-256, and the model installer writes its licence
+beside it (`LICENSE.<key>.txt`; the Phi models' MIT text with Microsoft's notice,
+`eli/runtime/licence_texts/MIT-Microsoft-Phi.txt`; BGE's with its project's,
+`MIT-BAAI-FlagEmbedding.txt`). A package bundles a catalog model as its starter, and the asset release
+publishes one, only when its licence (the entry's `licence` field) is permissive
+(`scripts/asset_release_policy.py`).
 
 <!-- catalogue: written by eli.core.model_download.catalogue_markdown -->
 
-**For up to 4 GB of memory**
+### Chat models
 
-| Model | Key | Size | Licence | Source (pinned revision) |
-|---|---|---|---|---|
-| Phi-4-mini-instruct | `phi-4-mini` | ~2.3 GiB | MIT | [unsloth/Phi-4-mini-instruct-GGUF](https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF/tree/78eb92a46fc37e6b524df991ed9aca9bc6aa7b80) |
-| Qwen3.5-4B | `qwen3.5-4b` | ~2.6 GiB | Apache-2.0 | [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523) |
-| Gemma 4 E2B | `gemma-4-e2b` | ~2.9 GiB | Apache-2.0 | [unsloth/gemma-4-E2B-it-GGUF](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/tree/0314792d7f1f7e229411f620751375812bb9faf2) |
-| Granite 4.2 3B | `granite-4.2-3b` | ~2.1 GiB | Apache-2.0 | [ibm-granite/granite-4.2-3b-GGUF](https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/tree/c40945d71cd90f249a56985e8155551a9188dc30) |
-| SmolLM3-3B | `smollm3-3b` | ~1.8 GiB | Apache-2.0 | [ggml-org/SmolLM3-3B-GGUF](https://huggingface.co/ggml-org/SmolLM3-3B-GGUF/tree/4965cb60b150737b68a0408c36aeefb65078f894) |
-| Gemma 4 E4B | `gemma-4-e4b` | ~4.6 GiB | Apache-2.0 | [unsloth/gemma-4-E4B-it-GGUF](https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/tree/bfc15c382204943c3a8fff0c750b94ae2364d7a3) |
+**For no graphics card of its own (the processor, integrated graphics, a Mac)**
 
-**For 4 to 12 GB of memory**
+| Role | Model | Key | Size | Licence | Source (pinned revision) |
+|---|---|---|---|---|---|
+| Fast | Qwen3.5-2B | `qwen3.5-2b` | ~1.2 GiB | Apache-2.0 | [unsloth/Qwen3.5-2B-GGUF](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/f6d5376be1edb4d416d56da11e5397a961aca8ae) |
+| Fast | Gemma 4 E2B | `gemma-4-e2b` | ~2.9 GiB | Apache-2.0 | [unsloth/gemma-4-E2B-it-GGUF](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/tree/0314792d7f1f7e229411f620751375812bb9faf2) |
+| Normal | Qwen3.5-4B | `qwen3.5-4b` | ~2.6 GiB | Apache-2.0 | [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523) |
+| Normal | Phi-4-mini-instruct | `phi-4-mini` | ~2.3 GiB | MIT | [unsloth/Phi-4-mini-instruct-GGUF](https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF/tree/78eb92a46fc37e6b524df991ed9aca9bc6aa7b80) |
+| Normal | Ministral 3 3B | `ministral-3-3b` | ~2.0 GiB | Apache-2.0 | [unsloth/Ministral-3-3B-Instruct-2512-GGUF](https://huggingface.co/unsloth/Ministral-3-3B-Instruct-2512-GGUF/tree/7564922f37fa5bbb62b87f09a55c12f1f91d7a6a) |
+| Large | gpt-oss-20b (MoE) | `gpt-oss-20b` | ~10.8 GiB | Apache-2.0 | [unsloth/gpt-oss-20b-GGUF](https://huggingface.co/unsloth/gpt-oss-20b-GGUF/tree/d449b42d93e1c2c7bda5312f5c25c8fb91dfa9b4) |
+| Large | Qwen3.6-35B-A3B (MoE) | `qwen3.6-35b-a3b` | ~20.6 GiB | Apache-2.0 | [unsloth/Qwen3.6-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/tree/a483e9e6cbd595906af30beda3187c2663a1118c) |
 
-| Model | Key | Size | Licence | Source (pinned revision) |
-|---|---|---|---|---|
-| Qwen3.5-9B | `qwen3.5-9b` | ~5.3 GiB | Apache-2.0 | [unsloth/Qwen3.5-9B-GGUF](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5) |
-| Gemma 4 12B | `gemma-4-12b` | ~6.6 GiB | Apache-2.0 | [unsloth/gemma-4-12b-it-GGUF](https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/tree/fc034cfff751157913579611efad8462ac1be606) |
-| Granite 4.2 8B | `granite-4.2-8b` | ~5.0 GiB | Apache-2.0 | [ibm-granite/granite-4.2-8b-GGUF](https://huggingface.co/ibm-granite/granite-4.2-8b-GGUF/tree/93f3f6a8938ee922b784cf4e5b4203cd3428df8f) |
-| OLMo 3 7B Instruct | `olmo-3-7b` | ~4.2 GiB | Apache-2.0 | [unsloth/Olmo-3-7B-Instruct-GGUF](https://huggingface.co/unsloth/Olmo-3-7B-Instruct-GGUF/tree/a2a9ae53f5a95087616b3f45ca96e9d2631344ee) |
-| Ministral 3 14B Instruct | `ministral-3-14b` | ~7.7 GiB | Apache-2.0 | [mistralai/Ministral-3-14B-Instruct-2512-GGUF](https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-GGUF/tree/74fac473c43357d7fb2671713608183cc72496d0) |
-| Phi-4 | `phi-4` | ~8.4 GiB | MIT | [bartowski/phi-4-GGUF](https://huggingface.co/bartowski/phi-4-GGUF/tree/19cd65f97c2f1712a81c506611d3f9c94b16a1e1) |
-| Qwen3.6-35B-A3B (MoE) | `qwen3.6-35b-a3b` | ~20.6 GiB | Apache-2.0 | [unsloth/Qwen3.6-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/tree/a483e9e6cbd595906af30beda3187c2663a1118c) |
-| gpt-oss-20b (MoE) | `gpt-oss-20b` | ~11.3 GiB | Apache-2.0 | [ggml-org/gpt-oss-20b-GGUF](https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/tree/41e8a94d15d62070b36cf4553a0250717ecf46b8) |
-| Gemma 4 26B-A4B (MoE) | `gemma-4-26b-a4b` | ~15.8 GiB | Apache-2.0 | [unsloth/gemma-4-26B-A4B-it-GGUF](https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/tree/c099eb48e663fd284577b04978a94ffccb261841) |
+**For a graphics card with up to 4 GB**
 
-**For 12 to 24 GB of memory**
+| Role | Model | Key | Size | Licence | Source (pinned revision) |
+|---|---|---|---|---|---|
+| Fast | Qwen3.5-2B | `qwen3.5-2b` | ~1.2 GiB | Apache-2.0 | [unsloth/Qwen3.5-2B-GGUF](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/f6d5376be1edb4d416d56da11e5397a961aca8ae) |
+| Fast | Gemma 4 E2B | `gemma-4-e2b` | ~2.9 GiB | Apache-2.0 | [unsloth/gemma-4-E2B-it-GGUF](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/tree/0314792d7f1f7e229411f620751375812bb9faf2) |
+| Normal | Qwen3.5-4B | `qwen3.5-4b` | ~2.6 GiB | Apache-2.0 | [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523) |
+| Normal | Phi-4-mini-instruct | `phi-4-mini` | ~2.3 GiB | MIT | [unsloth/Phi-4-mini-instruct-GGUF](https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF/tree/78eb92a46fc37e6b524df991ed9aca9bc6aa7b80) |
+| Large | Qwen3.6-35B-A3B (MoE) | `qwen3.6-35b-a3b` | ~20.6 GiB | Apache-2.0 | [unsloth/Qwen3.6-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/tree/a483e9e6cbd595906af30beda3187c2663a1118c) |
+| Large | gpt-oss-20b (MoE) | `gpt-oss-20b` | ~10.8 GiB | Apache-2.0 | [unsloth/gpt-oss-20b-GGUF](https://huggingface.co/unsloth/gpt-oss-20b-GGUF/tree/d449b42d93e1c2c7bda5312f5c25c8fb91dfa9b4) |
 
-| Model | Key | Size | Licence | Source (pinned revision) |
-|---|---|---|---|---|
-| Qwen3.8-27B | `qwen3.8-27b` | ~15.4 GiB | Apache-2.0 | [unsloth/Qwen3.8-27B-GGUF](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/tree/4af51b3542f775b0a8e4b310bfb3f17e01c306c9) |
-| Gemma 4 31B | `gemma-4-31b` | ~17.1 GiB | Apache-2.0 | [unsloth/gemma-4-31B-it-GGUF](https://huggingface.co/unsloth/gemma-4-31B-it-GGUF/tree/c1ac76e99d5513b141e8adde7288b85c3f9c32ec) |
-| OLMo 3.1 32B Instruct | `olmo-3.1-32b` | ~18.1 GiB | Apache-2.0 | [bartowski/allenai_Olmo-3.1-32B-Instruct-GGUF](https://huggingface.co/bartowski/allenai_Olmo-3.1-32B-Instruct-GGUF/tree/9333dd15d3493f228eccc9723f67cb6cdb77fb6d) |
-| Granite 4.2 30B | `granite-4.2-30b` | ~16.5 GiB | Apache-2.0 | [ibm-granite/granite-4.2-30b-GGUF](https://huggingface.co/ibm-granite/granite-4.2-30b-GGUF/tree/27b350a791e81d9a4d1ddca1c49282e9ec533768) |
+**For graphics with 4 to 12 GB**
 
-**For 24 GB or more of memory**
+| Role | Model | Key | Size | Licence | Source (pinned revision) |
+|---|---|---|---|---|---|
+| Fast | Qwen3.5-4B | `qwen3.5-4b` | ~2.6 GiB | Apache-2.0 | [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523) |
+| Fast | Gemma 4 E4B | `gemma-4-e4b` | ~4.6 GiB | Apache-2.0 | [unsloth/gemma-4-E4B-it-GGUF](https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/tree/bfc15c382204943c3a8fff0c750b94ae2364d7a3) |
+| Normal | Qwen3.5-9B | `qwen3.5-9b` | ~5.3 GiB | Apache-2.0 | [unsloth/Qwen3.5-9B-GGUF](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5) |
+| Normal | Ministral 3 8B | `ministral-3-8b` | ~4.8 GiB | Apache-2.0 | [unsloth/Ministral-3-8B-Instruct-2512-GGUF](https://huggingface.co/unsloth/Ministral-3-8B-Instruct-2512-GGUF/tree/3731507ec3e867db16d620f73e14d689125758f4) |
+| Normal | Gemma 4 12B | `gemma-4-12b` | ~6.6 GiB | Apache-2.0 | [unsloth/gemma-4-12b-it-GGUF](https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/tree/fc034cfff751157913579611efad8462ac1be606) |
+| Large | Qwen3.6-35B-A3B (MoE) | `qwen3.6-35b-a3b` | ~20.6 GiB | Apache-2.0 | [unsloth/Qwen3.6-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/tree/a483e9e6cbd595906af30beda3187c2663a1118c) |
+| Large | gpt-oss-20b (MoE) | `gpt-oss-20b` | ~10.8 GiB | Apache-2.0 | [unsloth/gpt-oss-20b-GGUF](https://huggingface.co/unsloth/gpt-oss-20b-GGUF/tree/d449b42d93e1c2c7bda5312f5c25c8fb91dfa9b4) |
+| Large | Phi-4 | `phi-4` | ~8.3 GiB | MIT | [unsloth/phi-4-GGUF](https://huggingface.co/unsloth/phi-4-GGUF/tree/5110b7771e8166d5530e73346a15aea096a8cb99) |
 
-| Model | Key | Size | Licence | Source (pinned revision) |
-|---|---|---|---|---|
-| gpt-oss-120b (MoE) | `gpt-oss-120b` | ~59.0 GiB | Apache-2.0 | [ggml-org/gpt-oss-120b-GGUF](https://huggingface.co/ggml-org/gpt-oss-120b-GGUF/tree/f59990363fbbb67f01bce03e5e7bf0929e3e320b) |
-| Qwen3.5-122B-A10B (MoE) | `qwen3.5-122b-a10b` | ~71.3 GiB | Apache-2.0 | [unsloth/Qwen3.5-122B-A10B-GGUF](https://huggingface.co/unsloth/Qwen3.5-122B-A10B-GGUF/tree/51eab4d59d53f573fb9206cb3ce613f1d0aa392b) |
-| Mistral Small 4 119B (MoE) | `mistral-small-4-119b` | ~68.7 GiB | Apache-2.0 | [unsloth/Mistral-Small-4-119B-2603-GGUF](https://huggingface.co/unsloth/Mistral-Small-4-119B-2603-GGUF/tree/bd93c721735aa32c035c0f19e738cb3371fd56ff) |
+**For graphics with 12 to 24 GB**
+
+| Role | Model | Key | Size | Licence | Source (pinned revision) |
+|---|---|---|---|---|---|
+| Fast | Qwen3.5-9B | `qwen3.5-9b` | ~5.3 GiB | Apache-2.0 | [unsloth/Qwen3.5-9B-GGUF](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5) |
+| Fast | gpt-oss-20b (MoE) | `gpt-oss-20b` | ~10.8 GiB | Apache-2.0 | [unsloth/gpt-oss-20b-GGUF](https://huggingface.co/unsloth/gpt-oss-20b-GGUF/tree/d449b42d93e1c2c7bda5312f5c25c8fb91dfa9b4) |
+| Normal | Ministral 3 14B | `ministral-3-14b` | ~7.7 GiB | Apache-2.0 | [unsloth/Ministral-3-14B-Instruct-2512-GGUF](https://huggingface.co/unsloth/Ministral-3-14B-Instruct-2512-GGUF/tree/9b948841b705cc11285ff274b84ba6c885908b19) |
+| Normal | Phi-4 | `phi-4` | ~8.3 GiB | MIT | [unsloth/phi-4-GGUF](https://huggingface.co/unsloth/phi-4-GGUF/tree/5110b7771e8166d5530e73346a15aea096a8cb99) |
+| Normal | Qwen3.8-27B | `qwen3.8-27b` | ~15.4 GiB | Apache-2.0 | [unsloth/Qwen3.8-27B-GGUF](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/tree/4af51b3542f775b0a8e4b310bfb3f17e01c306c9) |
+| Large | Qwen3.6-35B-A3B (MoE) | `qwen3.6-35b-a3b` | ~20.6 GiB | Apache-2.0 | [unsloth/Qwen3.6-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/tree/a483e9e6cbd595906af30beda3187c2663a1118c) |
+| Large | Gemma 4 26B-A4B (MoE) | `gemma-4-26b-a4b` | ~15.8 GiB | Apache-2.0 | [unsloth/gemma-4-26B-A4B-it-GGUF](https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/tree/c099eb48e663fd284577b04978a94ffccb261841) |
+| Large | Inkling 2 Mini (MoE) | `inkling-2-mini` | ~15.5 GiB | Apache-2.0 | [unsloth/Inkling-2-Mini-GGUF](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/tree/8078d149286eec7193795413b9e0643da6d11fa1) |
+
+**For graphics with 24 GB or more**
+
+| Role | Model | Key | Size | Licence | Source (pinned revision) |
+|---|---|---|---|---|---|
+| Fast | Qwen3.6-35B-A3B (MoE) | `qwen3.6-35b-a3b` | ~20.6 GiB | Apache-2.0 | [unsloth/Qwen3.6-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/tree/a483e9e6cbd595906af30beda3187c2663a1118c) |
+| Fast | gpt-oss-20b (MoE) | `gpt-oss-20b` | ~10.8 GiB | Apache-2.0 | [unsloth/gpt-oss-20b-GGUF](https://huggingface.co/unsloth/gpt-oss-20b-GGUF/tree/d449b42d93e1c2c7bda5312f5c25c8fb91dfa9b4) |
+| Normal | Qwen3.8-27B | `qwen3.8-27b` | ~15.4 GiB | Apache-2.0 | [unsloth/Qwen3.8-27B-GGUF](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/tree/4af51b3542f775b0a8e4b310bfb3f17e01c306c9) |
+| Normal | Gemma 4 31B | `gemma-4-31b` | ~17.1 GiB | Apache-2.0 | [unsloth/gemma-4-31B-it-GGUF](https://huggingface.co/unsloth/gemma-4-31B-it-GGUF/tree/c1ac76e99d5513b141e8adde7288b85c3f9c32ec) |
+| Normal | Olmo 3.1 32B | `olmo-3.1-32b` | ~18.1 GiB | Apache-2.0 | [unsloth/Olmo-3.1-32B-Instruct-GGUF](https://huggingface.co/unsloth/Olmo-3.1-32B-Instruct-GGUF/tree/8560671d3678feb9071a684b7110b2df87b49473) |
+| Large | gpt-oss-120b (MoE) | `gpt-oss-120b` | ~58.5 GiB | Apache-2.0 | [unsloth/gpt-oss-120b-GGUF](https://huggingface.co/unsloth/gpt-oss-120b-GGUF/tree/ff1a82da6ad466e32284fa3d2b86694db3204789) |
+| Large | Qwen3.5-122B-A10B (MoE) | `qwen3.5-122b-a10b` | ~71.3 GiB | Apache-2.0 | [unsloth/Qwen3.5-122B-A10B-GGUF](https://huggingface.co/unsloth/Qwen3.5-122B-A10B-GGUF/tree/51eab4d59d53f573fb9206cb3ce613f1d0aa392b) |
+| Large | Mistral Small 4 119B (MoE) | `mistral-small-4-119b` | ~68.7 GiB | Apache-2.0 | [unsloth/Mistral-Small-4-119B-2603-GGUF](https://huggingface.co/unsloth/Mistral-Small-4-119B-2603-GGUF/tree/bd93c721735aa32c035c0f19e738cb3371fd56ff) |
+
+### Vision models (with their projector)
+
+**For no graphics card of its own (the processor, integrated graphics, a Mac)**
+
+| Role | Model | Key | Size | Licence | Source (pinned revision) |
+|---|---|---|---|---|---|
+| Fast | Qwen3.5-0.8B with vision | `qwen3.5-0.8b-vision` | ~0.7 GiB | Apache-2.0 | [unsloth/Qwen3.5-0.8B-GGUF](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/tree/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0) |
+| Normal | Qwen3.5-2B with vision | `qwen3.5-2b-vision` | ~1.8 GiB | Apache-2.0 | [unsloth/Qwen3.5-2B-GGUF](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/f6d5376be1edb4d416d56da11e5397a961aca8ae) |
+| Large | Qwen3.5-4B with vision | `qwen3.5-4b-vision` | ~3.2 GiB | Apache-2.0 | [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523) |
+
+**For a graphics card with up to 4 GB**
+
+| Role | Model | Key | Size | Licence | Source (pinned revision) |
+|---|---|---|---|---|---|
+| Fast | Qwen3.5-0.8B with vision | `qwen3.5-0.8b-vision` | ~0.7 GiB | Apache-2.0 | [unsloth/Qwen3.5-0.8B-GGUF](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/tree/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0) |
+| Fast | Qwen3.5-2B with vision | `qwen3.5-2b-vision` | ~1.8 GiB | Apache-2.0 | [unsloth/Qwen3.5-2B-GGUF](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/f6d5376be1edb4d416d56da11e5397a961aca8ae) |
+| Normal | Qwen3.5-4B with vision | `qwen3.5-4b-vision` | ~3.2 GiB | Apache-2.0 | [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523) |
+| Large | Gemma 4 E4B with vision | `gemma-4-e4b-vision` | ~5.6 GiB | Apache-2.0 | [unsloth/gemma-4-E4B-it-GGUF](https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/tree/bfc15c382204943c3a8fff0c750b94ae2364d7a3) |
+
+**For graphics with 4 to 12 GB**
+
+| Role | Model | Key | Size | Licence | Source (pinned revision) |
+|---|---|---|---|---|---|
+| Fast | Qwen3.5-2B with vision | `qwen3.5-2b-vision` | ~1.8 GiB | Apache-2.0 | [unsloth/Qwen3.5-2B-GGUF](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/f6d5376be1edb4d416d56da11e5397a961aca8ae) |
+| Normal | Qwen3.5-4B with vision | `qwen3.5-4b-vision` | ~3.2 GiB | Apache-2.0 | [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523) |
+| Normal | Gemma 4 E4B with vision | `gemma-4-e4b-vision` | ~5.6 GiB | Apache-2.0 | [unsloth/gemma-4-E4B-it-GGUF](https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/tree/bfc15c382204943c3a8fff0c750b94ae2364d7a3) |
+| Large | Qwen3.5-9B with vision | `qwen3.5-9b-vision` | ~6.1 GiB | Apache-2.0 | [unsloth/Qwen3.5-9B-GGUF](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5) |
+| Large | Gemma 4 12B with vision | `gemma-4-12b-vision` | ~6.8 GiB | Apache-2.0 | [unsloth/gemma-4-12b-it-GGUF](https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/tree/fc034cfff751157913579611efad8462ac1be606) |
+
+**For graphics with 12 to 24 GB**
+
+| Role | Model | Key | Size | Licence | Source (pinned revision) |
+|---|---|---|---|---|---|
+| Fast | Qwen3.5-4B with vision | `qwen3.5-4b-vision` | ~3.2 GiB | Apache-2.0 | [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/e87f176479d0855a907a41277aca2f8ee7a09523) |
+| Normal | Qwen3.5-9B with vision | `qwen3.5-9b-vision` | ~6.1 GiB | Apache-2.0 | [unsloth/Qwen3.5-9B-GGUF](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5) |
+| Normal | Gemma 4 12B with vision | `gemma-4-12b-vision` | ~6.8 GiB | Apache-2.0 | [unsloth/gemma-4-12b-it-GGUF](https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/tree/fc034cfff751157913579611efad8462ac1be606) |
+| Large | Qwen3.8-27B with vision | `qwen3.8-27b-vision` | ~16.3 GiB | Apache-2.0 | [unsloth/Qwen3.8-27B-GGUF](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/tree/4af51b3542f775b0a8e4b310bfb3f17e01c306c9) |
+
+**For graphics with 24 GB or more**
+
+| Role | Model | Key | Size | Licence | Source (pinned revision) |
+|---|---|---|---|---|---|
+| Fast | Qwen3.5-9B with vision | `qwen3.5-9b-vision` | ~6.1 GiB | Apache-2.0 | [unsloth/Qwen3.5-9B-GGUF](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5) |
+| Normal | Gemma 4 12B with vision | `gemma-4-12b-vision` | ~6.8 GiB | Apache-2.0 | [unsloth/gemma-4-12b-it-GGUF](https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/tree/fc034cfff751157913579611efad8462ac1be606) |
+| Large | Qwen3.8-27B with vision | `qwen3.8-27b-vision` | ~16.3 GiB | Apache-2.0 | [unsloth/Qwen3.8-27B-GGUF](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/tree/4af51b3542f775b0a8e4b310bfb3f17e01c306c9) |
+
+### Embedders (ELI's memory)
+
+| Role | Model | Key | Size | Licence | Source (pinned revision) |
+|---|---|---|---|---|---|
+| Fast | nomic-embed-text v1.5 | `nomic-embed-text-v1.5` | ~0.1 GiB | Apache-2.0 | [nomic-ai/nomic-embed-text-v1.5-GGUF](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/tree/0188c9bf409793f810680a5a431e7b899c46104c) |
+| Fast | BGE small (English) v1.5 | `bge-small-en-v1.5` | ~0.1 GiB | MIT | [unsloth/bge-small-en-v1.5-GGUF](https://huggingface.co/unsloth/bge-small-en-v1.5-GGUF/tree/395309658a295cc893b3aa279136ce84f472fc62) |
+| Normal | EmbeddingGemma 2 | `embeddinggemma-2` | ~0.3 GiB | Apache-2.0 | [unsloth/embeddinggemma-2-GGUF](https://huggingface.co/unsloth/embeddinggemma-2-GGUF/tree/031f0d4b35536f69ab3509d4893c923264fcf253) |
+| Normal | nomic-embed-text v2 | `nomic-embed-text-v2-moe` | ~0.3 GiB | Apache-2.0 | [nomic-ai/nomic-embed-text-v2-moe-GGUF](https://huggingface.co/nomic-ai/nomic-embed-text-v2-moe-GGUF/tree/ffbcf4c99e5d617dda10ec8c0e9f75754b0cbb80) |
+| Large | Qwen3-Embedding 0.6B | `qwen3-embedding-0.6b` | ~0.6 GiB | Apache-2.0 | [Qwen/Qwen3-Embedding-0.6B-GGUF](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/tree/370f27d7550e0def9b39c1f16d3fbaa13aa67728) |
 
 <!-- end of catalogue -->
 

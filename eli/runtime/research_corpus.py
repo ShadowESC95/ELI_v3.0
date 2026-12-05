@@ -88,24 +88,25 @@ def _corpus_dir(name: str) -> Path:
     return d
 
 
-# Embedding (reuse ELI's already-loaded nomic model)
-def _embed(text: str) -> Optional[list]:
-    """Through the vector store, which serialises the shared model and never uses it once closed."""
+# Embedding (reuse the embedder ELI's memory has loaded)
+def _embed(text: str, role: str = "query") -> Optional[list]:
+    """Through the vector store, which serialises the shared model and never uses it once closed, and gives
+    the text the embedder's own wording for a question or a stored passage."""
     try:
         from eli.memory.vector_store import get_vector_store
         vs = get_vector_store()
-        return vs.embed_text(text) if vs else None
+        return vs.embed_text(text, role=role) if vs else None
     except Exception:
         log.debug("research_corpus: embedding unavailable", exc_info=True)
         return None
 
 
 def _embed_doc(text: str) -> Optional[list]:
-    return _embed("search_document: " + text)
+    return _embed(text, role="document")
 
 
 def _embed_query(text: str) -> Optional[list]:
-    return _embed(text)  # the store's embedder prefixes "search_query: "
+    return _embed(text)
 
 
 # Text extraction and chunking

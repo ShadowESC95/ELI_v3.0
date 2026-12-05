@@ -22,6 +22,15 @@ def resolve_embedder_path() -> str:
     env_embed = os.getenv('ELI_EMBED_MODEL_PATH', '').strip()
     if env_embed:
         return str(Path(env_embed).expanduser().resolve())
+    # The one chosen at setup (eli.core.model_download records its file), while it is there.
+    try:
+        from eli.core.runtime_settings import load_settings
+        chosen = str((load_settings() or {}).get('embedder_model_path') or '').strip()
+    except Exception:
+        chosen = ''
+        log.debug('[VECTOR_STORE] settings unread for the embedder', exc_info=True)
+    if chosen and Path(chosen).expanduser().is_file():
+        return str(Path(chosen).expanduser().resolve())
     # First where the download puts it (eli.core.model_download: models_dir()/embeddings).
     own = models_dir().joinpath(*_EMBEDDER_REL[1:])
     candidates = [own, _project_root().joinpath(*_EMBEDDER_REL)]
@@ -66,8 +75,10 @@ except ImportError:
 SAVE_EVERY   = 50
 # Width when no embedder has said its own (nomic-embed-text-v1.5's); every index is made at the loaded embedder's width.
 EMBED_DIM    = 768
-# Task prefixes by GGUF architecture (nomic embedders are trained asymmetrically); a model with no known pair gets none.
-_TASK_PREFIXES = {"nomic-bert": ("search_query: ", "search_document: ")}
+# Task prefixes by GGUF architecture, for a file the catalogue does not name (eli.core.model_download gives
+# each of its embedders its own, embedder_prompts); a model with no known pair gets none.
+_TASK_PREFIXES = {"nomic-bert": ("search_query: ", "search_document: "),
+                  "nomic-bert-moe": ("search_query: ", "search_document: ")}
 # Share of RAM the semantic index may take, vectors and metadata together; the entry cap is what fits in it.
 INDEX_RAM_SHARE = 0.01
 # A prune goes this far under the cap, so the next one is this many adds away.
@@ -485,7 +496,11 @@ class VectorStore:
                 _llm = Llama(**_common, **_where)
             _meta = dict(getattr(_llm, "metadata", None) or {})
             _arch = str(_meta.get("general.architecture") or "")
-            _prefixes = _TASK_PREFIXES.get(_arch, ("", ""))
+            try:
+                from eli.core.model_download import embedder_prompts
+                _prefixes = embedder_prompts(_model_path) or _TASK_PREFIXES.get(_arch, ("", ""))
+            except Exception:
+                _prefixes = _TASK_PREFIXES.get(_arch, ("", ""))
 
             class _EmbedShim:
                 def __init__(self, llm): self._llm = llm
@@ -493,7 +508,8 @@ class VectorStore:
                 def get_llm(self): return self._llm
                 def embed(self, text, role="query"):
                     # A stored passage as a document, a question as a query; a text that names its task keeps it.
-                    pfx = '' if text.startswith(('search_query:', 'search_document:', 'classification:', 'clustering:')) \
+                    pfx = '' if text.startswith(tuple(p for p in _prefixes if p) + (
+                        'search_query:', 'search_document:', 'classification:', 'clustering:')) \
                         else _prefixes[1 if role == "document" else 0]
                     # llama.cpp prints an "embeddings required ... overriding" line from C on every embedding; silence only this call.
                     from eli.utils.native_io import quiet_native_stderr

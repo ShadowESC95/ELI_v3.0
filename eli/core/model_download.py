@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import urllib.request
 from pathlib import Path
@@ -40,14 +41,102 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# The chat models offered at setup: each read from its source at a pinned revision (its files' sizes and
-# SHA-256, its licence, which allows a paid closed product), and checked to be one ELI's llama.cpp builds.
-# `facts` are read from each model's own header by ELI's readers (core/gguf_sizes) and, for the memory its
-# cache and working buffers take, by llama.cpp's simulation of a load (core/load_plan.simulate) at two
-# contexts: what the setup judges each model by on a machine before anything is downloaded. `tiers` are
-# the owner's hardware tiers (HARDWARE_TIERS) the model is among the picks for; the tier says what is
-# recommended, never what may be chosen.
-_CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
+# The models offered at setup, each read from its source at a pinned revision (its files' sizes and SHA-256,
+# its licence, which allows a paid closed product), and checked to be one ELI's llama.cpp builds; each
+# embedder was also checked to rank the passage that answers a question first, in more than one language.
+# A chat model's `facts` are read from its own header by ELI's readers (core/gguf_sizes) and, for the memory
+# its cache and working buffers take, by llama.cpp's simulation of a load (core/load_plan.simulate) at two
+# contexts: what the setup judges each model by on a machine before anything is downloaded. Which are
+# offered first for which machine, and in what role, is the tiers' (HARDWARE_TIERS).
+_CHAT: List[Dict[str, Any]] = [{'key': 'qwen3.5-0.8b',
+  'name': 'Qwen3.5-0.8B',
+  'repo': 'unsloth/Qwen3.5-0.8B-GGUF',
+  'revision': '6ab461498e2023f6e3c1baea90a8f0fe38ab64d0',
+  'files': [{'path': 'Qwen3.5-0.8B-Q4_K_M.gguf',
+             'size': 532517120,
+             'sha256': 'bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517'}],
+  'licence': 'Apache-2.0',
+  'note': "Qwen's smallest model; offered as a quick vision model.",
+  'facts': {'parameters': 752393024,
+            'expert_parameters': 0,
+            'experts': 0,
+            'experts_used': 0,
+            'layer_bytes': 312962304,
+            'expert_bytes': 0,
+            'output_bytes': 208592896,
+            'input_bytes': 208588800,
+            'kv_mb_base': 14.45,
+            'kv_mb_per_token': 0.011742,
+            'compute_mb': 508.3,
+            'trained_ctx': 262144,
+            'architecture': 'qwen35'}},
+ {'key': 'qwen3.5-2b',
+  'name': 'Qwen3.5-2B',
+  'repo': 'unsloth/Qwen3.5-2B-GGUF',
+  'revision': 'f6d5376be1edb4d416d56da11e5397a961aca8ae',
+  'files': [{'path': 'Qwen3.5-2B-Q4_K_M.gguf',
+             'size': 1280835840,
+             'sha256': 'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223'}],
+  'licence': 'Apache-2.0',
+  'note': "Qwen's small model: quick on any machine.",
+  'facts': {'parameters': 1881825088,
+            'expert_parameters': 0,
+            'experts': 0,
+            'experts_used': 0,
+            'layer_bytes': 852688128,
+            'expert_bytes': 0,
+            'output_bytes': 417185792,
+            'input_bytes': 417177600,
+            'kv_mb_base': 14.45,
+            'kv_mb_per_token': 0.011742,
+            'compute_mb': 520.3,
+            'trained_ctx': 262144,
+            'architecture': 'qwen35'}},
+ {'key': 'gemma-4-e2b',
+  'name': 'Gemma 4 E2B',
+  'repo': 'unsloth/gemma-4-E2B-it-GGUF',
+  'revision': '0314792d7f1f7e229411f620751375812bb9faf2',
+  'files': [{'path': 'gemma-4-E2B-it-Q4_K_M.gguf',
+             'size': 3106738272,
+             'sha256': '740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8'}],
+  'licence': 'Apache-2.0',
+  'note': 'Built for phones and laptops.',
+  'facts': {'parameters': 4647450147,
+            'expert_parameters': 0,
+            'experts': 0,
+            'experts_used': 0,
+            'layer_bytes': 1222085728,
+            'expert_bytes': 0,
+            'output_bytes': 254025728,
+            'input_bytes': 1841299456,
+            'kv_mb_base': 0.0,
+            'kv_mb_per_token': 0.017613,
+            'compute_mb': 589.5,
+            'trained_ctx': 131072,
+            'architecture': 'gemma4'}},
+ {'key': 'ministral-3-3b',
+  'name': 'Ministral 3 3B',
+  'repo': 'unsloth/Ministral-3-3B-Instruct-2512-GGUF',
+  'revision': '7564922f37fa5bbb62b87f09a55c12f1f91d7a6a',
+  'files': [{'path': 'Ministral-3-3B-Instruct-2512-Q4_K_M.gguf',
+             'size': 2146497824,
+             'sha256': 'fd46fc371ff0509bfa8657ac956b7de8534d7d9baaa4947975c0648c3aa397f4'}],
+  'licence': 'Apache-2.0',
+  'note': "The smallest of Mistral's Ministral 3 models.",
+  'facts': {'parameters': 3429006336,
+            'expert_parameters': 0,
+            'experts': 0,
+            'experts_used': 0,
+            'layer_bytes': 1808302080,
+            'expert_bytes': 0,
+            'output_bytes': 330313728,
+            'input_bytes': 330301440,
+            'kv_mb_base': 0.0,
+            'kv_mb_per_token': 0.101766,
+            'compute_mb': 303.3,
+            'trained_ctx': 262144,
+            'architecture': 'mistral3'}},
+ {'key': 'phi-4-mini',
   'name': 'Phi-4-mini-instruct',
   'repo': 'unsloth/Phi-4-mini-instruct-GGUF',
   'revision': '78eb92a46fc37e6b524df991ed9aca9bc6aa7b80',
@@ -55,7 +144,6 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
              'size': 2491874272,
              'sha256': '88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a'}],
   'licence': 'MIT',
-  'tiers': ['t1'],
   'note': "Microsoft's newest general small Phi: Phi-4-mini-reasoning is for maths, and Phi-4-mini-flash-reasoning's "
           'architecture is not one the bundled llama.cpp loads.',
   'facts': {'parameters': 3836021856,
@@ -80,7 +168,6 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
              'size': 2740937888,
              'sha256': '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4'}],
   'licence': 'Apache-2.0',
-  'tiers': ['t1'],
   'note': "Qwen's newest small model.",
   'facts': {'parameters': 4205751296,
             'expert_parameters': 0,
@@ -95,75 +182,6 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
             'compute_mb': 526.3,
             'trained_ctx': 262144,
             'architecture': 'qwen35'}},
- {'key': 'gemma-4-e2b',
-  'name': 'Gemma 4 E2B',
-  'repo': 'unsloth/gemma-4-E2B-it-GGUF',
-  'revision': '0314792d7f1f7e229411f620751375812bb9faf2',
-  'files': [{'path': 'gemma-4-E2B-it-Q4_K_M.gguf',
-             'size': 3106738272,
-             'sha256': '740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8'}],
-  'licence': 'Apache-2.0',
-  'tiers': ['t1'],
-  'note': 'Built for phones and laptops.',
-  'facts': {'parameters': 4647450147,
-            'expert_parameters': 0,
-            'experts': 0,
-            'experts_used': 0,
-            'layer_bytes': 1222085728,
-            'expert_bytes': 0,
-            'output_bytes': 254025728,
-            'input_bytes': 1841299456,
-            'kv_mb_base': 0.0,
-            'kv_mb_per_token': 0.017613,
-            'compute_mb': 589.5,
-            'trained_ctx': 131072,
-            'architecture': 'gemma4'}},
- {'key': 'granite-4.2-3b',
-  'name': 'Granite 4.2 3B',
-  'repo': 'ibm-granite/granite-4.2-3b-GGUF',
-  'revision': 'c40945d71cd90f249a56985e8155551a9188dc30',
-  'files': [{'path': 'granite-4.2-3b-Q4_K_M.gguf',
-             'size': 2244011552,
-             'sha256': 'e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5'}],
-  'licence': 'Apache-2.0',
-  'tiers': ['t1'],
-  'note': "IBM's small enterprise model.",
-  'facts': {'parameters': 3659737600,
-            'expert_parameters': 0,
-            'experts': 0,
-            'experts_used': 0,
-            'layer_bytes': 1885184000,
-            'expert_bytes': 0,
-            'output_bytes': 210749440,
-            'input_bytes': 144506880,
-            'kv_mb_base': 0.0,
-            'kv_mb_per_token': 0.078281,
-            'compute_mb': 237.3,
-            'trained_ctx': 131072,
-            'architecture': 'granite'}},
- {'key': 'smollm3-3b',
-  'name': 'SmolLM3-3B',
-  'repo': 'ggml-org/SmolLM3-3B-GGUF',
-  'revision': '4965cb60b150737b68a0408c36aeefb65078f894',
-  'files': [{'path': 'SmolLM3-Q4_K_M.gguf',
-             'size': 1915305312,
-             'sha256': '8334b850b7bd46238c16b0c550df2138f0889bf433809008cc17a8b05761863e'}],
-  'licence': 'Apache-2.0',
-  'tiers': ['t1'],
-  'note': 'Fully open (Hugging Face).',
-  'facts': {'parameters': 3075098624,
-            'expert_parameters': 0,
-            'experts': 0,
-            'experts_used': 0,
-            'layer_bytes': 1691983872,
-            'expert_bytes': 0,
-            'output_bytes': 215478272,
-            'input_bytes': 215470080,
-            'kv_mb_base': 0.0,
-            'kv_mb_per_token': 0.070453,
-            'compute_mb': 281.8,
-            'trained_ctx': 65536,
-            'architecture': 'smollm3'}},
  {'key': 'gemma-4-e4b',
   'name': 'Gemma 4 E4B',
   'repo': 'unsloth/gemma-4-E4B-it-GGUF',
@@ -172,7 +190,6 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
              'size': 4977171584,
              'sha256': '85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87'}],
   'licence': 'Apache-2.0',
-  'tiers': ['t1', 't2'],
   'note': 'Built for phones and laptops.',
   'facts': {'parameters': 7518069290,
             'expert_parameters': 0,
@@ -187,6 +204,28 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
             'compute_mb': 608.0,
             'trained_ctx': 131072,
             'architecture': 'gemma4'}},
+ {'key': 'ministral-3-8b',
+  'name': 'Ministral 3 8B',
+  'repo': 'unsloth/Ministral-3-8B-Instruct-2512-GGUF',
+  'revision': '3731507ec3e867db16d620f73e14d689125758f4',
+  'files': [{'path': 'Ministral-3-8B-Instruct-2512-Q4_K_M.gguf',
+             'size': 5198386720,
+             'sha256': '5dbc3647eb563b9f8d3c70ec3d906cce84b86bb35c5e0b8a36e7df3937ab7174'}],
+  'licence': 'Apache-2.0',
+  'note': "Mistral's mid-sized Ministral 3.",
+  'facts': {'parameters': 8489553920,
+            'expert_parameters': 0,
+            'experts': 0,
+            'experts_used': 0,
+            'layer_bytes': 4448092160,
+            'expert_bytes': 0,
+            'output_bytes': 440418304,
+            'input_bytes': 301989888,
+            'kv_mb_base': 0.0,
+            'kv_mb_per_token': 0.133078,
+            'compute_mb': 307.3,
+            'trained_ctx': 262144,
+            'architecture': 'mistral3'}},
  {'key': 'qwen3.5-9b',
   'name': 'Qwen3.5-9B',
   'repo': 'unsloth/Qwen3.5-9B-GGUF',
@@ -195,7 +234,6 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
              'size': 5680522464,
              'sha256': '03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8'}],
   'licence': 'Apache-2.0',
-  'tiers': ['t2'],
   'note': 'The newest Qwen at this size: Qwen3.6 and Qwen3.8 start at 27B.',
   'facts': {'parameters': 8953803264,
             'expert_parameters': 0,
@@ -218,7 +256,6 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
              'size': 7121861440,
              'sha256': '0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42'}],
   'licence': 'Apache-2.0',
-  'tiers': ['t2'],
   'note': "Google's mid-size Gemma 4.",
   'facts': {'parameters': 11907350576,
             'expert_parameters': 0,
@@ -233,63 +270,15 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
             'compute_mb': 579.5,
             'trained_ctx': 262144,
             'architecture': 'gemma4'}},
- {'key': 'granite-4.2-8b',
-  'name': 'Granite 4.2 8B',
-  'repo': 'ibm-granite/granite-4.2-8b-GGUF',
-  'revision': '93f3f6a8938ee922b784cf4e5b4203cd3428df8f',
-  'files': [{'path': 'granite-4.2-8b-Q4_K_M.gguf',
-             'size': 5347917952,
-             'sha256': '16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311'}],
-  'licence': 'Apache-2.0',
-  'tiers': ['t2'],
-  'note': "IBM's mid-size enterprise model.",
-  'facts': {'parameters': 8791592960,
-            'expert_parameters': 0,
-            'experts': 0,
-            'experts_used': 0,
-            'layer_bytes': 4775936000,
-            'expert_bytes': 0,
-            'output_bytes': 337199104,
-            'input_bytes': 231211008,
-            'kv_mb_base': 0.0,
-            'kv_mb_per_token': 0.156563,
-            'compute_mb': 255.3,
-            'trained_ctx': 131072,
-            'architecture': 'granite'}},
- {'key': 'olmo-3-7b',
-  'name': 'OLMo 3 7B Instruct',
-  'repo': 'unsloth/Olmo-3-7B-Instruct-GGUF',
-  'revision': 'a2a9ae53f5a95087616b3f45ca96e9d2631344ee',
-  'files': [{'path': 'Olmo-3-7B-Instruct-Q4_K_M.gguf',
-             'size': 4471602048,
-             'sha256': '0de0bc63fae8a73a48e167be48f149c9544bd4af61d223cd3f331c6ea664c5c4'}],
-  'licence': 'Apache-2.0',
-  'tiers': ['t2'],
-  'note': 'Fully open: weights, data and code (Ai2). The newest OLMo at this size: OLMo 3.1 has no 7B instruct '
-          "model, and OLMo Hybrid 7B's architecture is not one the bundled llama.cpp loads.",
-  'facts': {'parameters': 7298011136,
-            'expert_parameters': 0,
-            'experts': 0,
-            'experts_used': 0,
-            'layer_bytes': 3900047360,
-            'expert_bytes': 0,
-            'output_bytes': 336950464,
-            'input_bytes': 231040512,
-            'kv_mb_base': 0.0,
-            'kv_mb_per_token': 0.501,
-            'compute_mb': 266.4,
-            'trained_ctx': 65536,
-            'architecture': 'olmo2'}},
  {'key': 'ministral-3-14b',
-  'name': 'Ministral 3 14B Instruct',
-  'repo': 'mistralai/Ministral-3-14B-Instruct-2512-GGUF',
-  'revision': '74fac473c43357d7fb2671713608183cc72496d0',
+  'name': 'Ministral 3 14B',
+  'repo': 'unsloth/Ministral-3-14B-Instruct-2512-GGUF',
+  'revision': '9b948841b705cc11285ff274b84ba6c885908b19',
   'files': [{'path': 'Ministral-3-14B-Instruct-2512-Q4_K_M.gguf',
-             'size': 8239593024,
-             'sha256': '824e0f3373e69b84f2cae46fdcb9bd1ebc6ab3bfc7acc125d818b7b8178cc613'}],
+             'size': 8239067840,
+             'sha256': '76ce697c065f2e40f1e8e958118b02cab38e2c10a6015f7d7908036a292dc8c8'}],
   'licence': 'Apache-2.0',
-  'tiers': ['t2', 't3'],
-  'note': "Mistral's newest generation below Small 4, in Mistral's own GGUF.",
+  'note': 'The largest Ministral 3.',
   'facts': {'parameters': 13506073600,
             'expert_parameters': 0,
             'experts': 0,
@@ -305,20 +294,18 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
             'architecture': 'mistral3'}},
  {'key': 'phi-4',
   'name': 'Phi-4',
-  'repo': 'bartowski/phi-4-GGUF',
-  'revision': '19cd65f97c2f1712a81c506611d3f9c94b16a1e1',
+  'repo': 'unsloth/phi-4-GGUF',
+  'revision': '5110b7771e8166d5530e73346a15aea096a8cb99',
   'files': [{'path': 'phi-4-Q4_K_M.gguf',
-             'size': 9053114816,
-             'sha256': '009aba717c09d4a35890c7d35eb59d54e1dba884c7c526e7197d9c13ab5911d9'}],
+             'size': 8890306112,
+             'sha256': '01e1f25b3e6931054c6c2227b06f4969828434eebc299e8e171f55dab6814485'}],
   'licence': 'MIT',
-  'tiers': ['t2', 't3'],
-  'note': "Microsoft's newest general Phi: its later Phi-4 releases are reasoning models for maths and science, and "
-          'Phi-4-reasoning-vision (2026) has no GGUF the bundled llama.cpp loads.',
+  'note': "Microsoft's 14B Phi.",
   'facts': {'parameters': 14659507200,
             'expert_parameters': 0,
             'experts': 0,
             'experts_used': 0,
-            'layer_bytes': 8339046400,
+            'layer_bytes': 8176230400,
             'expert_bytes': 0,
             'output_bytes': 421498880,
             'input_bytes': 289013760,
@@ -326,8 +313,74 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
             'kv_mb_per_token': 0.195703,
             'compute_mb': 257.3,
             'trained_ctx': 16384,
-            'architecture': 'phi3'},
+            'architecture': 'llama'},
   'licence_text': 'MIT-Microsoft-Phi.txt'},
+ {'key': 'gpt-oss-20b',
+  'name': 'gpt-oss-20b (mixture of experts)',
+  'repo': 'unsloth/gpt-oss-20b-GGUF',
+  'revision': 'd449b42d93e1c2c7bda5312f5c25c8fb91dfa9b4',
+  'files': [{'path': 'gpt-oss-20b-Q4_K_M.gguf',
+             'size': 11624759488,
+             'sha256': 'c27536640e410032865dc68781d80a08b98f8db5e93575919af8ccc0568aeb4f'}],
+  'licence': 'Apache-2.0',
+  'note': "OpenAI's open model: 21B in total, about 3.6B read per token.",
+  'facts': {'parameters': 20914757184,
+            'expert_parameters': 19116933120,
+            'experts': 32,
+            'experts_used': 4,
+            'layer_bytes': 419367936,
+            'expert_bytes': 10178887680,
+            'output_bytes': 615340800,
+            'input_bytes': 398154240,
+            'kv_mb_base': 0.0,
+            'kv_mb_per_token': 0.046969,
+            'compute_mb': 443.4,
+            'trained_ctx': 131072,
+            'architecture': 'gpt-oss'}},
+ {'key': 'inkling-2-mini',
+  'name': 'Inkling 2 Mini (mixture of experts)',
+  'repo': 'unsloth/Inkling-2-Mini-GGUF',
+  'revision': '8078d149286eec7193795413b9e0643da6d11fa1',
+  'files': [{'path': 'Inkling-2-Mini-UD-Q4_K_M.gguf',
+             'size': 16610544608,
+             'sha256': '78fcedcf93c5d1bfe83e225513b71392bb52259be0eaa5f8899c856a2e5834ae'}],
+  'licence': 'Apache-2.0',
+  'note': "Thinking Machines' Inkling 2, the smaller one.",
+  'facts': {'parameters': 26070390272,
+            'expert_parameters': 24461186048,
+            'experts': 128,
+            'experts_used': 8,
+            'layer_bytes': 835673088,
+            'expert_bytes': 14778650624,
+            'output_bytes': 492134400,
+            'input_bytes': 492106752,
+            'kv_mb_base': 3.66,
+            'kv_mb_per_token': 0.187875,
+            'compute_mb': 796.9,
+            'trained_ctx': 1048576,
+            'architecture': 'inkling2_loop'}},
+ {'key': 'gemma-4-26b-a4b',
+  'name': 'Gemma 4 26B-A4B (mixture of experts)',
+  'repo': 'unsloth/gemma-4-26B-A4B-it-GGUF',
+  'revision': 'c099eb48e663fd284577b04978a94ffccb261841',
+  'files': [{'path': 'gemma-4-26B-A4B-it-UD-Q4_K_M.gguf',
+             'size': 16947541728,
+             'sha256': 'f2c28b3dc4776931ac6f879e11f203dec637ea0f14267a86ec8f6165f63f293f'}],
+  'licence': 'Apache-2.0',
+  'note': '26B in total, about 4B read per token.',
+  'facts': {'parameters': 25233142046,
+            'expert_parameters': 22837989120,
+            'experts': 128,
+            'experts_used': 8,
+            'layer_bytes': 1794315200,
+            'expert_bytes': 14353054720,
+            'output_bytes': 784347136,
+            'input_bytes': 784334848,
+            'kv_mb_base': 0.0,
+            'kv_mb_per_token': 0.215274,
+            'compute_mb': 562.0,
+            'trained_ctx': 262144,
+            'architecture': 'gemma4'}},
  {'key': 'qwen3.6-35b-a3b',
   'name': 'Qwen3.6-35B-A3B (mixture of experts)',
   'repo': 'unsloth/Qwen3.6-35B-A3B-GGUF',
@@ -336,7 +389,6 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
              'size': 22134528992,
              'sha256': 'ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61'}],
   'licence': 'Apache-2.0',
-  'tiers': ['t2', 't3'],
   'note': 'Mixture of experts: 35B in total, about 3B read per token, so it runs on an 8 GB card with its experts in '
           'RAM.',
   'facts': {'parameters': 34660610688,
@@ -352,52 +404,6 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
             'compute_mb': 516.3,
             'trained_ctx': 262144,
             'architecture': 'qwen35moe'}},
- {'key': 'gpt-oss-20b',
-  'name': 'gpt-oss-20b (mixture of experts)',
-  'repo': 'ggml-org/gpt-oss-20b-GGUF',
-  'revision': '41e8a94d15d62070b36cf4553a0250717ecf46b8',
-  'files': [{'path': 'gpt-oss-20b-MXFP4.gguf',
-             'size': 12109566624,
-             'sha256': '27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901'}],
-  'licence': 'Apache-2.0',
-  'tiers': ['t2', 't3'],
-  'note': "OpenAI's smaller open-weight reasoning model.",
-  'facts': {'parameters': 20914757184,
-            'expert_parameters': 19116933120,
-            'experts': 32,
-            'experts_used': 4,
-            'layer_bytes': 687000576,
-            'expert_bytes': 10178887680,
-            'output_bytes': 615340800,
-            'input_bytes': 615329280,
-            'kv_mb_base': 0.0,
-            'kv_mb_per_token': 0.046969,
-            'compute_mb': 443.4,
-            'trained_ctx': 131072,
-            'architecture': 'gpt-oss'}},
- {'key': 'gemma-4-26b-a4b',
-  'name': 'Gemma 4 26B-A4B (mixture of experts)',
-  'repo': 'unsloth/gemma-4-26B-A4B-it-GGUF',
-  'revision': 'c099eb48e663fd284577b04978a94ffccb261841',
-  'files': [{'path': 'gemma-4-26B-A4B-it-UD-Q4_K_M.gguf',
-             'size': 16947541728,
-             'sha256': 'f2c28b3dc4776931ac6f879e11f203dec637ea0f14267a86ec8f6165f63f293f'}],
-  'licence': 'Apache-2.0',
-  'tiers': ['t2', 't3'],
-  'note': '26B in total, about 4B read per token.',
-  'facts': {'parameters': 25233142046,
-            'expert_parameters': 22837989120,
-            'experts': 128,
-            'experts_used': 8,
-            'layer_bytes': 1794315200,
-            'expert_bytes': 14353054720,
-            'output_bytes': 784347136,
-            'input_bytes': 784334848,
-            'kv_mb_base': 0.0,
-            'kv_mb_per_token': 0.215274,
-            'compute_mb': 562.0,
-            'trained_ctx': 262144,
-            'architecture': 'gemma4'}},
  {'key': 'qwen3.8-27b',
   'name': 'Qwen3.8-27B',
   'repo': 'unsloth/Qwen3.8-27B-GGUF',
@@ -406,7 +412,6 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
              'size': 16564259744,
              'sha256': '1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529'}],
   'licence': 'Apache-2.0',
-  'tiers': ['t3', 't4'],
   'note': "Qwen's newest dense model.",
   'facts': {'parameters': 27320697856,
             'expert_parameters': 0,
@@ -429,7 +434,6 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
              'size': 18323733440,
              'sha256': '38bd64c852c4b460434cc7162fa9bdcf242faf86502581a754cb72956bb17f84'}],
   'licence': 'Apache-2.0',
-  'tiers': ['t3', 't4'],
   'note': "Google's largest Gemma 4.",
   'facts': {'parameters': 30697345596,
             'expert_parameters': 0,
@@ -445,15 +449,14 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
             'trained_ctx': 262144,
             'architecture': 'gemma4'}},
  {'key': 'olmo-3.1-32b',
-  'name': 'OLMo 3.1 32B Instruct',
-  'repo': 'bartowski/allenai_Olmo-3.1-32B-Instruct-GGUF',
-  'revision': '9333dd15d3493f228eccc9723f67cb6cdb77fb6d',
-  'files': [{'path': 'allenai_Olmo-3.1-32B-Instruct-Q4_K_M.gguf',
-             'size': 19482035872,
-             'sha256': '437635de32ed770b1ac5d175f5245bbddcba6860ca70b16dea5fd8ca11c6bb3c'}],
+  'name': 'Olmo 3.1 32B',
+  'repo': 'unsloth/Olmo-3.1-32B-Instruct-GGUF',
+  'revision': '8560671d3678feb9071a684b7110b2df87b49473',
+  'files': [{'path': 'Olmo-3.1-32B-Instruct-Q4_K_M.gguf',
+             'size': 19482036256,
+             'sha256': '4e671b2402c30c5fc1fea99d97af96332933a33db0d2c27c581537a815044795'}],
   'licence': 'Apache-2.0',
-  'tiers': ['t3'],
-  'note': 'Fully open: weights, data and code (Ai2).',
+  'note': "AI2's fully open model: its data and training are published.",
   'facts': {'parameters': 32233522176,
             'expert_parameters': 0,
             'experts': 0,
@@ -467,47 +470,26 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
             'compute_mb': 268.4,
             'trained_ctx': 65536,
             'architecture': 'olmo2'}},
- {'key': 'granite-4.2-30b',
-  'name': 'Granite 4.2 30B',
-  'repo': 'ibm-granite/granite-4.2-30b-GGUF',
-  'revision': '27b350a791e81d9a4d1ddca1c49282e9ec533768',
-  'files': [{'path': 'granite-4.2-30b-Q4_K_M.gguf',
-             'size': 17721455328,
-             'sha256': 'f299dace85d77ee0e24ca0b6720bd211b1f4cd1f65b9c0a2111e79692e29c9be'}],
-  'licence': 'Apache-2.0',
-  'tiers': ['t3'],
-  'note': "IBM's enterprise model.",
-  'facts': {'parameters': 29276770304,
-            'expert_parameters': 0,
-            'experts': 0,
-            'experts_used': 0,
-            'layer_bytes': 17149460480,
-            'expert_bytes': 0,
-            'output_bytes': 337199104,
-            'input_bytes': 231211008,
-            'kv_mb_base': 0.0,
-            'kv_mb_per_token': 0.2505,
-            'compute_mb': 247.3,
-            'trained_ctx': 131072,
-            'architecture': 'granite'}},
  {'key': 'gpt-oss-120b',
   'name': 'gpt-oss-120b (mixture of experts)',
-  'repo': 'ggml-org/gpt-oss-120b-GGUF',
-  'revision': 'f59990363fbbb67f01bce03e5e7bf0929e3e320b',
-  'files': [{'path': 'gpt-oss-120b-MXFP4.gguf',
-             'size': 63387346208,
-             'sha256': '582bd40f6886200101f4c4ed9f25f3fe80cc14c86e9e2b37746cd8904a0c622d'}],
+  'repo': 'unsloth/gpt-oss-120b-GGUF',
+  'revision': 'ff1a82da6ad466e32284fa3d2b86694db3204789',
+  'files': [{'path': 'Q4_K_M/gpt-oss-120b-Q4_K_M-00001-of-00002.gguf',
+             'size': 49630904192,
+             'sha256': 'b1d7474caa92717b8a7f75e3c1d1006eb40f3bd3591522e5a2b095f36b12757d'},
+            {'path': 'Q4_K_M/gpt-oss-120b-Q4_K_M-00002-of-00002.gguf',
+             'size': 13137819360,
+             'sha256': 'b7cc4f7dd8dfd252900d79ab462abc0ad4bf06e4bcf0e59e491b6625bfee36e6'}],
   'licence': 'Apache-2.0',
-  'tiers': ['t4'],
-  'note': "OpenAI's open-weight reasoning model.",
+  'note': "OpenAI's larger open model: 117B in total, about 5B read per token.",
   'facts': {'parameters': 116829156672,
             'expert_parameters': 114701598720,
             'experts': 128,
             'experts_used': 4,
-            'layer_bytes': 1070327808,
+            'layer_bytes': 668878848,
             'expert_bytes': 61073326080,
             'output_bytes': 615340800,
-            'input_bytes': 615329280,
+            'input_bytes': 398154240,
             'kv_mb_base': 0.0,
             'kv_mb_per_token': 0.070453,
             'compute_mb': 443.4,
@@ -527,7 +509,6 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
              'size': 26557874144,
              'sha256': 'e3c24b8ebec070bb4f69ea0aca25a16531da7440cd515529953e046882901f97'}],
   'licence': 'Apache-2.0',
-  'tiers': ['t4'],
   'note': '122B in total, 10B read per token: the strongest open model here for a large machine.',
   'facts': {'parameters': 122111526912,
             'expert_parameters': 115964116992,
@@ -556,7 +537,6 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
              'size': 24456006464,
              'sha256': '9dc960d67fb1ef23029d24878b4cf6c63b743ab26cf9137402549591bd770c50'}],
   'licence': 'Apache-2.0',
-  'tiers': ['t4'],
   'note': "Mistral's newest open generation: 119B in total, a few experts read per token.",
   'facts': {'parameters': 118972826624,
             'expert_parameters': 115964116992,
@@ -572,18 +552,171 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'phi-4-mini',
             'trained_ctx': 1048576,
             'architecture': 'mistral4'}}]
 
+# The embedders for ELI's memory, by role. `prompts` are what each was trained to have before a question and
+# before a stored passage, from its model card (memory/vector_store reads them for the file it loads).
+_EMBEDDERS: List[Dict[str, Any]] = [{'key': 'nomic-embed-text-v1.5',
+  'name': 'nomic-embed-text v1.5',
+  'repo': 'nomic-ai/nomic-embed-text-v1.5-GGUF',
+  'revision': '0188c9bf409793f810680a5a431e7b899c46104c',
+  'files': [{'path': 'nomic-embed-text-v1.5.Q4_K_M.gguf',
+             'size': 84106624,
+             'sha256': 'd4e388894e09cf3816e8b0896d81d265b55e7a9fff9ab03fe8bf4ef5e11295ac'}],
+  'licence': 'Apache-2.0',
+  'role': 'fast',
+  'note': "English; tiny and quick. ELI's memory has used it from the start.",
+  'prompts': ['search_query: ', 'search_document: '],
+  'licence_key': 'nomic-embed-text-v1.5'},
+ {'key': 'bge-small-en-v1.5',
+  'name': 'BGE small (English) v1.5',
+  'repo': 'unsloth/bge-small-en-v1.5-GGUF',
+  'revision': '395309658a295cc893b3aa279136ce84f472fc62',
+  'files': [{'path': 'bge-small-en-v1.5-f16.gguf',
+             'size': 67582560,
+             'sha256': 'c5d2302edc429f679642433b9f96dd217799727a06e675abef3b40a79f5e1589'}],
+  'licence': 'MIT',
+  'role': 'fast',
+  'note': 'English; the smallest.',
+  'licence_text': 'MIT-BAAI-FlagEmbedding.txt',
+  'prompts': ['Represent this sentence for searching relevant passages: ', '']},
+ {'key': 'embeddinggemma-2',
+  'name': 'EmbeddingGemma 2',
+  'repo': 'unsloth/embeddinggemma-2-GGUF',
+  'revision': '031f0d4b35536f69ab3509d4893c923264fcf253',
+  'files': [{'path': 'embeddinggemma-2-Q8_0.gguf',
+             'size': 309855520,
+             'sha256': '6f1bd4ac6c5df7444f9cca7ca36cafe6cfa34cd6f49fefb1e0b4be8143aed8bc'}],
+  'licence': 'Apache-2.0',
+  'role': 'normal',
+  'note': "Google's: many languages.",
+  'prompts': ['task: search result | query: ', 'title: none | text: ']},
+ {'key': 'nomic-embed-text-v2-moe',
+  'name': 'nomic-embed-text v2 (mixture of experts)',
+  'repo': 'nomic-ai/nomic-embed-text-v2-moe-GGUF',
+  'revision': 'ffbcf4c99e5d617dda10ec8c0e9f75754b0cbb80',
+  'files': [{'path': 'nomic-embed-text-v2-moe.Q4_K_M.gguf',
+             'size': 344120288,
+             'sha256': 'b5fb2811647b8ef461519a68a3bf67014a84a66a130c8a2af9413ff9f06d3f22'}],
+  'licence': 'Apache-2.0',
+  'role': 'normal',
+  'note': 'Many languages.',
+  'prompts': ['search_query: ', 'search_document: ']},
+ {'key': 'qwen3-embedding-0.6b',
+  'name': 'Qwen3-Embedding 0.6B',
+  'repo': 'Qwen/Qwen3-Embedding-0.6B-GGUF',
+  'revision': '370f27d7550e0def9b39c1f16d3fbaa13aa67728',
+  'files': [{'path': 'Qwen3-Embedding-0.6B-Q8_0.gguf',
+             'size': 639150592,
+             'sha256': '06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439'}],
+  'licence': 'Apache-2.0',
+  'role': 'large',
+  'note': 'Many languages; the most capable here.',
+  'prompts': ['Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:', '']}]
+# Vision: a chat model that reads images, with its projector from the model's own repository. The two are
+# kept in a folder of their own under models/vision, where perception/vision pairs them, the projector named
+# after the model so the pairing does not rest on the folder.
+_VISION: List[Dict[str, Any]] = [{'key': 'qwen3.5-0.8b-vision',
+  'name': 'Qwen3.5-0.8B with vision',
+  'model': 'qwen3.5-0.8b',
+  'projector': {'repo': 'unsloth/Qwen3.5-0.8B-GGUF',
+                'revision': '6ab461498e2023f6e3c1baea90a8f0fe38ab64d0',
+                'path': 'mmproj-F16.gguf',
+                'size': 204987232,
+                'sha256': '56e4c6cfe73b0c82e3e82bc518d7591997e61d81f723fc41a586f4fa69ea2453'}},
+ {'key': 'qwen3.5-2b-vision',
+  'name': 'Qwen3.5-2B with vision',
+  'model': 'qwen3.5-2b',
+  'projector': {'repo': 'unsloth/Qwen3.5-2B-GGUF',
+                'revision': 'f6d5376be1edb4d416d56da11e5397a961aca8ae',
+                'path': 'mmproj-F16.gguf',
+                'size': 668227264,
+                'sha256': '7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7'}},
+ {'key': 'qwen3.5-4b-vision',
+  'name': 'Qwen3.5-4B with vision',
+  'model': 'qwen3.5-4b',
+  'projector': {'repo': 'unsloth/Qwen3.5-4B-GGUF',
+                'revision': 'e87f176479d0855a907a41277aca2f8ee7a09523',
+                'path': 'mmproj-F16.gguf',
+                'size': 672423616,
+                'sha256': 'cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864'}},
+ {'key': 'gemma-4-e4b-vision',
+  'name': 'Gemma 4 E4B with vision',
+  'model': 'gemma-4-e4b',
+  'projector': {'repo': 'unsloth/gemma-4-E4B-it-GGUF',
+                'revision': 'bfc15c382204943c3a8fff0c750b94ae2364d7a3',
+                'path': 'mmproj-F16.gguf',
+                'size': 990372672,
+                'sha256': 'ddf46c21d7078e95338cfc22306b19b276a29a5ad089023449dd54d4b6170a51'}},
+ {'key': 'qwen3.5-9b-vision',
+  'name': 'Qwen3.5-9B with vision',
+  'model': 'qwen3.5-9b',
+  'projector': {'repo': 'unsloth/Qwen3.5-9B-GGUF',
+                'revision': '3885219b6810b007914f3a7950a8d1b469d598a5',
+                'path': 'mmproj-F16.gguf',
+                'size': 918166080,
+                'sha256': 'f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f'}},
+ {'key': 'gemma-4-12b-vision',
+  'name': 'Gemma 4 12B with vision',
+  'model': 'gemma-4-12b',
+  'projector': {'repo': 'unsloth/gemma-4-12b-it-GGUF',
+                'revision': 'fc034cfff751157913579611efad8462ac1be606',
+                'path': 'mmproj-F16.gguf',
+                'size': 175115840,
+                'sha256': '91f086971e56d7a7d8d39e271873fccdb49541bd259d6e02c401a4f1cb7a219e'}},
+ {'key': 'qwen3.8-27b-vision',
+  'name': 'Qwen3.8-27B with vision',
+  'model': 'qwen3.8-27b',
+  'projector': {'repo': 'unsloth/Qwen3.8-27B-GGUF',
+                'revision': '4af51b3542f775b0a8e4b310bfb3f17e01c306c9',
+                'path': 'mmproj-F16.gguf',
+                'size': 927607488,
+                'sha256': 'cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e'}}]
 
-# The owner's hardware tiers: by the memory a machine gives a model (its GPUs' free memory together, as
-# llama.cpp splits a model across them; the RAM of a machine whose GPU shares it, or that has none).
+# The roles a tier offers its models in.
+ROLES: Dict[str, str] = {"fast": "Fast", "normal": "Normal", "large": "Large"}
+ROLE_WORDS: Dict[str, str] = {"fast": "quick replies", "normal": "the everyday choice",
+                              "large": "a bigger model, or a mixture of experts"}
+
+# The owner's hardware tiers. A machine whose graphics share its RAM, or that has none (the processor,
+# integrated graphics, a Mac with Apple silicon), is in t0, by its RAM; one with graphics memory of its own
+# is in the tier its GPUs' free memory together falls in, as llama.cpp splits a model across them. Each tier
+# offers its chat and vision models by role; a tier says what is offered first and recommended, never what
+# may be chosen.
 HARDWARE_TIERS: List[Dict[str, Any]] = [
-    {"key": "t1", "label": "up to 4 GB", "up_to_gb": 4},
-    {"key": "t2", "label": "4 to 12 GB", "up_to_gb": 12},
-    {"key": "t3", "label": "12 to 24 GB", "up_to_gb": 24},
-    {"key": "t4", "label": "24 GB or more", "up_to_gb": None},
+    {"key": "t0", "label": "no graphics card of its own (the processor, integrated graphics, a Mac)",
+     "own_gpu": False, "up_to_gb": None,
+     "chat": {"fast": ["qwen3.5-2b", "gemma-4-e2b"], "normal": ["qwen3.5-4b", "phi-4-mini", "ministral-3-3b"],
+              "large": ["gpt-oss-20b", "qwen3.6-35b-a3b"]},
+     "vision": {"fast": ["qwen3.5-0.8b-vision"], "normal": ["qwen3.5-2b-vision"], "large": ["qwen3.5-4b-vision"]}},
+    {"key": "t1", "label": "a graphics card with up to 4 GB", "own_gpu": True, "up_to_gb": 4,
+     "chat": {"fast": ["qwen3.5-2b", "gemma-4-e2b"], "normal": ["qwen3.5-4b", "phi-4-mini"],
+              "large": ["qwen3.6-35b-a3b", "gpt-oss-20b"]},
+     "vision": {"fast": ["qwen3.5-0.8b-vision", "qwen3.5-2b-vision"], "normal": ["qwen3.5-4b-vision"],
+                "large": ["gemma-4-e4b-vision"]}},
+    {"key": "t2", "label": "graphics with 4 to 12 GB", "own_gpu": True, "up_to_gb": 12,
+     "chat": {"fast": ["qwen3.5-4b", "gemma-4-e4b"], "normal": ["qwen3.5-9b", "ministral-3-8b", "gemma-4-12b"],
+              "large": ["qwen3.6-35b-a3b", "gpt-oss-20b", "phi-4"]},
+     "vision": {"fast": ["qwen3.5-2b-vision"], "normal": ["qwen3.5-4b-vision", "gemma-4-e4b-vision"],
+                "large": ["qwen3.5-9b-vision", "gemma-4-12b-vision"]}},
+    {"key": "t3", "label": "graphics with 12 to 24 GB", "own_gpu": True, "up_to_gb": 24,
+     "chat": {"fast": ["qwen3.5-9b", "gpt-oss-20b"], "normal": ["ministral-3-14b", "phi-4", "qwen3.8-27b"],
+              "large": ["qwen3.6-35b-a3b", "gemma-4-26b-a4b", "inkling-2-mini"]},
+     "vision": {"fast": ["qwen3.5-4b-vision"], "normal": ["qwen3.5-9b-vision", "gemma-4-12b-vision"],
+                "large": ["qwen3.8-27b-vision"]}},
+    {"key": "t4", "label": "graphics with 24 GB or more", "own_gpu": True, "up_to_gb": None,
+     "chat": {"fast": ["qwen3.6-35b-a3b", "gpt-oss-20b"], "normal": ["qwen3.8-27b", "gemma-4-31b", "olmo-3.1-32b"],
+              "large": ["gpt-oss-120b", "qwen3.5-122b-a10b", "mistral-small-4-119b"]},
+     "vision": {"fast": ["qwen3.5-9b-vision"], "normal": ["gemma-4-12b-vision"], "large": ["qwen3.8-27b-vision"]}},
 ]
 
+# The embedders by role, the same on every machine (the largest is well under a gigabyte); the default is the
+# one ELI's memory has used from the start, so a memory built with it is not made again.
+EMBEDDER_ROLES: Dict[str, List[str]] = {"fast": ["nomic-embed-text-v1.5", "bge-small-en-v1.5"],
+                                        "normal": ["embeddinggemma-2", "nomic-embed-text-v2-moe"],
+                                        "large": ["qwen3-embedding-0.6b"]}
+EMBEDDER_DEFAULT = "nomic-embed-text-v1.5"
 
-def _chat_entry(raw: Dict[str, Any]) -> Dict[str, Any]:
+
+def _pinned(raw: Dict[str, Any]) -> Dict[str, Any]:
     """A catalogue entry with what every caller reads: each file's URL at its revision, the first file's
     name and URL (a model in parts loads from its first), the size in decimal GB and its source."""
     e = dict(raw)
@@ -596,78 +729,88 @@ def _chat_entry(raw: Dict[str, Any]) -> Dict[str, Any]:
     return e
 
 
-CATALOG: List[Dict[str, Any]] = [_chat_entry(r) for r in _CHAT]
+CATALOG: List[Dict[str, Any]] = [{**_pinned(r), "kind": "chat"} for r in _CHAT]
+EMBEDDERS: List[Dict[str, Any]] = [{**_pinned(r), "kind": "embedder", "subdir": "embeddings"} for r in _EMBEDDERS]
 
-# Auxiliary models (not the chat LLM). The embedder is required for memory/RAG and tiny, so it is
-# fetched on install; vision is optional. `subdir` places the file under models/<subdir>/.
-AUX_MODELS: List[Dict[str, Any]] = [
-    {
-        "key": "embedder",
-        "name": "nomic-embed-text-v1.5 (Q4_K_M)",
-        "filename": "nomic-embed-text-v1.5.Q4_K_M.gguf",
-        "url": "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/resolve/main/nomic-embed-text-v1.5.Q4_K_M.gguf",
-        "subdir": "embeddings",
-        "licence_key": "nomic-embed-text-v1.5",
-        "size_gb": 0.0841,
-        "size_bytes": 84106624,
-        "required": True,
-        "note": "Text embedder for memory / RAG / knowledge-graph recall. Required; "
-                "auto-installed to models/embeddings/.",
-    },
-    {
-        "key": "vision",
-        "name": "Qwen2.5-VL-7B-Instruct (Q4_K_M)",
-        "filename": "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf",
-        "url": "https://huggingface.co/unsloth/Qwen2.5-VL-7B-Instruct-GGUF/resolve/main/Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf",
-        "subdir": "vision",
-        "licence": "Apache-2.0",
-        "source": "https://huggingface.co/unsloth/Qwen2.5-VL-7B-Instruct-GGUF (from https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct)",
-        "size_gb": 4.4,
-        "required": False,
-        "note": "Optional vision model (screen/image understanding). Needs its mmproj too "
-                "(key 'vision-mmproj').",
-    },
-    {
-        "key": "vision-mmproj",
-        "name": "Qwen2.5-VL-7B mmproj (vision projector)",
-        "filename": "mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf",
-        "url": "https://huggingface.co/unsloth/Qwen2.5-VL-7B-Instruct-GGUF/resolve/main/mmproj-F16.gguf",
-        "subdir": "vision",
-        "licence": "Apache-2.0",
-        "source": "https://huggingface.co/unsloth/Qwen2.5-VL-7B-Instruct-GGUF (from https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct)",
-        "size_gb": 1.3,
-        "required": False,
-        "note": "Multimodal projector that pairs with the 'vision' model.",
-    },
-]
+_QUANT = re.compile(r"-(?:UD-)?(?:I?Q\d\w*|MXFP4\w*|F16|BF16)$", re.I)
+
+
+def _vision_entry(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """A vision model: its chat model's files and its projector, in models/vision/<key>, the projector named
+    after the model ("mmproj-Qwen3.5-4B-F16.gguf"); judged by its model's facts with the projector added."""
+    model = next(e for e in CATALOG if e["key"] == raw["model"])
+    proj = raw["projector"]
+    stem = _QUANT.sub("", model["filename"][: -len(".gguf")])
+    kind = os.path.basename(proj["path"])[: -len(".gguf")].split("-")[-1]
+    pfile = {"path": proj["path"], "size": proj["size"], "sha256": proj["sha256"],
+             "filename": f"mmproj-{stem}-{kind}.gguf",
+             "url": f"https://huggingface.co/{proj['repo']}/resolve/{proj['revision']}/{proj['path']}"}
+    files = list(model["files"]) + [pfile]
+    facts = dict(model.get("facts") or {})
+    facts["layer_bytes"] = float(facts.get("layer_bytes") or 0) + proj["size"]
+    return {"key": raw["key"], "kind": "vision", "name": raw["name"], "model": model["key"], "repo": model["repo"],
+            "revision": model["revision"], "licence": model["licence"], "licence_text": model.get("licence_text", ""),
+            "note": model.get("note", ""), "files": files, "filename": model["filename"], "url": model["url"],
+            "size_gb": round(sum(f["size"] for f in files) / 1e9, 2), "subdir": f"vision/{raw['key']}",
+            "source": f"{model['source']}; projector https://huggingface.co/{proj['repo']} "
+                      f"(revision {proj['revision']})",
+            "facts": facts}
+
+
+VISION_MODELS: List[Dict[str, Any]] = [_vision_entry(r) for r in _VISION]
+
+
+def _find(entries: List[Dict[str, Any]], key: str) -> Optional[Dict[str, Any]]:
+    key = str(key or "").strip().lower()
+    return next((e for e in entries if str(e.get("key", "")).lower() == key), None)
+
+
+def chosen_embedder() -> Dict[str, Any]:
+    """The embedder ELI's memory uses: the one chosen at setup (its file named by the embedder_model_path
+    setting), else the default."""
+    name = ""
+    try:
+        from eli.core.runtime_settings import load_settings
+        name = os.path.basename(str((load_settings() or {}).get("embedder_model_path") or ""))
+    except Exception:
+        log.debug("model_download: settings unread; the default embedder", exc_info=True)
+    return next((e for e in EMBEDDERS if e["filename"] == name), None) or _find(EMBEDDERS, EMBEDDER_DEFAULT)
+
+
+def embedder_prompts(path: Any) -> Optional[tuple]:
+    """(before a question, before a stored passage) for a catalogue embedder's file; None for any other."""
+    name = os.path.basename(str(path or ""))
+    e = next((e for e in EMBEDDERS if e["filename"] == name), None)
+    return tuple(e["prompts"]) if e else None
+
+
+def _aux_embedder() -> Dict[str, Any]:
+    return {**chosen_embedder(), "key": "embedder", "required": True}
+
+
+# Auxiliary models (not the chat model): the embedder ELI's memory needs, under the key "embedder" (the one
+# chosen, as chosen_embedder says). Vision is chosen at setup or in the app, not fetched unasked.
+AUX_MODELS: List[Dict[str, Any]] = [{**_find(EMBEDDERS, EMBEDDER_DEFAULT), "key": "embedder", "required": True}]
 
 
 def list_aux(required_only: bool = False) -> List[Dict[str, Any]]:
-    """Auxiliary (non-chat) models. required_only → just the ones ELI needs to
-    function fully (the embedder)."""
-    if required_only:
-        return [e for e in AUX_MODELS if e.get("required")]
-    return list(AUX_MODELS)
+    """Auxiliary (non-chat) models: the embedder ELI's memory uses."""
+    return [_aux_embedder()]
 
 
 def get_aux(key: str) -> Optional[Dict[str, Any]]:
-    key = str(key or "").strip().lower()
-    for e in AUX_MODELS:
-        if str(e.get("key", "")).lower() == key:
-            return e
-    return None
+    if str(key or "").strip().lower() == "embedder":
+        return _aux_embedder()
+    return _find(EMBEDDERS, key) or _find(VISION_MODELS, key)
 
 
 def download_aux(required_only: bool = True,
                  progress_cb: Optional[Callable[[int, int], None]] = None,
                  timeout: float = 60.0) -> List[Dict[str, Any]]:
-    """Fetch auxiliary models (embedder, optionally vision). Returns one result
-    dict per model. Idempotent — already-present files are skipped. Used by the
-    installer + `--auto` so a fresh install has the embedder without a manual step."""
-    out: List[Dict[str, Any]] = []
-    for e in list_aux(required_only=required_only):
-        out.append(download_model(e, progress_cb=progress_cb, timeout=timeout))
-    return out
+    """Fetch the embedder ELI's memory uses. Returns one result dict per model. Idempotent — already-present
+    files are skipped. Used by the installer + `--auto` so a fresh install has the embedder without a manual
+    step."""
+    return [download_model(e, progress_cb=progress_cb, timeout=timeout) for e in list_aux(required_only)]
 
 
 def aux_asset_path(key: str = "embedder") -> Path:
@@ -753,11 +896,8 @@ def list_catalog() -> List[Dict[str, Any]]:
 
 
 def get_entry(key: str) -> Optional[Dict[str, Any]]:
-    key = str(key or "").strip().lower()
-    for e in list_catalog():
-        if str(e.get("key", "")).lower() == key:
-            return e
-    return None
+    """A chat model, an embedder or a vision model, by its key."""
+    return _find(list_catalog(), key) or _find(EMBEDDERS, key) or _find(VISION_MODELS, key)
 
 
 # ── This machine and each model ──
@@ -766,6 +906,7 @@ def get_entry(key: str) -> Optional[Dict[str, Any]]:
 #   experts_in_ram  a mixture of experts with its layers on the GPUs and its experts in RAM, as the load
 #                   planner places one a card cannot hold (a 35B-A3B on an 8 GB card)
 #   split           part on the GPUs, the rest on the processor (slower)
+#   shared          in the RAM the processor and integrated graphics share (a Mac, an integrated GPU)
 #   cpu             on the processor, in RAM (slower still; the only way on a machine without a GPU)
 #   too_big         more than this machine's free memory holds
 # The real placement is the load planner's once the file is here (core/load_plan.plan).
@@ -773,6 +914,7 @@ PLACEMENT_WORDS = {
     "gpu": "runs on your GPU",
     "experts_in_ram": "runs on your GPU with its experts in RAM",
     "split": "runs partly on your GPU, partly in RAM (slower)",
+    "shared": "runs in the memory your processor and graphics share",
     "cpu": "runs on the processor (slower)",
     "too_big": "needs more memory than this machine has free",
 }
@@ -840,17 +982,34 @@ def placement(entry: Dict[str, Any], mach: Optional[Dict[str, float]] = None) ->
     total = layers + experts + embed + cache + work
     if gpu and total <= gpu + ram:
         return "split"
-    return "cpu" if total <= ram else "too_big"
+    if total > ram:
+        return "too_big"
+    return "shared" if mach.get("shared") else "cpu"
 
 
 def machine_tier(mach: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
-    """The owner's hardware tier this machine is in, by the memory it gives a model."""
+    """The owner's hardware tier this machine is in: t0 without graphics memory of its own, else by its
+    GPUs' free memory."""
     mach = mach or machine()
-    gb = (float(mach.get("gpu") or 0) or float(mach.get("ram") or 0)) / 1e9
-    for t in HARDWARE_TIERS:
+    gb = float(mach.get("gpu") or 0) / 1e9
+    if not gb:
+        return HARDWARE_TIERS[0]
+    for t in HARDWARE_TIERS[1:]:
         if t["up_to_gb"] is None or gb <= t["up_to_gb"]:
             return t
     return HARDWARE_TIERS[-1]
+
+
+def tier_picks(tier: Dict[str, Any], kind: str = "chat") -> List[tuple]:
+    """[(role, entry)] a tier offers for `kind` ("chat" or "vision"), by role and in the tier's order."""
+    pool = list_catalog() if kind == "chat" else VISION_MODELS
+    out = []
+    for role in ROLES:
+        for key in (tier.get(kind) or {}).get(role, []):
+            e = _find(pool, key)
+            if e:
+                out.append((role, e))
+    return out
 
 
 def _active_bytes(entry: Dict[str, Any]) -> float:
@@ -861,46 +1020,75 @@ def _active_bytes(entry: Dict[str, Any]) -> float:
     return float(f.get("layer_bytes") or 0) + float(f.get("output_bytes") or 0) + float(f.get("expert_bytes") or 0) * share
 
 
-def recommend(mach: Optional[Dict[str, float]] = None) -> Optional[Dict[str, Any]]:
-    """The model to recommend here: of this machine's tier, the most capable (the most parameters) that runs
-    on the GPU, whole or with its experts in RAM; with no GPU, the one that reads the least per token (the
-    processor's speed is what a reply waits on); else the smallest model that runs here at all."""
-    mach = mach or machine()
-    cat = [e for e in list_catalog() if e.get("facts")]
-    if not cat:
-        return None
-    tier = machine_tier(mach)["key"]
-    here = {e["key"]: placement(e, mach) for e in cat}
-    mine = [e for e in cat if tier in (e.get("tiers") or [])]
-    on_gpu = [e for e in mine if here[e["key"]] in ("gpu", "experts_in_ram")]
+def _capability(entry: Dict[str, Any]) -> float:
+    """How much of a model computes: its layers, experts and output, not its input embeddings (Gemma's
+    per-layer embeddings make its "E2B" a 5B by parameters and a 2B by what it computes)."""
+    f = entry.get("facts") or {}
+    return float(f.get("layer_bytes") or 0) + float(f.get("expert_bytes") or 0) + float(f.get("output_bytes") or 0)
+
+
+def _best(picks: List[tuple], here: Dict[str, str]) -> Optional[Dict[str, Any]]:
+    """Of a tier's picks, the one to recommend: the most capable (_capability) that runs on the GPU,
+    whole or with its experts in RAM; else, of those that run here at all, the most capable that reads no more
+    per token than the tier's normal picks do (on the processor, the reading is what a reply waits on, so a
+    mixture of experts can be both larger and as quick); else the smallest that runs."""
+    entries = [e for _, e in picks if e.get("facts")]
+    on_gpu = [e for e in entries if here.get(e["key"]) in ("gpu", "experts_in_ram")]
     if on_gpu:
-        return max(on_gpu, key=lambda e: float(e["facts"].get("parameters") or 0))
-    runs = [e for e in (mine or cat) if here[e["key"]] in ("split", "cpu")]
+        return max(on_gpu, key=_capability)
+    runs = [e for e in entries if here.get(e["key"]) in ("split", "shared", "cpu")]
+    normal = [_active_bytes(e) for r, e in picks if r == "normal" and e in runs]
     if runs:
-        return min(runs, key=_active_bytes)
-    runs = [e for e in cat if here[e["key"]] != "too_big"]
-    return min(runs or cat, key=lambda e: float(e.get("size_gb") or 0))
+        limit = max(normal) if normal else min(_active_bytes(e) for e in runs)
+        quick = [e for e in runs if _active_bytes(e) <= limit]
+        return max(quick, key=_capability)
+    return None
 
 
-def options(mach: Optional[Dict[str, float]] = None) -> List[Dict[str, Any]]:
-    """Every chat model as the setup offers it, by tier (the machine's own first, then the others from the
-    smallest): {"tier", "entry", "placement", "words", "recommended"}. A model listed in two tiers is shown
-    under the machine's tier when it is one of them, else under its first."""
+def recommend(mach: Optional[Dict[str, float]] = None, kind: str = "chat") -> Optional[Dict[str, Any]]:
+    """The chat model to recommend on this machine, from its tier's picks (_best), and when none of them runs
+    here the smallest of every model that does; the vision model, its tier's first normal pick that fits."""
     mach = mach or machine()
-    mine = machine_tier(mach)["key"]
-    best = recommend(mach)
-    order = [mine] + [t["key"] for t in HARDWARE_TIERS if t["key"] != mine]
+    picks = tier_picks(machine_tier(mach), kind)
+    here = {e["key"]: placement(e, mach) for _, e in picks}
+    if kind == "vision":
+        # a second model, loaded in turn with the chat model: the tier's everyday pick, not the largest
+        fits = [(r, e) for r, e in picks if here[e["key"]] != "too_big"]
+        return next((e for r, e in fits if r == "normal"), None) or next((e for _, e in fits), None)
+    best = _best(picks, here)
+    if best or kind != "chat":
+        return best
+    runs = [e for e in list_catalog() if e.get("facts") and placement(e, mach) != "too_big"]
+    return min(runs, key=lambda e: float(e.get("size_gb") or 0)) if runs else None
+
+
+def options(mach: Optional[Dict[str, float]] = None, kind: str = "chat") -> List[Dict[str, Any]]:
+    """Every chat (or vision) model as the setup offers it, by tier (the machine's own first, then the others
+    from the smallest) and within a tier by role: {"tier", "role", "entry", "placement", "words",
+    "recommended"}. A model a tier and an earlier one both offer is shown once, under the first."""
+    mach = mach or machine()
+    mine = machine_tier(mach)
+    best = recommend(mach, kind)
+    order = [mine] + [t for t in HARDWARE_TIERS if t["key"] != mine["key"]]
     out: List[Dict[str, Any]] = []
+    shown = set()
     for tier in order:
-        for e in list_catalog():
-            tiers = e.get("tiers") or []
-            shown_in = mine if mine in tiers else (tiers[0] if tiers else "")
-            if shown_in != tier:
+        for role, e in tier_picks(tier, kind):
+            if e["key"] in shown:
                 continue
+            shown.add(e["key"])
             where = placement(e, mach)
-            out.append({"tier": tier, "entry": e, "placement": where, "words": PLACEMENT_WORDS.get(where, ""),
+            out.append({"tier": tier["key"], "role": role, "entry": e, "placement": where,
+                        "words": PLACEMENT_WORDS.get(where, ""),
                         "recommended": bool(best and e.get("key") == best.get("key"))})
     return out
+
+
+def embedder_options() -> List[Dict[str, Any]]:
+    """The embedders by role: {"role", "entry", "recommended"}, the one in use (or the default) recommended."""
+    now = chosen_embedder()
+    return [{"role": role, "entry": e, "recommended": e["key"] == now["key"]}
+            for role, keys in EMBEDDER_ROLES.items() for e in (_find(EMBEDDERS, k) for k in keys) if e]
 
 
 def tier_label(key: str) -> str:
@@ -912,21 +1100,23 @@ CATALOGUE_DOC_END = "<!-- end of catalogue -->"
 
 
 def catalogue_markdown() -> str:
-    """The chat models as models/MODEL_LICENSES.md lists them: by the hardware tiers, each with its size,
-    licence and pinned source (tests/test_model_download.py holds the document to this)."""
+    """The models as models/MODEL_LICENSES.md lists them: the chat and vision models by the hardware tiers and
+    roles, then the embedders, each with its size, licence and pinned source (tests/test_model_download.py
+    holds the document to this)."""
+    def row(role: str, e: Dict[str, Any]) -> str:
+        moe = " (MoE)" if (e.get("facts") or {}).get("experts") else ""
+        return (f"| {ROLES.get(role, role)} | {e['name'].replace(' (mixture of experts)', '')}{moe} | `{e['key']}` | "
+                f"{_fmt_size_gib(e['size_gb'])} | {e['licence']} | "
+                f"[{e['repo']}](https://huggingface.co/{e['repo']}/tree/{e['revision']}) |")
+    head = ["| Role | Model | Key | Size | Licence | Source (pinned revision) |", "|---|---|---|---|---|---|"]
     lines = [CATALOGUE_DOC_START, ""]
-    for t in HARDWARE_TIERS:
-        lines += [f"**For {t['label']} of memory**", "",
-                  "| Model | Key | Size | Licence | Source (pinned revision) |", "|---|---|---|---|---|"]
-        for e in CATALOG:
-            if (e.get("tiers") or [""])[0] != t["key"]:
-                continue
-            moe = " (MoE)" if (e.get("facts") or {}).get("experts") else ""
-            lines.append(f"| {e['name'].replace(' (mixture of experts)', '')}{moe} | `{e['key']}` | "
-                         f"{_fmt_size_gib(e['size_gb'])} | {e['licence']} | "
-                         f"[{e['repo']}](https://huggingface.co/{e['repo']}/tree/{e['revision']}) |")
-        lines.append("")
-    lines.append(CATALOGUE_DOC_END)
+    for kind, title in (("chat", "Chat models"), ("vision", "Vision models (with their projector)")):
+        lines += [f"### {title}", ""]
+        for t in HARDWARE_TIERS:
+            lines += [f"**For {t['label']}**", ""] + head
+            lines += [row(role, e) for role, e in tier_picks(t, kind)] + [""]
+    lines += ["### Embedders (ELI's memory)", ""] + head
+    lines += [row(o["role"], o["entry"]) for o in embedder_options()] + ["", CATALOGUE_DOC_END]
     return "\n".join(lines)
 
 
@@ -1056,6 +1246,53 @@ def _write_licence(entry: Dict[str, Any], folder: Path) -> Optional[Path]:
                                         text=str(entry.get("licence_text") or ""))
 
 
+def _already_here(target: Path, f: Dict[str, Any]) -> bool:
+    """A file this download needs that is already elsewhere under models (a chat model chosen again as a
+    vision model) is linked into place, or copied where a link cannot be made, and kept only when it matches
+    its published SHA-256: never fetched twice."""
+    size, sha = int(f.get("size") or 0), str(f.get("sha256") or "")
+    if not size or not sha:
+        return False
+    try:
+        for cand in models_dir().rglob(target.name):
+            if cand == target or not cand.is_file() or cand.stat().st_size != size:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.link(cand, target)
+            except OSError:
+                shutil.copy2(cand, target)
+            if _hash_of(target).hexdigest() == sha:
+                return True
+            target.unlink(missing_ok=True)
+    except Exception:
+        log.debug("model_download: no copy of %s to reuse", target.name, exc_info=True)
+    return False
+
+
+def _use(entry: Dict[str, Any], paths: List[Path]) -> None:
+    """An embedder or vision model downloaded is the one ELI uses from then on (embedder_model_path, the
+    vision_model_path and vision_mmproj_path settings); a chat model is chosen where models are loaded."""
+    kind = entry.get("kind")
+    if kind not in ("embedder", "vision"):
+        return
+    try:
+        from eli.core.runtime_settings import update_settings
+        if kind == "embedder":
+            update_settings(embedder_model_path=str(paths[0]))
+        else:
+            proj = next(p for p in paths if p.name.lower().startswith("mmproj"))
+            update_settings(vision_model_path=str(paths[0]), vision_mmproj_path=str(proj))
+            try:
+                from eli.perception import vision
+                vision.rescan()
+            except Exception:
+                log.debug("model_download: vision not told of the new model", exc_info=True)
+    except Exception:
+        log.warning("model_download: %s downloaded but not recorded as the one to use", entry.get("key"),
+                    exc_info=True)
+
+
 def download_model(
     key_or_entry: Any,
     dest_dir: Optional[Path] = None,
@@ -1096,13 +1333,14 @@ def download_model(
     done = 0
     for f in files:
         target = dest_dir / f["filename"]
-        if not is_valid_gguf(target):
+        if not is_valid_gguf(target) and not _already_here(target, f):
             got = _fetch(f["url"], target, size=int(f.get("size") or 0), sha256=str(f.get("sha256") or ""),
                          done_before=done, grand_total=grand_total, progress_cb=progress_cb, timeout=timeout)
             if not got.get("ok"):
                 return got
         done += int(f.get("size") or 0) or target.stat().st_size
     licence = _write_licence(entry, dest_dir)
+    _use(entry, [dest_dir / f["filename"] for f in files])
     return {"ok": True, "path": str(first), "already_present": present, "name": entry.get("name"),
             "key": entry.get("key"), "licence_file": str(licence) if licence else "",
             **_size_result_fields(first, entry, sum((dest_dir / f["filename"]).stat().st_size for f in files))}
@@ -1111,26 +1349,28 @@ def download_model(
 # ── CLI ──
 def _fmt_catalog() -> str:
     mach = machine()
-    lines = [f"Chat models (download into {models_dir()}), by the owner's hardware tiers; this machine is in "
-             f"'{machine_tier(mach)['label']}':"]
-    tier = None
-    for o in options(mach):
-        if o["tier"] != tier:
-            tier = o["tier"]
-            lines.append(f"\n  {tier_label(tier)}:")
+    lines = [f"Models (downloaded into {models_dir()}), by the owner's hardware tiers; this machine is in "
+             f"'{machine_tier(mach)['label']}'."]
+    for kind, title in (("chat", "Chat models"), ("vision", "Vision models (each with its projector)")):
+        lines.append(f"\n{title}:")
+        tier = None
+        for o in options(mach, kind):
+            if o["tier"] != tier:
+                tier = o["tier"]
+                lines.append(f"\n  For {tier_label(tier)}:")
+            e = o["entry"]
+            tag = "  [recommended]" if o["recommended"] else ""
+            lines.append(f"    {ROLES[o['role']]:<7} {e['key']:<22} {e['name']:<40} {_fmt_size_gib(e.get('size_gb'))}"
+                         f"  {e.get('licence', '')}  {o['words']}{tag}")
+            if e.get("note"):
+                lines.append(f"            {e['note']}")
+    lines.append("\nEmbedders for ELI's memory (one is always installed; the recommended one unless you choose):")
+    for o in embedder_options():
         e = o["entry"]
         tag = "  [recommended]" if o["recommended"] else ""
-        lines.append(f"    {e['key']:<22} {e['name']:<42} {_fmt_size_gib(e.get('size_gb'))}  {e.get('licence', '')}"
-                     f"  {o['words']}{tag}")
-        if e.get("note"):
-            lines.append(f"        {e['note']}")
-    lines.append("")
-    lines.append("Support models (embedder is required + auto-installed; vision is optional):")
-    for e in list_aux():
-        tag = "  [required]" if e.get("required") else "  [optional]"
-        lines.append(f"  {e['key']:<14} {e['name']:<34} {_fmt_size_gib(e.get('size_gb'))}{tag}")
-        if e.get("note"):
-            lines.append(f"      {e['note']}")
+        lines.append(f"    {ROLES[o['role']]:<7} {e['key']:<22} {e['name']:<40} {_fmt_size_gib(e.get('size_gb'))}"
+                     f"  {e.get('licence', '')}{tag}")
+        lines.append(f"            {e['note']}")
     return "\n".join(lines)
 
 
@@ -1164,68 +1404,80 @@ def _download_one(entry: Dict[str, Any]) -> bool:
     return False
 
 
-def interactive_select() -> int:
-    """Multiple-choice picker: every chat model by the owner's hardware tiers, each with where it would run
-    on this machine, and the user chooses ANY number of them. The required embedder is always fetched. Used by
-    the installers so the user controls exactly which models land on their machine."""
-    mach = machine()
-    offered = options(mach)
-    cat = [o["entry"] for o in offered]
-    print(f"\nChoose which model(s) to download - you can pick several. This machine is in "
-          f"'{machine_tier(mach)['label']}'.")
+def _ask(prompt: str) -> Optional[str]:
+    try:
+        return input(prompt).strip()
+    except (EOFError, KeyboardInterrupt):
+        print("\n  Skipped.")
+        return None
+
+
+def _numbered(offered: List[Dict[str, Any]], with_tiers: bool) -> List[Dict[str, Any]]:
+    """Print the offered models numbered from 1 (by tier and role when `with_tiers`); the entries in order."""
     tier = None
     for i, o in enumerate(offered, 1):
-        if o["tier"] != tier:
+        if with_tiers and o["tier"] != tier:
             tier = o["tier"]
-            print(f"\n  {tier_label(tier)}:")
+            print(f"\n  For {tier_label(tier)}:")
         e = o["entry"]
         tag = "  [recommended]" if o["recommended"] else ""
-        print(f"  {i:>2}. {e['key']:<22} {e['name']:<42} {_fmt_size_gib(e.get('size_gb'))}  {o['words']}{tag}")
-        if e.get("note"):
-            print(f"      {e['note']}")
-    print("\n  Enter numbers and/or names separated by spaces (e.g. '1 3' or 'qwen3.5-9b phi-4').")
-    print("  Other options:  all  ·  auto (the recommended one)  ·  none / Enter to skip")
-    try:
-        raw = input("\n  Your choice: ").strip()
-    except (EOFError, KeyboardInterrupt):
-        print("\n  Skipped."); return 0
+        print(f"  {i:>2}. {ROLES[o['role']]:<7} {e['key']:<22} {e['name']:<40} {_fmt_size_gib(e.get('size_gb'))}"
+              f"  {o.get('words', '')}{tag}")
+    return [o["entry"] for o in offered]
 
+
+def _picked(raw: str, cat: List[Dict[str, Any]], best: Optional[Dict[str, Any]], many: bool) -> List[Dict[str, Any]]:
+    """What a typed answer chooses: numbers and/or keys, 'all' (when several may be chosen), 'auto' or Enter
+    for the recommended one when one is wanted, 'none' for nothing."""
     low = raw.lower()
-    if not raw or low in ("none", "skip", "n", "no"):
-        print("  No chat model selected (you can add one later).")
-        chosen: List[Dict[str, Any]] = []
-    elif low == "all":
-        chosen = list(cat)
-    elif low == "auto":
-        best = recommend(mach)
-        chosen = [best] if best else []
-        if best:
-            print(f"  Auto-selected '{best['key']}': {PLACEMENT_WORDS.get(placement(best, mach), '')}.")
-    else:
-        chosen, seen = [], set()
-        for tok in raw.replace(",", " ").split():
-            e = None
-            if tok.isdigit() and 1 <= int(tok) <= len(cat):
-                e = cat[int(tok) - 1]
-            else:
-                e = get_entry(tok)
-            if e and e["key"] not in seen:
-                chosen.append(e); seen.add(e["key"])
-            elif not e:
-                print(f"  (ignored unknown choice: {tok!r})")
+    if low in ("none", "skip", "n", "no"):
+        return []
+    if low == "all" and many:
+        return list(cat)
+    if low in ("auto", ""):
+        return [best] if best else []
+    chosen, seen = [], set()
+    for tok in raw.replace(",", " ").split():
+        e = cat[int(tok) - 1] if tok.isdigit() and 1 <= int(tok) <= len(cat) else get_entry(tok)
+        if e and e["key"] not in seen:
+            chosen.append(e)
+            seen.add(e["key"])
+        elif not e:
+            print(f"  (ignored unknown choice: {tok!r})")
+    return chosen if many else chosen[:1]
+
+
+def interactive_select() -> int:
+    """The installers' chooser, in three steps: the chat models (any number), by the owner's hardware tiers and
+    each tier's roles, each with where it would run on this machine; a vision model (one, or none); the
+    embedder for ELI's memory (one; the recommended one when nothing is typed)."""
+    mach = machine()
+    print(f"\nThis machine is in '{machine_tier(mach)['label']}'.")
+    print("\n1) Chat models - pick one or several:")
+    offered = options(mach)
+    cat = _numbered(offered, True)
+    print("\n  Numbers and/or names separated by spaces (e.g. '1 3' or 'qwen3.5-9b phi-4');"
+          " 'auto' for the recommended one, 'all', or 'none'.")
+    raw = _ask("\n  Your choice: ")
+    if raw is None:
+        return 0
+    chosen = _picked(raw if raw else "none", cat, recommend(mach), many=True)
+
+    print("\n2) A vision model, so ELI can read images and your screen (one, or none):")
+    v_offered = options(mach, "vision")
+    v_cat = _numbered(v_offered, True)
+    raw = _ask("\n  Number or name; Enter for none, 'auto' for the recommended one: ")
+    chosen += _picked(raw if raw else "none", v_cat, recommend(mach, "vision"), many=False) if raw is not None else []
+
+    print("\n3) The embedder for ELI's memory (one is always installed):")
+    e_offered = embedder_options()
+    e_cat = _numbered(e_offered, False)
+    raw = _ask("\n  Number or name; Enter for the recommended one: ")
+    emb = _picked(raw or "", e_cat, chosen_embedder(), many=False) or [chosen_embedder()]
 
     rc = 0
-    for e in chosen:
+    for e in chosen + emb:
         if not _download_one(e):
-            rc = 1
-    # The embedder is required regardless of chat-model choice.
-    print("\nEnsuring the required text embedder (memory/RAG)...")
-    for ar in download_aux(required_only=True, progress_cb=_cli_progress):
-        sys.stdout.write("\n")
-        if ar.get("ok"):
-            print(f"  ✅ embedder {'present' if ar.get('already_present') else 'downloaded'}: {ar['path']}")
-        else:
-            print(f"  ❌ embedder fetch failed: {ar.get('error')}")
             rc = 1
     return rc
 
@@ -1234,8 +1486,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help"):
         print(_fmt_catalog())
-        print("\nUsage: python -m eli.core.model_download <key> | --choose | --list | --auto"
-              "\n         --choose : pick MULTIPLE models interactively (recommended)")
+        print("\nUsage: python -m eli.core.model_download <key> | --choose | --list | --auto | --aux"
+              "\n         --choose : choose chat models, a vision model and the embedder (recommended)"
+              "\n         --auto   : the recommended chat model and the embedder"
+              "\n         --aux    : the embedder only")
         return 0
     if argv[0] in ("--list", "-l"):
         print(_fmt_catalog())
@@ -1243,8 +1497,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if argv[0] in ("--choose", "--select", "-c"):
         return interactive_select()
 
-    # Support models. `--aux` → all required aux (the embedder); `--aux-all` → every
-    # aux incl. optional vision; `--aux <key>` → a specific one.
+    # Support models. `--aux` → the embedder ELI's memory uses; `--aux <key>` → a named embedder or vision model.
     if argv[0] in ("--aux", "--aux-all"):
         if len(argv) > 1:
             e = get_aux(argv[1])

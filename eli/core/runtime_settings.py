@@ -163,6 +163,8 @@ DEFAULTS: Dict[str, Any] = {
     # ELI_VISION_MODEL / ELI_VISION_MMPROJ. The chat handler comes from the filename or
     # vision_chat_handler.
     "vision_enabled": True,
+    # The embedder ELI's memory uses, as chosen at setup (core/model_download records it); empty = the default.
+    "embedder_model_path": "",
     "vision_model_path": "",
     "vision_mmproj_path": "",
     "vision_chat_handler": "",

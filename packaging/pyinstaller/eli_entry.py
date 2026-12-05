@@ -372,6 +372,8 @@ def _run_progress_dialog(
     def _tick() -> None:
         if not indeterminate:
             dlg.setValue(state["pct"])
+        if state.get("label"):
+            dlg.setLabelText(state["label"])
         if state["done"]:
             timer.stop()
             dlg.close()
@@ -734,72 +736,90 @@ def _first_run_integrate_offer() -> None:
         print(f"[ELI] app-menu integration offer failed: {exc}", file=sys.stderr)
 
 
-def _choose_model_dialog(offered, title: str) -> str:
-    """The chat models by the owner's hardware tiers, each with its size, licence and where it would run on
-    this machine; the recommended one chosen to begin with. The key chosen, or "" for Later."""
+def _choose_models_dialog(title: str) -> list:
+    """The models to download at first launch, in three tabs: the chat model, a vision model (or none) and the
+    embedder for ELI's memory. Chat and vision models are by the owner's hardware tiers (this machine's first)
+    and each tier's roles, each with its size, licence and where it would run here; one too big for this
+    machine is shown, not offered; the recommended one is chosen in each tab. The keys chosen, [] for Later."""
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QTreeWidget, QTreeWidgetItem,
+    from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QTabWidget, QTreeWidget, QTreeWidgetItem,
                                    QVBoxLayout)
-    from eli.core.model_download import _fmt_size_gib, tier_label
+    from eli.core.model_download import (ROLES, _fmt_size_gib, embedder_options, machine, machine_tier, options,
+                                         tier_label)
     _qt_app()
+    mach = machine()
     dlg = QDialog()
     dlg.setWindowTitle(title)
     box = QVBoxLayout(dlg)
-    intro = QLabel("No AI model is installed yet. Choose one to download now: each says where it would run "
-                   "on this computer, and the recommended one is chosen. You can add or switch models any "
-                   "time in the app.")
+    intro = QLabel(f"No AI model is installed yet. This computer has {machine_tier(mach)['label']}. Choose what "
+                   "to download in each tab: every model says where it would run here, and the recommended one is "
+                   "chosen. You can add or switch models any time in the app.")
     intro.setWordWrap(True)
     box.addWidget(intro)
-    tree = QTreeWidget()
-    tree.setHeaderLabels(["Model", "Size", "Licence", "On this computer"])
-    tree.setRootIsDecorated(False)
-    chosen_item, groups = None, {}
-    for o in offered:
-        e = o["entry"]
-        group = groups.get(o["tier"])
-        if group is None:
-            group = groups[o["tier"]] = QTreeWidgetItem(tree, [f"For {tier_label(o['tier'])} of memory"])
-            group.setFlags(Qt.ItemIsEnabled)
-            group.setFirstColumnSpanned(True)
-            group.setExpanded(True)
-        name = e.get("name") or e.get("key")
-        item = QTreeWidgetItem(group, [name + ("  (recommended)" if o["recommended"] else ""),
-                                       _fmt_size_gib(e.get("size_gb")), str(e.get("licence") or ""), o["words"]])
-        item.setData(0, Qt.UserRole, e.get("key"))
-        item.setToolTip(0, str(e.get("note") or ""))
-        if o["placement"] == "too_big":
-            item.setFlags(Qt.NoItemFlags)
-        if o["recommended"]:
-            font = item.font(0)
-            font.setBold(True)
-            item.setFont(0, font)
-            chosen_item = item
-    for col in range(4):
-        tree.resizeColumnToContents(col)
-    if chosen_item is not None:
-        tree.setCurrentItem(chosen_item)
-    box.addWidget(tree)
+    tabs = QTabWidget()
+    box.addWidget(tabs)
+
+    def _tab(name: str, offered: list, none_label: str = "") -> QTreeWidget:
+        tree = QTreeWidget()
+        tree.setHeaderLabels(["Model", "Size", "Licence", "On this computer"])
+        tree.setRootIsDecorated(False)
+        chosen_item, groups = None, {}
+        if none_label:
+            chosen_item = QTreeWidgetItem(tree, [none_label, "", "", ""])
+            chosen_item.setData(0, Qt.UserRole, "")
+        for o in offered:
+            e, tier = o["entry"], o.get("tier", "")
+            parent = tree
+            if tier:
+                parent = groups.get(tier)
+                if parent is None:
+                    parent = groups[tier] = QTreeWidgetItem(tree, [f"For {tier_label(tier)}"])
+                    parent.setFlags(Qt.ItemIsEnabled)
+                    parent.setFirstColumnSpanned(True)
+                    parent.setExpanded(True)
+            label = f"{ROLES.get(o['role'], o['role'])}: {e.get('name') or e.get('key')}"
+            item = QTreeWidgetItem(parent, [label + ("  (recommended)" if o["recommended"] else ""),
+                                            _fmt_size_gib(e.get("size_gb")), str(e.get("licence") or ""),
+                                            o.get("words") or ""])
+            item.setData(0, Qt.UserRole, e.get("key"))
+            item.setToolTip(0, str(e.get("note") or ""))
+            if o.get("placement") == "too_big":
+                item.setFlags(Qt.NoItemFlags)
+            if o["recommended"]:
+                font = item.font(0)
+                font.setBold(True)
+                item.setFont(0, font)
+                chosen_item = item
+        for col in range(4):
+            tree.resizeColumnToContents(col)
+        if chosen_item is not None:
+            tree.setCurrentItem(chosen_item)
+        tabs.addTab(tree, name)
+        return tree
+
+    chat = _tab("Chat model", options(mach))
+    vision = _tab("Vision (images and the screen)", options(mach, "vision"), "No vision model")
+    memory = _tab("Memory (embedder)", embedder_options())
     buttons = QDialogButtonBox()
     download = buttons.addButton("Download", QDialogButtonBox.AcceptRole)
     buttons.addButton("Later, in the app", QDialogButtonBox.RejectRole)
     download.setDefault(True)
     buttons.accepted.connect(dlg.accept)
     buttons.rejected.connect(dlg.reject)
-    tree.currentItemChanged.connect(
+    chat.currentItemChanged.connect(
         lambda cur, _prev: download.setEnabled(bool(cur and cur.data(0, Qt.UserRole))))
     box.addWidget(buttons)
-    dlg.resize(max(dlg.sizeHint().width(), tree.sizeHint().width()), dlg.sizeHint().height())
-    if dlg.exec() != QDialog.Accepted or tree.currentItem() is None:
-        return ""
-    return str(tree.currentItem().data(0, Qt.UserRole) or "")
+    dlg.resize(max(dlg.sizeHint().width(), chat.sizeHint().width()), dlg.sizeHint().height())
+    if dlg.exec() != QDialog.Accepted:
+        return []
+    return [str(t.currentItem().data(0, Qt.UserRole) or "") for t in (chat, vision, memory)
+            if t.currentItem() is not None and t.currentItem().data(0, Qt.UserRole)]
 
 
 def _first_run_model_offer() -> None:
-    """First launch with no chat model installed: offer the catalogue's chat models by the owner's hardware
-    tiers, each with where it would run on this machine (on the GPU, with its experts in RAM, partly on the
-    processor), the recommended one chosen (core/model_download.options), and download the one chosen with a
-    progress dialog. Installers cannot bundle multi-GB weights (GitHub's 2 GiB asset limit), so first boot
-    provides them."""
+    """First launch with no chat model installed: offer the catalogue's chat models, vision models and
+    embedders (_choose_models_dialog), and download the ones chosen with a progress dialog that names each.
+    Installers cannot bundle multi-GB weights (GitHub's 2 GiB asset limit), so first boot provides them."""
     if not getattr(sys, "frozen", False):
         return
     try:
@@ -815,42 +835,40 @@ def _first_run_model_offer() -> None:
         marker = root / "runtime" / ".model_choice"
         if has_model or marker.exists():
             return
-        from eli.core.model_download import get_entry, options
-        offered = options()
-        if not offered:
-            return
         marker.parent.mkdir(parents=True, exist_ok=True)
-        key = _choose_model_dialog(offered, "ELI - first model")
-        entry = get_entry(key) if key else None
-        if not entry:
+        from eli.core.model_download import get_entry
+        entries = [e for e in (get_entry(k) for k in _choose_models_dialog("ELI - models to download")) if e]
+        if not entries:
             marker.write_text("later", encoding="utf-8")
             return
-        name = entry.get("name") or key
 
-        failed: dict = {}
+        failed: list = []
 
         def _download_work(state: dict) -> int:
             from eli.core.model_download import download_model
+            for n, entry in enumerate(entries, 1):
+                state["label"] = f"Downloading {entry.get('name') or entry['key']} ({n} of {len(entries)})..."
+                state["pct"] = 0
 
-            def cb(done, total):
-                if total:
-                    state["pct"] = int(done * 100 / total)
+                def cb(done, total):
+                    if total:
+                        state["pct"] = int(done * 100 / total)
 
-            res = download_model(key, progress_cb=cb)
-            failed["error"] = res.get("error") or ""
-            return 0 if res.get("ok", True) else 1
+                res = download_model(entry, progress_cb=cb)
+                if not res.get("ok", True):
+                    failed.append(f"{entry.get('name') or entry['key']}: {res.get('error') or 'did not finish'}")
+            return 1 if failed else 0
 
         rc = _run_progress_dialog(
-            title="ELI - first model",
-            label=f"Downloading {name}...",
+            title="ELI - models to download",
+            label=f"Downloading {entries[0].get('name') or entries[0]['key']}...",
             work_fn=_download_work,
         )
         marker.write_text("downloaded" if rc == 0 else "failed-will-retry-in-app", encoding="utf-8")
         if rc != 0:
             _message_box_warning(
-                "ELI - first model",
-                "The download did not finish"
-                + (f": {failed['error']}" if failed.get("error") else "")
+                "ELI - models to download",
+                "Not every download finished:\n\n" + "\n".join(failed)
                 + "\n\nELI will open anyway; use the model picker inside the app to download or choose a "
                 "model (a download resumes where it stopped).",
             )

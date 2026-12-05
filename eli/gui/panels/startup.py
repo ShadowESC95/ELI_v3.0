@@ -1647,12 +1647,14 @@ class FirstBootWizard(QDialog):
 
         dl_row = QHBoxLayout()
         self._dl_combo = QComboBox()
-        # Every chat model by the owner's hardware tiers, each with where it would run on this machine and
-        # the recommended one chosen (core/model_download.options); one too big for it is shown, not offered.
+        # Every chat model by the owner's hardware tiers and each tier's roles (fast, normal, large), each with
+        # where it would run on this machine and the recommended one chosen (core/model_download.options); one
+        # too big for it is shown, not offered. Vision models and the embedder are chosen at first launch or
+        # with `python -m eli.core.model_download --choose`.
         self._dl_catalog: List[Dict[str, Any]] = []
         _offered: List[Dict[str, Any]] = []
         try:
-            from eli.core.model_download import _fmt_size_gib as _fmt_gib, options, tier_label
+            from eli.core.model_download import ROLES, _fmt_size_gib as _fmt_gib, options, tier_label
             _offered = options()
         except Exception as _cat_err:
             log.debug(f"[wizard] model catalog unavailable: {_cat_err}")
@@ -1661,9 +1663,10 @@ class FirstBootWizard(QDialog):
             _e = _o["entry"]
             if _o["tier"] != _tier:
                 _tier = _o["tier"]
-                self._dl_combo.addItem(f"— for {tier_label(_tier)} of memory —", None)
+                self._dl_combo.addItem(f"— for {tier_label(_tier)} —", None)
                 self._dl_combo.model().item(self._dl_combo.count() - 1).setEnabled(False)
-            _label = f"{_e.get('name','?')}  · {_fmt_gib(_e.get('size_gb'))} · {_e.get('licence', '')} · {_o['words']}"
+            _label = (f"{ROLES.get(_o['role'], _o['role'])}: {_e.get('name','?')}  · {_fmt_gib(_e.get('size_gb'))} · "
+                      f"{_e.get('licence', '')} · {_o['words']}")
             if _o["recommended"]:
                 _label += "  (recommended)"
             self._dl_combo.addItem(_label, _e.get("key"))
