@@ -9,6 +9,11 @@ from eli.execution.routing._helpers import (
 )
 
 
+def _runnable(cmd: str) -> bool:
+    from eli.execution.effectors.shell import runnable
+    return runnable(cmd)
+
+
 def route_shell_ops(text: str, raw: str, low: str, text_l: str):
     # 14) SHELL EXEC (explicit only)
     shell_prefixes = (
@@ -20,8 +25,11 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
         "terminal: ")
     for pfx in shell_prefixes:
         if low.startswith(pfx):
+            backticked = raw[len(pfx):].strip().startswith("`")
             cmd = raw[len(pfx):].strip().strip("`")
-            if cmd:
+            # "execute these fixes now" is not a command: what follows "execute" runs only when it starts
+            # with one (the other prefixes say outright that a command follows).
+            if cmd and (pfx != "execute " or backticked or _runnable(cmd)):
                 return _mk("SHELL_EXEC", {
                            "cmd": cmd}, 0.95, matched_by="shell.prefix", entities={"cmd": cmd})
 

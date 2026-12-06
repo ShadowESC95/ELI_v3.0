@@ -16,6 +16,33 @@ _WINDOWS_CMD_BUILTINS = frozenset({
 })
 
 
+# The shell's own commands, not programs on PATH
+_POSIX_BUILTINS = frozenset({
+    "cd", "echo", "export", "source", ".", "alias", "unalias", "type", "set", "unset", "exit", "pwd", "read",
+    "test", "[", "true", "false", "eval", "exec", "ulimit", "umask", "wait", "jobs", "fg", "bg", "history",
+    "printf", "command", "hash", "times", "trap", "shift", "getopts", "kill",
+})
+
+
+def runnable(cmd: str) -> bool:
+    """Whether `cmd` starts with something a shell can run: a program on PATH, a built-in of the shell (or
+    of cmd.exe), or a path. "execute these fixes now" names no command: "these" is not one, and running it
+    printed "/bin/sh: 1: the: not found"."""
+    import shlex
+    try:
+        words = shlex.split(str(cmd or ""), posix=True)
+    except ValueError:
+        words = str(cmd or "").split()
+    words = [w for w in words if w != "sudo" and not ("=" in w and w.split("=", 1)[0].isidentifier())]
+    if not words:
+        return False
+    head = words[0]
+    if head.startswith(("/", "./", "../", "~", "$")) or "\\" in head or ":\\" in head:
+        return True
+    low = head.lower()
+    return bool(shutil.which(head)) or low in _POSIX_BUILTINS or low in _WINDOWS_CMD_BUILTINS
+
+
 def _execute_impl(*a, **k):
     from eli.execution.executor_enhanced import _execute_impl as _f
     return _f(*a, **k)

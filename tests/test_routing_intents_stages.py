@@ -116,3 +116,18 @@ def test_topic_without_a_verb_stays_unrouted():
 
     for text in ("voice", "please accent", "voice now"):
         assert R._ROUTE_CORE(text) is None, text
+
+
+def test_execute_runs_only_a_command():
+    """"execute these fixes now" (said to have ELI carry out what it proposed) ran "these fixes" in the shell, and
+    "Execute the fix for ..." ran "the": what follows "execute" is a command only when it starts with one."""
+    from eli.execution.effectors.shell import runnable
+    from eli.execution.routing.intents.shell_ops import route_shell_ops
+    for words in ("these fixes now", "the fix for the hardcoded capability list.", "the backend completion hook patch"):
+        assert not runnable(words), words
+        said = f"execute {words}"
+        assert route_shell_ops(said, said, said.lower(), said.lower()) is None, said
+    for cmd in ("echo hi", "./build.sh", "cd /tmp", "FOO=1 echo hi", "sudo echo hi"):
+        assert runnable(cmd), cmd
+    said = "execute `make test`"
+    assert (route_shell_ops(said, said, said.lower(), said.lower()) or {}).get("action") == "SHELL_EXEC"
