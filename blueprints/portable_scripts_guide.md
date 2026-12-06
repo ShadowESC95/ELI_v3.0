@@ -5,8 +5,8 @@
 > the `.dmg` (macOS, Apple Silicon), the `.AppImage` (Linux). The Linux AppImage and
 > Windows installer are built and launch-tested in CI; the macOS `.dmg` is built on a
 > Mac and provided best-effort (not verified in CI). First launch offers GPU acceleration (NVIDIA CUDA /
-> AMD Vulkan; Apple Metal is built in) and a choice of models by tier, each
-> with where it would run on your hardware and one recommended. Data lives in a per-user `ELI_v3` folder and survives upgrades;
+> AMD Vulkan; Apple Metal is built in) and a choice of models for your hardware (chat, vision,
+> memory), each with where it would run and one recommended. Data lives in a per-user `ELI_v3` folder and survives upgrades;
 > `--fresh-start` resets it. Everything below remains valid for
 > **source installs** (clone + `install.sh`) and the classic portable tarball.
 

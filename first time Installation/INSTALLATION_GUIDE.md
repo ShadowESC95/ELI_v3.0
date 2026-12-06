@@ -36,9 +36,10 @@ Legacy names (`INSTALL_ELI.sh`, `install_eli.sh`, `eli_one_click_setup.sh`) only
 |-------|----------------|
 | Core env | `.venv`, PySide6 (GUI), torch, **llama-cpp** matched to hardware (ELI's own build, compiled from `packaging/llama_source.py`), Python deps |
 | Databases | Blank local SQLite stores |
-| Memory | **nomic** embedder (`model_download --aux`) |
+| Memory | an **embedder** (nomic-embed-text v1.5 unless another is chosen; `model_download --aux`) |
 | Voice | **Kokoro** TTS files (pinned, checksum-checked) + **Whisper** STT cache |
-| Chat | A **GGUF** you choose from the models listed by tier, with where each runs here (`--auto-model`: the recommended one) — any compatible GGUF later |
+| Chat | A **GGUF** you choose from your hardware tier's fast, normal and large models, with where each runs here (`--auto-model`: the recommended one) — any compatible GGUF later |
+| Vision | Optional: a vision model with its projector, chosen the same way (`--choose`) |
 | Shortcuts | App menu / Start Menu where the OS supports it |
 
 **Hardware policy (same on every entrypoint):**

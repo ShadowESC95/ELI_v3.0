@@ -222,7 +222,13 @@ any failure of the engine to start, and the window imported the engine unguarded
 build for another kind of computer, a processor without an instruction (Windows' own code for that,
 `0xC000001D`, counts too), or anything else, quoted. ELI opens without the engine; a model load says why
 it cannot. A blocked verdict is never cached, so allowing the file ends it with nothing else changed, and
-the library is not tried again in the same process.
+the library is not tried again in the same process. Windows' own "Bad Image" box no longer opens for each
+refused load (the loader reports the refusal to ELI instead); the notice says "Smart App Control is on on
+this PC" when Windows records it so; the GPU pack is not offered while it is on (its libraries would be
+refused the same way), and a pack Windows refused is not called "fully functional on the CPU". Setup says
+before it installs that Smart App Control is on, no longer downloads the GPU pack itself (ELI offers it at
+first start, for any GPU), and installs the Visual C++ runtime only when it is missing, through Windows'
+permission prompt in front of Setup. The lasting fix is code signing, which v3's builds do not have yet.
 **What to do on that PC:** on your own PC, Smart App Control is in *Windows Security > App & browser
 control > Smart App Control* (read Windows' note there before switching it off: on some versions it can
 only be switched on again by resetting Windows). On a PC your organisation manages, ask its

@@ -164,8 +164,9 @@ Unsigned builds work but trip OS trust prompts:
     cloud HSM (the CA's own signing service), whose tool `release.yml` would call for each file.
   Signed files still build reputation with SmartScreen over time; signing is what Smart App Control
   requires first.
-* **macOS**: the .app is ad-hoc signed only; Gatekeeper requires
-  right-click → Open on first launch. Proper distribution needs an Apple
+* **macOS**: the .app is ad-hoc signed only; Gatekeeper stops it the first time, and from macOS 15 a
+  right-click → Open no longer lets it through: System Settings → Privacy & Security → Open Anyway (the
+  dmg carries "Read me first - opening ELI.txt" saying so). Proper distribution needs an Apple
   Developer ID Application certificate + `codesign --options runtime`, then
   `xcrun notarytool submit … --wait` and `xcrun stapler staple` on the dmg.
 * **Linux**: no signing required; verify via `SHA256SUMS.txt`.

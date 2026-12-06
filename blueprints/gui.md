@@ -66,7 +66,7 @@ flowchart TD
 | `panels/permission_dialog.py` | 232 | plugin consent dialog and its thread bridge |
 | `docks/operator_console_dock.py` | 294 | operator console dock |
 | `widgets/ollama_model_selector.py` | 509 | optional Ollama model picker |
-| `license_dialog.py` | 267 | licence activation and purchase dialogs |
+| `license_dialog.py` | 271 | licence activation and purchase dialogs |
 | `off_thread.py` | 41 | blocking work off the window's thread |
 
 ## Launcher (`app.py`)

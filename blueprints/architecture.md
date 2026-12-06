@@ -11,7 +11,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **237,632 lines across 638 Python files in `eli/`**, plus `api/server.py` (5,647 lines).
+> **237,078 lines across 638 Python files in `eli/`**, plus `api/server.py` (5,647 lines).
 > 242 capabilities in `capability_manifest.json`, 200 of them routable and 224 in the
 > executor's supported list.
 
@@ -430,8 +430,8 @@ recent conversation, merged and reranked (§7).
 
 ## 12. Perception (`eli/perception`)
 
-- **Vision**: `vision.py` (model-agnostic vision-language, Moondream and Qwen2.5-VL
-  hot-swap; the multimodal encoder is forced to CPU to avoid a CUDA clip segfault),
+- **Vision**: `vision.py` (model-agnostic vision-language through the model's own projector: the setup
+  offers Qwen3.5 and Gemma 4 vision models; hot-swap; the multimodal encoder is forced to CPU to avoid a CUDA clip segfault),
   `analyze_image.py`, `ambient_vision.py`, `screen_locator.py`, `gaze_engine.py`,
   `analyze_csv.py`, `analyze_pdfs.py`.
 - **STT**: `local_whisper_stt.py` (faster-whisper, offline when the Net switch is off),
@@ -518,12 +518,15 @@ books are not found for them. A client that says it keeps the records it was sen
 - **`hardware_profile.py`, `startup_hardware_optimizer.py`**:
   detect GPU and VRAM and pick context, GPU layers and batch (one fit calculation shared by
   the loader and the startup dialog).
-- **`model_download.py`**: the chat models offered at setup (22, each pinned to a revision, under
-  Apache-2.0 or MIT) by the owner's hardware tiers, each judged against the machine before it
-  downloads (`placement`: on the GPU, a mixture of experts with its experts in RAM, partly on the
-  processor, or too big; from facts read from its header and llama.cpp's simulated load) with one
-  recommended (`recommend`); downloads are resumable, every part of a model in parts, checked by each
-  file's SHA-256, netguard-gated, and write the model's licence beside it. Install-time menu only.
+- **`model_download.py`**: the models offered at setup, each pinned to a revision, under Apache-2.0 or
+  MIT: chat and vision models by the owner's hardware tiers (no graphics card of its own, then by the
+  GPUs' free memory), each tier's as fast, normal and large (`tier_picks`), and the embedders by role.
+  Each is judged against the machine before it downloads (`placement`: on the GPU, a mixture of experts
+  with its experts in RAM, in shared memory, partly on the processor, or too big; from facts read from
+  its header and llama.cpp's simulated load) with one recommended (`recommend`); downloads are
+  resumable, every part of a model in parts, checked by each file's SHA-256, netguard-gated, write the
+  model's licence beside it, and record a vision model or embedder as the one in use. Install-time menu
+  only.
 - **`grounding.py`**: shared grounding helpers.
 
 ---

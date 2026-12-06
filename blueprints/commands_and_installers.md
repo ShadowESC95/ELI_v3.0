@@ -155,10 +155,10 @@ bash scripts/install_android.sh
 ## 4. Models
 
 ```bash
-.venv/bin/python -m eli.core.model_download --list     # every model by tier, with where each runs here
-.venv/bin/python -m eli.core.model_download --auto     # the one recommended for this computer
-.venv/bin/python -m eli.core.model_download --choose   # multi-select menu (pick any number)
-.venv/bin/python -m eli.core.model_download --aux      # just the memory embedder (~85 MB)
+.venv/bin/python -m eli.core.model_download --list     # chat and vision models by tier and role, the embedders
+.venv/bin/python -m eli.core.model_download --auto     # the recommended chat model and the embedder
+.venv/bin/python -m eli.core.model_download --choose   # chat models (any number), a vision model, the embedder
+.venv/bin/python -m eli.core.model_download --aux      # just the memory embedder (the one chosen)
 ```
 
 Bring your own: drop any chat/instruct `.gguf` into `models/` — ELI finds it and fits it

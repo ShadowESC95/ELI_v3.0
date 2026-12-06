@@ -59,8 +59,8 @@ Every release ships the platform assets below plus `SHA256SUMS.txt`.
 - **No download bundles a chat model.** First launch / wizard fetches one.
 - Windows: desktop shortcut is **ELI only** (Server is Start Menu). A second start exits: the packaged app keeps one window at a time with a lock the system holds, released when the app ends, a crash included.
 
-> **Model size vs. your GPU matters more than which download you pick.** The setup lists every
-> model by tier with where it would run on this computer and recommends one: on an 8 GB GPU a dense
+> **Model size vs. your GPU matters more than which download you pick.** The setup lists the models
+> for this computer's tier as fast, normal and large, with where each would run, and recommends one: on an 8 GB GPU a dense
 > model such as **Qwen3.5-9B** runs whole on the card, and a mixture of experts such as
 > **Qwen3.6-35B-A3B** runs with its experts in RAM. A large dense model that runs mostly on the
 > processor is slow, and the local **web server** may appear to hang on the first message while such
@@ -171,8 +171,8 @@ installs the toolkit and builds again with CUDA.
 7. Verifies, from outside the source folder, that ELI and every package it cannot run
    without are installed, that the GUI toolkit really loads, and the `eli` console script.
    An install that ends with errors exits non-zero.
-8. Fetches **`nomic-embed-text-v1.5.Q4_K_M.gguf`** → `models/embeddings/` (~80 MiB,
-   required for memory/RAG) via `python -m eli.core.model_download --aux`.
+8. Fetches the **memory embedder** → `models/embeddings/` (nomic-embed-text v1.5, ~80 MiB, unless
+   another was chosen; required for memory/RAG) via `python -m eli.core.model_download --aux`.
 9. Fetches **voice weights**: the Kokoro voice's files (model, 36 voices, spaCy's tagger,
    the unknown-word model; pinned, checksum-checked) + faster-whisper `small.en` via
    `python -m eli.runtime.voice_assets` (idempotent; skipped if already present).
@@ -183,8 +183,9 @@ installs the toolkit and builds again with CUDA.
 
 | Asset | Path | Size (typical) | When fetched |
 |---|---|---|---|
-| **Embedder** (required) | `models/embeddings/nomic-embed-text-v1.5.Q4_K_M.gguf` | ~80 MiB | `install.sh` / wizard / `--aux` |
-| **Chat model** (pick one+) | `models/*.gguf` | 0.6–8+ GiB | Wizard / `model_download` / asset pack |
+| **Embedder** (required) | `models/embeddings/` (nomic-embed-text v1.5 unless another is chosen; `embedder_model_path` records the choice) | ~70–640 MiB | `install.sh` / wizard / `--aux` / `--choose` |
+| **Chat model** (pick one+) | `models/*.gguf` | 1.3–77 GiB | Wizard / `model_download` / asset pack |
+| **Vision model** (optional) | `models/vision/<key>/` (the model and its projector) | 0.7–17.5 GiB | First launch / `--choose` / its key |
 | **Voice** (default af_heart) | `models/tts/kokoro/` (release builds: `tts_kokoro/` in the bundle) | ~340 MiB Kokoro + ~464 MiB whisper | `voice_assets` (install, first use) |
 
 GitHub Release tag **`local-assets-v3.0`** mirrors embedder + starter chat GGUFs.
@@ -208,8 +209,9 @@ never from that release — see `models/MODEL_LICENSES.md`.
 `./eli.sh` or `source .venv/bin/activate && eli`. First run shows the **setup wizard**
 if no chat GGUF is present. Wizard also verifies embedder + voice and can fetch them.
 
-Chat model: `python -m eli.core.model_download --auto` (the recommended one), `--choose` (every model by tier,
-with where each runs here), `--list`, or a named model.
+Models: `python -m eli.core.model_download --auto` (the recommended chat model and the embedder),
+`--choose` (chat models by tier and role with where each runs here, then a vision model and the
+embedder), `--list`, or a model's key.
 ELI stays offline by default; downloads are deliberate one-time actions.
 
 

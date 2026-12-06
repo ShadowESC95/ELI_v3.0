@@ -81,9 +81,10 @@ That one command does all of this for you:
    slow CPU version by accident.
 6. **Installs the helper tools** ELI uses to control your desktop — media playback,
    screenshots, clipboard, OCR (screen reading), microphone support.
-7. **Offers the models by tier**, each with where it would run on your computer, and recommends one.
-8. **Fetches the small required extras** — the memory "embedder" (~85 MB, needed for
-   ELI's long-term memory) and the voice files (speech-to-text + a speaking voice).
+7. **Offers the models for your hardware** — chat models (fast, normal or large for your tier), a vision
+   model and the memory embedder — each with where it would run on your computer, one recommended.
+8. **Fetches the small required extras** — the memory "embedder" (the one you chose, ~70–640 MB,
+   needed for ELI's long-term memory) and the voice files (speech-to-text + a speaking voice).
 9. **Sets up fresh, empty databases** — ELI starts knowing nothing about you.
 
 ### Installer options (only if you want them)
@@ -135,29 +136,33 @@ ELI needs a model file (a `.gguf` file) to think with. If you didn't grab one du
 install, you have three easy options:
 
 **Option A — let ELI pick for you** (measures your graphics card and memory, recommends the
-most capable model that runs on the card):
+most capable of your tier's models that runs on the card, or the most capable that stays quick on the
+processor when there is no card; it fetches the memory embedder too):
 
 ```bash
 .venv/bin/python -m eli.core.model_download --auto
 ```
 
-**Option B — see the list and choose yourself:** every model by tier, with where it would run on
-your computer (on the graphics card; on the card with a mixture-of-experts model's experts in RAM;
-partly on the processor; or not at all), and the recommended one marked.
+**Option B — see the list and choose yourself:** the chat models by tier, each tier's as fast, normal
+and large, with where each would run on your computer (on the graphics card; on the card with a
+mixture-of-experts model's experts in RAM; in a Mac's shared memory; partly on the processor; or not at
+all), the recommended one marked; then a vision model (or none) and the memory embedder.
 
 ```bash
 .venv/bin/python -m eli.core.model_download --list      # see what's on offer
-.venv/bin/python -m eli.core.model_download --choose    # pick any number of them
+.venv/bin/python -m eli.core.model_download --choose    # chat models (any number), vision, embedder
 ```
 
-| Tier (memory for a model) | Among the picks | Who it's for |
-|---|---|---|
-| up to 4 GB | Phi-4-mini, Qwen3.5-4B, Gemma 4 E2B/E4B, Granite 4.2 3B, SmolLM3-3B | Laptops, older machines, no graphics card |
-| 4 to 12 GB | Qwen3.5-9B, Gemma 4 12B, Phi-4, Ministral 3 14B; MoE with experts in RAM: Qwen3.6-35B-A3B, gpt-oss-20b | Most gaming PCs (an 8 GB card runs the 35B-A3B) |
-| 12 to 24 GB | Qwen3.8-27B, Gemma 4 31B, OLMo 3.1 32B, Granite 4.2 30B | High-end cards |
-| 24 GB or more | gpt-oss-120b, Qwen3.5-122B-A10B, Mistral Small 4 119B | Workstations, several cards |
+| Your computer | Fast | Normal | Large | Who it's for |
+|---|---|---|---|---|
+| no graphics card of its own | Qwen3.5-2B, Gemma 4 E2B | Qwen3.5-4B, Phi-4-mini, Ministral 3 3B | gpt-oss-20b, Qwen3.6-35B-A3B (MoE) | Laptops, older machines, Macs |
+| a card with up to 4 GB | Qwen3.5-2B, Gemma 4 E2B | Qwen3.5-4B, Phi-4-mini | Qwen3.6-35B-A3B, gpt-oss-20b (MoE, experts in RAM) | Small laptop GPUs |
+| 4 to 12 GB | Qwen3.5-4B, Gemma 4 E4B | Qwen3.5-9B, Ministral 3 8B, Gemma 4 12B | Qwen3.6-35B-A3B, gpt-oss-20b (MoE), Phi-4 | Most gaming PCs (an 8 GB card runs the 35B-A3B) |
+| 12 to 24 GB | Qwen3.5-9B, gpt-oss-20b | Ministral 3 14B, Phi-4, Qwen3.8-27B | Qwen3.6-35B-A3B, Gemma 4 26B-A4B, Inkling 2 Mini (MoE) | High-end cards |
+| 24 GB or more | Qwen3.6-35B-A3B, gpt-oss-20b | Qwen3.8-27B, Gemma 4 31B, Olmo 3.1 32B | gpt-oss-120b, Qwen3.5-122B-A10B, Mistral Small 4 119B (MoE) | Workstations, several cards |
 
-All 22 are under Apache-2.0 or MIT; the full list is in `models/MODEL_LICENSES.md`.
+Every one is under Apache-2.0 or MIT, from its maker or unsloth on Hugging Face; the full list, with
+the vision models and the embedders, is in `models/MODEL_LICENSES.md`.
 
 **Option C — bring your own.** Download any chat/instruct `.gguf` file from the internet
 (Hugging Face is the usual place) and drop it into the `models/` folder. ELI finds it

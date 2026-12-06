@@ -163,7 +163,7 @@ flowchart TD
     E --> H
     F --> H
     G --> H
-    H -->|No| I[Choose a model: every one by tier,<br/>with where it runs here, one recommended]
+    H -->|No| I[Choose a chat model, vision and memory:<br/>by tier and role, where each runs, one recommended]
     H -->|Yes| J
     I --> J[Quick interview]
     J --> K([Ready - say hello])
@@ -173,7 +173,8 @@ flowchart TD
 | Asset | When | Size |
 |---|---|---|
 | **The Kokoro voice** (speech out) | already inside the installer (a source install fetches it on first use) | ~340 MiB |
-| **Nomic embedder** (memory/recall) | fetched automatically | ~80 MiB |
+| **Memory embedder** (memory/recall) | the one chosen at first launch (nomic-embed-text v1.5 unless you choose another) | ~70 MiB – ~640 MiB |
+| **Vision model** (images, the screen; optional) | if you choose one at first launch | ~0.7 – ~17 GiB |
 | **Whisper** (speech in) | fetched on first voice use | ~460 MiB |
 | **GPU engine** (optional) | if you accept the GPU offer | ~90 MiB (AMD) · ~1–2 GiB (NVIDIA) |
 | **Chat model** | if you accept the model offer | sized to your hardware (e.g. ~4.7 GiB) |
@@ -640,7 +641,7 @@ flowchart LR
 - **Documents:** "summarise report.pdf" · "analyse data.csv" · "analyse the pdfs in that folder"
 - **Continuous watching:** "watch my screen" (and "stop watching")
 
-The first time you use vision, ELI may fetch a small vision model (you can pre-download it — §14).
+Vision needs a vision model: choose one at first launch, or download one later (§14).
 With a webcam set up, ELI even supports **eye-tracking control**: "enable gaze control",
 "calibrate gaze", then click where your eyes rest.
 
@@ -782,43 +783,62 @@ it anytime.
 
 ### Which model should I get?
 
-ELI lists 22 open models by **tier**: how much memory your computer gives a model (your graphics
-cards' free memory together, or your RAM when there is no graphics card or it shares the RAM). Beside
-each one it says where it would run on *your* computer:
+ELI lists its open chat models by **tier**, the hardware your computer has: no graphics card of its own
+(the processor alone, integrated graphics, or a Mac, whose graphics share its memory), or graphics with
+up to 4 GB, 4 to 12 GB, 12 to 24 GB, or 24 GB or more (your graphics cards' free memory together). Each
+tier offers its picks in three roles: **fast** (quick replies), **normal** (the everyday choice) and
+**large** (a bigger model, or a mixture of experts). Beside each one it says where it would run on
+*your* computer:
 
 - **runs on your GPU**: the whole model on the graphics card, the fastest;
 - **runs on your GPU with its experts in RAM**: a *mixture-of-experts* model (MoE) whose layers sit on
   the card and whose experts sit in RAM; only a few experts are read per word, so it stays quick. This
   is how a 35B-A3B model runs on one 8 GB card;
+- **runs in the memory your processor and graphics share** (a Mac, integrated graphics);
 - **runs partly on your GPU, partly in RAM (slower)** or **runs on the processor (slower)**;
 - **needs more memory than this machine has free**: shown, not offered.
 
 ```mermaid
 flowchart TD
-    A([Memory your computer<br/>gives a model]) --> B{Tier}
-    B -->|up to 4 GB| C[Phi-4-mini, Qwen3.5-4B,<br/>Gemma 4 E2B, Granite 4.2 3B, SmolLM3-3B]
-    B -->|4 to 12 GB| D[Qwen3.5-9B, Gemma 4 12B, Phi-4 ...<br/>MoE: Qwen3.6-35B-A3B, gpt-oss-20b]
-    B -->|12 to 24 GB| E[Qwen3.8-27B, Gemma 4 31B,<br/>OLMo 3.1 32B, Granite 4.2 30B]
-    B -->|24 GB or more| F[gpt-oss-120b, Qwen3.5-122B-A10B,<br/>Mistral Small 4 119B]
-    C --> G([ELI recommends one and sizes it<br/>to your hardware — you tune nothing])
-    D --> G
-    E --> G
-    F --> G
+    A([Your computer's<br/>graphics and memory]) --> B{Tier}
+    B -->|no graphics card<br/>of its own| C[fast: Qwen3.5-2B, Gemma 4 E2B<br/>normal: Qwen3.5-4B, Phi-4-mini, Ministral 3 3B<br/>large: gpt-oss-20b, Qwen3.6-35B-A3B]
+    B -->|a card with<br/>up to 4 GB| D[fast: Qwen3.5-2B, Gemma 4 E2B<br/>normal: Qwen3.5-4B, Phi-4-mini<br/>large: Qwen3.6-35B-A3B, gpt-oss-20b]
+    B -->|4 to 12 GB| E[fast: Qwen3.5-4B, Gemma 4 E4B<br/>normal: Qwen3.5-9B, Ministral 3 8B, Gemma 4 12B<br/>large: Qwen3.6-35B-A3B, gpt-oss-20b, Phi-4]
+    B -->|12 to 24 GB| F[fast: Qwen3.5-9B, gpt-oss-20b<br/>normal: Ministral 3 14B, Phi-4, Qwen3.8-27B<br/>large: Qwen3.6-35B-A3B, Gemma 4 26B-A4B, Inkling 2 Mini]
+    B -->|24 GB or more| G[fast: Qwen3.6-35B-A3B, gpt-oss-20b<br/>normal: Qwen3.8-27B, Gemma 4 31B, Olmo 3.1 32B<br/>large: gpt-oss-120b, Qwen3.5-122B-A10B, Mistral Small 4 119B]
+    C --> H([ELI recommends one and sizes it<br/>to your hardware — you tune nothing])
+    D --> H([ELI recommends one and sizes it<br/>to your hardware — you tune nothing])
+    E --> H([ELI recommends one and sizes it<br/>to your hardware — you tune nothing])
+    F --> H([ELI recommends one and sizes it<br/>to your hardware — you tune nothing])
+    G --> H([ELI recommends one and sizes it<br/>to your hardware — you tune nothing])
 ```
 
-The recommended one is the most capable model that runs on your graphics card (whole, or with its
-experts in RAM); with no graphics card, the one that answers quickest on the processor. Every model is
-under Apache-2.0 or MIT, checked against its published checksum as it downloads, and kept with its
-licence beside it. The full list, with sizes and sources: **models/MODEL_LICENSES.md**.
+The recommended one is the most capable of your tier's picks that runs on your graphics card (whole, or
+with its experts in RAM); without one, the most capable that reads no more per word than an everyday
+model does, which is often a mixture of experts. Every model is from its maker or unsloth on Hugging
+Face, under Apache-2.0 or MIT, checked against its published checksum as it downloads, and kept with
+its licence beside it. The full list, with sizes and sources: **models/MODEL_LICENSES.md**.
+
+**Vision** (describing images and the screen) is a second model with its projector, chosen the same
+way by tier and role (Qwen3.5 0.8B to Qwen3.8 27B, Gemma 4 E4B and 12B); it is downloaded into a
+folder of its own and used from then on. **Memory** uses one embedder: nomic-embed-text v1.5 unless you
+choose another (BGE small, EmbeddingGemma 2, nomic-embed-text v2, Qwen3-Embedding 0.6B); changing it
+rebuilds the memory index from your stored memories by itself.
 
 ### Downloading
-- **At first launch** ELI shows the list and you pick one (or *Later*). The start-up window has the same
-  list under *download one now*.
-- **Pick from a menu (choose any number of models):** `python -m eli.core.model_download --choose`
-  — this is what the installer uses; you tick the ones you want (or `all` / `auto` / `none`).
-- Let ELI download the recommended one: `python -m eli.core.model_download --auto`
+- **At first launch** ELI shows three tabs (the chat model, vision, memory), each with the recommended
+  one chosen; *Download* fetches what is chosen, *Later* nothing. The start-up window lists the chat
+  models under *download one now*.
+- **From a terminal, the same three choices:** `python -m eli.core.model_download --choose` — this is
+  what the installers use: chat models (any number, or `all` / `auto` / `none`), then a vision model
+  (or none), then the embedder (Enter keeps the recommended one).
+- Let ELI download the recommended chat model and the embedder: `python -m eli.core.model_download --auto`
 - See the list without downloading: `python -m eli.core.model_download --list`
-- Grab a specific one: `python -m eli.core.model_download qwen3.5-9b`
+- Grab a specific one: `python -m eli.core.model_download qwen3.5-9b` (a vision model or an embedder by
+  its key the same way, e.g. `qwen3.5-4b-vision`, `embeddinggemma-2`)
+
+A file you already have is not downloaded again: choosing Qwen3.5-4B for chat and for vision links the
+one copy.
 
 You're not limited to one — download several and switch between them anytime (§"Switching models").
 A download that stops resumes where it stopped.
@@ -844,7 +864,8 @@ You can also just **drop any `.gguf` file** into the `models/` folder and ELI fi
 - **Model folders**: every folder ELI scans — its own, the folders of the models in use, and
   the ones you add with **Add folder…**. Every list above reads this one list, so a folder added
   once is seen by all of them. (`ELI_MODEL_DIRS` in the environment names folders too.)
-- **Memory embedder**: shown, not changed here; memory's index is built for it.
+- **Memory embedder**: shown, not changed here: it is chosen at first launch or with `--choose`, and
+  memory's index is rebuilt for a new one.
 
 Everything but the voice is saved with the **Save** button at the foot of the page.
 

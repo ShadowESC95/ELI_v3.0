@@ -274,7 +274,7 @@ the boundary with a single network toggle.
 ## Quick Start
 
 **Linux / macOS** — `install.sh` gives you a system report → a plan → installs the right CPU/GPU
-build → offers the models by tier, each with where it would run on your computer:
+build → offers the models for your hardware (chat, vision, memory), each with where it would run:
 
 ```bash
 cd ELI_v3.0                    # private distribution — obtain from the licensor
@@ -295,34 +295,39 @@ ready-made for on your machine, and the newest PyTorch build your GPU and driver
 That's it — the first run is a **blank slate** (no preloaded data) with a 10-second, skippable
 "what should I call you?" intro.
 
-## Choose your model
+## Choose your models
 
-ELI needs one local **model** (the brain). The first launch, the start-up window and the installer
-offer 22 open models by hardware tier (the memory a computer gives a model: up to 4 GB, 4–12 GB,
-12–24 GB, 24 GB or more), each with where it would run on your computer and one recommended. A
+ELI needs one local **model** (the brain). The first launch (a tab each for the chat model, vision and
+memory), the start-up window and the installers' chooser (`--choose`) offer 21 open chat models for the
+hardware a computer has — from no graphics card of its own (the processor, integrated graphics, a Mac)
+to graphics with 24 GB or more — each tier's picks as **fast**, **normal** or **large** (a bigger model,
+or a mixture of experts), each with where it would run on your computer and one recommended. A
 mixture-of-experts model can run on a small card with its experts in RAM: a 35B-A3B on one 8 GB GPU.
 Grab several and switch any time:
 
 ```bash
-python -m eli.core.model_download --choose   # every model by tier, with where each runs; pick ANY number
-python -m eli.core.model_download --auto      # the one recommended for this computer
+python -m eli.core.model_download --choose   # chat models (any number), a vision model, the embedder
+python -m eli.core.model_download --auto      # the recommended chat model and the embedder
 ```
 
-| tier (memory for a model) | among the picks |
-|---|---|
-| up to 4 GB | Phi-4-mini, Qwen3.5-4B, Gemma 4 E2B/E4B, Granite 4.2 3B, SmolLM3-3B |
-| 4 to 12 GB | Qwen3.5-9B, Gemma 4 12B, Granite 4.2 8B, OLMo 3 7B, Ministral 3 14B, Phi-4; with their experts in RAM, Qwen3.6-35B-A3B, gpt-oss-20b, Gemma 4 26B-A4B |
-| 12 to 24 GB | Qwen3.8-27B, Gemma 4 31B, OLMo 3.1 32B, Granite 4.2 30B |
-| 24 GB or more | gpt-oss-120b, Qwen3.5-122B-A10B, Mistral Small 4 119B |
+| for a computer with | fast | normal | large |
+|---|---|---|---|
+| no graphics card of its own (the processor, integrated graphics, a Mac) | Qwen3.5-2B, Gemma 4 E2B | Qwen3.5-4B, Phi-4-mini-instruct, Ministral 3 3B | gpt-oss-20b (MoE), Qwen3.6-35B-A3B (MoE) |
+| a graphics card with up to 4 GB | Qwen3.5-2B, Gemma 4 E2B | Qwen3.5-4B, Phi-4-mini-instruct | Qwen3.6-35B-A3B (MoE), gpt-oss-20b (MoE) |
+| graphics with 4 to 12 GB | Qwen3.5-4B, Gemma 4 E4B | Qwen3.5-9B, Ministral 3 8B, Gemma 4 12B | Qwen3.6-35B-A3B (MoE), gpt-oss-20b (MoE), Phi-4 |
+| graphics with 12 to 24 GB | Qwen3.5-9B, gpt-oss-20b (MoE) | Ministral 3 14B, Phi-4, Qwen3.8-27B | Qwen3.6-35B-A3B (MoE), Gemma 4 26B-A4B (MoE), Inkling 2 Mini (MoE) |
+| graphics with 24 GB or more | Qwen3.6-35B-A3B (MoE), gpt-oss-20b (MoE) | Qwen3.8-27B, Gemma 4 31B, Olmo 3.1 32B | gpt-oss-120b (MoE), Qwen3.5-122B-A10B (MoE), Mistral Small 4 119B (MoE) |
 
-Every one is under Apache-2.0 or MIT, pinned to a revision, checked by its SHA-256 on download, and
-kept with its licence beside it: the full list with sizes and sources is in
-**[models/MODEL_LICENSES.md](models/MODEL_LICENSES.md)**.
+**Vision** (images and the screen) is a model of its own with its projector, chosen the same way:
+Qwen3.5-0.8B, Qwen3.5-2B, Qwen3.5-4B, Gemma 4 E4B, Qwen3.5-9B, Gemma 4 12B, Qwen3.8-27B. **Memory** uses one embedder, chosen by role: nomic-embed-text v1.5 (fast), BGE small (English) v1.5 (fast), EmbeddingGemma 2 (normal), nomic-embed-text v2 (mixture of experts) (normal), Qwen3-Embedding 0.6B (large); nomic-embed-text v1.5 is
+installed unless another is chosen, and changing it rebuilds the memory index by itself.
+
+Every one is from its maker or unsloth on Hugging Face, under Apache-2.0 or MIT, pinned to a revision,
+checked by its SHA-256 on download, and kept with its licence beside it: the full list with sizes and
+sources is in **[models/MODEL_LICENSES.md](models/MODEL_LICENSES.md)**.
 
 You can also drop **any `.gguf`** into `models/`, or point ELI at your own catalog
-(`ELI_MODEL_CATALOG`). The tiny **embedder** (memory/RAG) installs automatically to
-`models/embeddings/nomic-embed-text-v1.5.Q4_K_M.gguf` (~80 MiB); vision is an optional extra.
-Default TTS is Kokoro's **`af_heart`** (Kokoro-82M + whisper STT, fetched pinned and checksum-checked
+(`ELI_MODEL_CATALOG`). Default TTS is Kokoro's **`af_heart`** (Kokoro-82M + whisper STT, fetched pinned and checksum-checked
 on install or first use; the release builds carry the voice) — see
 **[models/MODEL_LICENSES.md](models/MODEL_LICENSES.md)**. Want ELI to *speak in its own voice*
 out of the box? Fine-tune your own model — see **[`docs/TRAINING_YOUR_OWN_MODEL.md`](docs/TRAINING_YOUR_OWN_MODEL.md)**.
