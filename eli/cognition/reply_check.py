@@ -3,7 +3,8 @@
 A weak or heavily compressed model (ELI was run with a 2-bit file of a model with one billion active
 parameters) sometimes writes its reasoning about the request as plain prose, with no marker for ELI
 to cut it at ("Okay, let's break down what the user is asking for..."), stops after a word
-("Hello,"), or gives nothing readable ("-"). ELI showed each of those as its answer.
+("Hello,"), or gives nothing readable ("-", a lone "<br>" or "</thought>", "END OF THINKING"). ELI
+showed each of those as its answer.
 
     problem(text, asked)    EMPTY, REASONING, CUT_SHORT, or None for a reply
     ready(head)             enough of a streamed reply's start to judge it
@@ -37,18 +38,35 @@ _THE_USER = re.compile(
     r"just|provided|providing|greets?|greeted|greeting|request|message|query|question|input|mood|tone)\b"
 )
 _WORD = re.compile(r"[^\W_]+", re.UNICODE)
+# Markup and the markers a reasoning model puts round its working: not words of a reply.
+_MARKUP = re.compile(r"</?[A-Za-z][^>]{0,80}>|&[a-z]+;|<\|[^|>]{1,40}\|>")
+# The boundary of the working said in words ("END OF THINKING", "Final answer:") with nothing after it.
+_BOUNDARY_ONLY = re.compile(
+    r"(?is)^\W*(?:(?:the\s+)?(?:end|start|beginning|close)\s+of\s+(?:the\s+)?(?:thinking|thoughts?|reasoning|analysis)"
+    r"|(?:thinking|thoughts?|reasoning|analysis|final\s+answer|answer|response|reply))\W*$")
 _YOU = re.compile(r"(?i)\byou(?:r|rs|'re|'ve|'ll|'d)?\b")
 _SENTENCE_END = re.compile(r"[.!?…](?:\s|$)|\n")
 # How much of a streamed reply is held back before it is shown, at most.
 HEAD_CHARS = 240
 
 
+def words_of(text: object) -> list:
+    """The words of `text`, its markup and a reasoning model's markers left out."""
+    return _WORD.findall(_MARKUP.sub(" ", str(text or "")))
+
+
+def only_markup(text: object) -> bool:
+    """`text` is markup or a reasoning model's marker and nothing else ("<br>", "</thought>")."""
+    t = str(text or "")
+    return bool(_MARKUP.search(t)) and not words_of(t)
+
+
 def problem(text: object, asked: object = "") -> Optional[str]:
     """What is wrong with `text` as a reply to `asked` (the person's message), or None when it is
     one. "The user" in a reply counts against it only when the person did not speak of users."""
     t = str(text or "").strip()
-    words = _WORD.findall(t)
-    if not words:
+    words = words_of(t)
+    if not words or _BOUNDARY_ONLY.match(_MARKUP.sub(" ", t)):
         return EMPTY
     head = t[:400]
     about_users = "user" in str(asked or "").lower()

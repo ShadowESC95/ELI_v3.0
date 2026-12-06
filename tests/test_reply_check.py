@@ -116,3 +116,31 @@ def test_a_session_summary_is_kept_only_when_it_is_one(monkeypatch, summary, kep
             return summary
 
     assert bool(pe._llm_summarise_session("You: hi\nELI: hello", broker=_Broker())) == kept
+
+
+def test_markup_and_a_stated_end_of_working_are_not_a_reply():
+    """A run of v3 with LFM2.5-8B-A1B (2026-12-05) showed "END OF THINKING", "<br>" and "</thought>" as whole
+    replies: each had a word in it, so it counted as one."""
+    from eli.cognition import reply_check as rc
+    for nothing in ("END OF THINKING", "<br>", "</thought>", "Final answer:", "<|im_end|>", "&nbsp;"):
+        assert rc.problem(nothing, "you alive?") == rc.EMPTY, nothing
+    for reply in ("<b>Yes</b>, it ran.", "The answer is 4.", "Thinking about it, yes.", "End of the line for that idea."):
+        assert rc.problem(reply, "you alive?") is None, reply
+
+
+def test_a_reply_that_reads_the_prompt_back_is_never_served_as_one():
+    """With LFM2.5-8B-A1B a reply came out as ELI's own prompt: section tags ("[CONTINUITY GUARD]"), a line of it
+    with a word re-spelt, and "Use the name freely." Each was too short or not word for word to count as read
+    back, and when every sentence was dropped the dropped text was served "so the reply is never empty"."""
+    from eli.cognition import self_claims as sc
+    from eli.cognition.reply_check import EMPTY, held_back
+    prompt = ("[PROACTIVE AWARENESS]\n[frequent_behavior] Frequent behaviour: next media (×20) — offer to streamline\n"
+              "[CONTINUITY GUARD]\nUse the name freely. Never pretend not to know it.\n[today 16:20] You: hello\n")
+    reply = ("[PROACTIVE AWARENESS]\n[frequent_behavior] Frequent behavior: next media (×20) — offer to streamline\n\n"
+             "[CONTINUITY GUARD]\n\nUse the name freely.\n\n[today 16:20]")
+    served = "".join(sc.gate_stream([reply], instructions=prompt))
+    assert "[" not in served and "freely" not in served
+    assert served.strip() == held_back(EMPTY)
+    # a reply of its own is untouched, and markup before it is not shown as a reply's start
+    ok = "".join(sc.gate_stream(["<br>\nYes, I'm here and running fine.\n"], instructions=prompt))
+    assert ok.strip() == "Yes, I'm here and running fine."

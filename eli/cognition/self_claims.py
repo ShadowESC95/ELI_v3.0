@@ -1755,11 +1755,55 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
     return None
 
 
+def _plain_line(text: str) -> str:
+    return re.sub(r"[\W_]+", " ", str(text or "").lower()).strip()
+
+
+def _prompt_lines(instructions: Any) -> frozenset:
+    """The prompt's lines and sentences, each as plain words: what a reply that reads its prompt back
+    repeats."""
+    out = set()
+    for line in str(instructions or "").splitlines():
+        for part in [line] + re.split(r"(?<=[.!?])\s+", line):
+            plain = _plain_line(part)
+            if plain:
+                out.add(plain)
+    return frozenset(out)
+
+
+# A section tag of ELI's prompt, alone or opening a line: "[CONTINUITY GUARD]", "[frequent_behavior] ..."
+_PROMPT_TAG = re.compile(r"^\s*\[([^\]\n]{2,80})\]")
+
+
+def _reads_a_prompt_line(said: str, lines: frozenset, instructions: str) -> bool:
+    """`said` (lower case, spaces collapsed) is a line of the prompt said back: a whole line of it of three
+    words or more, a line opening with one of the prompt's own section tags, or a long line of it with a word or two
+    changed (the model wrote "behavior" for the prompt's "behaviour")."""
+    import difflib
+    plain = _plain_line(said)
+    if not plain:
+        return False
+    # three words at least: a two-word line ("Saved it.") may be the reply's own, and in the history too
+    if len(plain.split()) >= 3 and plain in lines:
+        return True
+    tag = _PROMPT_TAG.match(said)
+    if tag and f"[{tag.group(1)}]" in instructions:
+        return True
+    if len(plain) >= 30:
+        near = [ln for ln in lines if abs(len(ln) - len(plain)) <= max(4, len(plain) // 10)]
+        return any(difflib.SequenceMatcher(None, plain, ln).ratio() >= 0.92 for ln in near)
+    return False
+
+
 class _Check:
     """One turn's claim check, fed a reply one unit (sentence or line) at a time."""
 
     def __init__(self, evidence: str = "", instructions: str = ""):
         self._instructions = " ".join(str(instructions or "").lower().split())
+        # The prompt line by line, for a short line read back whole (a section's tag, "Use the name freely.")
+        self._instruction_lines = _prompt_lines(instructions)
+        # what was dropped for reading the prompt back: never served, even in place of an empty reply
+        self._echoed: List[str] = []
         facts = _turn_context()
         self._facts = facts
         asked = str(facts.get("user_input") or "")
@@ -2028,9 +2072,12 @@ class _Check:
         source = self._against_the_source(s)
         if source:
             return source
-        # Smaller models read their prompt back: "You always know today's weekday and date".
+        # Smaller models read their prompt back: "You always know today's weekday and date", its section tags
+        # ("[CONTINUITY GUARD]"), a short line of it whole, or a line of it with a word re-spelt.
         said = " ".join(s.lower().split())
         if self._instructions and len(said) >= 30 and said in self._instructions:
+            return "reads its own instructions back"
+        if self._instruction_lines and _reads_a_prompt_line(said, self._instruction_lines, self._instructions):
             return "reads its own instructions back"
         if _DENIES_A_READ.search(s) or _DENIES_AN_ABILITY.search(s):
             able = self._denies_what_it_can(s)
@@ -2238,11 +2285,17 @@ class _Check:
             self._locating = False
         if reason:
             log.debug("[SELF-CLAIM] dropped a sentence that %s: %s", reason, unit.strip()[:100])
+            if reason == "reads its own instructions back":
+                self._echoed.append(unit)
             self._dropped_under_heading = True
             self._last_dropped = True
             return self._dropped(unit)
         self._last_dropped = False
-        self.kept_words += len(unit.split())
+        from eli.cognition.reply_check import only_markup, words_of
+        if only_markup(unit) and not self.kept_words:
+            # markup or a marker with nothing said before it ("<br>", "</thought>"): not a reply's start
+            return []
+        self.kept_words += len(words_of(unit))
         self._promised = self._promised or (self._followed_through and _promises_work(unit))
         out = [unit] if self._heading is None else [self._heading, unit]
         self._heading = None
@@ -2312,7 +2365,14 @@ class _Check:
                 return (("\n" if self.kept_words else "")
                         + "I won't guess at a cause or promise a change a reply can't make. This is what the "
                           "audit ledger holds for the last turns:\n" + "\n".join(f"- {x}" for x in lines[-4:]))
-            return "" if self.kept_words else "".join(self.dropped)  # never an empty reply
+            if self.kept_words:
+                return ""
+            # never an empty reply, and never the prompt read back in place of one
+            left = "".join(d for d in self.dropped if d not in self._echoed)
+            if left.strip():
+                return left
+            from eli.cognition.reply_check import EMPTY, held_back
+            return held_back(EMPTY)
         # What is left stands by itself. The rows pasted under it read as "a random data dump" to the
         # person who was complaining; they are in front of the model already, for it to answer from.
         return ""
