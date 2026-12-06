@@ -45,7 +45,10 @@ def route_input_agents(text: str, raw: str, low: str, text_l: str):
         )
 
     if re.search(
-        r"\b(run a full runtime audit|run full runtime audit|runtime audit|system audit|health check|diagnostic|diagnostics|what'?s actually broken|what is actually broken)\b"
+        # the audit's own name said alone ("diagnostics", "a health check"); inside a sentence it names something
+        # else ("this memory diagnostic bench"), and a request for it has a verb (audit.runtime)
+        r"^\W*(?:(?:a|an|the|full|quick)\s+)*(?:runtime\s+audit|system\s+audit|health\s+check|diagnostics?)\W*$"
+        r"|\b(run a full runtime audit|run full runtime audit|what'?s actually broken|what is actually broken)\b"
         r"|\b(perform|do|run|wanna run|want to run|let'?s run)\b.{0,30}\b(full.?time\s+audit|full\s+audit|runtime audit|system audit|audit)\b"
         r"|\b(fulltime|full.time)\s+audit\b"
         r"|\bdo an? audit\b"

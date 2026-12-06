@@ -2479,8 +2479,9 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     # ------------------------------------------------------------
     # 1) SELF / SYSTEM INTELLIGENCE INTENTS
     # ------------------------------------------------------------
-    if any(p in low for p in ["analyze yourself", "analyse yourself",
-           "self analysis", "check yourself", "diagnostic"]):
+    # "diagnostic" inside a sentence names something else ("this memory diagnostic bench"); said alone, it is
+    # the runtime audit's (intents/input_agents)
+    if any(p in low for p in ["analyze yourself", "analyse yourself", "self analysis", "check yourself"]):
         return _mk("SELF_ANALYZE", {}, 0.95, matched_by="self.analyze")
 
     # Bare greetings ("morning", "good morning") are conversation, never a report command. Must be a

@@ -228,6 +228,15 @@ def test_a_diagnostic_report_needs_the_question_to_be_about_eli(monkeypatch):
     assert action("how many memories are there") == "MEMORY_STATUS"
 
 
+def test_the_audits_name_inside_a_sentence_names_something_else():
+    """"what's the deal with this memory diagnostic bench?" started the runtime audit, and a self-analysis
+    took "diagnostic" anywhere in a message. Said alone, or asked for with a verb, it is still the audit."""
+    for said in ("what's the deal with this memory diagnostic bench?", "the diagnostics are wrong"):
+        assert action(said) not in ("RUNTIME_AUDIT", "SELF_ANALYZE"), said
+    for said in ("diagnostics", "health check", "run the diagnostics", "run a full runtime audit"):
+        assert action(said) == "RUNTIME_AUDIT", said
+
+
 def test_a_correction_lead_stands_in_front_of_the_instruction():
     """"i said play X" was read as a statement about what was said, and the play never ran."""
     got = route("i said play golden hour by jvke")
