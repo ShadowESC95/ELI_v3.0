@@ -210,6 +210,9 @@ def test_a_command_said_another_way_is_the_same_command(said, action, args):
     "open github.com in firefox",              # a browser the rules read
     "go to sleep",                             # "go to" opens an address, not a thing
     "shut up",
+    "shut the fuck up eli..",                  # "shut … up" is "be quiet" wherever its particle stands
+    "shut your mouth up",
+    "hold on a sec",
     "back up my files",
     "raise the roof",
     "start with the outline",

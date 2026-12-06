@@ -261,9 +261,21 @@ def instruction(sentence: str) -> str:
     framed = _REQUEST.match(rest)
     if framed:
         rest = _LEAD.sub("", rest[framed.end():], count=1)
-    elif _ABOUT.match(rest):
+    elif _ABOUT.match(rest) or _about_after_a_remark(rest):
         return ""
     return rest.strip() or said
+
+
+def _about_after_a_remark(said: str) -> bool:
+    """"half right, you did not play the album": a remark in front ("half right", "not quite", "close") and then
+    what the sentence is about. A first clause that is a command or a request ("open spotify, you know the one")
+    tells ELI something."""
+    brk = _CLAUSE_END.search(said)
+    if not brk or brk.start() == 0:
+        return False
+    first, then = said[:brk.start()], _LEAD.sub("", said[brk.end():], count=1)
+    return (not (_COMMAND_START.match(first) or _REQUEST.match(first))
+            and bool(_ABOUT.match(then)) and not _REQUEST.match(then))
 
 
 def read_message(text: str, *, chains: bool = False) -> List[dict]:

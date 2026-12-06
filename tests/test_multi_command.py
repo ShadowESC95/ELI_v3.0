@@ -96,6 +96,10 @@ NARRATIVE = ("Spotify received that stop signal, paused the track, but left the 
     ("open nasa website", "open nasa website"),
     ("you did not open spotify", ""),                       # about what happened
     ("And you did not open spotify or play any song just now", ""),
+    # a remark in front, then what happened
+    ("half right, you did not actually play the album on youtube, you just played one song", ""),
+    ("not quite, it's still too loud", ""),
+    ("open spotify, you know the one", "open spotify, you know the one"),   # a command in front tells
     ("did you open spotify?", ""),                          # asks about it
     ("why is nothing playing?", ""),
     ("it stopped again", ""),

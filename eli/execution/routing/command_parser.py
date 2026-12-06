@@ -343,6 +343,10 @@ _NOT_AN_OBJECT = re.compile(r"^(?:with|by|from|on|at|in|to|through|over|again|no
 _ADDRESS_ONLY = frozenset(("go to",))
 # "turn it down a bit", "turn the volume up": the verb's particle comes after its object
 _PHRASAL = re.compile(r"^turn\s+(.+?)\s+(up|down)(?:\s+(.*))?$", re.I)
+# A verb with this particle anywhere after it is another verb: "shut the fuck up eli" is "be quiet", not
+# close; "hold on", "hold up" are "wait"; "back the files up" is a backup; "end up" is how things turn out.
+_ANOTHER_VERB = {"shut": re.compile(r"\bup\b", re.I), "hold": re.compile(r"\b(?:on|up)\b", re.I),
+                 "back": re.compile(r"\bup\b", re.I), "end": re.compile(r"\bup\b", re.I)}
 
 
 def _instruction(text: str) -> str:
@@ -401,6 +405,8 @@ def read(text: str) -> Optional[Command]:
             rest = said[len(form):].strip()
             if rest and _NOT_AN_OBJECT.match(rest) and set(verbs) & {"open", "close", "focus", "play", "set"}:
                 continue
+            if form in _ANOTHER_VERB and _ANOTHER_VERB[form].search(rest):
+                return None
             obj = _ARTICLE.sub("", rest) if rest else ""
             return Command(verb=verbs[0], said=form, object=obj, text=said, verbs=verbs)
     return None
