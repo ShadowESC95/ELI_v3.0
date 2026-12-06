@@ -5888,10 +5888,15 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                         _synth_rejected = sorted({
                                             f"{v.get('kind')}:{v.get('value')}"
                                             for v in _verdict.get("violations") or []})
+                                        # A diagnostic told in words is never answered with its raw packet:
+                                        # the ordinary answer below is asked instead (it read "Meta diagnostic
+                                        # evidence packet: {...}" when a small model's telling was rejected).
                                         log.warning(
                                             f"[COGNITIVE] {_action_upper} synthesis rejected "
-                                            f"{_synth_rejected[:6]}; returning the evidence itself")
-                                        _compact_synth = _direct_content
+                                            f"{_synth_rejected[:6]}; "
+                                            + ("answering it the ordinary way" if _explain_in_words
+                                               else "returning the evidence itself"))
+                                        _compact_synth = "" if _explain_in_words else _direct_content
                                     else:
                                         _compact_synth = (_verdict.get("sanitized") or _compact_synth)
                                 except Exception:
