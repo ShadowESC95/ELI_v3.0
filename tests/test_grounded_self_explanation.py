@@ -1095,6 +1095,17 @@ def test_what_it_goes_on_with_is_held_to_the_same_check(turn):
     assert "Logging is now active" not in out
 
 
+def test_the_reply_goes_on_before_the_window_is_told_it_has_ended(turn):
+    """"just because your first stream finishes, does not mean that your ready/generating button should green":
+    the window turns Ready at the end-of-reply mark, and the reply's going on came after it."""
+    from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as done
+    pieces = list(sc.gate_stream(iter(["Yes. ", "Here's why.", done, "Follow-through ran."]),
+                                 go_on=lambda said: iter(["The job wrote its results at 16:02."])))
+    at = pieces.index(done)
+    assert "The job wrote its results at 16:02." in "".join(pieces[:at])
+    assert "Follow-through ran." in "".join(pieces[at + 1:])
+
+
 def test_a_finished_reply_is_not_asked_to_go_on(turn):
     called = []
     out = "".join(sc.gate_stream(iter(["Yes. ", "It finished at 16:02."]), go_on=lambda said: called.append(said) or []))

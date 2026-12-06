@@ -2666,40 +2666,60 @@ def gate_stream(chunks: Iterable[str], evidence: str = "", rewrite: Optional[Cal
     """The claim check on a live stream. When too little true is left, `rewrite(dropped, served)` asks
     the model again from what actually happened; the record's own line is for when it can't. When the
     reply stops on a sentence that only announces what follows ("Yes. Here's why."), `go_on(served)`
-    asks the model to go on from what it said, and that goes through the same check."""
+    asks the model to go on from what it said, and that goes through the same check. All of it is done
+    before the mark that the visible reply has ended passes on: the window turned "Ready" at the mark, and
+    the reply's going on, rewriting and closing line came after it."""
+    try:
+        from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as reply_done
+    except Exception:
+        reply_done = None
     check = _Check(evidence, instructions)
     served: List[str] = []
-    for out in _checked(chunks, check):
-        served.append(out)
-        yield out
-    said = "".join(served)
-    if go_on is not None and not check.code_served and _stops_where_it_says_more_follows(said):
-        opened = False
-        for out in _checked(_not_said_already(go_on(said) or [], said), check):
-            if not out:
-                continue
-            if not opened:
-                if not out.strip():
+
+    def finish():
+        said = "".join(served)
+        if go_on is not None and not check.code_served and _stops_where_it_says_more_follows(said):
+            opened = False
+            for out in _checked(_not_said_already(go_on(said) or [], said), check):
+                if not out:
                     continue
-                opened = True
-                out = ("" if said.endswith("\n") else "\n\n") + out.lstrip()
-            served.append(out)
-            yield out
-    if check.code_served:
-        settle("".join(served))
-        return
-    if rewrite is not None and check.fell_short():
-        again = not_said_yet(str(rewrite(list(check.dropped), "".join(served)) or ""), "".join(served))
-        if again and holds_up(again, evidence):
-            again = ("\n\n" if check.kept_words else "") + again
-            settle("".join(served) + again)
-            yield again
+                if not opened:
+                    if not out.strip():
+                        continue
+                    opened = True
+                    out = ("" if said.endswith("\n") else "\n\n") + out.lstrip()
+                served.append(out)
+                yield out
+        if check.code_served:
+            settle("".join(served))
             return
-    after = check.afterword()
-    if after:
-        settle(after)
-        yield after
-    settle("".join(served) + after)
+        if rewrite is not None and check.fell_short():
+            again = not_said_yet(str(rewrite(list(check.dropped), "".join(served)) or ""), "".join(served))
+            if again and holds_up(again, evidence):
+                again = ("\n\n" if check.kept_words else "") + again
+                settle("".join(served) + again)
+                served.append(again)
+                yield again
+                return
+        after = check.afterword()
+        if after:
+            served.append(after)
+            yield after
+        settle("".join(served))
+
+    finished = False
+    for out in _checked(chunks, check):
+        if reply_done is not None and out == reply_done:
+            if not finished:
+                finished = True
+                yield from finish()
+            yield out
+            continue
+        if not finished:
+            served.append(out)
+        yield out
+    if not finished:
+        yield from finish()
 
 
 def ask_again(dropped: List[str], served: str) -> str:
