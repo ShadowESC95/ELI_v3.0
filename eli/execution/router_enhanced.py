@@ -156,7 +156,6 @@ from eli.execution.route_contracts import names_eli as _names_eli  # noqa: E402
 from eli.execution.route_contracts import asks_about_eli as _eli_about_eli  # noqa: E402
 
 
-from eli.execution.routing.command_parser import this_one as _eli_this_one  # noqa: E402
 
 DESKTOP_APP_PRIORITY = {
     "spotify", "steam", "discord", "slack", "code", "vscode", "codium",
@@ -1833,14 +1832,11 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             task_family="grounded_audit",
         )
 
-    # ELI's inference runtime: its own terms, or a common one ("context window", "batch size") said of
-    # ELI or of the one in front of us ("the context window", "my batch size").
-    _generic_runtime = re.search(r"\b(context window|model slow|gpu layers|batch size)\b", low)
-    if not _explain_prior_claim and (
-        re.search(r"\b(current inference|inference issues|gguf issues|prompt overflow|context overflow|sacrificing reasoning|"
-                  r"sacrifice reasoning|llama slow|gpu_layers|max_tokens|n_ctx|llama_context)\b", low)
-        or (_generic_runtime and (_eli_about_eli(raw) or _eli_this_one(_generic_runtime.group(1), low)))
-    ):
+    # ELI's inference runtime in its own terms; a common one ("context window", "batch size") asked of ELI
+    # is read by the parser (command_parser.route_runtime_question).
+    if not _explain_prior_claim and re.search(
+            r"\b(current inference|inference issues|gguf issues|prompt overflow|context overflow|sacrificing reasoning|"
+            r"sacrifice reasoning|llama slow|gpu_layers|max_tokens|n_ctx|llama_context)\b", low):
         return _mk(
             "EXPLAIN_COGNITION_RUNTIME",
             {
