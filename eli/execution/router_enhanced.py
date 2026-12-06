@@ -1019,9 +1019,6 @@ def _route_set_communication_style(raw: str, low: str) -> Optional[Dict[str, Any
     return None
 
 
-# Technical runtime questions: routing/_helpers._RUNTIME_STATUS_RE (one owner; the self-report
-# stage reads the same one).
-from eli.execution.routing._helpers import runtime_status_asked  # noqa: E402
 
 
 # The GUI turns an attached image into a marker: [Attached image: shot.png — path: /home/u/
@@ -1061,10 +1058,6 @@ def _route_grounded_runtime_intent(
 
     _is_identity = any(p in low for p in _identity_phrases)
     _has_system_kw = any(k in low for k in _memory_system_keywords)
-
-    if runtime_status_asked(raw):
-        return _mk("RUNTIME_STATUS", {"question": raw}, 0.99,
-                   matched_by="runtime.status.identity_grounded_chat", allow_chat_without_evidence=False)
 
     # Identity precedence: pure persona questions go to CHAT so ELI answers in its own voice.
     # SELF_REPORT is only for technical runtime queries (model path, gpu layers, provider, context
@@ -5193,36 +5186,7 @@ def _eli_phase39_identity_audit_contract(raw):
 
 
 def _eli_phase38_runtime_status_or_name_source_contract(raw):
-    import re as _re
-
-    low = _re.sub(r"\s+", " ", str(raw or "").lower()).strip()
-
-    runtime_status_query = (
-        ("who are you" in low or "what are you" in low)
-        and (
-            "actually running" in low
-            or "running on right now" in low
-            or "model" in low
-            or "context size" in low
-            or "gpu layers" in low
-            or "everything" in low
-        )
-    )
-
-    if runtime_status_query:
-        return {
-            "action": "RUNTIME_STATUS",
-            "args": {"question": str(raw or "")},
-            "confidence": 0.995,
-            "meta": {
-                "matched_by": "eli.final_runtime_status_route_contract",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "grounded_status",
-                "response_contract": "quick_direct_nonquick_persona_synthesis",
-            },
-        }
-
+    # Who ELI is and what it runs on: command_parser.route_runtime_question reads the runtime half.
     # The user's own name, in words: "where is the file named report.pdf located", "which file has the
     # username in it" and "how do you know the name of that song" got the audit of where ELI keeps
     # the user's name (route_contracts.asks_where_the_name_comes_from).

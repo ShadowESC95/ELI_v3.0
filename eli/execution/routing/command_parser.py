@@ -1131,16 +1131,18 @@ _OTHER_LAYERS = re.compile(r"\b(?:image|photo|photoshop|after\s?effects|composit
 _A_GPU_WORD = re.compile(r"\b(?:gpus?|vram|cuda|nvidia|graphics\s+cards?)\b", re.I)
 _BRUSHED_OFF = re.compile(r"\b(?:i\s+don'?t\s+care|don'?t\s+care\s+about|not\s+asking\s+about|forget\s+(?:that|it)|"
                           r"never\s?mind|i\s+know\s+that|not\s+what\s+i\s+(?:asked|meant|said))\b", re.I)
-# "what model are you running", "what is your model": which model runs ("what model of car" is not ELI's)
+# "what model are you running", "what is your model", "what are you running on": which model runs ("what model
+# of car" is not ELI's)
 _WHICH_MODEL = re.compile(r"\b(?:what|which)(?:'s|\s+is|\s+are)?\s+(?:(?:the|your|this|that|current|new)\s+)*models?\b"
-                          r"(?!\s+(?:of|for|should|would|do\s+i))", re.I)
+                          r"(?!\s+(?:of|for|should|would|do\s+i))"
+                          r"|\bwhat\s+(?:are\s+you|is\s+eli)\s+(?:actually\s+|really\s+)?running(?:\s+on)?\b", re.I)
 # a yes/no question asks a state the runtime reports when it asks whether a thing is used, loaded or free
 _A_STATE_ASKED = re.compile(r"\b(?:using|use|used|running|run|loaded|load|free|available|enabled|active|offload\w*|on)\b",
                             re.I)
 _YES_NO = re.compile(r"^\W*(?:is|are|am|was|were|do|does|did|have|has)\b", re.I)
 # "gpu status and temperature?", "nvidia-smi": a message that is only the things asked names a state of them
 _A_STATE_NOUN = re.compile(r"\b(?:status|stats|usage|temperature|temp|diagnostics?|info|details)\b", re.I)
-_JOINING = re.compile(r"\b(?:and|or|plus|the|my|your|its|this|of|current|now|please)\b|[^\w\s]+", re.I)
+_JOINING = re.compile(r"\b(?:and|or|plus|the|my|your|its|this|of|current|now|please|is|are|s|a|an)\b|[^\w\s]+", re.I)
 # how something feels is talk ("how's the new model feeling?")
 _FEELING = re.compile(r"\b(?:feel|feels|feeling|feelings)\b", re.I)
 _CLAUSE = re.compile(r"\s*[,;:—–]\s*|\s+-\s+")
@@ -1264,7 +1266,9 @@ def route_runtime_question(text: str, raw: str, low: str, text_l: str) -> Option
         if "GPU_STATUS" in named and _OTHER_LAYERS.search(q) and not _A_GPU_WORD.search(q):
             del named["GPU_STATUS"]
         speed = any(words.search(q) for words in explains.values())
-        about_eli = bool(_ADDRESSES_ELI.search(q)) or this_one(every, q)
+        # asked of ELI, of the one in front of us ("the model path"), or with nothing else named ("how many threads")
+        about_eli = (bool(_ADDRESSES_ELI.search(q)) or this_one(every, q)
+                     or _only_names(_REPORT_ASK.sub(" ", q, count=1), every_state))
         if not about_eli and (speed or set(named) - {"GPU_STATUS"} or _WHICH_MODEL.search(q)):
             from eli.execution.route_contracts import asks_about_eli
             about_eli = asks_about_eli(said)

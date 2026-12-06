@@ -252,12 +252,6 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
     if _is_corr_q(low) and not _is_wallclock_question(low):
         return _mk("CHAT", {"message": raw}, 0.92, matched_by="router.correction_chat", allow_chat_without_evidence=True)
 
-    if re.search(r"\b(who are you|what are you|what is your name|what's your name)\b", low) and re.search(
-        r"\b(running on|model|context size|gpu layers|threads|batch|provider|runtime)\b",
-        low,
-    ):
-        return _mk("SELF_REPORT", {}, 0.99, matched_by="router.self_report_with_runtime", allow_chat_without_evidence=False)
-
     # What the runtime is, which model runs and why it is as it is: command_parser.route_runtime_question.
 
     if re.search(r"\bcheck(?:\s+the|\s+your)?\s+model\b|\blook at (?:the|your) model\b", low):

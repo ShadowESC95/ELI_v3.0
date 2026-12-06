@@ -195,7 +195,7 @@ _add("System status & info", "RAM_USAGE", "Current memory usage", "“how much r
 _add("System status & info", "GPU_STATUS", "GPU/VRAM status", "“gpu status”", "“nvidia-smi”", shown="quick", direct=True, open=True,
      # what a question asks the state of, for this report (command_parser.route_runtime_question)
      state_of={w: {"explain": True} for w in ("gpu", "gpus", "vram", "cuda", "nvidia", "nvidia-smi", "graphics card", "graphics cards",
-                                              "layers", "gpu layers", "offload", "offloaded", "offloading", "gpu temperature")})
+                                              "layers", "gpu layers", "n_gpu_layers", "offload", "offloaded", "offloading", "gpu temperature")})
 _add("System status & info", "SYSTEM_STATS", "Combined system stats", "“system stats”", shown="quick", direct=True, open=True)
 _add("System status & info", "HARDWARE_PROFILE", "Detected hardware profile", "“show hardware profile”", shown="quick")
 _add("System status & info", "GET_STATUS", "General status", "“status”")
@@ -217,7 +217,10 @@ _add("System status & info", "CHECK_CHRONAL_ALIGNMENT", "Playful date/time sanit
 
 _add("Grounded introspection", "RUNTIME_STATUS", "Live runtime: model, ctx, GPU layers, batch", "“what are you running on”", "“runtime status — everything”", shown="quick", direct=True, open=True,
      # which model runs is asked "what model ...", "which model ..." (command_parser._WHICH_MODEL)
-     state_of={w: {} for w in ("settings", "parameters", "params", "config", "configuration", "cpu", "threads")})
+     state_of={w: {} for w in ("settings", "parameters", "params", "config", "configuration", "cpu", "threads", "thread count",
+                               "n_threads", "provider", "inference provider", "llm provider", "model provider", "backend",
+                               "model name", "model path", "model file", "model size", "model weights", "quant",
+                               "quantization", "quantisation")})
 _add("Grounded introspection", "RUNTIME_AUDIT", "Full runtime audit (what's broken/missing)", "“run a full runtime audit”", shown="quick", direct=True)
 _add("Grounded introspection", "IMPORT_AUDIT", "Which imports are failing/missing", "“what imports are failing”", shown="quick", direct=True)
 _add("Grounded introspection", "RESOLVE_RUNTIME_PATHS", "Resolved paths of critical files", "“show the resolved runtime paths”", shown="always", direct=True)
@@ -230,8 +233,8 @@ _add("Grounded introspection", "EXPLAIN_COGNITION_RUNTIME", "Explain the cogniti
                "taking so long", "take so long", "takes so long", "taking long", "lag", "lagging"),
      # one setting of the runtime, and the memory inference takes, measured live in this action's report
      state_of={**{w: {"diagnostic_focus": "inference_ram"} for w in ("ram", "inference ram")},
-               **{w: {"diagnostic_focus": "inference_runtime"} for w in ("context", "context window", "context size", "ctx",
-                                                                        "batch", "batch size")}})
+               **{w: {"diagnostic_focus": "inference_runtime"} for w in ("context", "context window", "context size", "context length",
+                                                                        "ctx", "n_ctx", "batch", "batch size", "n_batch")}})
 _add("Grounded introspection", "EXPLAIN_GGUF_DIAGNOSTICS", "Live GGUF load/inference compatibility report (runtime version, preflight, last load error)", "“gguf errors”", "“why won't nemotron load”", "“empty response from the model”", shown="quick", direct=True)
 _add("Grounded introspection", "EXPLAIN_FAILURE_LOG", "Grounded executor failure log from agent.sqlite3 (not GGUF console lines)", "“what are the failures”", "“show the failure log”", "“what's tripping you up”", shown="quick", direct=True)
 _add("Grounded introspection", "EXPLAIN_LAST_FAILURE", "Explain the most recent grounded or executor failure", "“what was the last failure”", shown="quick", direct=True)

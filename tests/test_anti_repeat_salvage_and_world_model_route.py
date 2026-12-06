@@ -35,7 +35,7 @@ from eli.kernel.engine import (
     _strip_repeated_opening,
     _stream_holding_back_repeats,
 )
-from eli.execution.routing._helpers import _RUNTIME_STATUS_RE
+from eli.execution.routing.command_parser import route_runtime_question
 
 # Turn 2, verbatim from the transcript.
 PRIOR = (
@@ -134,6 +134,10 @@ def test_redaction_survives_empty_input():
 
 
 # ── 4. "world model" is not a hardware question ─────────────────────────────
+def _runtime_read(asked):
+    return route_runtime_question(asked, asked, asked.lower(), asked.lower())
+
+
 @pytest.mark.parametrize("asked", [
     "Do you no stay updated, wht's goping on with your world model?",
     "what's going on with your world model",
@@ -144,7 +148,7 @@ def test_redaction_survives_empty_input():
     "how's the model railway coming along",
 ])
 def test_conversational_uses_of_the_word_do_not_hijack_the_route(asked):
-    assert not _RUNTIME_STATUS_RE.search(asked), asked
+    assert _runtime_read(asked) is None, asked
 
 
 @pytest.mark.parametrize("asked", [
@@ -159,4 +163,5 @@ def test_conversational_uses_of_the_word_do_not_hijack_the_route(asked):
     "what is the model path",
 ])
 def test_real_runtime_questions_still_match(asked):
-    assert _RUNTIME_STATUS_RE.search(asked), asked
+    got = _runtime_read(asked)
+    assert got and got["action"] in ("RUNTIME_STATUS", "GPU_STATUS", "EXPLAIN_COGNITION_RUNTIME"), asked
