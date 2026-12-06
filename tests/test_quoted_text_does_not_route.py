@@ -17,7 +17,8 @@ GPU trigger.
 """
 import pytest
 
-from eli.execution.router_enhanced import route, _eli_outside_quotes
+from eli.execution.router_enhanced import route
+from eli.execution.routing.command_parser import outside_quotes as _eli_outside_quotes
 
 
 QUOTED_CHALLENGE = (
@@ -32,7 +33,6 @@ def test_a_quoted_challenge_is_conversation_not_a_diagnostic():
 
 
 @pytest.mark.parametrize("text", [
-    "why are you only on 26 layers?",
     "how many layers are you using?",
     "are you using the gpu?",
     "what's my gpu status?",
@@ -42,6 +42,17 @@ def test_real_gpu_questions_still_report(text):
     """The documented cases this guard exists for: left to CHAT they confabulated
     (one session answered a layer question with After Effects advice)."""
     assert route(text)["action"] == "GPU_STATUS"
+
+
+@pytest.mark.parametrize("text", [
+    "why are you only on 26 layers?",
+    "why are you on 0 GPU layers man...",
+    "where do you keep getting 1% from, i am running you on 2 gpu's, no?",
+])
+def test_asking_why_the_gpu_is_as_it_is_is_explained_from_the_runtime(text):
+    """Asked why, the owner wants the reason, not the GPU table ("why are you on 0 GPU layers man..." came back
+    as the status dump): it is the runtime's explanation, told in words, grounded as the report was."""
+    assert route(text)["action"] == "EXPLAIN_COGNITION_RUNTIME"
 
 
 def test_quote_stripping_keeps_the_question():

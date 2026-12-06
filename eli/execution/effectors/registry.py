@@ -24,6 +24,11 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
             that report (execution/routing/command_parser.route_report_question)
   counts    {"memories": {args}}: the things of ELI's the action counts, and the arguments for each; a
             question asking how many of one there are is that count, unless it names someone else's
+  state_of  {"gpu": {args}, "ram": {args}}: what a question about this machine or ELI asks the state of,
+            for this report, and the arguments for each ("how many layers are you running on the gpu?",
+            "is the gpu being used?", "how much ram are you using?")
+  explains  ("slow", "response time", ...): what a question asking why ELI is as it is names, for the
+            action that explains it from the runtime ("why are you so slow?")
 
 Every list of actions sharing one of these is read from here (`Declared`).
 """
@@ -37,7 +42,7 @@ Handler = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 
 _HANDLERS: Dict[str, Handler] = {}
 
-FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts")
+FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains")
 _SHOWN = (None, "always", "quick")
 # action -> {facet: value}; set once per facet (a second, different value is refused)
 _DECLARED: Dict[str, Dict[str, Any]] = {}
@@ -128,6 +133,14 @@ def with_facet(facet: str, *values: Any) -> frozenset:
     _complete()
     wanted = values or (True,)
     return frozenset(name for name, held in _DECLARED.items() if facet in held and held[facet] in wanted)
+
+
+def facet_values(facet: str) -> Dict[str, Any]:
+    """{action: its value} for every action declaring `facet`, in the order declared (the catalogue's)."""
+    if facet not in FACETS:
+        raise TypeError(f"no such facet {facet!r}")
+    _complete()
+    return {name: held[facet] for name, held in _DECLARED.items() if facet in held}
 
 
 class Declared(Set):

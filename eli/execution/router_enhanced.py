@@ -425,21 +425,6 @@ _QUESTION_RX = re.compile(
     re.I,
 )
 
-def _eli_outside_quotes(text: str) -> str:
-    """The utterance with quoted passages removed — what the user actually asked.
-
-    Quoting ELI's own words back is a conversational move, not a request to run
-    whatever those words mention. Anything left empty (the message was ONLY a
-    quote) falls back to the whole text so a bare quote still routes as before.
-    """
-    # DOUBLE quotes only. An apostrophe is not a quote mark in English, and
-    # including it made "you're building..." look like a quoted span, eating half
-    # the sentence including the words that mattered.
-    stripped = re.sub(r"[\"\u201c\u201d][^\"\u201c\u201d]{12,}?[\"\u201c\u201d]",
-                      " ", str(text or ""))
-    return stripped if stripped.strip() else str(text or "")
-
-
 # These have their own dedicated time-aware handlers — never hijack them.
 _DEDICATED_TIME_RX = re.compile(r"\b(alarm|timer|stopwatch|pomodoro)\b", re.I)
 
@@ -4753,102 +4738,8 @@ def _eli_self_improvement_phrase_guard(text):
 def _eli_runtime_cognition_failure_guard(text):
     raw = str(text or "")
     low = raw.lower().strip()
-    # Route on what the user asked, not on words they're quoting back. The _explain_prior_claim
-    # guard says this but never reached this trigger: a user quoting ELI's sentence ("...you might
-    # push toward more layers...") fired GPU_STATUS at 0.995 on "layers" + "you" inside the quote.
-    _asked = _eli_outside_quotes(low)
-
-    # "how many layers are you using?" means GPU offload layers, live in the GPU_STATUS snapshot.
-    # Left to chat it made things up. The old trigger fired on any talk about layers, and a trailing
-    # "?" turned a fifty-word rant into a request. Now the turn must be short, or its last sentence
-    # must mention the runtime.
-    _last_sentence = (re.split(r"(?<=[.!?])\s+", _asked.strip()) or [""])[-1]
-    _ends_in_relevant_question = bool(
-        _asked.rstrip().endswith("?")
-        and (len(_asked.split()) <= 25
-             or re.search(r"\b(?:gpu|vram|cuda|nvidia|layers?|offload\w*|batch|"
-                          r"context|ctx|memory|model)\b", _last_sentence))
-    )
-    # The user stating ELI's runtime state already knows it: that's a correction, not a request for
-    # a report. Answering it with the same report made "you are on 28 layers - why are you still
-    # lying?" come back as a telemetry dump.
-    _asserts_state = bool(re.search(
-        r"\b(?:you(?:'re| are) (?:only )?(?:on|at|running|using)\s+\d+"
-        r"|(?:the )?gpu is (?:not|n'?t)\b"
-        r"|(?:is )?not back to full"
-        r"|you(?:'re| are) (?:still )?(?:lying|wrong|mistaken|not right))\b",
-        _asked))
-
-    _is_request = bool(
-        _ends_in_relevant_question
-        or re.match(r"^\s*(?:how|what|which|why|is|are|am|do|does|did|can|could|"
-                    r"should|show|tell|check|report|give|list|status)\b", _asked)
-        or re.search(r"\b(?:show me|tell me|check|report on|how many|how much|"
-                     r"what(?:'s| is| are)|status of)\b", _asked)
-        # A bare noun-phrase command is still a request: "gpu status", "vram usage", "gpu stats" are
-        # the documented activation phrases and have no interrogative. Length separates them from
-        # conversation; nobody chats in four words about offload layers.
-        or (len(_asked.split()) <= 5
-            and re.search(r"\b(?:status|stats|usage|diagnostics?|temp|temperature)\b", _asked))
-    )
-    # An explicit brush-off is not a request, whatever else the sentence contains.
-    _dismissed = bool(re.search(
-        r"\b(?:i don'?t care|don'?t care about|not asking about|forget (?:that|it)|"
-        r"never ?mind|stop (?:that|it)|i know that|not what i (?:asked|meant|said))\b",
-        _asked))
-
-    _gpu_layer_question = (
-        _is_request and not _dismissed and not _asserts_state
-        and re.search(r"\blayers?\b", _asked)
-        and re.search(r"\b(you|your|offload\w*|gpu|vram|cuda|model|running|loaded|use|using)\b", _asked)
-        and not re.search(r"\b(image|photo|photoshop|after\s?effects|composit\w*|design|"
-                          r"canvas|css|z-index|onion\s?skin)\b", _asked)
-    )
-    if re.search(r"\bnvidia-smi\b", _asked) or _gpu_layer_question or (
-        _is_request and not _dismissed and not _asserts_state
-        and re.search(r"\b(gpu|vram|cuda|nvidia)\b", _asked)
-        # "free/available/left/spare" were missing, so "how much vram is free" fell to CHAT and was
-        # answered from imagination. Safe to widen now that the branch requires an actual request.
-        and re.search(r"\b(stat|stats|status|diagnostic|diagnostics|usage|using|use|memory|"
-                      r"performance|running on|running|offload\w*|accelerat\w*|"
-                      # "used" was absent, so "is the gpu being used?" -- as
-                      # plain a status question as exists -- fell through to
-                      # CHAT and got answered from imagination.
-                      "used|"
-                      r"free|available|left|spare|"
-                      r"tell me what it means|temp|temperature|how hot)\b", _asked)
-    ):
-        # A GPU question that also names other runtime dimensions needs the full runtime
-        # evidence; GPU_STATUS covers the GPU only.
-        _final_sentence = re.split(r"(?<=[.!?])\s+", _asked.strip())[-1]
-        _other_dims = set(re.findall(
-            r"\b(cpu|ram|ctx|context|batch|btch|threads?|settings?|params?|"
-            r"parameters?|config(?:uration)?)\b", _final_sentence))
-        if _other_dims and not re.search(r"\bnvidia-smi\b", _asked):
-            return {
-                "action": "RUNTIME_STATUS",
-                "args": {"question": raw},
-                "confidence": 0.995,
-                "meta": {
-                    "matched_by": "eli.runtime_status_broad_settings_guard",
-                    "need_grounding": True,
-                    "allow_chat_without_evidence": False,
-                    "task_family": "grounded_status",
-                    "response_contract": "quick_direct_nonquick_persona_synthesis",
-                },
-            }
-        return {
-            "action": "GPU_STATUS",
-            "args": {"question": raw, "explain": True},
-            "confidence": 0.995,
-            "meta": {
-                "matched_by": "eli.gpu_status_guard",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "grounded_diagnostic",
-            },
-        }
-
+    # Questions about the GPU, the runtime's settings and ELI's speed are read by the parser
+    # (command_parser.route_runtime_question, the "runtime_question" stage); what is left here is commands.
     if re.search(r"\b(full\s+)?runtime\s+audit\b", low) or re.search(r"\bwhat'?s?\s+actually\s+(broken|missing)\b", low):
         return {
             "action": "RUNTIME_AUDIT",
@@ -6246,6 +6137,13 @@ try:
                 raw, low = _normalize_text(text)
                 return route_command(str(text or ""), raw, low, low, strict=True)
 
+            def _stage_runtime_question(text, *_a, **_k):
+                from eli.execution.routing.command_parser import asking_the_rules, route_runtime_question
+                if asking_the_rules():
+                    return None
+                raw, low = _normalize_text(text)
+                return route_runtime_question(str(text or ""), raw, low, low)
+
             def _stage_computer_use_explicit(text, *_a, **_k):
                 # An explicit "computer use: <goal>" prefix is the user stating the
                 # mechanism outright, so it must outrank keyword heuristics further
@@ -6776,6 +6674,8 @@ try:
                 ("pending_proposal_confirm", _stage_pending_proposal_confirm),
                 ("read_linked_page", lambda t, *a, **k: _eli_linked_page_prepass(str(t or ""))),
                 ("parser", _stage_parser),
+                # a question about the runtime or ELI's speed, read by the parser before any rule (S2b)
+                ("runtime_question", _stage_runtime_question),
                 ("mcp_explicit", _stage_mcp_explicit),
                 ("computer_use_explicit", _stage_computer_use_explicit),
                 ("precedence", _stage_precedence),
