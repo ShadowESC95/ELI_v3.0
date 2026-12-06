@@ -1164,18 +1164,44 @@ def _only_names(q: str, words: "re.Pattern") -> bool:
 
 
 @lru_cache(maxsize=1)
-def _runtime_words() -> Tuple[Dict[str, "re.Pattern"], Dict[str, "re.Pattern"], Dict[str, Dict[str, Any]]]:
-    """({action: what it reports the state of}, {action: what it explains}, {action: the arguments of a state
-    asked of it}) from the catalogue."""
+def _runtime_words() -> Tuple[Dict[str, List[Tuple["re.Pattern", Dict[str, Any]]]], Dict[str, "re.Pattern"], str]:
+    """({action: [(a thing it reports the state of, the arguments for it)]}, {action: what it explains}, every
+    thing whose state is reported, as one pattern's alternatives) from the catalogue."""
     from eli.execution.effectors import registry
 
+    def alts(words) -> List[str]:
+        return sorted((r"\s+".join(map(re.escape, w.split())) for w in words), key=len, reverse=True)
+
     def pattern(words) -> "re.Pattern":
-        alts = sorted((r"\s+".join(map(re.escape, w.split())) for w in words), key=len, reverse=True)
-        return re.compile(r"\b(?:" + "|".join(alts) + r")\b", re.I)
-    states = registry.facet_values("state_of")
-    return ({a: pattern(w) for a, w in states.items()},
-            {a: pattern(w) for a, w in registry.facet_values("explains").items()},
-            {a: next(iter(w.values()), {}) for a, w in states.items()})
+        return re.compile(r"\b(?:" + "|".join(alts(words)) + r")\b", re.I)
+    held = registry.facet_values("state_of")
+    states = {a: [(pattern([w]), dict(held[a][w] or {})) for w in sorted(held[a], key=len, reverse=True)] for a in held}
+    every = "|".join(alts(w for words in held.values() for w in words))
+    return states, {a: pattern(w) for a, w in registry.facet_values("explains").items()}, every
+
+
+def asks_what_eli_meant(text: str) -> bool:
+    """Whether a message asks ELI to explain something it said: not a runtime-diagnostics request, even when it
+    quotes words like "context window" or "max_tokens". Ungated, "can you explain what you meant by 'the context
+    window was full of noise'?" got a raw runtime dump. "why did you take 20 minutes" is a real diagnostic."""
+    low = str(text or "").lower()
+    return bool(
+        re.search(r"\b(can|could|would)\s+you\s+explain\b", low)
+        or re.search(r"\bexplain\s+(what\s+you\s+meant|that|this|your\s+(?:last|previous|prior)\s+(?:reply|answer|response|point))\b", low)
+        or re.search(r"\bwhat\s+(?:do|did)\s+you\s+mean\b", low)
+        or (re.search(r"\byou\s+(?:said|told\s+me|claimed|mentioned|wrote|meant)\b", low)
+            and re.search(r"\b(explain|clarify|mean|what)\b", low))
+    ) and not re.search(r"\b(audit|diagnos|prove|proof|\bscan\b)\b", low)
+
+
+def this_one(term: str, low: str) -> bool:
+    """Whether a thing is named as the one in front of us ("the context window", "my batch size"): ELI's own.
+    "a context window", "the biggest context window" and "the context window of llama 3" are anyone's or the
+    named one's. `term` is a pattern."""
+    for m in re.finditer(rf"\b(?:the|my|our|your|this)\s+(?:{term})\b", low, re.I):
+        if not re.match(r"\s+(?:of|for)\b", low[m.end():], re.I):
+            return True
+    return False
 
 
 def _opens_a_question(clause: str) -> bool:
@@ -1208,29 +1234,45 @@ def route_runtime_question(text: str, raw: str, low: str, text_l: str) -> Option
     whole runtime's when more than the GPU is asked). The last question asked is read, words in quotes left out;
     None for any other message."""
     said = " ".join(str(raw or text or "").split())
-    if _BRUSHED_OFF.search(said):
+    if _BRUSHED_OFF.search(said) or asks_what_eli_meant(said):
         return None
-    states, explains, state_args = _runtime_words()
+    states, explains, every = _runtime_words()
     if not states or not explains:
         return None
     explaining = next(iter(explains))
+    every_state = re.compile(rf"\b(?:{every})\b", re.I)
+
+    def named_in(q: str) -> Dict[str, Dict[str, Any]]:
+        """{action: the arguments of the first thing of its asked in q}"""
+        out = {}
+        for action, words in states.items():
+            hit = next((args for word, args in words if word.search(q)), None)
+            if hit is not None:
+                out[action] = hit
+        return out
+
     asked = _QUOTE_MARK.sub(" ", outside_quotes(said))
-    every_state = re.compile("|".join(f"(?:{w.pattern})" for w in states.values()), re.I)
     if _only_names(asked, every_state):
-        named = sorted(a for a, words in states.items() if words.search(asked))
-        if named == ["GPU_STATUS"]:
-            return _mk("GPU_STATUS", {"question": said, **state_args.get("GPU_STATUS", {})}, 0.9,
+        named = named_in(asked)
+        if list(named) == ["GPU_STATUS"]:
+            return _mk("GPU_STATUS", {"question": said, **named["GPU_STATUS"]}, 0.9,
                        matched_by="parser.runtime_state", entities={"asked": asked.strip()})
     for q, formed in reversed(_questions(asked)):
         if _A_REQUEST.match(q) or _FEELING.search(q):
             continue
-        named = {action for action, words in states.items() if words.search(q)}
-        if _WHICH_MODEL.search(q):
-            named.add("RUNTIME_STATUS")
+        named = named_in(q)
         if "GPU_STATUS" in named and _OTHER_LAYERS.search(q) and not _A_GPU_WORD.search(q):
-            named.discard("GPU_STATUS")
+            del named["GPU_STATUS"]
         speed = any(words.search(q) for words in explains.values())
-        about_eli = bool(_ADDRESSES_ELI.search(q))
+        about_eli = bool(_ADDRESSES_ELI.search(q)) or this_one(every, q)
+        if not about_eli and (speed or set(named) - {"GPU_STATUS"} or _WHICH_MODEL.search(q)):
+            from eli.execution.route_contracts import asks_about_eli
+            about_eli = asks_about_eli(said)
+        # which model runs, asked of ELI or of what is loaded ("what model is loaded"); "which model has the
+        # biggest context window" is about models
+        which_model = bool(_WHICH_MODEL.search(q)) and (about_eli or bool(_A_STATE_ASKED.search(q)))
+        if which_model:
+            named.setdefault("RUNTIME_STATUS", {})
         if formed and ((_WHY.search(q) and named and (about_eli or "GPU_STATUS" in named))
                        or (speed and (about_eli or _HOW_TO.match(q)))):
             return _mk(explaining, {"question": said, "diagnostic_focus": "inference_runtime"}, 0.9,
@@ -1240,19 +1282,18 @@ def route_runtime_question(text: str, raw: str, low: str, text_l: str) -> Option
         if formed and _YES_NO.match(q) and not _A_STATE_ASKED.search(q):
             continue                     # "is your model working now?" asks how ELI is, not a state reported
         # this machine's GPU is asked of anyone; ELI's settings and the memory its inference takes are ELI's own
-        if not named or ("GPU_STATUS" not in named and not about_eli and not _WHICH_MODEL.search(q)):
+        if not named or ("GPU_STATUS" not in named and not about_eli and not which_model):
             continue
-        # the GPU's report, unless the question asks more of the runtime than which model runs on it
         # one report when one is named; the whole runtime's when several are
         if len(named) == 1:
-            (one,) = named
-            how = "parser.runtime_model" if one == "RUNTIME_STATUS" and _WHICH_MODEL.search(q) else "parser.runtime_state"
-            return _mk(one, {"question": said, **state_args.get(one, {})}, 0.9, matched_by=how, entities={"asked": q})
+            ((one, args),) = named.items()
+            how = "parser.runtime_model" if which_model else "parser.runtime_state"
+            return _mk(one, {"question": said, **args}, 0.9, matched_by=how, entities={"asked": q})
         return _mk("RUNTIME_STATUS", {"question": said}, 0.9, matched_by="parser.runtime_state", entities={"asked": q})
     return None
 
 
-__all__ = ["Command", "FRAMES", "Frame", "SAID_FOR", "clock_time", "duration_seconds", "in_digits", "last_object",
+__all__ = ["Command", "asks_what_eli_meant", "this_one", "outside_quotes", "FRAMES", "Frame", "SAID_FOR", "clock_time", "duration_seconds", "in_digits", "last_object",
            "talk", "read_as_talk", "reacts_to_supplied", "is_identity_depth_followup",
            "place_referred_to", "volume_said", "what_was_played", "literals", "read", "route_command",
            "catalogue_phrase", "echoes_elis_prompt", "asking_the_rules", "route_command_tail",

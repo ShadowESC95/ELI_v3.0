@@ -217,8 +217,7 @@ _add("System status & info", "CHECK_CHRONAL_ALIGNMENT", "Playful date/time sanit
 
 _add("Grounded introspection", "RUNTIME_STATUS", "Live runtime: model, ctx, GPU layers, batch", "“what are you running on”", "“runtime status — everything”", shown="quick", direct=True, open=True,
      # which model runs is asked "what model ...", "which model ..." (command_parser._WHICH_MODEL)
-     state_of={w: {} for w in ("context", "context window", "context size", "ctx", "batch", "batch size", "threads",
-                               "settings", "parameters", "params", "config", "configuration", "cpu")})
+     state_of={w: {} for w in ("settings", "parameters", "params", "config", "configuration", "cpu", "threads")})
 _add("Grounded introspection", "RUNTIME_AUDIT", "Full runtime audit (what's broken/missing)", "“run a full runtime audit”", shown="quick", direct=True)
 _add("Grounded introspection", "IMPORT_AUDIT", "Which imports are failing/missing", "“what imports are failing”", shown="quick", direct=True)
 _add("Grounded introspection", "RESOLVE_RUNTIME_PATHS", "Resolved paths of critical files", "“show the resolved runtime paths”", shown="always", direct=True)
@@ -229,8 +228,10 @@ _add("Grounded introspection", "EXPLAIN_COGNITION_RUNTIME", "Explain the cogniti
      # what a question about ELI's speed names: asked of ELI, it is answered from the runtime, in words
      explains=("slow", "slower", "slowly", "fast", "faster", "speed", "response time", "reply time", "latency",
                "taking so long", "take so long", "takes so long", "taking long", "lag", "lagging"),
-     # the memory inference takes is measured live in this action's report
-     state_of={"ram": {"diagnostic_focus": "inference_ram"}, "inference ram": {"diagnostic_focus": "inference_ram"}})
+     # one setting of the runtime, and the memory inference takes, measured live in this action's report
+     state_of={**{w: {"diagnostic_focus": "inference_ram"} for w in ("ram", "inference ram")},
+               **{w: {"diagnostic_focus": "inference_runtime"} for w in ("context", "context window", "context size", "ctx",
+                                                                        "batch", "batch size")}})
 _add("Grounded introspection", "EXPLAIN_GGUF_DIAGNOSTICS", "Live GGUF load/inference compatibility report (runtime version, preflight, last load error)", "“gguf errors”", "“why won't nemotron load”", "“empty response from the model”", shown="quick", direct=True)
 _add("Grounded introspection", "EXPLAIN_FAILURE_LOG", "Grounded executor failure log from agent.sqlite3 (not GGUF console lines)", "“what are the failures”", "“show the failure log”", "“what's tripping you up”", shown="quick", direct=True)
 _add("Grounded introspection", "EXPLAIN_LAST_FAILURE", "Explain the most recent grounded or executor failure", "“what was the last failure”", shown="quick", direct=True)

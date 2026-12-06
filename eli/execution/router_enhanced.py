@@ -156,10 +156,7 @@ from eli.execution.route_contracts import names_eli as _names_eli  # noqa: E402
 from eli.execution.route_contracts import asks_about_eli as _eli_about_eli  # noqa: E402
 
 
-def _eli_this_one(term: str, low: str) -> bool:
-    """Whether a thing is named as the one in front of us ("the context window", "my batch size"):
-    ELI's own. "a context window" and "the biggest context window" are anyone's."""
-    return bool(re.search(rf"\b(?:the|my|our|your|this)\s+{term}\b", low))
+from eli.execution.routing.command_parser import this_one as _eli_this_one  # noqa: E402
 
 DESKTOP_APP_PRIORITY = {
     "spotify", "steam", "discord", "slack", "code", "vscode", "codium",
@@ -1758,17 +1755,10 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _plugin_prepass
 
 
-    # Asking ELI to explain something it said isn't a runtime-diagnostics request, even if it
-    # quotes words like 'context window' or 'max_tokens'. Ungated, "can you explain what you meant
-    # by 'the context window was full of noise'?" got a raw runtime dump. Real diagnostics ("why did
-    # you take 20 minutes") still route below.
-    _explain_prior_claim = bool(
-        re.search(r"\b(can|could|would)\s+you\s+explain\b", low)
-        or re.search(r"\bexplain\s+(what\s+you\s+meant|that|this|your\s+(?:last|previous|prior)\s+(?:reply|answer|response|point))\b", low)
-        or re.search(r"\bwhat\s+(?:do|did)\s+you\s+mean\b", low)
-        or (re.search(r"\byou\s+(?:said|told\s+me|claimed|mentioned|wrote|meant)\b", low)
-            and re.search(r"\b(explain|clarify|mean|what)\b", low))
-    ) and not re.search(r"\b(audit|diagnos|prove|proof|\bscan\b)\b", low)
+    # Asking ELI to explain something it said is not a runtime-diagnostics request
+    # (command_parser.asks_what_eli_meant).
+    from eli.execution.routing.command_parser import asks_what_eli_meant
+    _explain_prior_claim = asks_what_eli_meant(low)
 
     # Primary-contract diagnostics: proof / latency / inference. They need grounded runtime/file
     # evidence and belong in route() itself, not an end-of-file wrapper. A proof challenge aimed at
@@ -1789,28 +1779,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             task_family="grounded_audit",
         )
 
-    # How long the last reply took is the last-turn rule's (pre-route, ROUTING_FAULT_EXPLAIN, answered
-    # from the audit rows). This rule answered "that took over a minute??" with RAM figures, twice.
-    # What it keeps: RAM questions, and how to make replies faster (the runtime settings).
-    _asks_speed_up = re.search(
-        r"\b(response time|slow response|decrease latency|reduce latency|speed (?:it|you|this|replies) up)\b", low)
-    _asks_ram = re.search(
-        r"\b(how much ram\b|how much memory\b|ram\b.{0,30}\butili[sz]|memory\b.{0,30}\bfor (?:the )?model)\b",
-        low) and (_eli_about_eli(raw) or not re.search(r"\bhow much (?:ram|memory)\b", low))
-    if not _explain_prior_claim and (_asks_speed_up or _asks_ram) and not re.search(
-            r"\b(memories|sqlite|database|faiss|embedder|remember me)\b", low):
-        return _mk(
-            "EXPLAIN_COGNITION_RUNTIME",
-            {
-                "question": raw,
-                "diagnostic_focus": "inference_ram" if _asks_ram else "inference_runtime",
-            },
-            0.995,
-            matched_by="router.primary_contract_diagnostics.runtime_or_ram",
-            need_grounding=True,
-            allow_chat_without_evidence=False,
-            task_family="grounded_audit",
-        )
 
     if not _explain_prior_claim and re.search(
         r"\b(gguf\s+(?:error|issue|fail|problem)|empty response|returned empty|"
