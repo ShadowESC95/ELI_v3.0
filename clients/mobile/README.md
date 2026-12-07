@@ -77,9 +77,11 @@ For voice in mobile browsers, start the server with HTTPS:
 ./scripts/eli_serve.sh --lan --https
 ```
 
-### Option B — Official GitHub APK (Android sideload)
+### Option B — An APK on the release page (Android sideload)
 
-Build a release APK and attach it to a **GitHub Release** (same channel as ELI desktop).
+**No APK is published yet:** the releases carry the desktop builds only. Until one is, use the PWA
+(Option A) or build the APK yourself (Option C). When an APK is published, it is attached to a
+**GitHub Release** (the same channel as ELI desktop), built as below.
 
 **Maintainer build (EAS, no Play account required for users):**
 
@@ -101,7 +103,7 @@ a **SHA-256 checksum**:
 sha256sum eli-companion-*.apk
 ```
 
-**User install (Android):**
+**User install (Android), once an APK is published:**
 
 1. Download the APK from the official ELI v3 release page
 2. Verify the checksum matches the release notes

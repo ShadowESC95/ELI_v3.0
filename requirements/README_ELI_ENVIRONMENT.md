@@ -9,7 +9,10 @@ Do not treat PyQt5 or PyQt6 as required project dependencies unless a separate e
 
 ## Standard source-checkout install
 
-From the ELI project root:
+ELI v3 runs on **Python 3.11 or 3.12** (`requires-python` in `pyproject.toml`): `misaki`, the voice's
+text front end, is published below 3.13 only, and Pillow's security fixes need 3.11. `install.sh`
+picks the Python on your machine that the most of ELI's packages come ready-made for. By hand, from
+the ELI project root:
 
 ```bash
 python3 -m venv .venv
@@ -67,7 +70,7 @@ After environment setup:
 
 ```bash
 python3 -m pip check
-python3 -m py_compile   eli/gui/app.py   eli/gui/labs_tab.py   eli/runtime/generated_script_guard.py
+python3 -m py_compile   eli/gui/app.py   eli/gui/labs/__init__.py   eli/runtime/generated_script_guard.py
 ```
 
 For normal execution:

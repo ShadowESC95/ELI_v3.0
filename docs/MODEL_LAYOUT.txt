@@ -1,0 +1,32 @@
+ELI v3 model and training layout
+
+models/
+  <chat model>.gguf    Chat models, as the model chooser downloads them (and any .gguf you drop in)
+  vision/<model>/      A vision model with its projector (mmproj-<model>-F16.gguf) beside it
+  embeddings/          The memory embedder (nomic-embed-text v1.5 unless another was chosen)
+                       (each downloaded model's licence notice is written beside its files)
+  lora/
+    adapters/          Adapter checkpoints and adapter directories
+    merged/            Fully merged model outputs
+  tts/kokoro/          The Kokoro voice (model, voices, tagger, unknown-word model)
+  tokenizers/          Extra tokenizer assets if required
+
+ELI also finds models in the folders the `model_dirs` setting or ELI_MODEL_DIRS names, the folder of
+the model loaded now and the folders of the models the settings name (eli/core/model_folders.py);
+Settings -> Models lists them and adds to them.
+
+training/
+  lora/
+    datasets/raw/
+    datasets/processed/
+    configs/
+    runs/
+    scripts/
+    logs/
+    exports/
+
+artifacts/
+  runtime/
+  conversations/
+  indexes/
+  evals/

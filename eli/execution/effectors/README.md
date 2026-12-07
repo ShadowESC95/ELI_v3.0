@@ -50,7 +50,7 @@ remains for a registered action. `tests/test_effector_dispatch_order.py` fails i
 inline branch back, or if the lookup moves below the inline chain again (both happened once, and
 left 158 effector handlers unreachable).
 
-About 20 actions still live only in the executor's if-chain (OPEN_APP, HELP, the voice family,
+25 actions (of 224 `SUPPORTED_ACTIONS`, 199 of them registered) still live only in the executor's if-chain (OPEN_APP, HELP, the voice family,
 SEQUENCE, …); moving one is: add a handler here, delete its branch. Helpers the handlers share are
 partly still defined in the executor and reached through lazy shims; the media layer is the
 exception: it lives here and the executor re-exports it, so there is one `_MEDIA_STATE`.
