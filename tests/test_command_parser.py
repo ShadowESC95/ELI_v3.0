@@ -147,6 +147,7 @@ _READ_BETTER = {
     "minimize this window": "MINIMIZE_WINDOW",
     "open the file manager": "OPEN_FILE_SYSTEM",       # the same action; the parser says its folder (~)
     "start a new chat": "CLEAR_CHAT_HISTORY",          # one of ELI's tasks, not an app called "a new chat"
+    "read the text in image.jpg": "OCR_IMAGE",         # the text in it read, not the picture described
 }
 
 
@@ -593,3 +594,15 @@ def test_a_search_of_one_of_elis_own_stores_is_that_store_not_the_web(said, acti
 def test_a_declared_saying_said_whole_is_its_action_before_any_rule():
     assert route("minimise everything")["action"] == "MINIMISE_ALL"      # not an app called "everything"
     assert route("catch me up")["action"] == "NEWS_FETCH"
+
+
+@pytest.mark.parametrize("said, action", [("describe cat.jpg", "ANALYZE_IMAGE"), ("read the text in image.jpg", "OCR_IMAGE"),
+                                          ("ocr photo.png", "OCR_IMAGE")])
+def test_a_picture_named_by_its_file_is_described_or_read(said, action):
+    """"describe cat.jpg" went to chat, and "read the text in image.jpg" was described rather than read."""
+    got = route(said)
+    assert got["action"] == action and got["args"]["path"].endswith(said.split()[-1]), got
+
+
+def test_describe_without_a_picture_is_not_an_image():
+    assert route("describe yourself")["action"] != "ANALYZE_IMAGE"

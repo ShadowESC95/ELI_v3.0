@@ -253,6 +253,9 @@ SAID_FOR: Dict[str, Tuple[str, ...]] = {
     "wake": ("wake me", "wake me up", "get me up"),
     "turn up": ("turn up", "raise", "increase", "crank up", "bump up", "turn the volume up"),
     "turn down": ("turn down", "lower", "decrease", "turn the volume down"),
+    "describe": ("describe", "describe the picture", "describe the image", "describe the photo"),
+    "ocr": ("ocr", "read the text in", "read the text from", "read the text on", "read the words in",
+            "extract the text from", "get the text from", "pull the text out of", "pull the text from"),
 }
 
 
@@ -261,7 +264,7 @@ class Frame:
     name: str                       # names the route: matched_by "parser.<name>"
     verb: str                       # key of SAID_FOR
     action: str
-    kind: str                       # what the object is: url | place | app | text | media | duration | clock | screen | volume
+    kind: str                       # what the object is: url | place | app | text | media | duration | clock | screen | volume | image
     modifiers: Tuple[str, ...] = () # prepositions read as modifiers
     strict: bool = False            # a frame whose object is an atom: run before the rules
     confidence: float = 0.9
@@ -288,6 +291,9 @@ FRAMES: Tuple[Frame, ...] = (
     Frame("play", "play", "PLAY_MEDIA", "text", ("on",), confidence=0.88),
     Frame("search", "search", "WEB_SEARCH", "text", (), confidence=0.88),
     Frame("note", "note", "WRITE_NOTE", "text", (), confidence=0.9),
+    # a picture named by its file is an atom: describe it, or read the text in it
+    Frame("describe_image", "describe", "ANALYZE_IMAGE", "image", (), strict=True, confidence=0.93),
+    Frame("ocr_image", "ocr", "OCR_IMAGE", "image", (), strict=True, confidence=0.93),
     # the volume's own words are atoms: these run before the rules (see also volume_said)
     Frame("volume_up", "turn up", "VOLUME", "volume", (), strict=True, confidence=0.9),
     Frame("volume_down", "turn down", "VOLUME", "volume", (), strict=True, confidence=0.9),
@@ -512,6 +518,8 @@ def _by_the_rules(frame: Frame, cmd: Command, obj: str, entities: Dict[str, Any]
     return {**hit, "meta": meta}
 
 
+# a picture by its file name ("cat.jpg", "~/Pictures/scan.png")
+_IMAGE_FILE = re.compile(r"\.(?:png|jpe?g|gif|bmp|webp|tiff?|heic)[\"'”]?$", re.I)
 _BARE_TRANSPORT = frozenset(("next", "skip", "previous", "pause", "stop"))
 
 
@@ -593,6 +601,13 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         else:
             args = {}
         return _mk(frame.action, args, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
+    if frame.kind == "image":
+        if not _IMAGE_FILE.search(obj):
+            return None
+        import os
+        path = os.path.abspath(os.path.expanduser(obj.strip("\"'“”")))
+        return _mk(frame.action, {"path": path}, frame.confidence, matched_by=f"parser.{frame.name}",
+                   entities={**entities, "path": path})
     if frame.kind == "media":
         # a transport verb said alone ("next.", "skip!", "pause") is the player's: the whole message is the
         # command ("go back" alone is as often the conversation's)
