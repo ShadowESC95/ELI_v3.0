@@ -6,6 +6,8 @@
 
 *Status: **IN PROGRESS** on `v3-modularisation`. Design dated 2026-06-26; build ongoing.*
 
+**Now (2026-12-07, v3.0.186): 199 registered actions of 224 `SUPPORTED_ACTIONS`, in 40 effector modules.**
+
 **Progress (measured 2026-10-11):** the handler registry (§3) is built and load-bearing —
 `execution/effectors/registry.py`, consulted before the if-chain, and no registered action
 keeps an inline branch (`tests/test_effector_dispatch_order.py`). **189 actions**

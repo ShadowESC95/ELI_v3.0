@@ -7,7 +7,7 @@
 
 > **Purpose.** A systematic, ground-truth catalogue built by reading the real
 > handlers and modules — not summarised from memory. It exists because
-> conversational summaries of a 233,520-line project (`eli/`, 608 Python files, measured at 3.0.167) keep undershooting; this is the
+> conversational summaries of a 233,520-line project (`eli/`, 638 Python files, measured at 3.0.167) keep undershooting; this is the
 > persisted, exhaustive map.
 >
 > **Method.** Action list comes from the live `capability_manifest.json` (**242**

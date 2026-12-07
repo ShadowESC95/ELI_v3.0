@@ -35,8 +35,8 @@ in-process from the desktop GUI.
 
 ## 2. Scale and shape
 
-**237,078 lines across 638 Python files** in `eli/`, plus `api/server.py` (5,647 lines with
-an embedded dashboard) and **560 test files** under `tests/`.
+**237,158 lines across 638 Python files** in `eli/`, plus `api/server.py` (5,747 lines with
+an embedded dashboard) and **649 test files** under `tests/`.
 
 | Subsystem | Lines | Files | Role |
 |---|---:|---:|---|
@@ -105,7 +105,7 @@ an embedded dashboard) and **560 test files** under `tests/`.
    app allowlists.
 4. **Breadth, integrated.** Vision, voice, OS control, memory, knowledge graph, plugins and
    self-training in one pipeline.
-5. **A large safety net.** 646 test files; the structural tests catch broken
+5. **A large safety net.** 649 test files; the structural tests catch broken
    imports, stale action lists and unpinned routes.
 
 ## 5. Where it is weak (measured)

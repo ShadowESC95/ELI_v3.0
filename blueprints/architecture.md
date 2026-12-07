@@ -11,7 +11,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **237,078 lines across 638 Python files in `eli/`**, plus `api/server.py` (5,647 lines).
+> **237,158 lines across 638 Python files in `eli/`**, plus `api/server.py` (5,747 lines).
 > 242 capabilities in `capability_manifest.json`, 200 of them routable and 224 in the
 > executor's supported list.
 
@@ -63,7 +63,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 | `eli/cli`, `eli/brain`, top level | 352 | 5 | Headless REPL, package entry |
 | **total** | **233,521** | **608** | |
 
-The largest files: `eli/kernel/engine.py` (8,525 lines, plus 9,253 lines in the
+The largest files: `eli/kernel/engine.py` (7,795 lines, plus 8,646 lines in the
 `kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (7,512:
 registered actions run in their effector modules), `eli/execution/router_enhanced.py` (7,206),
 `api/server.py` (5,647), `eli/memory/memory.py` (5,549), `eli/cognition/agent_bus.py` (3,731),

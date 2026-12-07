@@ -44,7 +44,7 @@ Clinical / Legal** (candidate to lift into that edition pack).
 The dispatch switch (`execute`/`_execute_impl`) stays as the shrinking façade in
 `executor_enhanced.py` itself; the registry is consulted before the legacy
 if-chain and its per-action branches delegate to the effector modules. **As
-built, the split is finer than this original plan** — 34 action modules, not the
+built, the split is finer than this original plan** — 40 action modules, not the
 ~9 below (e.g. `files_notes` became `document_analysis`/`document_creation`/…,
 `codegen` became `coding`, plus `window_control`, `gaze`, `input_control`,
 `voice_input`, `plugins`, `timers`, `jobs`, `web_info`, and more). The

@@ -1,6 +1,6 @@
 # Voice Creation / Cloning Engine — end-to-end (2026-07-28)
 
-> Character presets (ffmpeg) vs XTTS zero-shot cloning;
+> Character presets (ffmpeg) and zero-shot cloning (Qwen3-TTS since 3.0.173, XTTS-v2 before);
 > see also `blueprints/perception.md` for mic auto-detect (v2.3.44+).
 >
 > **Since 3.0.173 (the Kokoro voice):** the presets are a Kokoro base voice plus the effect chain,
@@ -74,14 +74,15 @@ extra install; cloning is the accurate path once you have real audio.
        (never goes silent; CREATE_VOICE's own confirmation message says so up front)
 ```
 
-## Files involved
+## Files involved (as the code is now)
 
 | File | Role |
 |---|---|
-| `eli/execution/router_enhanced.py` (~1832) | `voice.create` pattern → `CREATE_VOICE` |
-| `eli/execution/executor_enhanced.py` (~10570) | `CREATE_VOICE` handler → `add_clone` → sets active voice |
-| `eli/perception/tts_xtts.py` | registry (`add_clone`/`get_clone`/`list_clones`/`delete_clone`), synthesis (`synthesize_wav`, `synthesize_natural_wav`), availability (`xtts_available`, `natural_available`) |
-| `eli/perception/tts_router.py` | `synthesize_wav()` dispatches `clone:`/`natural:`/`char:`/plain Piper by prefix |
+| `eli/execution/routing/intents/runtime_voice.py` | the `voice.create` rule → `CREATE_VOICE` |
+| `eli/execution/executor_enhanced.py` | the `CREATE_VOICE` handler → `add_clone` → sets the active voice |
+| `eli/perception/tts_xtts.py` | the clone registry only (`add_clone`/`get_clone`/`list_clones`/`delete_clone`); the name is the engine it once held, and v3 carries no XTTS-v2 code |
+| `eli/perception/tts_qwen3.py` | Qwen3-TTS: natural voices (`synthesize_natural_wav`, `list_natural_voices`) and cloned ones (`synthesize_clone_wav`), with `usable()`/`needs()` saying whether this machine runs it |
+| `eli/perception/tts_router.py` | `synthesize_wav()` speaks `clone:`/`natural:`/`char:` voices by prefix and every other voice with Kokoro (`tts_kokoro`) |
 | `eli/perception/voice_fx.py` | the *other* path — ffmpeg character presets, unrelated dependency-wise |
 | `config/voices/clones.json` | clone registry (name → reference wav path, language, description) |
 | `models/voice_profiles/<name>.wav` | the normalised 22.05kHz mono reference clip per clone |
