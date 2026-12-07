@@ -1072,7 +1072,7 @@ def route_command_tail(text: str, raw: str, low: str, text_l: str) -> Optional[D
 # catalogue). A question that asks what, which, where or how many of one, or tells ELI to show, list or tell
 # it, is that report with the arguments declared for it. A yes/no question about it ("do your memories ever
 # fade?") asks for a view and stays with chat.
-_ASKS_FOR_IT = re.compile(r"^\W*(?:what|which|where|who|how\s+(?:many|much)|show|list|print|tell\s+me|give\s+me)\b",
+_ASKS_FOR_IT = re.compile(r"^\W*(?:what|which|where|who|how\s+(?:many|much)|show|list|print|tell\s+me|give\s+me|analy[sz]e)\b",
                           re.I)
 # ELI's own things are said "your memories", "the memories" or "in memory"; the user's "my name".
 _WHOSE = {"your": r"(?:your|the|in)", "my": r"my"}
@@ -1104,19 +1104,41 @@ def _reported_things() -> Tuple[Tuple["re.Pattern", str, Dict[str, Any]], ...]:
     return tuple((p, a, args) for _n, p, a, args in sorted(things, key=lambda t: -t[0]))
 
 
+# "tell me how your memory system works": how a thing works, not what it holds
+_HOW_IT_WORKS = re.compile(r"\bhow\s+(?!many\b|much\b)[^.?!]*?\b(?:works?|working|functions?|operates?|"
+                           r"is\s+(?:built|made|structured|organi[sz]ed|laid\s+out))\b", re.I)
+# "what do you know about my habits": what ELI knows of the user, from its memory of them, not one report
+_WHAT_YOU_KNOW = re.compile(r"^\W*what\s+(?:do|did|else\s+do)\s+you\s+(?:know|remember|recall)\b", re.I)
+# "where is my name stored", "which file is my name in": where a thing is kept, not the thing
+_WHERE_KEPT = re.compile(r"^\W*where\b.*\b(?:stored|kept|saved|held|comes?\s+from|written)\b"
+                         r"|^\W*(?:which|what)\s+(?:files?|folders?|db|databases?|tables?)\b", re.I)
+
+
 def route_report_question(text: str, raw: str, low: str, text_l: str) -> Optional[Dict[str, Any]]:
-    """The report a question asks for, by the thing it names; None when it names none, or things of two reports."""
-    said = " ".join(str(raw or text or "").split())
-    if not _ASKS_FOR_IT.match(said):
+    """The report a question asks for, by the thing it names in the sentence that asks; None when it names none,
+    or things of two reports, or asks where a thing is kept."""
+    from eli.runtime.command_splitter import sentences
+    whole = " ".join(str(raw or text or "").split())
+    if not _ASKS_FOR_IT.match(whole):
+        return None
+    # "what do you know about me, eli? my name, preferences, music": the question asks; what follows lists
+    said = (sentences(whole) or [whole])[0]
+    if _WHERE_KEPT.search(said) or _HOW_IT_WORKS.search(said) or _WHAT_YOU_KNOW.match(said):
         return None
     someone_else = bool(_SOMEONE_ELSE.search(said))
-    hits = [(action, {k: v for k, v in args.items() if k != "_counted"})
-            for pattern, action, args in _reported_things()
-            if pattern.search(said) and not (args.get("_counted") and someone_else)]
+    found = [(m, action, {k: v for k, v in args.items() if k != "_counted"})
+             for pattern, action, args in _reported_things()
+             for m in [pattern.search(said)] if m and not (args.get("_counted") and someone_else)
+             and not re.match(r"\s+(?:of|for)\b", said[m.end():], re.I)]    # "the habits of owls" are the owls'
+    if len({a for _, a, _ in found}) > 1:
+        # "the habits table in your memory DB": what follows "in" is where the thing asked is
+        found = [f for f in found if not re.search(r"\b(?:in|from|inside)\s*$", said[:f[0].start()], re.I)
+                 and not f[0].group(0).lower().startswith("in ")]
+    hits = [(action, args) for _, action, args in found]
     if not hits or len({a for a, _ in hits}) > 1:
         return None
     action, args = hits[0]
-    return _mk(action, {**args, "question": said}, 0.9, matched_by="parser.report", entities={"said": said})
+    return _mk(action, {**args, "question": whole}, 0.9, matched_by="parser.report", entities={"said": said})
 
 
 # ── questions about this machine's runtime and ELI's speed ────────────────────────────────────────────────

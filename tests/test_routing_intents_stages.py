@@ -25,7 +25,8 @@ def test_stage_order_is_the_legacy_order():
         "world_models",
         "capture_input",
         "session_ops",
-        "report_question",         # a question for one of ELI's reports by the thing it names
+        # (a question for one of ELI's reports by the thing it names is read before every rule: the router's
+        # report_question stage)
         "command_parser_tail",     # the parser's verb frames: what no rule took, before the chat fallback
     ]
 

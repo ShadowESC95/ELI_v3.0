@@ -230,7 +230,9 @@ _add("Grounded introspection", "COGNITION_STATUS", "Cognition runtime status", "
 _add("Grounded introspection", "EXPLAIN_COGNITION_RUNTIME", "Explain the cognition runtime verbatim", "“explain your cognition runtime”", shown="quick", direct=True, open=True,
      # what a question about ELI's speed names: asked of ELI, it is answered from the runtime, in words
      explains=("slow", "slower", "slowly", "fast", "faster", "speed", "response time", "reply time", "latency",
-               "taking so long", "take so long", "takes so long", "taking long", "lag", "lagging"),
+               "taking so long", "take so long", "takes so long", "taking long", "lag", "lagging",
+               "tokens per second", "tokens a second", "tokens/s", "tok/s", "tk/s", "t/s", "token rate",
+               "generation speed", "eval speed", "prompt eval", "eval rate", "throughput"),
      # one setting of the runtime, and the memory inference takes, measured live in this action's report
      state_of={**{w: {"diagnostic_focus": "inference_ram"} for w in ("ram", "inference ram")},
                **{w: {"diagnostic_focus": "inference_runtime"} for w in ("context", "context window", "context size", "context length",
@@ -314,7 +316,8 @@ _add("Tasks, time & planning", "POMODORO_STOP", "Stop the pomodoro", "“stop th
 _add("Tasks, time & planning", "POMODORO_STATUS", "Pomodoro status", "“pomodoro status”", shown="quick")
 _add("Tasks, time & planning", "BACKGROUND_JOBS", "List background/scheduled jobs", "“show background jobs”", shown="quick")
 _add("Tasks, time & planning", "CHECK_JOB", "Check a specific job", "“check job 5”", shown="quick")
-_add("Tasks, time & planning", "HABIT_STATUS", "Show learned habits", "“show my habits”", shown="quick", direct=True)
+_add("Tasks, time & planning", "HABIT_STATUS", "Show learned habits", "“show my habits”", shown="quick", direct=True,
+     reports={"my habits": {}, "your habits": {}, "your habits table": {}})
 _add("Tasks, time & planning", "CONFIRM_HABIT", "Approve a proposed habit", "“yes” (to a habit offer)", shown="always", direct=True, offered=False)
 _add("Tasks, time & planning", "DECLINE_HABIT", "Decline a proposed habit", "“no” (to a habit offer)", shown="always", direct=True, offered=False)
 _add("Tasks, time & planning", "EXECUTE_GOAL", "Execute a stored goal", "“execute goal X”")

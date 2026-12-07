@@ -20,7 +20,7 @@ from eli.execution.routing.intents.session_ops import route_session_ops
 from eli.execution.routing.intents.world_models import route_world_models
 from eli.execution.routing.intents.world_games import route_world_games
 from eli.execution.routing.intents.world_held import route_world_held
-from eli.execution.routing.command_parser import route_command_tail, route_report_question
+from eli.execution.routing.command_parser import route_command_tail
 
 # Run before the inline code-generation block.
 INTENT_STAGES_EARLY = (
@@ -41,9 +41,8 @@ INTENT_STAGES_TAIL = (
     ("world_models", route_world_models),
     ("capture_input", route_capture_input),
     ("session_ops", route_session_ops),
-    # Questions that ask for one of ELI's reports by the thing they name, then the command language's verb
-    # frames, for what no rule took (its sure pass runs before every rule).
-    ("report_question", route_report_question),
+    # The command language's verb frames, for what no rule took (its sure pass runs before every rule; a
+    # question that asks for one of ELI's reports by the thing it names is read before them too).
     ("command_parser_tail", route_command_tail),
 )
 

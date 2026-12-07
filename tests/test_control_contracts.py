@@ -164,12 +164,8 @@ def test_a_diagnostic_is_told_in_words_unless_the_raw_trace_is_asked_for():
     "explain how memory works in the brain", "explain how RAG works",
     "explain the difference between sqlite and postgres", "why do people search for meaning",
     "what image processing library should I use",
-    # the router's own runtime-audit rule still takes these two (found with the control contracts'
-    # removal, not changed by it): questions about ELI's reports are read by question frames next
-    pytest.param("my health check went fine", marks=pytest.mark.xfail(
-        strict=True, reason="router audit.runtime.preempt reads 'health check' as ELI's audit")),
-    pytest.param("i need diagnostics for my car", marks=pytest.mark.xfail(
-        strict=True, reason="router audit.runtime.preempt reads 'diagnostics' as ELI's audit")),
+    # the audit's name inside a sentence names something else
+    "my health check went fine", "i need diagnostics for my car",
 ])
 def test_a_question_about_the_world_is_not_turned_into_a_report_on_eli(said):
     """A control contract after routing put each in place of the router's choice as a report on ELI's

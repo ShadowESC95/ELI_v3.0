@@ -6073,6 +6073,13 @@ try:
                 raw, low = _normalize_text(text)
                 return route_runtime_question(str(text or ""), raw, low, low)
 
+            def _stage_report_question(text, *_a, **_k):
+                from eli.execution.routing.command_parser import asking_the_rules, route_report_question
+                if asking_the_rules():
+                    return None
+                raw, low = _normalize_text(text)
+                return route_report_question(str(text or ""), raw, low, low)
+
             def _stage_computer_use_explicit(text, *_a, **_k):
                 # An explicit "computer use: <goal>" prefix is the user stating the
                 # mechanism outright, so it must outrank keyword heuristics further
@@ -6603,8 +6610,10 @@ try:
                 ("pending_proposal_confirm", _stage_pending_proposal_confirm),
                 ("read_linked_page", lambda t, *a, **k: _eli_linked_page_prepass(str(t or ""))),
                 ("parser", _stage_parser),
-                # a question about the runtime or ELI's speed, read by the parser before any rule (S2b)
+                # a question about the runtime or ELI's speed, or one that asks for a report by the thing it
+                # names, read by the parser before any rule
                 ("runtime_question", _stage_runtime_question),
+                ("report_question", _stage_report_question),
                 ("mcp_explicit", _stage_mcp_explicit),
                 ("computer_use_explicit", _stage_computer_use_explicit),
                 ("precedence", _stage_precedence),

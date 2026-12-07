@@ -531,3 +531,12 @@ def test_a_question_for_a_report_names_the_thing_it_wants_and_a_yes_no_question_
         counted = route(text) or {}
         assert counted.get("action") == "MEMORY_STATUS" and counted["args"]["memory_scope"] == "count_only", text
     assert (route("how many memories can a human brain hold") or {}).get("action") != "MEMORY_STATUS"
+    # the thing asked, not where it is ("in your memory DB"), nor someone else's ("of owls")
+    assert route("Analyze the habits table in your memory DB — how many events, what apps?")["action"] == "HABIT_STATUS"
+    assert route("tell me about the habits of owls")["action"] != "HABIT_STATUS"
+    # where a thing is kept, how it works and what ELI knows are other questions than the report
+    assert route("where is my name stored")["action"] != "USER_IDENTITY_SUMMARY"
+    assert route("tell me how your memory system works internally")["action"] != "MEMORY_STATUS"
+    assert route("what do you know about my habits and personality")["action"] != "HABIT_STATUS"
+    # a token rate asked of ELI is its runtime's to explain
+    assert route("what is your generation v eval tk/s?")["action"] == "EXPLAIN_COGNITION_RUNTIME"
