@@ -653,6 +653,7 @@ supplement for your tier in [docs/eula/](docs/eula/).
 
 | | |
 |---|---|
+| **Price** | ELI v3 **€29.99** for one computer, or the **ELI v3 Suite** (with ELI VR and ELI Creation Station) **€49.99**; euro, VAT included ([geteli.tech](https://geteli.tech)) |
 | **Payment** | One-time. No subscription |
 | **Updates** | Every 3.x release is included. ELI v4 will be a separate, paid upgrade |
 | **Tiers** | Personal (1 machine) · Pro (up to 3 machines, commercial use) · Enterprise (per order) — a 7-day trial runs first |

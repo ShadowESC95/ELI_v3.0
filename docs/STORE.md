@@ -87,10 +87,22 @@ old `ELI_RETAIL_BUILD`, `ELI_LICENSE_BYPASS`, `ELI_LICENSE_PUBLIC_KEY`, `ELI_TRI
 `ELI_MACHINE_ID` switches are gone, because a clone of the repository used them to run the paid
 product free. Only the test suite switches the check off, in code.
 
-## Pricing hints
+## Prices
 
-See [tier_policy.json](../config/licensing/tier_policy.json) — `price_hint_usd` is indicative
-until checkout goes live. Enterprise is always **contact sales**.
+As on [geteli.tech](https://geteli.tech), in euro with VAT included, each paid once:
+
+| Product | Price |
+|---|---|
+| ELI v3 (one computer, every 3.x update) | €29.99 |
+| ELI v3 Suite (ELI v3 with ELI VR and ELI Creation Station) | €49.99 |
+| ELI Legal (sold on its own) | €79.99 |
+| ELI VR | €9.99 |
+| ELI Creation Station | €19.99 |
+| ELI v2 (open source) | free |
+
+Pro, Enterprise, hosting rights and bulk orders: **contact sales**. (`price_hint_usd` in
+[tier_policy.json](../config/licensing/tier_policy.json) is an older indicative figure, not the
+price.)
 
 ## Support
 
