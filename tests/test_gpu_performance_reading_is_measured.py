@@ -162,6 +162,27 @@ def test_what_llamacpp_still_takes_is_named_not_hidden(gpu_report, monkeypatch):
     assert "Spare: 6084 MiB" in txt
 
 
+def test_on_two_cards_the_fullest_one_limits_the_context(gpu_report, monkeypatch):
+    """Live on 3.0.186 the report said "Spare: 4413 MiB, room for about 44303 more tokens" from both cards' free
+    memory added up, while the first card, holding half the layers, had a few hundred MiB: more context needs room
+    on every card in its share of the layers. Why the load was reduced is the plan's to say, not a fixed cause."""
+    import re
+    import eli.core.hardware_profile as hp
+    monkeypatch.setattr(hp, "vram_reserve_mb", lambda **k: 0)
+
+    class _Cost:
+        def kv_mb(self, n_ctx):
+            return n_ctx * 0.1                       # 0.1 MiB a token, all cards together
+    monkeypatch.setattr(hp, "model_cost", lambda *a, **k: _Cost())
+    two = "\n".join(["NVIDIA GeForce RTX 2060 SUPER, 8192, 5959, 1825, 15, 38, 8.02, 215.00, 595.84",
+                     "NVIDIA GeForce RTX 2060 SUPER, 8192, 2913, 4874, 0, 35, 36.47, 175.00, 595.84"])
+    txt = gpu_report(dict(CLAMPED, model_path="/models/a.gguf", tensor_split=[25.0, 24.0]), two)
+    assert "GPU 0 1825 MiB" in txt and "GPU 1 4874 MiB" in txt
+    more = int(re.search(r"room for about (\d+) more tokens", txt).group(1))
+    assert abs(more - 1825 / (0.1 * 25 / 49)) < 2, more          # the first card's room, not 6699 MiB's
+    assert "not a settings error" not in txt and "its notes say why" in txt
+
+
 def test_cpu_only_is_called_out(gpu_report):
     cpu = dict(AS_REQUESTED, load_mode="CPU", n_gpu_layers=0,
                effective={"n_ctx": 10384, "n_gpu_layers": 0, "n_threads": 10, "n_batch": 128})

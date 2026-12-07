@@ -633,8 +633,8 @@ def _gpu_status_report() -> Dict[str, Any]:
             _detail = "; ".join(
                 f"{k} {v['requested']} → {v['effective']}" for k, v in sorted(_reduced.items())
             )
-            _reading.append(f"- Loaded BELOW request ({_detail}) — reduced to fit "
-                            f"available VRAM, not a settings error.")
+            # why is the load plan's to say (its notes): the memory free, a split set by hand, the trained context
+            _reading.append(f"- Loaded BELOW request ({_detail}): the load plan's choice; its notes say why.")
         elif _raised and _gap.get("moe_expert_offload"):
             # MoE raises n_gpu_layers above what was requested: report the real requested->effective numbers.
             _detail = "; ".join(
@@ -672,6 +672,13 @@ def _gpu_status_report() -> Dict[str, Any]:
         _reading.append(f"- {free:.0f} MiB of {total:.0f} MiB VRAM free"
                         + (f", {_lazy:.0f} MiB of it what llama.cpp was measured to add as it works" if _lazy else "")
                         + ".")
+        # On several cards each holds its share of the layers, and more context needs room on every one of
+        # them: the card that runs out first is the limit, not the free memory of all of them added up.
+        _split = [float(x or 0) for x in ((runtime_snapshot or {}).get("tensor_split") or [])]
+        _shares = ([x / sum(_split) for x in _split] if len(_split) == len(cards) and len(cards) > 1 and sum(_split) > 0
+                   else [1.0])
+        _free_each = ([float(d.get("free_mb") or 0) for d in cards] if len(_shares) > 1 else [float(free)])
+        _spare_each = [max(0.0, f - _lazy * sh) for f, sh in zip(_free_each, _shares)]
         _more = None
         try:
             _eff_r = (runtime_snapshot or {}).get("effective") or runtime_snapshot or {}
@@ -681,12 +688,16 @@ def _gpu_status_report() -> Dict[str, Any]:
                 if model_cost and _c > 0 else None
             if _cost is not None:
                 _per_token = (_cost.kv_mb(_c + 1024) - _cost.kv_mb(_c)) / 1024.0
-                _more = int(_spare / _per_token) if _per_token > 0 else None
+                if _per_token > 0:
+                    _more = int(min(sp / (_per_token * sh) for sp, sh in zip(_spare_each, _shares) if sh > 0))
         except Exception:
             _more = None
-        _reading.append(f"- Spare: {_spare:.0f} MiB"
-                        + (f", room for about {_more} more tokens of context for this model." if _more is not None
-                           else "."))
+        _where = (" (" + ", ".join(f"GPU {d.get('index', i)} {sp:.0f} MiB" for i, (d, sp) in enumerate(zip(cards, _spare_each)))
+                  + ")" if len(_spare_each) > 1 else "")
+        _reading.append(f"- Spare: {sum(_spare_each):.0f} MiB{_where}"
+                        + (f", room for about {_more} more tokens of context for this model"
+                           + (", as much as the fullest card allows" if len(_spare_each) > 1 else "") + "."
+                           if _more is not None else "."))
 
     if _reading:
         lines.extend(["", "Performance reading:"] + _reading)
