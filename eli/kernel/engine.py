@@ -3391,7 +3391,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
 
     def _orchestrator_evidence(self) -> str:
-        return str(getattr(self, "_last_orchestrator_memory_context", "") or "")
+        """The context the orchestrator assembled on this turn; "" on a turn it did not run."""
+        return str((_request_context.turn_facts_var.get() or {}).get("_orchestrator_context") or "")
 
     def _claim_checked(self, user_input: str, text: str) -> str:
         """A written answer as it may be shown: the claim check (_govern_visible_response) with the
@@ -5865,6 +5866,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                             _synth_evidence = self._structured_control_evidence(
                                 _chosen_payload, _direct_content,
                             )
+                            # what the answer is written from is what its claims are checked against
+                            from eli.cognition.self_claims import note_evidence as _note_evidence
+                            _note_evidence(f"{_synth_evidence}\n{_direct_content}\n{bus_memory_context or ''}")
                             log.debug(
                                 f"[COGNITIVE] Non-Quick grounded control action {_action_upper}: "
                                 f"compact synthesis on {len(_synth_evidence)} chars of evidence "

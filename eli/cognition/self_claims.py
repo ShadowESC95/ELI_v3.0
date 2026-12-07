@@ -1317,6 +1317,14 @@ def _turn_evidence(facts: Dict[str, Any], evidence: str) -> str:
     return held
 
 
+def note_evidence(evidence: str) -> None:
+    """Add what a reply of this turn is written from to the evidence every claim check of the turn reads: a
+    reply written outside the orchestrator (a report told in words) is checked against its own report."""
+    facts = _turn_context()
+    if facts:
+        _turn_evidence(facts, evidence)
+
+
 def _agreed_done() -> Optional[Dict[str, Any]]:
     """The rest of a message whose commands were carried out first: what was done ("done", the
     results' text, and "ran", the actions, when the engine notes them)."""
@@ -1477,6 +1485,13 @@ _ITS_OWN_RUNTIME = re.compile(r"\b(?:my|i['’]m|i\s+am|i['’]ve|i\s+have|i\s+r
 _T_READ = re.compile(r"([\d,]+) tokens read in ([\d.]+) s \(([\d.]+|-) tokens/s\)")
 _T_WRITTEN = re.compile(r"([\d,]+) tokens written in ([\d.]+) s \(([\d.]+|-) tokens/s\)")
 _T_ALL = re.compile(r"tokens written in ([\d.]+) s in all")
+# a time said of the whole turn: "191 s total", "a total of 191 s", "191 s in all"
+_WHOLE_AFTER = re.compile(r"\s*(?:total|in\s+total|in\s+all|overall|altogether|all\s+told|end\s+to\s+end)\b", re.I)
+_WHOLE_BEFORE = re.compile(r"\b(?:a\s+)?total\s+(?:of\s+)?$", re.I)
+# "generation" as the noun for a model call ("the last generation"), not the writing of tokens
+_GENERATION_NOUN = re.compile(r"\bgenerations?\b(?!\s+(?:speed|rate|of\s+\d))", re.I)
+# a figure inside quotation marks
+_QUOTED_FIGURE = re.compile(r"^[\"“‘']|[\"”’']$")
 _T_RETRIEVAL = re.compile(r"retrieval took ([\d.]+) ms")
 _T_WAITED = re.compile(r"waited ([\d.]+) s for the model")
 _T_TURN = re.compile(r"\((?:[a-z_]+), (\d+) s\):")
@@ -1487,7 +1502,7 @@ def _timings_in(record: str) -> Dict[str, List[float]]:
     """Seconds by part of the turn (retrieval, prompt, generation, wait, turn), and the rates (tokens/s)
     the record gives, from the record's own words."""
     text = str(record or "").lower()
-    out: Dict[str, List[float]] = {k: [] for k in ("retrieval", "prompt", "generation", "wait", "turn",
+    out: Dict[str, List[float]] = {k: [] for k in ("retrieval", "prompt", "generation", "wait", "turn", "call",
                                                     "prompt_rate", "generation_rate")}
     for m in _T_READ.finditer(text):
         out["prompt"].append(float(m.group(2)))
@@ -1501,7 +1516,8 @@ def _timings_in(record: str) -> Dict[str, List[float]]:
     out["retrieval"] += [float(m.group(1)) / 1000.0 for m in _T_RETRIEVAL.finditer(text)]
     out["wait"] += [float(m.group(1)) for m in _T_WAITED.finditer(text)]
     out["turn"] += [float(m.group(1)) for m in _T_TURN.finditer(text)]
-    out["turn"] += [float(m.group(1).replace(",", "")) for m in _T_MODEL.finditer(text)]
+    out["call"] = [float(m.group(1).replace(",", "")) for m in _T_MODEL.finditer(text)]
+    out["turn"] += out["call"]
     return out
 
 
@@ -1554,6 +1570,8 @@ def runtime_facts(record: str = "", snapshot: Optional[Dict[str, Any]] = None) -
     kept = snap.get("moe_experts_in_ram_layers")
     if kept:
         facts.layers.add(float(kept))
+    for m in re.finditer(r"(\d+)\s*/\s*(\d+)\s+layers", str((snap.get("load_plan") or {}).get("text") or "")):
+        facts.layers |= {float(m.group(1)), float(m.group(2))}
     if req.get("n_gpu_layers") is not None and int(req["n_gpu_layers"]) >= 0:
         facts.layers.add(float(req["n_gpu_layers"]))
     for v in (eff.get("n_ctx"), snap.get("n_ctx"), req.get("n_ctx")):
@@ -1689,7 +1707,10 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
         rates = timing.get("generation_rate", []) + timing.get("prompt_rate", [])
         lo, hi = _count_of(m.group(1)), _count_of(m.group(2)) if m.group(2) else None
         if hi is not None:
-            ok = any(lo <= round(r) <= hi for r in rates)
+            # "1.1–1.3 tokens/s" holds 1.1 and 1.3: within the range at the places it was said to
+            places = max(len((g.split(".") + [""])[1]) for g in (m.group(1), m.group(2)))
+            tol = 0.5 * 10 ** -places
+            ok = any(lo - tol <= r <= hi + tol for r in rates)
         else:
             ok = _holds(m.group(1), rates)
         if not ok and not _in_words(m.group(1), said_by_user):
@@ -1703,10 +1724,16 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
             scale = (0.001 if unit.startswith(("ms", "milli")) else 60.0 if unit.startswith("min")
                      else 3600.0 if unit.startswith("h") else 1.0)
             raw, at_least = m.group(1), bool(m.group(2))
+            if _in_words(raw, said_by_user) and _QUOTED_FIGURE.search(s[max(0, m.start() - 1):m.end() + 1]):
+                continue                      # the user's own figure, said back in quotes ("the "12 minutes" you felt")
             measured = [p for p in named if p != "turn"] or (["turn"] if "turn" in named else [])
+            if _WHOLE_AFTER.match(s[m.end():]) or _WHOLE_BEFORE.search(s[:m.start()]):
+                measured = ["turn"]           # "took 191 s total": the whole turn, whatever else the clause names
             if measured:
                 whole_turn = measured == ["turn"]
                 values = [v for p in measured for v in timing.get(p, [])]
+                if "generation" in measured and _GENERATION_NOUN.search(_clause_of(s, m.start(), m.end())):
+                    values += timing.get("call", [])   # "the last generation (188 s)": the model call, as its reading says
                 if whole_turn:
                     values += timing.get("prompt", []) + timing.get("generation", [])
                 if whole_turn and _in_words(raw, said_by_user):

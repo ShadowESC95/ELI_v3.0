@@ -1212,11 +1212,12 @@ class AgentOrchestrator:
         except Exception as _tr_err:
             log.debug(f"[ORCHESTRATOR] turn record skipped: {_tr_err}")
         try:
-            setattr(
-                self.engine,
-                "_last_orchestrator_memory_context",
-                str(getattr(wm, "assembled_context", "") or ""),
-            )
+            _assembled = str(getattr(wm, "assembled_context", "") or "")
+            setattr(self.engine, "_last_orchestrator_memory_context", _assembled)
+            # the claim check reads it from the turn: a turn the orchestrator does not run is not checked
+            # against the context of the one before
+            from eli.kernel.request_context import note_turn_fact as _note_context
+            _note_context("_orchestrator_context", _assembled)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
         _diag_block = _memory_diag.block(getattr(self.engine, "_memory_diag", None))

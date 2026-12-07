@@ -1748,6 +1748,56 @@ def test_a_size_holds_only_as_a_size_the_load_or_a_reading_states(the_model):
                                   evidence="Size: 29.66 GB") is None
 
 
+LOOPED = {"loaded": True, "model_path": "/models/looped-moe-q8.gguf",
+          "requested": {"n_ctx": 40000, "n_gpu_layers": 49, "n_batch": 1024},
+          "effective": {"n_ctx": 28672, "n_gpu_layers": 49, "n_batch": 256}, "tensor_split": [25.0, 24.0],
+          "moe_experts_in_ram_layers": 24, "moe_expert_layers": 24,
+          "load_plan": {"text": "ctx=28672 batch=256 48/48 layers on GPU + output, every layer's experts in RAM"}}
+LOOPED_RECORD = (
+    "[today 01:55] “hello there” -> chat (quick, 191 s): ok; the model call: prompt of 1,725 tokens, 1,725 tokens "
+    "read in 154.3 s (11.2 tokens/s), 43 tokens written in 33.4 s (1.3 tokens/s), timed by measured; model ran 1 "
+    "time on 6,058 prompt characters, 188 s of model time\n"
+    "[today 02:08] “why so slow?” -> gpu_status (quick, 742 s): ok; the model call: prompt of 3,032 tokens, 2,966 "
+    "tokens read in 189.9 s (15.6 tokens/s), 583 tokens written in 543.5 s (1.1 tokens/s), timed by llama.cpp; "
+    "model ran 1 time on 9,373 prompt characters, 739 s of model time")
+LOOPED_READING = ("VRAM: 8872 MiB used / 16384 MiB total (6699 MiB free)\nDuring ELI's last generation (188 s, "
+                  "measured):\nThe model: 48 of its 48 layers on the GPUs")
+
+
+@pytest.mark.parametrize("sentence, held", [
+    ("Your last generation took 191 s total for a prompt of 1,725 tokens.", True),       # "total": the turn
+    ("During the last generation (188 s measured) GPU 0 averaged 5% use.", True),         # the reading's own words
+    ("VRAM: 8,872 MiB used / 16,384 MiB total.", True),                                  # in the reading
+    ("Generation runs at roughly 1.1–1.3 tokens/s right now.", True),                    # a range at its places
+    ("The \"12 minutes\" you felt is the prompt plus the writing.", True),               # the user's own figure
+    ("The model has 48 layers on the GPUs.", True),                                      # the loader's count
+    ("Writing took 191 s.", False),                                                      # the turn's time on a part
+    ("Reading the prompt took 543 s.", False),
+    ("VRAM: 9,999 MiB used.", False),
+])
+def test_a_figure_the_report_or_the_record_states_is_served_and_no_other(sentence, held, monkeypatch):
+    """Live on 3.0.186, a report told in words lost seven true sentences: it was checked without the GPU report it
+    was written from, "191 s total" was put on the writing, "1.1–1.3 tokens/s" was rounded to 1, the loader's
+    "48/48 layers" of a looped model was unknown, and the user's own "12 minutes" said back was an invention."""
+    monkeypatch.setattr("eli.runtime.truth_report.current_load_report", lambda: dict(LOOPED))
+    facts = sc.runtime_facts(LOOPED_RECORD.lower())
+    asked = "that response took 12 minutes, why are you still this slow? what is your generation tk/s?"
+    fault = sc.runtime_claim_fault(sentence, facts, asked=asked, evidence=LOOPED_READING)
+    assert (fault is None) == held, fault
+
+
+def test_a_report_told_in_words_is_checked_against_the_report():
+    """The claim check of a turn reads what its reply was written from (note_evidence), not the context of the
+    turn before it."""
+    facts = {"user_input": "why so slow?", "request_id": "req-report"}
+    token = rc.turn_facts_var.set(facts)
+    try:
+        sc.note_evidence(LOOPED_READING)
+        assert "8872 mib" in sc._Check()._raw_evidence.lower()
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
 def test_on_a_turn_about_its_speed_the_reply_is_held_to_the_load_and_the_timing(the_model):
     facts = {"user_input": "how could that response possibly take 2 minutes?", "request_id": "req-slow",
              "_record_lines": [SLOW_ROW], "_record": SLOW_ROW}
