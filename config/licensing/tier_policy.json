@@ -1,6 +1,6 @@
 {
   "_note": "Authoritative tier defaults for key issuance and checkout copy.",
-  "_pricing_status": "stub — price_hint_usd are placeholders until store goes live; see tier_policy.example.json for checkout SKU stubs",
+  "_pricing_status": "Prices as sold on https://geteli.tech (euro, VAT included), each paid once. Pro and Enterprise are not sold on the website: price on request.",
   "tiers": {
     "trial": {
       "label": "Trial",
@@ -10,7 +10,8 @@
       "updates": "none — evaluation only",
       "support": "community",
       "eula": "docs/eula/TRIAL.md",
-      "summary": "Time-limited evaluation of a paid build — not for redistribution."
+      "summary": "Time-limited evaluation of a paid build — not for redistribution.",
+      "price_eur": 0
     },
     "personal": {
       "label": "Personal",
@@ -20,8 +21,8 @@
       "updates": "every release in the purchased major version (3.x)",
       "support": "email",
       "eula": "docs/eula/PERSONAL.md",
-      "price_hint_usd": 49,
-      "summary": "One machine, individual use — hobbyist or personal assistant."
+      "summary": "One machine, individual use — hobbyist or personal assistant.",
+      "price_eur": 29.99
     },
     "pro": {
       "label": "Pro",
@@ -31,8 +32,8 @@
       "updates": "every release in the purchased major version (3.x)",
       "support": "email_priority",
       "eula": "docs/eula/PRO.md",
-      "price_hint_usd": 149,
-      "summary": "Up to 3 machines, commercial use — freelancers and small teams."
+      "summary": "Up to 3 machines, commercial use — freelancers and small teams. Price on request.",
+      "price_eur": null
     },
     "enterprise": {
       "label": "Enterprise",
@@ -42,8 +43,42 @@
       "updates": "every release in the purchased major version (3.x)",
       "support": "sla_optional",
       "eula": "docs/eula/ENTERPRISE.md",
-      "price_hint_usd": null,
-      "summary": "Custom seats, SLA, invoicing — contact sales."
+      "summary": "Custom seats, SLA, invoicing — contact sales.",
+      "price_eur": null
+    }
+  },
+  "currency": "EUR",
+  "products": {
+    "eli_v3": {
+      "label": "ELI v3",
+      "price_eur": 29.99,
+      "covers": "one computer, every 3.x update",
+      "tier": "personal"
+    },
+    "eli_v3_suite": {
+      "label": "ELI v3 Suite",
+      "price_eur": 49.99,
+      "includes": [
+        "eli_v3",
+        "vr",
+        "creation"
+      ],
+      "covers": "ELI v3 with ELI VR and ELI Creation Station"
+    },
+    "legal": {
+      "label": "ELI Legal",
+      "price_eur": 79.99,
+      "covers": "sold on its own; updates through 1.x"
+    },
+    "vr": {
+      "label": "ELI VR",
+      "price_eur": 9.99,
+      "covers": "updates through 1.x"
+    },
+    "creation": {
+      "label": "ELI Creation Station",
+      "price_eur": 19.99,
+      "covers": "updates through 1.x"
     }
   }
 }

@@ -100,9 +100,8 @@ As on [geteli.tech](https://geteli.tech), in euro with VAT included, each paid o
 | ELI Creation Station | €19.99 |
 | ELI v2 (open source) | free |
 
-Pro, Enterprise, hosting rights and bulk orders: **contact sales**. (`price_hint_usd` in
-[tier_policy.json](../config/licensing/tier_policy.json) is an older indicative figure, not the
-price.)
+Pro, Enterprise, hosting rights and bulk orders: **contact sales**. The same prices are in
+[tier_policy.json](../config/licensing/tier_policy.json) (`price_eur` for each tier and product).
 
 ## Support
 
