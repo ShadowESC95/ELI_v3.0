@@ -608,9 +608,11 @@ can close the gap for everyone.
 - **AMD voice is CPU-only.** The speech-to-text engine (CTranslate2) has no ROCm support, so on an
   AMD GPU it stays on the CPU — it works, just not accelerated. On NVIDIA it uses the GPU when there
   is room beside the model, and the CPU otherwise.
-- **Windows secret-file permissions are weaker.** ELI locks its token/key files to `0600` on Unix;
-  Windows ignores that bit, so those files lean on your user profile being private (which it is by
-  default under `%APPDATA%`). A proper Windows ACL is on the list.
+- **Windows secret-file permissions are best effort.** ELI writes its token/key/settings files
+  `0600` on Unix; on Windows, where that bit means nothing, it removes inherited permissions and
+  grants only your account (`icacls`, in `eli/core/secure_io.py`). If that call fails, the file
+  keeps the permissions of the folder it is in — for an installed ELI, your private profile folder
+  (`%LOCALAPPDATA%\ELI_v3`).
 - **Big models can be slow to load or run out of memory.** A large model takes a minute on first
   use, and if VRAM/RAM is tight the server can drop mid-reply. Running the server on its own (not
   alongside the desktop app) loads the model once and avoids most of that.

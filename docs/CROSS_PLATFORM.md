@@ -99,9 +99,10 @@ A few edges worth knowing going in:
 - **AMD voice is CPU-only** — the speech-to-text engine (CTranslate2) has no ROCm support, so on an
   AMD GPU it stays on the CPU (works, just not accelerated). The main model + vision use the AMD GPU
   via hipBLAS.
-- **Windows secret-file permissions are weaker** — `0600` is a Unix bit Windows ignores; the
-  token/key files lean on `%APPDATA%` being private (it is, by default). A proper Windows ACL is on
-  the list.
+- **Windows secret-file permissions are best effort** — `0600` is a Unix bit Windows ignores, so on
+  Windows ELI removes inherited permissions and grants only your account (`icacls`, in
+  `eli/core/secure_io.py`); if that call fails, the file keeps its folder's permissions — for an
+  installed ELI, your private `%LOCALAPPDATA%\ELI_v3`.
 - **Big models can be slow to load or run out of memory** — a large model takes a minute on first
   use, and if VRAM/RAM is tight the server can drop mid-reply. Run the server on its own (not
   alongside the desktop app) so the model loads once.
