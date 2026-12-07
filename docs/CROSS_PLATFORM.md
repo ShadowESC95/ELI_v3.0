@@ -4,7 +4,7 @@ ELI is **model-, user-, and hardware-agnostic** and runs on **Linux, macOS, Wind
 Android/Termux**, plus **headless / via the web server (FastAPI)**. This document is the honest
 map of how each capability family behaves on each target.
 
-## Tested on — what's actually been run (2026-08-28)
+## Tested on — what's actually been run (2026-12-07, v3.0.186)
 
 The matrix below is **code coverage** — how each capability is *implemented* per OS. This bit is
 separate and more honest: what I've genuinely **run**.
@@ -38,13 +38,30 @@ separate and more honest: what I've genuinely **run**.
   write-ahead-log locking — **NTFS/exFAT/FAT, and network mounts** (common for a `~/Downloads` on a
   dual-boot data drive) — this failed with *"attempt to write a readonly database"*. ELI now detects
   a WAL-hostile filesystem and falls back to a rollback journal, so it works wherever it is placed.
-- **Code-verified, not yet run on real hardware:** **AMD (ROCm), Windows, macOS, Android.** The
-  installers, per-OS requirements, paths, GPU detection (NVIDIA / AMD / Apple), and the abstraction
-  layer below are all present and read line-by-line — but "correct in the code" isn't the same as
-  "confirmed on the metal," and I won't pretend it is. Run ELI on one of these and send me the
-  result (working or broken) — that's the fastest way to close the gap for everyone.
+- **Every push and every release, on all three desktops:** each push builds and smoke-tests ELI on
+  Linux, macOS and Windows and runs the whole test suite on Linux. Each release builds the Windows
+  installer, the macOS disk image and the Linux AppImage, starts each one and runs its self-test (on
+  Windows after a silent install, the way a user installs it).
+- **Run by testers:** **Windows** (a PC with a 4 GB GPU, a laptop with no GPU) and **macOS**, on
+  v3.0.183. What they hit is handled in v3.0.186: Smart App Control refused ELI's inference engine
+  without a word (now the installer and ELI say so, below), and one small model was offered for a
+  4 GB card (now several fast, normal and large models for each kind of computer).
+- **Code-verified, not yet run on real hardware:** **AMD (ROCm), Android.** The installers, per-OS
+  requirements, paths, GPU detection (NVIDIA / AMD / Apple), and the abstraction layer below are all
+  present and read line-by-line — but "correct in the code" isn't the same as "confirmed on the
+  metal," and I won't pretend it is. Run ELI on one of these and send me the result (working or
+  broken) — that's the fastest way to close the gap for everyone.
 
 A few edges worth knowing going in:
+- **Windows: Smart App Control.** ELI's Windows builds are not code-signed yet. Where Smart App
+  Control is on, Windows runs a program only when it already trusts it or the program is signed, and
+  may refuse ELI's programs and its inference engine (error 4551, or "Bad Image" boxes). Setup warns
+  on its first page when it is on, and ELI says so when it opens, rather than quietly running on the
+  processor. For ELI to run there it has to be off (Windows Security → App & browser control → Smart
+  App Control); on some versions of Windows it can only be switched on again by resetting Windows.
+- **macOS: Gatekeeper.** ELI isn't notarized yet, so the first open says macOS cannot verify it:
+  click **Done**, then System Settings → Privacy & Security → **Open Anyway**. Screen Recording,
+  Accessibility and the microphone are asked for when first needed.
 - **What the Linux AppImage takes from the system.** Its graphics libraries (`libGL`,
   `libEGL`, the base `libxcb`), which belong to the GPU driver and the display server and are on
   every desktop; a server or container without them gets one sentence naming each missing

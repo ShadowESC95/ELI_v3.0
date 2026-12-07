@@ -2,8 +2,8 @@
 
 > Primary path: GitHub Releases
 > (`ELI-Setup-*.exe`, macOS dmg, Linux AppImage, portable `./ELI_Setup.sh`).
-> Wizard core stages hard-fail until nomic + voice + chat model are present.
-> Windows: one desktop ELI + GUI singleton. **Home** tab ≠ Home Assistant.
+> Wizard core stages are retried until the memory embedder, the voice and a chat model are present.
+> Windows: one desktop ELI + GUI singleton. The web app's **Home** tab is ELI's own MQTT device server.
 
 
 A quick reference for the gremlins that actually come up when running ELI. Each one is
@@ -1289,4 +1289,50 @@ approved automatically.
 **Fix (v3.0.185):** MCP clients get what the owner grants, by category or by name, and every action and
 step is checked where it runs by the one authority gate, which records its decisions
 (`security.md` §22). `ELI_MCP_ALLOW_CONTROL=1` and the old switch no longer grant anything.
+
+## A reply about ELI's speed lost true sentences ("the record timed it at …")
+
+**Symptom (3.0.186):** asked why it was slow, ELI's answer showed figures straight from its GPU
+report (8,872 MiB used, 48 layers on the GPUs, "191 s total"), and the log said each was dropped as
+something "neither the load nor the reading shows".
+**Cause:** a report told in words is written outside the orchestrator, and its claim check read the
+evidence of the last turn the orchestrator ran, not the report it was written from. The check also
+put "191 s total" on the writing, rounded "1.1–1.3 tokens/s" to whole numbers, did not know the
+loader's "48/48 layers" of a looped model, and took the user's own "12 minutes", said back in quotes,
+for an invention.
+**Fix:** the claim check reads the turn's own evidence (`self_claims.note_evidence`; the orchestrator
+notes its context on the turn), and the four readings hold as said.
+
+## The GPU report said "room for 44,303 more tokens" while one card was nearly full
+
+**Symptom (3.0.186, two GPUs):** "Spare: 4413 MiB, room for about 44303 more tokens of context",
+next to "Loaded BELOW request … reduced to fit available VRAM".
+**Cause:** the spare memory of both cards was added up, though more context needs room on every
+card in its share of the layers; and the reason for a reduced load was a fixed sentence.
+**Fix:** the report gives each card's spare memory and the context the fullest card allows, and
+leaves why a load was reduced to the load plan's own notes.
+
+## Replies took minutes with a mixture-of-experts model on two GPUs
+
+**Symptom:** a large mixture-of-experts model (here a looped Q8 model) loaded with every layer on
+the GPUs, yet read its prompt at about 11 tokens/s and wrote about 1 token/s; the load plan's notes
+said "18.3 GB of this model stays in RAM … and 13.4 GB of RAM is free: the rest is read from the
+disk again for every reply".
+**Cause:** a **Manual** GPU split (`tensor_split`, here 50/50) shares the model's blocks, not its
+weight; on a looped model all its real layers sat on the first card, so every layer's experts had
+to stay in RAM, more than RAM could hold.
+**Fix:** choose **Automatic** in the start-up window's GPU split (each card filled to its free
+memory), a smaller quantisation, or a shorter context; the load plan's notes say which applies.
+
+## "shut … up" closed an app; a complaint played music; a question started an audit
+
+**Symptom:** "shut the fuck up eli.." closed an app called "eli"; "half right, you did not play the
+album on youtube…" played a search; "what's the deal with this memory diagnostic bench?" ran the
+runtime audit; "what is your generation v eval tk/s?" went to plain chat.
+**Cause:** "shut" was read as close wherever its particle stood; a remark in front ("half right")
+hid that the sentence was about what happened; the audit's name and "diagnostic" were matched
+anywhere in a message; token rates were not among the runtime's words.
+**Fix:** a phrasal verb is another verb wherever its particle stands; a remark followed by what
+happened tells ELI nothing to do; the audit's name counts said alone or with a verb; token rates
+are in the runtime explanation's `explains` words.
 

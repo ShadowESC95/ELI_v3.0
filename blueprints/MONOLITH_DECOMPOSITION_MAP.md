@@ -129,7 +129,7 @@ UI behaviour. Decomposition-orphaned window-globals (`model_manager`,
 | `models.py` | 627 | `LocalModelManager`, `OllamaModelManager` |
 | `adapters.py` | 616 | `CentralMemoryAdapter`, `ExecutorBridge`, `_GUIEngineAdapter` |
 | `_common.py` | 554 | shared GUI helpers |
-| `_mixins/image.py` | 495 | image tab (analysis + diffusion swap) |
+| `_mixins/image.py` | 218 | the image defaults in Settings and a picture asked for in the chat (the Image Studio tab moved to Creation Station) |
 | `widgets.py` | 493 | custom widgets (`_FlowLayout`, `_QABoard`, zoomables, telemetry graph) |
 | `_mixins/screen_capture.py` | 215 | screen capture panel |
 | `_mixins/quick_actions.py` | 178 | quick-action bar |

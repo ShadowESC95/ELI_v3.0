@@ -191,6 +191,29 @@ RESPONSE_DELIVERY, S12 LEARNING_STATE_UPDATE. Enable tracing with `ELI_PIPELINE_
   (what follows is not an instruction by its form). What is not read:
   a chain is divided first by `command_splitter`; a question or a statement is not a command;
   shell commands, deletions and changes to who the user is are explicit-only.
+- **Questions the parser reads before the rules** (stages `runtime_question` and `report_question`,
+  right after the `parser` stage). The words come from the capability catalogue, never from a list
+  in the router: each action declares in `effectors/registry.py` facets what it reports
+  (`reports`, `counts`), what its report holds the state of (`state_of`, each word with the
+  arguments it sets: "ram" gives the runtime explanation's RAM focus, "nvidia-smi" the GPU report),
+  and what it explains (`explains`: slow, latency, tokens per second); `registry.facet_values()`
+  reads them. `route_runtime_question` reads the clause that asks (by its form: why, what, how
+  many, is…) and sends *why ELI is as it is* (or how to make it faster) to
+  `EXPLAIN_COGNITION_RUNTIME`, told in words, a state asked of one report to that report, and of
+  several to `RUNTIME_STATUS`; a remark ending in "?", a request ("can you speak slower?"), a
+  brush-off, how something feels, and words in quotes are not questions about the runtime.
+  `route_report_question` reads the sentence that asks for the thing it names, not a list after it;
+  "the habits table in your memory DB" asks for the habits (what follows "in" is a place), "the
+  habits of owls" are the owls', and where a thing is kept, how it works and what ELI knows of the
+  user go to their own readers. Readers shared with the router live here, one copy each:
+  `outside_quotes`, `this_one` ("the context window" is ELI's own, "the context window of llama 3"
+  is not) and `asks_what_eli_meant`. These readings replaced the GPU and broad-settings guard, the
+  runtime-status rules and pattern, the runtime-or-RAM rule and the who-are-you runtime contract.
+- **Talk** (`read_as_talk`, `talk`): a greeting, a remark or a complaint that the rules found nothing
+  in goes to chat as talk, not to the intent model to be guessed into an action. A phrasal verb is
+  another verb wherever its particle stands (`_ANOTHER_VERB`: "shut … up" is not close, "hold on" is
+  not pause), and a remark followed by what happened ("half right, you did not play the album") tells
+  ELI nothing to do (`command_splitter._about_after_a_remark`), so no rule carries a command out of it.
 - **`execution_planner.py`**: typed `ExecutionPlan` and `RouteDecision` artifacts.
 - **`route_contracts.py`, `operator_policy.py`, `shell_gate.py`**: what may be routed and
   executed.

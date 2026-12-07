@@ -211,8 +211,10 @@ Eye-tracking via MediaPipe with calibration and smoothing — "open / click that
 where you're looking and clicks it. A genuine hands-free and accessibility capability.
 
 ### Images
-ELI v3 reads images (descriptions, the text in a picture, what's on your screen); it does not make
-them. Image generation lives in **Creation Station**, sold on its own and in the ELI Suite.
+ELI reads images (descriptions, the text in a picture, what's on your screen). Ask in the chat for a
+picture ("draw an image of a lighthouse at dusk") and it makes one with its local image engine: a
+fast procedural renderer, or a diffusion model when one is set in Settings. The full image studio
+(its kinds, colours and quality) is in **Creation Station**, sold on its own and in the ELI Suite.
 
 ### Documents and files
 Create, read, and list files and folders; summarise any file; analyse CSVs, PDFs (single or whole

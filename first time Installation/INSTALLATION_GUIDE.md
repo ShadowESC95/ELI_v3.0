@@ -134,7 +134,7 @@ ELI_INSTALL_CPU_ONLY=0 ./ELI_Setup.sh
 | Goal | Action |
 |------|--------|
 | Desktop | `./RUN_ELI.sh` / AppImage / `ELI.exe` |
-| Phone on Wi‑Fi | The **Web Server** tab → **📱 Start (phone / Wi‑Fi)**: a QR code and a token-protected address. The web app's **Home** tab is ELI's own MQTT device server |
+| Phone on Wi‑Fi | **Settings → Web Server** → **📱 Start (phone / Wi‑Fi)**: a QR code and a token-protected address. The web app's **Home** tab is ELI's own MQTT device server |
 | Missing asset | Wizard Retry, or `python -m eli.core.model_download --aux` / `python -m eli.runtime.voice_assets` |
 | Status | `python -m eli.setup --status` |
 
@@ -152,7 +152,7 @@ ELI_INSTALL_CPU_ONLY=0 ./ELI_Setup.sh
 | Integrated Intel graphics runs out of memory on install | The wizard's CPU policy, or the AppImage, rather than the Vulkan `install.sh` |
 | Wrong `eli` command (v2 vs v3) | `bash scripts/fix_eli_shell_env.sh --yes` |
 | Stale menu icon, or "Failed to change to directory …/ELI_v*-linux-portable" | The icon points at an old folder: from the new folder, `bash scripts/fix_eli_desktop_icons.sh --install`; for the AppImage, run it with `--integrate` |
-| The log shows only `127.0.0.1` and a phone cannot connect | Localhost-only is the default: use the Web Server tab's **📱 Start (phone / Wi‑Fi)** or `--lan` for the QR code and the LAN address |
+| The log shows only `127.0.0.1` and a phone cannot connect | Localhost-only is the default: use **Settings → Web Server → 📱 Start (phone / Wi‑Fi)** or `--lan` for the QR code and the LAN address |
 | Voice input is silent | Set your headset's microphone as the system's default recording device, and allow microphone access (macOS) |
 
 Maintainer map: **[ELI_SCRIPT_REFERENCE.md](ELI_SCRIPT_REFERENCE.md)**.

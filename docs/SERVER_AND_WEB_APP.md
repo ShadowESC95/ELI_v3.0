@@ -6,18 +6,21 @@ exposes a **mobile-first web chat UI** plus a small REST API. It lets you reach 
 machine**. Nothing goes to the cloud; this is the same offline-first ELI, just reachable over
 your own LAN.
 
-> **v3.0.115:** LAN address discovery uses `eli.runtime.server_util.resolve_lan_ip`
-> (Windows / macOS / Linux), shared by the API and desktop web-server UI.
-
-> "Flask" is the common shorthand for this server. ELI actually uses **FastAPI** (same idea,
-> async, with auto-generated API docs at `/docs`). The launchers and endpoints below are the
-> real interface.
+The server is FastAPI on Uvicorn, with its API documented at `/docs`. In the desktop app,
+**Settings → Web Server** starts and stops it (**📱 Start (phone / Wi‑Fi)** shows a QR code to open it on a
+phone); the launchers below run it without the desktop app.
 
 ---
 
 ## 1. What you get
-- A **chat UI** at `/` — open the host in any browser and talk to ELI.
-- A **REST API**: `POST /v1/chat`, `POST /v1/execute`, `GET /v1/status/{user_id}`, `GET /health`.
+- A **web app** at `/`, installable on a phone's home screen, with ten tabs: **Overview** (a
+  dashboard of cards you choose), **Chat** (streamed replies, sessions, voice in and out), **Commands**
+  (every action with example phrases), **Home** (ELI's own MQTT device server: rooms, scenes,
+  automations), **System** (measured telemetry), **Research** (shared, cited document corpora),
+  **Audit** (the tamper-evident trail), **Admin** (users and policy), **Settings** and **Connect** (a
+  QR code for a phone). An **MCP** page lists the external tools ELI is connected to.
+- A **REST API**: `POST /v1/chat`, `POST /v1/execute`, `GET /v1/status/{user_id}`, `GET /health` and the
+  rest in the table below.
 - The **world protocol** for clients that give ELI a body, such as ELI VR: its room, avatar, awareness and objects (`GET /v1/world/state`, `WS /v1/world/ws`), with versions agreed on connecting; and in version 2 the scene the user is in, sentences from inside the world, and ELI building in its rooms (`/v1/world/scene`, `/say`, `/edit`, `/compose`, `/undo`). See [EMBODIMENT.md](EMBODIMENT.md).
 - **Auto API docs** at `/docs` (OpenAPI/Swagger).
 - **Inference on the host** — the phone is just a thin client; your GPU/CPU does the work.
@@ -101,6 +104,17 @@ in a window so the phone URL + token are visible).
 | GET  | `/v1/voice/voices` | **token** | List local voices (Kokoro, styles, clones, natural) + the active one |
 | POST | `/v1/voice/stt` | **token** | Transcribe an audio clip (raw body) with the local whisper model |
 | POST | `/v1/voice/tts` | **token** | Render text to WAV with the local voice (returned, not played on host) |
+| GET/POST | `/v1/settings` | **token** | ELI's settings, in groups (the Settings tab) |
+| GET | `/v1/model` · `/v1/models` · `/v1/models/installed` | **token** | The loaded model and the installed ones |
+| GET/POST | `/v1/tasks/*` · `/v1/autonomy/goals` | **token** | Scheduled tasks and ELI's goals |
+| GET | `/v1/capabilities` · `/v1/cognition/orchestration` | **token** | What ELI can do; how a turn was orchestrated |
+| GET | `/v1/mcp/status` · `/v1/mcp/tools` | **token** | The MCP servers ELI is connected to and their tools |
+| GET | `/v1/net` · `/v1/net/egress` · `/v1/connectivity/*` | **token** | Internet access, what went out, Wi‑Fi and audio devices |
+| GET | `/v1/connect` · `/v1/connect/qr.svg` · `/v1/connect/port` | **token** | The Connect tab: the LAN address, its QR code, the firewall port |
+| GET/POST | `/v1/media/*` | **member** | Now playing, and play/pause/skip |
+| GET/POST | `/v1/devices/bluetooth` · `/pair` · `/connect` · `/drivers` | **member** | Bluetooth devices and device drivers, beside the MQTT ones above |
+| GET/POST | `/v1/bundles/{name}` | **member** | Open an installed bundle (ELI Legal, ELI VR, …) |
+| GET | `/v1/me` | **token** | Who this token belongs to, and its role |
 
 **Chat request:**
 ```bash

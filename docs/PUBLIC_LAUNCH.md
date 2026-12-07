@@ -34,7 +34,10 @@ thin client; inference stays on this PC.
 ## Easiest install — Windows
 
 1. Download `ELI-Setup-3.0.186.exe` or `ELI_v3-3.0.186-windows-x64.zip` from the release page
-2. Install or extract → run **ELI**
+2. Install or extract → run **ELI**. ELI isn't code-signed yet: where **Smart App Control** is on,
+   Windows may refuse its programs (Setup warns on its first page, and ELI says so when it opens);
+   it has to be off for ELI to run there (Windows Security → App & browser control → Smart App
+   Control; on some versions of Windows it can only be switched back on by resetting Windows)
 3. Set your headset **Chat** mic as the default recording device if voice input is silent
 
 ## Easiest install — macOS (Apple Silicon)
