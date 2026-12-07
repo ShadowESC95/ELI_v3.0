@@ -82,11 +82,13 @@ def catalogue() -> List[dict]:
 
 _add("Conversation & persona", "CHAT", "Open conversation / fallback; persona-bound reply", "anything not matching a command", "“how are you”", "“tell me a story”", offered=False)
 _add("Conversation & persona", "EXPLAIN_LAST_RESPONSE", "Explain why ELI gave its previous answer", "“why did you say that”", "“explain your last response”", shown="quick", direct=True)
-_add("Conversation & persona", "CLEAR_CHAT_HISTORY", "Clear the current chat history", "“clear chat history”", "“start a new chat”", shown="quick", explicit=True)
+_add("Conversation & persona", "CLEAR_CHAT_HISTORY", "Clear the current chat history", "“clear chat history”", "“start a new chat”", shown="quick", explicit=True,
+     runs={w: {} for w in ("new chat", "new conversation", "fresh chat")})
 _add("Conversation & persona", "PERSONA_LOCK_SET", "Pin a persona/role for the session", "“lock your persona to X”", shown="quick", explicit=True)
 _add("Conversation & persona", "PERSONA_LOCK_CLEAR", "Release a pinned persona", "“clear persona lock”", shown="quick", explicit=True)
 _add("Conversation & persona", "PERSONA_LOCK_STATUS", "Show the current persona lock", "“what persona are you locked to”", shown="quick", open=True)
-_add("Conversation & persona", "PERSONA_REFRESH", "Refresh/reload ELI's persona from the latest profile", "“refresh your persona”", "“reload your persona”", shown="quick", explicit=True)
+_add("Conversation & persona", "PERSONA_REFRESH", "Refresh/reload ELI's persona from the latest profile", "“refresh your persona”", "“reload your persona”", shown="quick", explicit=True,
+     whole=("reload your persona",))
 _add("Conversation & persona", "SET_COMMUNICATION_STYLE", "Persist how you want ELI to speak to you (empty or a reset phrase clears it)", "“speak concisely from now on”", shown="quick", explicit=True)
 _add("Conversation & persona", "HELP", "List what ELI can do", "“help”", "“what commands do you have”", shown="quick", open=True)
 _add("Conversation & persona", "LIST_CAPABILITIES", "Enumerate ELI's capabilities", "“what can you do”", "“list your capabilities”", shown="quick", direct=True, open=True)
@@ -115,7 +117,7 @@ _add("App & window control", "HIDE_APP", "Hide an application's window", "“hid
 _add("App & window control", "NEXT_WINDOW", "Switch to the next window", "“next window”", shown="quick")
 _add("App & window control", "PREVIOUS_WINDOW", "Switch to the previous window", "“previous window”", shown="quick")
 _add("App & window control", "RESTORE_WINDOWS", "Restore minimised windows", "“restore windows”", shown="quick")
-_add("App & window control", "SWITCH_WORKSPACE", "Switch virtual desktop/workspace", "“switch to workspace 2”", shown="quick")
+_add("App & window control", "SWITCH_WORKSPACE", "Switch virtual desktop/workspace", "“next workspace”", "“workspace left”", shown="quick")
 _add("App & window control", "SMART_HOME", "Control smart-home devices", "“turn off the lights”", shown="quick")
 _add("App & window control", "CONFIRM_PENDING_REMEDIATION", "Approve a pending fix/install offer", "“yes” (to an “install X?” offer)", shown="quick", direct=True, offered=False)
 _add("App & window control", "CANCEL_PENDING_REMEDIATION", "Decline a pending fix/install offer", "“no” (to an “install X?” offer)", shown="quick", direct=True, offered=False)
@@ -205,7 +207,8 @@ _add("System status & info", "GET_TIME", "Current time (alt)", "“tell me the t
 _add("System status & info", "DATE", "Current date", "“what's the date”", "“what day is it”", shown="quick", direct=True, open=True)
 _add("System status & info", "GET_DATE", "Current date (alt)", "“get the date”", shown="quick", direct=True, open=True)
 _add("System status & info", "GET_WEATHER", "Weather for a place", "“weather in Paris”", shown="quick", direct=True)
-_add("System status & info", "NEWS_FETCH", "Synthesised news digest of the latest stories and headlines; topic-scoped re-fetch of a story after a briefing when you go deeper", "“what's the news”", "“catch me up”", "“go deeper into Hubble”", "“more on the transformer story”", shown="always", direct=True)
+_add("System status & info", "NEWS_FETCH", "Synthesised news digest of the latest stories and headlines; topic-scoped re-fetch of a story after a briefing when you go deeper", "“what's the news”", "“catch me up”", "“go deeper into Hubble”", "“more on the transformer story”", shown="always", direct=True,
+     whole=("catch me up", "what's the news", "what's new in the news"))
 _add("System status & info", "WEB_SEARCH", "Web search (Net-gated)", "“search the web for X”", direct=True)
 _add("System status & info", "VERSION_CHANGES", "Which version ELI is, when it was first seen here and the versions before it; no invented diffs", "“notice any updates to your code?”", "“what version are you”", "“check the diff pre and post install”", shown="quick", direct=True, open=True)
 _add("ELI's world", "IMPORT_MODEL", "Bring a 3D model file on this computer (.gltf/.glb) into ELI's rooms", "“import the model at ~/things/lamp.glb”", shown="quick", direct=True)
@@ -310,7 +313,8 @@ _add("Voice", "WAKE_SET", "Set your own wake word (any phrase); ELI persists it 
 _add("Voice", "WAKE_TRAIN", "Train the local, self-supervised wake-word model (ELI's own voices + noise/music augmentation; robust over background music)", "“train the wake word”", shown="quick", explicit=True,
      runs={w: {} for w in ("wake word training", "wake-word training")})
 _add("Voice", "WAKE_ENROLL", "Record your voice saying the wake word and retrain (personalisation, over music)", "“enroll my wake word”", shown="quick", explicit=True)
-_add("Voice", "TRAIN_VOICE", "Learn your voice + tone — pitch/energy/rate, happy/angry/excited, and question-vs-statement; ELI then adapts its delivery to how you sound", "“train my voice”", "“learn how I speak”", shown="quick", explicit=True)
+_add("Voice", "TRAIN_VOICE", "Learn your voice + tone — pitch/energy/rate, happy/angry/excited, and question-vs-statement; ELI then adapts its delivery to how you sound", "“train my voice”", "“learn how I speak”", shown="quick", explicit=True,
+     whole=("learn how i speak", "learn my voice"))
 _add("Voice", "STT_DIAGNOSTICS", "Mic/STT/TTS diagnostics (Whisper, wake word, ducking, the voice engine)", "“run voice diagnostics”", "“voice diagnostics”", "“check the microphone”", "“stt diagnostics”", shown="quick",
      runs={w: {} for w in ("voice diagnostics", "mic check", "microphone check", "stt diagnostics", "audio diagnostics")})
 _add("Conversation & persona", "MULTI_COMMAND", "Run several chained commands from one utterance, in order", "“close steam and set an alarm for 7am”", "“open spotify then play X”", shown="always")

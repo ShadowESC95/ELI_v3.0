@@ -31,6 +31,8 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
             action that explains it from the runtime ("why are you so slow?")
   runs      {"health check": {args}, ...}: the tasks this action carries out, as the object of "run",
             "start" or "launch" ("run a health check" is the audit, not an app called that)
+  whole     ("catch me up", ...): sayings that name this action when they are the whole message, though
+            their words are not the action's own (the parser's literals)
 
 Every list of actions sharing one of these is read from here (`Declared`).
 """
@@ -44,7 +46,7 @@ Handler = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 
 _HANDLERS: Dict[str, Handler] = {}
 
-FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs")
+FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs", "whole")
 _SHOWN = (None, "always", "quick")
 # action -> {facet: value}; set once per facet (a second, different value is refused)
 _DECLARED: Dict[str, Dict[str, Any]] = {}

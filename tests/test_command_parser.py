@@ -106,8 +106,9 @@ def test_a_literal_names_its_action_in_the_action_s_own_words():
     # an example inside a phrase is not the action
     assert "more on the transformer story" not in lits
     assert "go deeper into hubble" not in lits
-    # explicit-only and internal actions are never literals
+    # explicit-only and internal actions are never literals by their phrases, only by a saying their entry declares
     assert "clear chat history" not in lits and "patch yourself" not in lits
+    assert lits["learn how i speak"] == "TRAIN_VOICE" and lits["catch me up"] == "NEWS_FETCH"
     assert all(a != "CHAT" for a in lits.values())
 
 
@@ -145,6 +146,7 @@ _READ_BETTER = {
     "minimise this": "MINIMISE_WINDOW",
     "minimize this window": "MINIMIZE_WINDOW",
     "open the file manager": "OPEN_FILE_SYSTEM",       # the same action; the parser says its folder (~)
+    "start a new chat": "CLEAR_CHAT_HISTORY",          # one of ELI's tasks, not an app called "a new chat"
 }
 
 

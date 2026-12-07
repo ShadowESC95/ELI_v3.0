@@ -763,11 +763,19 @@ def literals() -> Dict[str, str]:
     """Catalogue phrases that have nothing variable in them, by their words, where the phrase is a question
     or names its action in the action's own words: "stop the pomodoro" is POMODORO_STOP, and "how does
     your memory work" MEMORY_STATUS. A command's object may be the catalogue's example ("more on the
-    transformer story" is not the news); a question asks for what its whole form names. Internal and
-    explicit-only actions and ELI's world (a game needs to be on) are left out, as is CHAT."""
+    transformer story" is not the news); a question asks for what its whole form names; and an action's
+    `whole` sayings, declared in its catalogue entry, name it said whole ("catch me up"). Internal and
+    explicit-only actions are named only by their declared sayings, and ELI's world (a game needs to be on)
+    not at all, nor CHAT."""
     from eli.tools.registry.capabilities_doc import _C
     from eli.cognition.llm_intent import _EXPLICIT_ONLY_ACTIONS, _INTERNAL_ACTIONS
+    from eli.execution.effectors import registry
     out: Dict[str, str] = {}
+    for action, sayings in registry.facet_values("whole").items():
+        if action in _INTERNAL_ACTIONS:
+            continue
+        for said in sayings:
+            out.setdefault(" ".join(said.lower().split()).strip(" .!?"), action)
     for action, (category, _desc, phrases) in _C.items():
         if action in _INTERNAL_ACTIONS or action in _EXPLICIT_ONLY_ACTIONS or category == "ELI's world":
             continue
