@@ -108,7 +108,8 @@ _add("App & window control", "OPEN_COMMUNICATION_HUB", "Open the comms hub (mail
 _add("App & window control", "OPEN_MEDIA_HUB", "Open the media hub", "“open media hub”", shown="quick", direct=True)
 _add("App & window control", "TILE_WINDOWS", "Tile windows in a grid", "“tile windows”", "“2x2 grid”", "“4x2”", shown="quick", direct=True)
 _add("App & window control", "MAXIMISE_WINDOW", "Maximise a named app's window (args: name), or the focused one when none is named", "“maximise firefox”", "“maximise the window”", shown="quick")
-_add("App & window control", "MINIMISE_ALL", "Minimise all / show desktop", "“minimise everything”", "“show desktop”", shown="quick")
+_add("App & window control", "MINIMISE_ALL", "Minimise all / show desktop", "“minimise everything”", "“show desktop”", shown="quick",
+     whole=("minimise everything", "minimize everything", "minimise all windows", "minimize all windows"))
 _add("App & window control", "MINIMISE_WINDOW", "Minimise the focused window", "“minimise the window”", "“minimise this”", shown="quick")
 _add("App & window control", "MINIMIZE_WINDOW", "Minimise the focused window (US spelling)", "“minimize this window”", shown="quick")
 _add("App & window control", "MINIMISE_APP", "Minimise a specific app's window", "“minimise spotify”", shown="quick")
@@ -176,7 +177,8 @@ _add("Files & notes", "CONVERT_DOCUMENT", "Convert between document formats", "�
 _add("Files & notes", "WRITE_NOTE", "Write a quick note", "“write a note saying buy milk”", shown="quick", direct=True)
 _add("Files & notes", "NEW_NOTE", "Create a new note", "“new note”", shown="quick")
 _add("Files & notes", "LIST_NOTES", "List saved notes", "“list my notes”", shown="quick")
-_add("Files & notes", "SEARCH_NOTES", "Search notes", "“search notes for budget”", shown="quick")
+_add("Files & notes", "SEARCH_NOTES", "Search notes", "“search notes for budget”", shown="quick",
+     searches=("notes", "my notes", "the notes"))
 _add("Files & notes", "GET_CLIPBOARD", "Read the clipboard", "“what's in my clipboard”", shown="quick", direct=True)
 _add("Files & notes", "SET_CLIPBOARD", "Write to the clipboard", "“copy this to the clipboard”", shown="quick", direct=True)
 
@@ -208,7 +210,7 @@ _add("System status & info", "DATE", "Current date", "“what's the date”", "�
 _add("System status & info", "GET_DATE", "Current date (alt)", "“get the date”", shown="quick", direct=True, open=True)
 _add("System status & info", "GET_WEATHER", "Weather for a place", "“weather in Paris”", shown="quick", direct=True)
 _add("System status & info", "NEWS_FETCH", "Synthesised news digest of the latest stories and headlines; topic-scoped re-fetch of a story after a briefing when you go deeper", "“what's the news”", "“catch me up”", "“go deeper into Hubble”", "“more on the transformer story”", shown="always", direct=True,
-     whole=("catch me up", "what's the news", "what's new in the news"))
+     whole=("catch me up",))
 _add("System status & info", "WEB_SEARCH", "Web search (Net-gated)", "“search the web for X”", direct=True)
 _add("System status & info", "VERSION_CHANGES", "Which version ELI is, when it was first seen here and the versions before it; no invented diffs", "“notice any updates to your code?”", "“what version are you”", "“check the diff pre and post install”", shown="quick", direct=True, open=True)
 _add("ELI's world", "IMPORT_MODEL", "Bring a 3D model file on this computer (.gltf/.glb) into ELI's rooms", "“import the model at ~/things/lamp.glb”", shown="quick", direct=True)
@@ -264,7 +266,8 @@ _add("Grounded introspection", "EXPLAIN_ALL_REASONING_MODES", "Describe all 5 re
 _add("Grounded introspection", "SELF_REPORT", "What ELI has recently done/worked on (code, commits, runtime)", "“what updates have you made recently”", shown="quick", direct=True)
 
 _add("Memory & profile", "MEMORY_STORE", "Store a durable fact", "“remember that my sister's name is Anna”", shown="quick")
-_add("Memory & profile", "MEMORY_RECALL", "Recall stored facts", "“what do you remember about my car”", shown="quick")
+_add("Memory & profile", "MEMORY_RECALL", "Recall stored facts", "“what do you remember about my car”", shown="quick",
+     searches=("your memory", "your memories", "memory", "your records", "our conversations"))
 _add("Memory & profile", "MEMORY_FORGET", "Delete matching memories and everything derived from them, after confirmation", "“forget that my locker is 212”", shown="always", explicit=True)
 _add("Memory & profile", "PERSONAL_MEMORY_SUMMARY", "Summary of what ELI knows about you", "“what do you know about me”", shown="quick", direct=True)
 _add("Memory & profile", "PERSONAL_MEMORY_DEEP_EXPLAIN", "Deep, sourced profile explanation", "“explain everything you know about me and where it's stored”", shown="quick", direct=True)
@@ -345,7 +348,8 @@ _add("Proactive", "GET_PROPOSALS", "ELI's self-generated proposals/goals from ob
 _add("Proactive", "MORNING_REPORT", "Daily briefing (news/weather/agenda)", "“morning report”", "“give me my briefing”", shown="always", direct=True)
 
 _add("Plugins", "PLUGIN_LIST", "List installed plugins", "“list plugins”", shown="quick", open=True)
-_add("Plugins", "PLUGIN_SEARCH", "Search for plugins", "“search plugins for weather”", shown="quick")
+_add("Plugins", "PLUGIN_SEARCH", "Search for plugins", "“search plugins for weather”", shown="quick",
+     searches=("plugins", "the plugins", "plugin store", "the plugin store", "marketplace", "the marketplace"))
 _add("Plugins", "PLUGIN_INSTALL", "Install a plugin", "“install the X plugin”", shown="quick", explicit=True)
 _add("Plugins", "PLUGIN_UNINSTALL", "Uninstall a plugin", "“uninstall the X plugin”", shown="quick", explicit=True)
 _add("Plugins", "PLUGIN_ENABLE", "Enable a plugin", "“enable the X plugin”", shown="quick", explicit=True)

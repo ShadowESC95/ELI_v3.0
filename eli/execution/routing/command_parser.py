@@ -1053,6 +1053,40 @@ def _tasks() -> Dict[str, Tuple[str, Dict[str, Any]]]:
     return out
 
 
+@lru_cache(maxsize=1)
+def _declared_sayings() -> Dict[str, str]:
+    """{a saying as said: its action}: the `whole` sayings the catalogue declares (internal actions left out)."""
+    from eli.cognition.llm_intent import _INTERNAL_ACTIONS
+    from eli.execution.effectors import registry
+    return {" ".join(said.lower().split()).strip(" .!?"): action
+            for action, sayings in registry.facet_values("whole").items() if action not in _INTERNAL_ACTIONS
+            for said in sayings}
+
+
+@lru_cache(maxsize=1)
+def _searched() -> Tuple[Dict[str, str], "re.Pattern"]:
+    """({what is searched: the action that searches it}, the object of a search verb that names one and a query),
+    from the catalogue's `searches`."""
+    from eli.execution.effectors import registry
+    things = {" ".join(t.lower().split()): a for a, ts in registry.facet_values("searches").items() for t in ts}
+    alts = "|".join(sorted((r"\s+".join(map(re.escape, t.split())) for t in things), key=len, reverse=True)) or "(?!)"
+    return things, re.compile(rf"^(?:through\s+|in\s+)?({alts})\s+(?:for|about)\s+(.+?)[\s.!?]*$", re.I)
+
+
+def searched_in(cmd: "Command") -> Optional[Dict[str, Any]]:
+    """The search of one of ELI's own stores a search command names ("search plugins for weather", "search my
+    notes for budget"); None when it searches anything else (the web, for the frames)."""
+    if "search" not in cmd.verbs:
+        return None
+    things, pattern = _searched()
+    m = pattern.match(cmd.object.strip())
+    if not m:
+        return None
+    action = things[" ".join(m.group(1).lower().split())]
+    query = m.group(2).strip()
+    return _mk(action, {"query": query}, 0.92, matched_by="parser.search_store", entities={"store": m.group(1), "query": query})
+
+
 def task_named(cmd: "Command") -> Optional[Dict[str, Any]]:
     """The action a "run / start / launch" command carries out when its object is one of ELI's own tasks
     ("run diagnostics", "start a pomodoro"); None when it names something else (an app, for the frames)."""
@@ -1078,6 +1112,10 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
     volume = volume_said(raw)
     if volume is not None:
         return volume
+    # a saying the catalogue declares for an action, said whole, is that action ("minimise everything")
+    declared = _declared_sayings().get(" ".join(str(_instruction(raw) or raw).lower().split()).strip(" .!?"))
+    if declared:
+        return _mk(declared, {}, 0.92, matched_by="parser.saying", entities={"said": raw})
     cmd = read(raw)
     if cmd is None:
         # a catalogue phrase said word for word names its action, a question too ("what is the latest
@@ -1089,7 +1127,7 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
     phrase = None if strict else _literal(cmd.text)
     named = phrase if literals else None
     # one of ELI's own tasks as the object of "run" or "start" is an atom: that task, not an app of its name
-    task = task_named(cmd)
+    task = task_named(cmd) or searched_in(cmd)
     if task is not None:
         return task
     # a pronoun with a referent is an atom too: "close it" after "open firefox" is "close firefox"
@@ -1373,7 +1411,7 @@ def route_runtime_question(text: str, raw: str, low: str, text_l: str) -> Option
     return None
 
 
-__all__ = ["Command", "task_named", "asks_what_eli_meant", "this_one", "outside_quotes", "FRAMES", "Frame", "SAID_FOR", "clock_time", "duration_seconds", "in_digits", "last_object",
+__all__ = ["Command", "searched_in", "task_named", "asks_what_eli_meant", "this_one", "outside_quotes", "FRAMES", "Frame", "SAID_FOR", "clock_time", "duration_seconds", "in_digits", "last_object",
            "talk", "read_as_talk", "reacts_to_supplied", "is_identity_depth_followup",
            "place_referred_to", "volume_said", "what_was_played", "literals", "read", "route_command",
            "catalogue_phrase", "echoes_elis_prompt", "asking_the_rules", "route_command_tail",

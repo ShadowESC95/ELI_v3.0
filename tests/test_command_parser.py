@@ -218,7 +218,6 @@ def test_a_command_said_another_way_is_the_same_command(said, action, args):
     "back up my files",
     "raise the roof",
     "start with the outline",
-    "search through your records for when i mentioned my brother",   # ELI's own memory, not the web
 ])
 def test_what_is_not_a_command_of_the_language_is_left_to_the_rules(said):
     assert not str((route(said).get("meta") or {}).get("matched_by") or "").startswith("parser.")
@@ -576,3 +575,21 @@ def test_a_transport_verb_said_alone_is_the_players_whatever_ends_it(said, actio
 
 def test_go_back_alone_is_not_the_previous_track():
     assert route("go back.")["action"] != "PREVIOUS_MEDIA"
+
+
+@pytest.mark.parametrize("said, action, query", [
+    ("search plugins for weather", "PLUGIN_SEARCH", "weather"),
+    ("search the marketplace for a timer", "PLUGIN_SEARCH", "a timer"),
+    ("search my notes for budget", "SEARCH_NOTES", "budget"),
+    ("search through your records for when i mentioned my brother", "MEMORY_RECALL", "when i mentioned my brother"),
+])
+def test_a_search_of_one_of_elis_own_stores_is_that_store_not_the_web(said, action, query):
+    """"search plugins for weather" was a web search, and "search through your records for ..." too: what the
+    catalogue's `searches` names is searched where ELI keeps it."""
+    got = route(said)
+    assert (got["action"], got["args"].get("query")) == (action, query), got
+
+
+def test_a_declared_saying_said_whole_is_its_action_before_any_rule():
+    assert route("minimise everything")["action"] == "MINIMISE_ALL"      # not an app called "everything"
+    assert route("catch me up")["action"] == "NEWS_FETCH"

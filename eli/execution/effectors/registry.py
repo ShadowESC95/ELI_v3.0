@@ -33,6 +33,8 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
             "start" or "launch" ("run a health check" is the audit, not an app called that)
   whole     ("catch me up", ...): sayings that name this action when they are the whole message, though
             their words are not the action's own (the parser's literals)
+  searches  ("plugins", "notes", ...): what this action searches, as the object of a search verb ("search
+            plugins for weather" is the plugin search, not the web)
 
 Every list of actions sharing one of these is read from here (`Declared`).
 """
@@ -46,7 +48,7 @@ Handler = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 
 _HANDLERS: Dict[str, Handler] = {}
 
-FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs", "whole")
+FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs", "whole", "searches")
 _SHOWN = (None, "always", "quick")
 # action -> {facet: value}; set once per facet (a second, different value is refused)
 _DECLARED: Dict[str, Dict[str, Any]] = {}
