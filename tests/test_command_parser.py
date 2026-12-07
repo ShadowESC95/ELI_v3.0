@@ -540,3 +540,37 @@ def test_a_question_for_a_report_names_the_thing_it_wants_and_a_yes_no_question_
     assert route("what do you know about my habits and personality")["action"] != "HABIT_STATUS"
     # a token rate asked of ELI is its runtime's to explain
     assert route("what is your generation v eval tk/s?")["action"] == "EXPLAIN_COGNITION_RUNTIME"
+
+
+@pytest.mark.parametrize("said, action", [
+    ("run diagnostics", "RUNTIME_AUDIT"),
+    ("can you run a health check", "RUNTIME_AUDIT"),
+    ("run a self test", "SELF_TEST"),
+    ("run the tests", "RUN_TESTS"),
+    ("start the pomodoro", "POMODORO_START"),
+    ("start training", "LORA_TRAIN"),
+    ("run voice diagnostics please", "STT_DIAGNOSTICS"),
+    ("run a memory check", "MEMORY_STATUS"),
+])
+def test_one_of_elis_own_tasks_after_run_or_start_is_that_task_not_an_app(said, action):
+    """"run diagnostics" opened an app called diagnostics and offered to install it. "run", "start" and
+    "launch" open an app, or carry out one of ELI's own tasks: those the catalogue's `runs` names."""
+    got = route(said)
+    assert got["action"] == action, got
+    assert got["meta"]["matched_by"] == "parser.run_task"
+
+
+@pytest.mark.parametrize("said", ["run spotify", "run firefox", "launch steam"])
+def test_an_app_after_run_is_still_opened(said):
+    assert route(said)["action"] == "OPEN_APP"
+
+
+@pytest.mark.parametrize("said, action", [("next.", "NEXT_MEDIA"), ("skip!", "NEXT_MEDIA"), ("previous.", "PREVIOUS_MEDIA"),
+                                          ("pause.", "PAUSE_MEDIA")])
+def test_a_transport_verb_said_alone_is_the_players_whatever_ends_it(said, action):
+    """"next." went to chat: only the bare word without its full stop was read as the player's."""
+    assert route(said)["action"] == action
+
+
+def test_go_back_alone_is_not_the_previous_track():
+    assert route("go back.")["action"] != "PREVIOUS_MEDIA"

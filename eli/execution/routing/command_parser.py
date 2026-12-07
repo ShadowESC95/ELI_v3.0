@@ -512,6 +512,9 @@ def _by_the_rules(frame: Frame, cmd: Command, obj: str, entities: Dict[str, Any]
     return {**hit, "meta": meta}
 
 
+_BARE_TRANSPORT = frozenset(("next", "skip", "previous", "pause", "stop"))
+
+
 def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, Any]]:
     """The route for a Command read under a frame, or None when the frame does not fit it."""
     obj, mods = _split_modifiers(cmd.object, frame.modifiers)
@@ -591,6 +594,10 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
             args = {}
         return _mk(frame.action, args, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
     if frame.kind == "media":
+        # a transport verb said alone ("next.", "skip!", "pause") is the player's: the whole message is the
+        # command ("go back" alone is as often the conversation's)
+        if not obj and cmd.said.lower() in _BARE_TRANSPORT and " ".join(cmd.text.lower().split()) == cmd.said.lower():
+            return _mk(frame.action, {}, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
         bare = _bare(obj)
         if not obj or (bare and bare not in _MEDIA_NOUNS) or (not bare and not pronoun):
             return None
@@ -1022,6 +1029,35 @@ def echoes_elis_prompt(text: str) -> bool:
     return sum(h.strip("- ").lower() in low for h in _EVIDENCE_BLOCK_STARTS) >= 2
 
 
+# "run", "start", "launch": open an app, or carry out a task of ELI's own ("run a health check")
+_TASK_FORMS = frozenset(("run", "start", "launch", "start up"))
+_TASK_TAIL = re.compile(r"[\s,.!?]*(?:now|please|for me|again|real quick|quickly)?[\s,.!?]*$", re.I)
+
+
+@lru_cache(maxsize=1)
+def _tasks() -> Dict[str, Tuple[str, Dict[str, Any]]]:
+    """{a task as said: (the action that carries it out, its arguments)}, from the catalogue's `runs`."""
+    from eli.execution.effectors import registry
+    out: Dict[str, Tuple[str, Dict[str, Any]]] = {}
+    for action, runs in registry.facet_values("runs").items():
+        for task, args in runs.items():
+            out[" ".join(task.lower().split())] = (action, dict(args or {}))
+    return out
+
+
+def task_named(cmd: "Command") -> Optional[Dict[str, Any]]:
+    """The action a "run / start / launch" command carries out when its object is one of ELI's own tasks
+    ("run diagnostics", "start a pomodoro"); None when it names something else (an app, for the frames)."""
+    if cmd.said.lower() not in _TASK_FORMS:
+        return None
+    thing = " ".join(_ARTICLE.sub("", _TASK_TAIL.sub("", cmd.object)).lower().split())
+    hit = _tasks().get(thing)
+    if hit is None:
+        return None
+    action, args = hit
+    return _mk(action, dict(args), 0.92, matched_by="parser.run_task", entities={"task": thing})
+
+
 def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = False,
                   literals: bool = True) -> Optional[Dict[str, Any]]:
     """A route for the command a sentence is, under the first frame that fits its parts. With
@@ -1044,6 +1080,10 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
     # where both name the same action the frame's reading keeps its arguments ("open the file manager": ~)
     phrase = None if strict else _literal(cmd.text)
     named = phrase if literals else None
+    # one of ELI's own tasks as the object of "run" or "start" is an atom: that task, not an app of its name
+    task = task_named(cmd)
+    if task is not None:
+        return task
     # a pronoun with a referent is an atom too: "close it" after "open firefox" is "close firefox"
     pronoun = bool(_PRONOUN.match(_AGAIN.sub("", cmd.object).strip()))
     for frame in FRAMES:
@@ -1325,7 +1365,7 @@ def route_runtime_question(text: str, raw: str, low: str, text_l: str) -> Option
     return None
 
 
-__all__ = ["Command", "asks_what_eli_meant", "this_one", "outside_quotes", "FRAMES", "Frame", "SAID_FOR", "clock_time", "duration_seconds", "in_digits", "last_object",
+__all__ = ["Command", "task_named", "asks_what_eli_meant", "this_one", "outside_quotes", "FRAMES", "Frame", "SAID_FOR", "clock_time", "duration_seconds", "in_digits", "last_object",
            "talk", "read_as_talk", "reacts_to_supplied", "is_identity_depth_followup",
            "place_referred_to", "volume_said", "what_was_played", "literals", "read", "route_command",
            "catalogue_phrase", "echoes_elis_prompt", "asking_the_rules", "route_command_tail",

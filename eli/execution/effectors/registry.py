@@ -29,6 +29,8 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
             "is the gpu being used?", "how much ram are you using?")
   explains  ("slow", "response time", ...): what a question asking why ELI is as it is names, for the
             action that explains it from the runtime ("why are you so slow?")
+  runs      {"health check": {args}, ...}: the tasks this action carries out, as the object of "run",
+            "start" or "launch" ("run a health check" is the audit, not an app called that)
 
 Every list of actions sharing one of these is read from here (`Declared`).
 """
@@ -42,7 +44,7 @@ Handler = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 
 _HANDLERS: Dict[str, Handler] = {}
 
-FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains")
+FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs")
 _SHOWN = (None, "always", "quick")
 # action -> {facet: value}; set once per facet (a second, different value is refused)
 _DECLARED: Dict[str, Dict[str, Any]] = {}

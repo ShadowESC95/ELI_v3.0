@@ -167,7 +167,8 @@ _add("Files & notes", "CREATE_FILE", "Create a file", "“create a file notes.tx
 _add("Files & notes", "CREATE_FOLDER", "Create a folder", "“make a folder called projects”", shown="quick", direct=True)
 _add("Files & notes", "READ_FILE", "Read a file's contents", "“read notes.txt”", shown="quick", direct=True)
 _add("Files & notes", "LIST_DIR", "List a directory", "“list the files in ~/Documents”", shown="quick", direct=True)
-_add("Files & notes", "FILE_AUDIT", "Audit files for issues", "“audit my files”", shown="quick")
+_add("Files & notes", "FILE_AUDIT", "Audit files for issues", "“audit my files”", shown="quick",
+     runs={w: {} for w in ("file audit",)})
 _add("Files & notes", "SUMMARIZE_FILE", "Summarise a document/file", "“summarise report.docx”", shown="quick")
 _add("Files & notes", "CONVERT_DOCUMENT", "Convert between document formats", "“convert report.md to pdf”", shown="quick")
 _add("Files & notes", "WRITE_NOTE", "Write a quick note", "“write a note saying buy milk”", shown="quick", direct=True)
@@ -221,7 +222,9 @@ _add("Grounded introspection", "RUNTIME_STATUS", "Live runtime: model, ctx, GPU 
                                "n_threads", "provider", "inference provider", "llm provider", "model provider", "backend",
                                "model name", "model path", "model file", "model size", "model weights", "quant",
                                "quantization", "quantisation")})
-_add("Grounded introspection", "RUNTIME_AUDIT", "Full runtime audit (what's broken/missing)", "“run a full runtime audit”", shown="quick", direct=True)
+_add("Grounded introspection", "RUNTIME_AUDIT", "Full runtime audit (what's broken/missing)", "“run a full runtime audit”", shown="quick", direct=True,
+     runs={w: {} for w in ("diagnostics", "diagnostic", "health check", "runtime audit", "system audit", "full audit",
+                              "full runtime audit", "full system audit", "audit", "self check", "self-check")})
 _add("Grounded introspection", "IMPORT_AUDIT", "Which imports are failing/missing", "“what imports are failing”", shown="quick", direct=True)
 _add("Grounded introspection", "RESOLVE_RUNTIME_PATHS", "Resolved paths of critical files", "“show the resolved runtime paths”", shown="always", direct=True)
 _add("Grounded introspection", "GUI_RUNTIME_AUDIT", "Audit GUI wiring with file-read proof", "“audit your gui file”", "“scan the gui runtime wiring and prove every hook”", shown="quick", direct=True)
@@ -243,7 +246,8 @@ _add("Grounded introspection", "EXPLAIN_LAST_FAILURE", "Explain the most recent 
 _add("Grounded introspection", "MEMORY_STATUS", "Memory subsystem status / counts, and what the memories hold", "“how is your memory doing”", "“what do your memories contain”", shown="quick", direct=True,
      reports={"your memories": {"memory_scope": "contents"}, "your memory": {"memory_scope": "contents"}},
      counts={"memories": {"memory_scope": "count_only"}, "memory rows": {"memory_scope": "count_only"},
-             "conversation turns": {"memory_scope": "count_only"}})
+             "conversation turns": {"memory_scope": "count_only"}},
+     runs={w: {"memory_scope": "health"} for w in ("memory check", "memory health check")})
 _add("Grounded introspection", "MEMORY_STATS", "Memory statistics", "“memory stats”", open=True)
 _add("Grounded introspection", "EXPLAIN_MEMORY_RUNTIME", "Explain the memory runtime verbatim (4 DBs)", "“how does your memory work”", "“explain exactly how your memory works internally”", shown="quick", direct=True)
 _add("Grounded introspection", "AWARENESS_STATUS", "What ELI is currently aware of", "“what are you aware of”", shown="quick")
@@ -287,22 +291,28 @@ _add("Plugins", "MCP_TOOLS", "List the tools MCP servers expose", "“list mcp t
 _add("Plugins", "MCP_CALL", "Call a tool on an MCP server (the server runs outside ELI's network guard)", "“call the mcp tool read_file”", shown="quick", explicit=True)
 _add("Plugins", "MCP_ADD", "Add an MCP server (installed switched off until you enable it)", "“add an mcp server”", shown="quick", explicit=True)
 _add("Plugins", "MCP_REMOVE", "Remove an MCP server", "“remove the mcp server github”", shown="quick", explicit=True)
-_add("Plugins", "MCP_DOCTOR", "Check MCP servers: launch preflight and handshake", "“mcp doctor”", "“check my mcp servers”", shown="quick")
+_add("Plugins", "MCP_DOCTOR", "Check MCP servers: launch preflight and handshake", "“mcp doctor”", "“check my mcp servers”", shown="quick",
+     runs={w: {} for w in ("mcp doctor", "mcp check")})
 _add("Self-maintenance", "SELF_IMPROVEMENT_LOG", "Show the self-improvement log", "“show your self-improvement log”", shown="always", direct=True)
 _add("Self-maintenance", "SELF_UPGRADE", "git pull → deps → rebuild indexes", "“upgrade yourself”", shown="always", direct=True, explicit=True)
 _add("Self-maintenance", "SELF_UPDATE", "Self-update (control-contract)", "“update yourself”", shown="always", direct=True, explicit=True)
-_add("Self-maintenance", "SELF_TEST", "Run internal self-tests", "“run a self test”", shown="always", direct=True)
-_add("Self-maintenance", "RUN_TESTS", "Run the pytest suite and summarise the results document", "“run the test suite”", "“generate a test report”")
+_add("Self-maintenance", "SELF_TEST", "Run internal self-tests", "“run a self test”", shown="always", direct=True,
+     runs={w: {} for w in ("self test", "self-test", "self tests", "self-tests")})
+_add("Self-maintenance", "RUN_TESTS", "Run the pytest suite and summarise the results document", "“run the test suite”", "“generate a test report”",
+     runs={w: {} for w in ("tests", "test suite", "unit tests", "pytest")})
 _add("Self-maintenance", "GENERATE_TESTS", "ELI writes + sandbox-verifies behavioural tests for its own functions (Phase 4)", "“generate tests for your code”", "“grow your test coverage”", shown="quick")
 _add("Self-maintenance", "LORA_STATUS", "Report LoRA fine-tune readiness (preflight: modules, base model, reviewed data)", "“lora status”", "“is lora ready”", shown="quick", open=True)
-_add("Self-maintenance", "LORA_TRAIN", "Run the LoRA training pipeline DAG (preflight→build→train→eval); dry-run from chat, real training via the overnight task", "“train a lora”", "“fine-tune yourself”", shown="quick", explicit=True)
+_add("Self-maintenance", "LORA_TRAIN", "Run the LoRA training pipeline DAG (preflight→build→train→eval); dry-run from chat, real training via the overnight task", "“train a lora”", "“fine-tune yourself”", shown="quick", explicit=True,
+     runs={w: {} for w in ("training", "lora training", "fine-tune", "fine-tuning", "fine tuning", "lora")})
 _add("Self-maintenance", "ORCHESTRATION_STATUS", "Explain the agent DAG orchestrator: execution layers, dependencies, critical path, and last run", "“orchestration status”", "“show your agent dag”", shown="quick", open=True)
 _add("Self-maintenance", "TEST_REVIEW", "Run the suite, back up the report + write an errors file, summarise results, and offer result-driven fix options", "“test review”", "“run the tests and tell me what to fix”", shown="quick")
 _add("Voice", "WAKE_SET", "Set your own wake word (any phrase); ELI persists it and trains the detector on it", "“change the wake word to athena”", "“set my wake word to atlas”", shown="quick", explicit=True)
-_add("Voice", "WAKE_TRAIN", "Train the local, self-supervised wake-word model (ELI's own voices + noise/music augmentation; robust over background music)", "“train the wake word”", shown="quick", explicit=True)
+_add("Voice", "WAKE_TRAIN", "Train the local, self-supervised wake-word model (ELI's own voices + noise/music augmentation; robust over background music)", "“train the wake word”", shown="quick", explicit=True,
+     runs={w: {} for w in ("wake word training", "wake-word training")})
 _add("Voice", "WAKE_ENROLL", "Record your voice saying the wake word and retrain (personalisation, over music)", "“enroll my wake word”", shown="quick", explicit=True)
 _add("Voice", "TRAIN_VOICE", "Learn your voice + tone — pitch/energy/rate, happy/angry/excited, and question-vs-statement; ELI then adapts its delivery to how you sound", "“train my voice”", "“learn how I speak”", shown="quick", explicit=True)
-_add("Voice", "STT_DIAGNOSTICS", "Mic/STT/TTS diagnostics (Whisper, wake word, ducking, the voice engine)", "“run voice diagnostics”", "“voice diagnostics”", "“check the microphone”", "“stt diagnostics”", shown="quick")
+_add("Voice", "STT_DIAGNOSTICS", "Mic/STT/TTS diagnostics (Whisper, wake word, ducking, the voice engine)", "“run voice diagnostics”", "“voice diagnostics”", "“check the microphone”", "“stt diagnostics”", shown="quick",
+     runs={w: {} for w in ("voice diagnostics", "mic check", "microphone check", "stt diagnostics", "audio diagnostics")})
 _add("Conversation & persona", "MULTI_COMMAND", "Run several chained commands from one utterance, in order", "“close steam and set an alarm for 7am”", "“open spotify then play X”", shown="always")
 
 _add("Tasks, time & planning", "SCHEDULE_TASK", "Schedule overnight/timed work (code/research/etc.)", "“research X overnight”", "“build Y at 2am”", shown="quick")
@@ -311,7 +321,8 @@ _add("Tasks, time & planning", "SET_TIMER", "Set a timer", "“set a timer for 1
 _add("Tasks, time & planning", "ADD_EVENT", "Add a calendar event", "“add an event tomorrow at 3pm”", shown="always")
 _add("Tasks, time & planning", "LIST_EVENTS", "List events", "“list my events”", shown="always")
 _add("Tasks, time & planning", "REMOVE_EVENT", "Remove a calendar event or reminder", "“cancel the dentist appointment”", shown="always", explicit=True)
-_add("Tasks, time & planning", "POMODORO_START", "Start a pomodoro", "“start a pomodoro”", shown="quick")
+_add("Tasks, time & planning", "POMODORO_START", "Start a pomodoro", "“start a pomodoro”", shown="quick",
+     runs={w: {} for w in ("pomodoro", "focus session")})
 _add("Tasks, time & planning", "POMODORO_STOP", "Stop the pomodoro", "“stop the pomodoro”", shown="quick")
 _add("Tasks, time & planning", "POMODORO_STATUS", "Pomodoro status", "“pomodoro status”", shown="quick")
 _add("Tasks, time & planning", "BACKGROUND_JOBS", "List background/scheduled jobs", "“show background jobs”", shown="quick")
