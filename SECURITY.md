@@ -18,11 +18,16 @@ time for a fix before any public disclosure.
 ELI runs **entirely locally and offline-by-default**, so the threat model is
 different from a hosted service. The areas most worth reporting:
 
-- the **shell security gate** (`RUN_CMD` / `SHELL_EXEC`) — it is fail-closed and
-  allowlisted; report any bypass,
+- the **shell security gate** (`RUN_CMD` / `SHELL_EXEC`) — it fails closed: destructive commands
+  are refused, commands that only read run, anything else must be allowed in `ELI_ALLOWED_CMDS`, and
+  writing needs Full Control; report any bypass,
 - the **custom-agent trust registry** (SHA-256) — report any way to load an
   untrusted/tampered agent,
 - the **network guard** (offline-by-default) — report any unauthorised egress,
+- **MCP servers and plugins** — what a connected tool is granted (`eli/plugins/permissions.py`,
+  `eli/plugins/mcp.py`) and the authority gate in front of goals ELI pursues on its own; report any
+  tool reaching beyond its grant,
+- the **licence check** — report any way to run a paid edition without a valid key,
 - the optional **LAN-exposed FastAPI server** — report auth/token bypasses when
   run with `--lan`,
 - **loopback / reverse-proxy auth** — tokenless admin via loopback trust, or proxy
@@ -62,4 +67,5 @@ yourself out on a personal machine).
 
 ## Supported versions
 
-The latest commit on the `master` branch is supported.
+The latest release (see the [Releases page](https://github.com/ShadowESC95/ELI_v3.0/releases)) is
+supported; fixes ship in the next 3.0.x release.

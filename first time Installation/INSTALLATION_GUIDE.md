@@ -19,7 +19,7 @@ GitHub Releases → pick OS asset
         ↓
   GUI wizard → hardware_policy → install.sh | install.ps1  (once)
         ↓
-  databases + nomic + the Kokoro voice/Whisper + chat GGUF (+ desktop icons)
+  databases + the memory embedder + the Kokoro voice/Whisper + chat GGUF (+ desktop icons)
         ↓
   Launch
 ```
@@ -30,7 +30,7 @@ Legacy names (`INSTALL_ELI.sh`, `install_eli.sh`, `eli_one_click_setup.sh`) only
 
 ## 1. Does the wizard install “everything” for full functionality?
 
-**Core product — yes (hard-fail until present):**
+**Core product — yes (each stage is retried until it is present):**
 
 | Stage | What you get |
 |-------|----------------|
@@ -74,11 +74,15 @@ So: the wizard makes **chat + memory + voice + GUI** complete and hardware-aware
 |----------|----------|--------------|
 | Windows, simplest | `ELI-Setup-3.0.186.exe` | Run Setup |
 | Windows, unzip | `ELI_v3-*-windows-x64.zip` | `ELI\ELI.exe` |
+| Windows, from the source | `*-windows-portable.zip` (packages fetched) or `*-windows-portable-full.zip` (offline) | `ELI_Setup.bat` |
 | Linux, simplest | `ELI_v3-*-x86_64.AppImage` | `chmod +x` → run |
+| Debian / Ubuntu | `eli-v3_*_amd64.deb` | `sudo apt install ./eli-v3_*_amd64.deb` |
 | Linux, editable | `*-linux-portable.tar.gz` | `./ELI_Setup.sh` |
 | macOS Apple Silicon | `*-macos-arm64.dmg` | Drag to Applications |
 | Clone / developer | git checkout | `./scripts/eli_setup.sh` |
 | Android Termux | tree / clone | `bash scripts/install_android.sh` |
+
+`SHA256SUMS.txt` on the release page holds the checksum of every download.
 
 ---
 
@@ -99,10 +103,22 @@ chmod +x ELI_Setup.sh && ./ELI_Setup.sh
 ```
 
 ### Windows Setup
-Run **`ELI-Setup-3.0.186.exe`**. Desktop shortcut is **ELI only** (Server in Start Menu). A second GUI instance is refused (singleton). Data: `%LOCALAPPDATA%\ELI_v2\`.
+Run **`ELI-Setup-3.0.186.exe`**. It installs the Microsoft C++ runtime if it is missing. The desktop
+shortcut is **ELI** (the Server is in the Start Menu), and a second ELI window is refused. Your data:
+`%LOCALAPPDATA%\ELI_v3\`. The GPU pack (llama.cpp built for your card) is fetched by ELI at its first
+launch.
+
+**Smart App Control.** ELI's Windows builds are not code-signed yet. Where Smart App Control is on,
+Windows runs a program only when it already trusts it or the program is signed, so it may refuse
+ELI's programs and its inference engine; Setup's first page says so when it is on, and ELI says so
+when it opens. For ELI to run there, turn Smart App Control off: Windows Security → App & browser
+control → Smart App Control. Read Windows' note first: on some versions of Windows it can only be
+switched on again by resetting Windows.
 
 ### macOS
-Open the `.dmg`, drag to Applications, launch (Metal).
+Open the `.dmg`, drag ELI to Applications and open it (Metal on Apple silicon). ELI isn't notarized
+yet, so macOS first says it cannot verify it: click **Done**, then **System Settings → Privacy &
+Security → Open Anyway**. Allow the microphone, Screen Recording and Accessibility when asked.
 
 ### Override CPU/GPU
 ```bash
@@ -118,7 +134,7 @@ ELI_INSTALL_CPU_ONLY=0 ./ELI_Setup.sh
 | Goal | Action |
 |------|--------|
 | Desktop | `./RUN_ELI.sh` / AppImage / `ELI.exe` |
-| Phone on Wi‑Fi | Settings → Web Server (token URL). **Home** tab = MQTT devices, not Home Assistant |
+| Phone on Wi‑Fi | The **Web Server** tab → **📱 Start (phone / Wi‑Fi)**: a QR code and a token-protected address. The web app's **Home** tab is ELI's own MQTT device server |
 | Missing asset | Wizard Retry, or `python -m eli.core.model_download --aux` / `python -m eli.runtime.voice_assets` |
 | Status | `python -m eli.setup --status` |
 
@@ -128,18 +144,15 @@ ELI_INSTALL_CPU_ONLY=0 ./ELI_Setup.sh
 
 | Symptom | Fix |
 |---------|-----|
-| Two Windows GUIs | Use 3.0.114+ Setup; close extra; singleton blocks seconds |
-| Portable dies mid-scan | Use 3.0.114+ (`_gpu_pipeline`); prefer `./ELI_Setup.sh` |
-| Nomic / voice files missing | Wizard hard-fails until fixed — Retry / Fetch |
-| Iris Xe OOM on install | Wizard CPU policy, or AppImage — not interactive Vulkan `install.sh` |
-| Wrong `eli` / stale menu icon | 3.0.127+ auto-refreshes `.desktop` on version bump; or AppImage `--integrate` |
-| “Yes” to install mpv does nothing | 3.0.119+ Phase-45 remediation confirm (first yes runs apt) |
-| Check-in invents old GPU layers / denies knowing the day | 3.0.120+ continuity guard + CURRENT TIME day rule |
-| “Explain why you used DATE…” returns only the date | 3.0.120+ meta-DATE questions stay CHAT |
-| “just checking in / what have you been doing?” → version dump | 3.0.127+ rapport check-in stays CHAT |
+| Windows: ELI or its engine won't start, "Bad Image" boxes, error 4551 | Smart App Control is on and ELI isn't code-signed: see **Windows Setup** above |
+| macOS: "cannot verify" ELI | System Settings → Privacy & Security → **Open Anyway** |
+| A model loads, but replies take minutes | The load plan's notes (in the log, and in ELI's GPU report) say where it went: with more of the model left in RAM than RAM free, it is read from the disk for every reply. Choose a smaller quantisation, a shorter context, or the **Automatic** GPU split in the start-up window |
+| "split into parts and these are missing beside it" | The model is a split GGUF (`-00001-of-0000N`): download every part to the same folder |
+| Memory embedder or voice files missing | The wizard retries until they are present; or `python -m eli.core.model_download --aux` / `python -m eli.runtime.voice_assets` |
+| Integrated Intel graphics runs out of memory on install | The wizard's CPU policy, or the AppImage, rather than the Vulkan `install.sh` |
 | Wrong `eli` command (v2 vs v3) | `bash scripts/fix_eli_shell_env.sh --yes` |
+| Stale menu icon, or "Failed to change to directory …/ELI_v*-linux-portable" | The icon points at an old folder: from the new folder, `bash scripts/fix_eli_desktop_icons.sh --install`; for the AppImage, run it with `--integrate` |
+| The log shows only `127.0.0.1` and a phone cannot connect | Localhost-only is the default: use the Web Server tab's **📱 Start (phone / Wi‑Fi)** or `--lan` for the QR code and the LAN address |
+| Voice input is silent | Set your headset's microphone as the system's default recording device, and allow microphone access (macOS) |
 
-| Big GGUF “loaded” then aborts on first decode (ctx/batch ≫ VRAM) | 3.0.127+ load probe runs when **ctx or batch** exceed smart-fit, not only GPU layers |
-| Log shows only `127.0.0.1` / phone cannot connect | Localhost mode is intentional — use **Start (phone / Wi‑Fi)** or `--lan` for QR + LAN |
-| Desktop / menu icon: Failed to change to directory `…/ELI_v*-linux-portable` | **Do not click the old icon** (GNOME dies on `Path=` before Exec). From the **NEW** folder: `bash scripts/fix_eli_desktop_icons.sh --install`. AppImage: `--integrate`. |
 Maintainer map: **[ELI_SCRIPT_REFERENCE.md](ELI_SCRIPT_REFERENCE.md)**.

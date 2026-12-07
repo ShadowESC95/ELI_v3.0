@@ -34,7 +34,8 @@ itself to the hardware you've got, from a laptop to a multi-GPU tower.
 - [What it does](#what-it-does)
 - [Design principles](#design-principles)
 - [Features](#features)
-- [Quick Start](#quick-start)
+- [Download and install](#download-and-install)
+- [Quick Start (from the source)](#quick-start-from-the-source)
 - [Choose your model](#choose-your-model)
 - [Optional: a remote view over your own network](#optional-a-remote-view-over-your-own-network)
 - [Privacy](#privacy)
@@ -105,30 +106,31 @@ day to day:
 Asking *"what can you do?"* lists the full surface.
 
 <details>
-<summary><b>Full capability breadth — 242 capabilities across 17 areas</b></summary>
+<summary><b>The documented actions, area by area (220 actions in 18 areas)</b></summary>
 
 | Area | What's in it |
 |---|---|
-| **Conversation & persona** | chat, persona lock, explain-its-last-answer, multi-command chaining |
-| **App & window control** | open/close/focus apps, tile/minimise/maximise, workspaces, smart-home |
-| **Input & screen control** | volume/mute, type text, mouse move/click, key presses |
-| **Gaze (webcam eye-tracking)** | enable/calibrate, click where your eyes rest |
+| **Conversation & persona** | chat, persona lock, explain its last answer, several commands in one message |
+| **App & window control** | open/close/focus apps, tile/minimise/maximise, workspaces, settings panels, smart home |
+| **Input control** | type text, mouse move/click, key presses |
 | **Media** | play/pause/skip/shuffle on Spotify or YouTube, "what's playing?", skip ads |
-| **Files & documents** | create/read/list, notes, clipboard, summarise, **convert between formats** |
-| **Vision & screen** | read your screen, describe images, OCR, analyse PDFs/CSVs, ambient watching |
-| **Coding & repair** | solve tasks (plan→verify→repair), fix bugs, examine a codebase, scaffold projects |
-| **Generation** | grounded documents/reports from your own evidence, scripts, test data |
-| **Memory & identity** | remember facts, recall, a deep sourced profile of what it knows about you |
-| **Grounded introspection** | runtime/memory/cognition status reported from *real* evidence, not guessed |
-| **Self-maintenance** | analyse failures, self-patch (with rollback), run tests, **LoRA fine-tune itself** |
-| **Tasks, time & planning** | alarms, timers, calendar, pomodoro, overnight/scheduled background jobs |
-| **Proactive & goals** | morning briefing, learned habits it offers to automate, self-generated proposals |
-| **Voice** | wake word (set your own), dictation, TTS, learns your voice & tone |
+| **Vision & screen** | read your screen, describe images, read text in a picture, analyse PDFs/CSVs, ambient watching |
+| **Gaze (eye-tracking)** | enable/calibrate the webcam tracker, click where your eyes rest |
+| **Voice** | wake word (set your own), dictation, text-to-speech, learns your voice and tone |
+| **Files & notes** | create/read/list, notes, clipboard, summarise, **convert between formats** |
+| **Generation (docs/code)** | grounded documents and reports from your own evidence, scripts, projects, fixes to a file |
+| **System status & info** | CPU/RAM/GPU status, time/date, weather, news digest, web search (network-gated) |
+| **ELI's world** | bring 3D models into ELI's rooms, make up a small game to play in ELI VR |
+| **Grounded introspection** | runtime, memory and pipeline status reported from *recorded* evidence, not guessed |
+| **Memory & profile** | remember facts, recall, a sourced profile of what it knows about you |
+| **Self-maintenance** | analyse failures, patch itself (with rollback), run tests, **fine-tune a LoRA on your conversations** |
 | **Plugins** | install / enable / disable tools at runtime |
-| **System & web** | CPU/RAM/GPU status, time/date, weather, news synthesis, web search (net-gated) |
+| **Tasks, time & planning** | alarms, timers, calendar, pomodoro, overnight and scheduled background jobs |
+| **Proactive** | morning briefing, habits it offers to automate, its own proposals |
+| **Shell & advanced** | run a shell command (gated and confirmed), multi-step sequences |
 
-Every action is real and traceable to code — full per-action reference with example phrases is
-generated from the live capability manifest.
+Every action is real and traceable to code. Asking ELI *"what can you do?"* lists them, and the
+web app's **Commands** tab has the full reference with example phrases.
 </details>
 
 ## Design principles
@@ -208,10 +210,9 @@ a rolling awareness. All local — no cloud vision APIs.
 Eye-tracking via MediaPipe with calibration and smoothing — "open / click that" moves the cursor to
 where you're looking and clicks it. A genuine hands-free and accessibility capability.
 
-### Image generation
-A from-scratch procedural renderer with 10+ scene types (landscape, space, city, poster, emblem,
-abstract, product, …) — composition planning, palettes, atmosphere, and post-processing, no model
-required. Plus optional SSD-1B diffusion with VRAM hot-swap, and matplotlib plotting from your data.
+### Images
+ELI v3 reads images (descriptions, the text in a picture, what's on your screen); it does not make
+them. Image generation lives in **Creation Station**, sold on its own and in the ELI Suite.
 
 ### Documents and files
 Create, read, and list files and folders; summarise any file; analyse CSVs, PDFs (single or whole
@@ -271,29 +272,59 @@ every knowledge-gathering limit and the synthesis budget. Extend it with a real 
 (weather, web, calendar, notes, pomodoro, and your own). Teach it routines it proposes. And control
 the boundary with a single network toggle.
 
-## Quick Start
+## Download and install
 
-**Linux / macOS** — `install.sh` gives you a system report → a plan → installs the right CPU/GPU
-build → offers the models for your hardware (chat, vision, memory), each with where it would run:
+Every release on the **[Releases page](https://github.com/ShadowESC95/ELI_v3.0/releases)** carries
+ready-to-run builds; you don't need Python or a source checkout for these.
+
+| Your computer | Download | Then |
+|---|---|---|
+| **Windows** (x64) | `ELI-Setup-<version>.exe` | Run it. It installs the Microsoft C++ runtime if it is missing, and ELI offers the models for your hardware on first launch |
+| Windows, no installer | `ELI_v3-<version>-windows-x64.zip` (also a portable and an Arm64 portable zip) | Unzip and run `ELI\ELI.exe` |
+| **macOS** (Apple silicon) | `ELI_v3-<version>-macos-arm64.dmg` | Drag ELI to Applications and open it |
+| **Linux** (x86_64) | `ELI_v3-<version>-x86_64.AppImage` | `chmod +x` it and run it |
+| Linux (Debian/Ubuntu) | `eli-v3_<version>_amd64.deb` | `sudo apt install ./eli-v3_<version>_amd64.deb` |
+| Linux, hardware-aware setup | `ELI_v3.0-<version>-linux-portable.tar.gz` | Unpack it and run `./ELI_Setup.sh` |
+
+`SHA256SUMS.txt` on the same page lets you check each download.
+
+**Windows: Smart App Control.** ELI's Windows builds are not code-signed yet. Where Smart App Control
+is on, Windows lets a program run only when it already trusts it or the program is signed, so it may
+refuse ELI's programs and its inference engine; the installer warns you on its first page, and ELI
+says so when it opens. For ELI to run there, Smart App Control has to be off (Windows Security →
+App & browser control → Smart App Control). Read Windows' note before you switch it: on some versions
+of Windows it can only be switched on again by resetting Windows.
+
+**macOS: Gatekeeper.** ELI isn't notarized by Apple yet, so the first time you open it macOS says it
+cannot verify ELI. Click **Done**, then go to **System Settings → Privacy & Security** and click
+**Open Anyway**. Grant microphone, Screen Recording and Accessibility access when asked; they are
+what voice, screenshots and desktop control need.
+
+The first run is a **blank slate** (no preloaded data): a short, skippable "what should I call you?"
+intro, then the model chooser for your hardware.
+
+## Quick Start (from the source)
+
+**Linux / macOS**: `install.sh` gives you a system report, a plan, installs the right CPU or GPU
+build, then offers the models for your hardware (chat, vision, memory), each with where it would run:
 
 ```bash
 cd ELI_v3.0                    # private distribution — obtain from the licensor
 bash install.sh                 # interactive: report → plan → install → pick model(s)
 ./scripts/eli_launch.sh         # launch the desktop app (first run shows a quick setup)
 ```
-Flags: `--yes` (no prompts) · `--install-cuda` (auto-install CUDA toolkit) · `--cpu-only` ·
-`--model=qwen3.5-9b` / `--no-model`.
+Flags: `--yes` (no prompts) · `--install-cuda` (install the CUDA toolkit if missing) · `--cpu-only` /
+`--gpu` · `--choose` (pick models) · `--auto` (the recommended model) · `--model=<key>`, e.g.
+`--model=qwen3.5-9b` · `--no-model` · `--latest` (newest packages instead of the frozen lock) ·
+`--skip-torch`.
 With several Pythons installed, the installer uses the one the most of ELI's packages come
 ready-made for on your machine, and the newest PyTorch build your GPU and driver can run.
 
 **Windows** (double-click `install.bat`, or PowerShell):
 ```powershell
-.\install.bat            # CUDA + frozen lock + GPU verify
+.\install.bat            # frozen lock + GPU check + database set-up  (/cpu, /cuda, /latest)
 .\eli.bat                # launch
 ```
-
-That's it — the first run is a **blank slate** (no preloaded data) with a 10-second, skippable
-"what should I call you?" intro.
 
 ## Choose your models
 
@@ -344,11 +375,12 @@ onto it. Nothing runs on the device, and nothing reaches the internet.
 ./scripts/eli_serve.sh --lan       # your home network   → prints a token-protected URL
 ```
 
-### The web app — eight tabs
+### The web app — ten tabs
 The web app is installable (PWA: "Add to Home Screen", offline shell), has light/dark themes and a
 sidebar, and lets you recolour the chat to taste.
-- **Overview** — a live dashboard: clock, GPU/CPU/RAM gauges, audit-integrity status, device + corpora
-  counts, quick actions, and a recent-activity feed that refreshes on its own.
+- **Overview** — a live dashboard of cards you choose and arrange: ask ELI, GPU/CPU/RAM vitals, the
+  model and runtime, goals and scheduled tasks, now playing, rooms, scenes and automations, research
+  corpora, internet access, audit integrity and a recent-activity feed that refreshes on its own.
 - **Chat** — talk to ELI from any device; inference stays on the host. Streams replies token-by-token,
   renders **markdown + code** (with copy), keeps **multiple sessions/history**, and has **stop** and
   **regenerate**. Plus **"Talk to ELI"** voice: tap the mic to speak (your phone's audio is transcribed
@@ -378,6 +410,10 @@ sidebar, and lets you recolour the chat to taste.
   **per-user activity** rollup (click a user to drill into their recent actions), the **approval /
   risk-gate policy**, and **user management** — create **admin / member / viewer** accounts (each gets a
   one-time token) and revoke them.
+- **Settings** — ELI's settings in groups, its voices and the installed models; an admin can change them.
+- **Connect** — a QR code and the address for opening ELI on a phone on your network.
+
+An **MCP** page alongside lists the external tools ELI is connected to over the Model Context Protocol.
 
 ### ELI device server (the Home tab) — a local home-AI, MQTT, no Home Assistant
 ELI keeps its **own** device registry and talks to devices **directly over MQTT** — the open DIY-IoT
@@ -428,7 +464,7 @@ stored locally and never returned by the API.
 ### Maintenance
 - **Stable token:** set `ELI_API_TOKEN=<your-token>` (env or your service unit) so clients don't break
   on restart; otherwise a fresh token is generated each non-loopback start and printed to the logs.
-- **HA token expired/rotated?** Re-enter it in the Home tab — it overwrites the stored one.
+- **MQTT broker password changed?** Re-enter it in the Home tab: it replaces the stored one.
 - **Port/host:** `ELI_API_PORT` (default 8081) and `ELI_API_HOST` (default `127.0.0.1`).
 
 Full details: **[`docs/SERVER_AND_WEB_APP.md`](docs/SERVER_AND_WEB_APP.md)**.
@@ -442,11 +478,17 @@ data whenever you want.
 
 ## Documentation
 
-- **[First-time installation](first%20time%20Installation/INSTALLATION_GUIDE.md)** — downloads, wizard completeness, hardware matrix
-- **[Server & Web App](docs/SERVER_AND_WEB_APP.md)** — self-hosted FastAPI server + phone/web UI
-- **[Train your own model](docs/TRAINING_YOUR_OWN_MODEL.md)** — A-to-Z LoRA/QLoRA into an ELI GGUF
+- **[First-time installation](first%20time%20Installation/INSTALLATION_GUIDE.md)** — downloads, the setup wizard, hardware matrix
+- **[First run](docs/FIRST_RUN.md)** — what happens the first time ELI opens
+- **[Server & Web App](docs/SERVER_AND_WEB_APP.md)** — the local FastAPI server and the phone/web app
 - **[Cross-platform coverage](docs/CROSS_PLATFORM.md)** — capability × platform matrix
-- **[Model runtime policy](docs/model_runtime_policy.md)** — how ctx/layers/batch are sized
+- **[Model runtime policy](docs/model_runtime_policy.md)** — how context, layers and batch are sized
+- **[Train your own model](docs/TRAINING_YOUR_OWN_MODEL.md)** — LoRA/QLoRA into an ELI GGUF, A to Z
+- **[MCP server](docs/MCP_SERVER.md)** — ELI's tools for other programs over the Model Context Protocol
+- **[Embodiment](docs/EMBODIMENT.md)** — ELI's world, rooms and VR body
+- **[Bundles](docs/BUNDLES.md)** · **[Marketplace](docs/MARKETPLACE.md)** · **[Commercial licensing](docs/COMMERCIAL_LICENSING.md)** · **[Store](docs/STORE.md)**
+- **[Release pipeline](docs/RELEASE_PIPELINE.md)** — how a release is built, checked and published
+- **[Blueprints](blueprints/)** — how every part works, subsystem by subsystem, with the faults found and fixed
 
 ## Under the hood
 
@@ -459,7 +501,7 @@ data whenever you want.
 - `eli/memory` — episodic, semantic, FAISS vector index, knowledge graph
 - `eli/planning` — goals, jobs, autonomy, proactive daemon, scheduling
 - `eli/execution` — router + executor + **`effectors/`**: a dispatch **registry** where each action
-  family is its own module. **199 actions across 42 effector modules** (of 224 `SUPPORTED_ACTIONS`);
+  family is its own module. **199 actions across 40 effector modules** (of 224 `SUPPORTED_ACTIONS`);
   adding a capability is a drop-in module + one `register()` call, never a god-file edit. Each
   module loads on its own, and a packaged build that is missing one fails its self-test
 - `eli/perception` — audio, screenshots, OS controller, TTS/STT
@@ -477,10 +519,12 @@ data whenever you want.
   Linux, macOS, and Windows, and runs the whole suite on a Linux runner on every push to `main`
   (that run does not hold a release back yet)
 
-**Scaling:** the loader reads each model's real `n_ctx_train` from GGUF metadata and fits
-layers/batch/ctx to the hardware present; VRAM is summed across all GPUs. One path runs a 3B on a
-laptop and a 35B on a workstation. Multi-GPU: enable a profile in `config/gpu_profiles.json` or set
-`tensor_split`. Always local, never cloud, at every size.
+**Scaling:** the loader reads each model's real `n_ctx_train` from GGUF metadata, and its load plan
+fits layers, context, batch and (for a mixture of experts) which experts stay in RAM to the memory
+free on each card, measured with llama.cpp before the model loads; it then says what it chose and why.
+One path runs a 3B on a laptop and a 35B on a workstation. Several GPUs: the start-up window's split is
+**Automatic** (each card filled to its free memory) or **Manual** (the shares you set), and profiles in
+`config/gpu_profiles.json` still apply. Always local, never cloud, at every size.
 </details>
 
 <details>
@@ -530,20 +574,27 @@ have, falling back to CPU otherwise). Full matrix: **[`docs/CROSS_PLATFORM.md`](
 
 ## Tested on & known limitations
 
-*Last updated 2026-07-04.*
+*Last updated 2026-12-07 (v3.0.186).*
 
 I'd rather tell you exactly what I've run than pretend it's flawless everywhere.
 
-**What I've actually run, end to end:** Linux (x86_64) with an NVIDIA GPU. That's my machine, so
-it's the one platform where I can honestly say the whole thing — install, first-run, the full test
-suite (10,078+ passing), voice, vision, the server, all of it — genuinely works. If you're on
-Linux + NVIDIA, you're on the tested path.
+**What I run every day, end to end:** Linux (x86_64) with NVIDIA GPUs (two cards). That's my
+machine, so it's the one platform where I can say the whole thing — install, first run, the full
+test suite, voice, vision, the server, all of it — genuinely works. If you're on Linux + NVIDIA,
+you're on the tested path.
 
-**What the code handles but I haven't run on real hardware yet:** AMD (ROCm), Windows, and macOS.
-The installers, per-OS requirements, cross-platform paths, GPU detection (NVIDIA / AMD / Apple), and
-the OS-abstraction layer are all there and I've read every line — but "correct in the code" isn't
-the same as "confirmed on the metal," and I won't claim it is. If you run ELI on one of these, I'd
-genuinely love the output (working or broken) so I can close the gap for everyone.
+**What every release is checked on:** each push builds and smoke-tests ELI on Linux, macOS and
+Windows, and runs the whole test suite on Linux; each release builds the Windows installer, the
+macOS disk image and the Linux AppImage, starts each one and runs its self-test (on Windows after a
+silent install, the way a user installs it).
+
+**What testers have run:** a Windows PC with a 4 GB GPU, a Windows laptop with no GPU, and a Mac.
+What they hit on 3.0.183 is handled in 3.0.186: Smart App Control refused ELI's inference engine
+without a word, and now the installer and ELI say when it is in the way; one small model was offered
+for a 4 GB card, and now the chooser offers several fast, normal and large models for each kind of
+computer. **AMD (ROCm)** is handled in the code and the installers but I haven't run it on real
+hardware yet. If you run ELI on any of these, I'd genuinely love the output (working or broken) so I
+can close the gap for everyone.
 
 **The honest edges:**
 - **Desktop control varies by OS.** The core — chat, memory, the model, the server, vision — is
@@ -553,7 +604,8 @@ genuinely love the output (working or broken) so I can close the gap for everyon
 - **macOS needs permissions.** The first time ELI takes a screenshot or moves the mouse, macOS asks
   for Screen-Recording and Accessibility access (System Settings → Privacy). Grant them and retry.
 - **AMD voice is CPU-only.** The speech-to-text engine (CTranslate2) has no ROCm support, so on an
-  AMD GPU it stays on the CPU — it works, just not accelerated. Everything else uses your AMD GPU.
+  AMD GPU it stays on the CPU — it works, just not accelerated. On NVIDIA it uses the GPU when there
+  is room beside the model, and the CPU otherwise.
 - **Windows secret-file permissions are weaker.** ELI locks its token/key files to `0600` on Unix;
   Windows ignores that bit, so those files lean on your user profile being private (which it is by
   default under `%APPDATA%`). A proper Windows ACL is on the list.
@@ -585,8 +637,8 @@ releases — but bug reports and ideas are genuinely welcome, and I'll keep it m
 useful to people. So far, it very much is.
 
 - **Found a bug or have an idea?** Email [jaybridgeman0095@gmail.com](mailto:jaybridgeman0095@gmail.com).
-- **Want to contribute code?** Please read **[CONTRIBUTING.md](CONTRIBUTING.md)** first. ELI is
-  proprietary, so contributions include a short **inbound license grant**.
+- **Want to contribute code?** ELI v3 is proprietary and doesn't take code from outside; see
+  **[CONTRIBUTING.md](CONTRIBUTING.md)**. The open-source edition, ELI v2 (AGPL-3.0), does.
 - **Security issue?** See **[SECURITY.md](SECURITY.md)** — report it privately, not in a public issue.
 - **Want to build on ELI?** Plugins, MCP servers and bundles for the marketplace are yours to license
   and price — see **[docs/MARKETPLACE.md](docs/MARKETPLACE.md)** and the developer terms.

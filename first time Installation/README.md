@@ -11,12 +11,16 @@
 
 | You have… | Run this first |
 |-----------|----------------|
-| Linux, zero build | **AppImage** |
+| Windows | **`ELI-Setup-*.exe`** (see Smart App Control in the guide if Windows refuses it) |
+| Windows zip (frozen) | **`ELI\ELI.exe`** |
+| macOS (Apple silicon) | **`.dmg`** (then Privacy & Security → Open Anyway the first time) |
+| Linux, nothing to build | **AppImage** |
+| Debian / Ubuntu | **`.deb`** |
 | Linux portable | **`./ELI_Setup.sh`** |
 | Git clone | **`./scripts/eli_setup.sh`** |
-| Windows | **`ELI-Setup-*.exe`** |
-| Windows zip (frozen) | **`ELI\ELI.exe`** |
-| macOS | **`.dmg`** |
 | Android Termux | **`bash scripts/install_android.sh`** |
 
-**Wizard core:** env + llama + DB + nomic + Kokoro/Whisper + chat GGUF (hard-fail until present). OS extras (mpv, tesseract, …) are best-effort. Windows desktop = one ELI icon; GUI singleton.
+**What the wizard installs:** the Python environment, llama.cpp for your hardware, the databases, the
+memory embedder, the Kokoro voice and Whisper, and the chat model you choose, each retried until it is
+present. OS extras (mpv, tesseract, …) are best-effort. On Windows the desktop gets one ELI icon, and
+a second ELI window is refused.
