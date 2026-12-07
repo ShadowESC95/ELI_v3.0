@@ -3211,8 +3211,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("LIST_CAPABILITIES", {}, 1.0,
                    matched_by="system.capabilities")
 
-    if re.search(r"\b(?:check|what is)\s+chronal\s+alignment\b", raw, re.I):
-        return _mk("TIME", {}, 1.0, matched_by="alias.chronal_alignment")
 
     # Alarm with am/pm format: "set alarm for 7am", "alarm at 8pm"
     _ampm_m = re.search(
@@ -6792,6 +6790,9 @@ try:
                 # Commands are read from the person's own words, not from what the message quotes.
                 from eli.cognition.supplied_in_message import supplied_as_data, without_supplied_text
                 if supplied_as_data(text):
+                    return None
+                # a saying the catalogue declares, said whole, is one command ("run the tests and tell me what to fix")
+                if ((whole or {}).get("meta") or {}).get("matched_by") == "parser.saying":
                     return None
                 own_words = without_supplied_text(text)
                 # chained instructions are looked for when one command took the message, or a

@@ -606,3 +606,18 @@ def test_a_picture_named_by_its_file_is_described_or_read(said, action):
 
 def test_describe_without_a_picture_is_not_an_image():
     assert route("describe yourself")["action"] != "ANALYZE_IMAGE"
+
+
+@pytest.mark.parametrize("said, cmd", [("execute: df -h", "df -h"), ("shell: ls -la", "ls -la")])
+def test_the_explicit_shell_form_is_the_shell_with_its_command(said, cmd):
+    """"execute: df -h", the catalogue's own phrase, went to chat. The shell gate still decides what runs."""
+    got = route(said)
+    assert (got["action"], got["args"]["cmd"]) == ("SHELL_EXEC", cmd)
+
+
+@pytest.mark.parametrize("said, action", [("check chronal alignment", "CHECK_CHRONAL_ALIGNMENT"), ("play/pause", "MEDIA_CONTROL"),
+                                          ("run the tests and tell me what to fix", "TEST_REVIEW")])
+def test_a_declared_saying_is_one_command_and_its_own_action(said, action):
+    """The chronal check was answered as the plain time though it has a handler of its own, and "run the tests and
+    tell me what to fix" was split into the tests and talk."""
+    assert route(said)["action"] == action

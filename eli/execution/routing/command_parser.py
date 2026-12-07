@@ -780,17 +780,13 @@ def literals() -> Dict[str, str]:
     your memory work" MEMORY_STATUS. A command's object may be the catalogue's example ("more on the
     transformer story" is not the news); a question asks for what its whole form names; and an action's
     `whole` sayings, declared in its catalogue entry, name it said whole ("catch me up"). Internal and
-    explicit-only actions are named only by their declared sayings, and ELI's world (a game needs to be on)
-    not at all, nor CHAT."""
+    explicit-only actions are named only by their declared sayings, ELI's world (a game needs to be on) only
+    by those too, and CHAT never."""
     from eli.tools.registry.capabilities_doc import _C
     from eli.cognition.llm_intent import _EXPLICIT_ONLY_ACTIONS, _INTERNAL_ACTIONS
     from eli.execution.effectors import registry
     out: Dict[str, str] = {}
-    for action, sayings in registry.facet_values("whole").items():
-        if action in _INTERNAL_ACTIONS:
-            continue
-        for said in sayings:
-            out.setdefault(" ".join(said.lower().split()).strip(" .!?"), action)
+    out.update(_declared_sayings())
     for action, (category, _desc, phrases) in _C.items():
         if action in _INTERNAL_ACTIONS or action in _EXPLICIT_ONLY_ACTIONS or category == "ELI's world":
             continue
@@ -1068,14 +1064,16 @@ def _tasks() -> Dict[str, Tuple[str, Dict[str, Any]]]:
     return out
 
 
+_SHELL_PREFIX = re.compile(r"^(?:execute|shell|terminal|run\s+in\s+(?:the\s+)?(?:shell|terminal))\s*:\s*(.+)$", re.I | re.S)
+
+
 @lru_cache(maxsize=1)
 def _declared_sayings() -> Dict[str, str]:
-    """{a saying as said: its action}: the `whole` sayings the catalogue declares (internal actions left out)."""
-    from eli.cognition.llm_intent import _INTERNAL_ACTIONS
+    """{a saying as said: its action}: the `whole` sayings the catalogue declares. A declared saying is the
+    explicit way to ask, so it names an internal or explicit-only action too."""
     from eli.execution.effectors import registry
     return {" ".join(said.lower().split()).strip(" .!?"): action
-            for action, sayings in registry.facet_values("whole").items() if action not in _INTERNAL_ACTIONS
-            for said in sayings}
+            for action, sayings in registry.facet_values("whole").items() for said in sayings}
 
 
 @lru_cache(maxsize=1)
@@ -1127,6 +1125,11 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
     volume = volume_said(raw)
     if volume is not None:
         return volume
+    # the explicit shell form, a prefix and a colon ("execute: df -h"); the shell gate still decides what runs
+    shell = _SHELL_PREFIX.match(str(raw or "").strip())
+    if shell and shell.group(1).strip():
+        return _mk("SHELL_EXEC", {"cmd": shell.group(1).strip()}, 0.95, matched_by="parser.shell_prefix",
+                   entities={"cmd": shell.group(1).strip()})
     # a saying the catalogue declares for an action, said whole, is that action ("minimise everything")
     declared = _declared_sayings().get(" ".join(str(_instruction(raw) or raw).lower().split()).strip(" .!?"))
     if declared:

@@ -136,7 +136,8 @@ _add("Media", "NEXT_MEDIA", "Next track", "“next song”", "“skip”", shown
 _add("Media", "PREVIOUS_MEDIA", "Previous track", "“previous track”", "“go back a song”", shown="quick", direct=True)
 _add("Media", "REPEAT_MEDIA", "Repeat current track", "“repeat this song”", shown="quick")
 _add("Media", "SHUFFLE_MEDIA", "Toggle shuffle", "“shuffle”", shown="quick")
-_add("Media", "MEDIA_CONTROL", "Generic transport control (MPRIS)", "“play/pause”", shown="quick", direct=True)
+_add("Media", "MEDIA_CONTROL", "Generic transport control (MPRIS)", "“play/pause”", shown="quick", direct=True,
+     whole=("play/pause", "play pause", "toggle playback"))
 _add("Media", "SKIP_YOUTUBE_AD", "Skip a YouTube ad when skippable", "“skip the ad”", shown="quick")
 
 _add("Vision & screen", "SCREEN_READ_ANALYZE", "Screenshot → vision model + OCR; answers questions about on-screen content", "“what's on my screen”", "“can you see this”", "“what season is on the screen”", shown="quick", direct=True)
@@ -219,7 +220,8 @@ _add("ELI's world", "PLAY_GAME", "Make up a small game to play in ELI VR (target
 _add("ELI's world", "STOP_GAME", "Stop the game ELI set", "“stop the game”", "“I give up”", shown="quick", direct=True)
 _add("System status & info", "WEB_FETCH", "Read a linked web page and answer about it (Net-gated)", "“https://example.com/post what do you think?”", "“summarise this https://example.com/article”", direct=True)
 _add("System status & info", "MESSAGE_TIME_QUERY", "Time-of-a-message query", "“when did I say that”", shown="quick")
-_add("System status & info", "CHECK_CHRONAL_ALIGNMENT", "Playful date/time sanity check", "“check chronal alignment”", offered=False)
+_add("System status & info", "CHECK_CHRONAL_ALIGNMENT", "Playful date/time sanity check", "“check chronal alignment”", offered=False,
+     whole=("check chronal alignment", "check the chronal alignment", "what is the chronal alignment", "what is chronal alignment"))
 
 _add("Grounded introspection", "RUNTIME_STATUS", "Live runtime: model, ctx, GPU layers, batch", "“what are you running on”", "“runtime status — everything”", shown="quick", direct=True, open=True,
      # which model runs is asked "what model ...", "which model ..." (command_parser._WHICH_MODEL)
@@ -311,7 +313,8 @@ _add("Self-maintenance", "LORA_STATUS", "Report LoRA fine-tune readiness (prefli
 _add("Self-maintenance", "LORA_TRAIN", "Run the LoRA training pipeline DAG (preflight→build→train→eval); dry-run from chat, real training via the overnight task", "“train a lora”", "“fine-tune yourself”", shown="quick", explicit=True,
      runs={w: {} for w in ("training", "lora training", "fine-tune", "fine-tuning", "fine tuning", "lora")})
 _add("Self-maintenance", "ORCHESTRATION_STATUS", "Explain the agent DAG orchestrator: execution layers, dependencies, critical path, and last run", "“orchestration status”", "“show your agent dag”", shown="quick", open=True)
-_add("Self-maintenance", "TEST_REVIEW", "Run the suite, back up the report + write an errors file, summarise results, and offer result-driven fix options", "“test review”", "“run the tests and tell me what to fix”", shown="quick")
+_add("Self-maintenance", "TEST_REVIEW", "Run the suite, back up the report + write an errors file, summarise results, and offer result-driven fix options", "“test review”", "“run the tests and tell me what to fix”", shown="quick",
+     whole=("run the tests and tell me what to fix", "run the tests and tell me what failed"))
 _add("Voice", "WAKE_SET", "Set your own wake word (any phrase); ELI persists it and trains the detector on it", "“change the wake word to athena”", "“set my wake word to atlas”", shown="quick", explicit=True)
 _add("Voice", "WAKE_TRAIN", "Train the local, self-supervised wake-word model (ELI's own voices + noise/music augmentation; robust over background music)", "“train the wake word”", shown="quick", explicit=True,
      runs={w: {} for w in ("wake word training", "wake-word training")})
