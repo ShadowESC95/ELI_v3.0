@@ -1835,16 +1835,6 @@ def _mostly_from(said: str, runs: set) -> bool:
     return bool(runs) and len(mine) >= 4 and len(mine & runs) * 2 > len(mine)
 
 
-# The prompt's register, not a reply's: the person spoken to as "the user" doing something, ELI by its name doing
-# something. A reply speaks to "you" as "I"; one that tells of "the user's greeting" or that "ELI is designed to
-# respond naturally" describes its prompt instead of answering it (seen from a Llama 3.1 fine-tune).
-_TELLS_OF_THE_USER = re.compile(
-    r"\b(?:the\s+user|User)(?:['’]s\s+\w+|\s+(?:is|was|has|had|wants|prefers|asked|asks|said|says|seems|expressed|"
-    r"works|likes|dislikes|manages|needs|mentioned|corrects|occasionally|actively|returned|confirmed|challenged|"
-    r"follows|appears)\b)")
-_TELLS_OF_ELI = re.compile(
-    r"\bELI(?:['’]s)?\s+(?:is|was|does|did|has|should|must|will|would|can|explains|attempts|responds|brings|asks|"
-    r"tries|invites|clarifies|clarified|aims|maintains|designed)\b", re.I)
 # A line of the conversation as the prompt lays it out, a speaker after its time ("[20:19] You: …"), or the time
 # alone on a line ("[today 20:21]"). A record line that says what was done ("[today 18:34] “…” -> CHAT") is a report.
 _TRANSCRIPT_LINE = re.compile(
@@ -2122,9 +2112,8 @@ class _Check:
             return ""
         if _TRANSCRIPT_LINE.match(sentence) and not _ASKS_OF_THE_CONVERSATION.search(asked):
             return "reads its context back"
-        if "user" not in asked and _TELLS_OF_THE_USER.search(sentence):
-            return "talks about the conversation instead of taking part in it"
-        if "eli" not in asked and _TELLS_OF_ELI.search(sentence):
+        from eli.cognition.reply_check import tells_of_the_conversation
+        if tells_of_the_conversation(sentence, asked):
             return "talks about the conversation instead of taking part in it"
         return ""
 

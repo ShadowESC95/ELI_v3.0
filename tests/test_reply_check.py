@@ -178,3 +178,14 @@ def test_a_record_line_that_says_what_was_done_is_a_report_not_a_copied_transcri
     check = sc._Check("", "")
     assert not check.why("- [today 18:34] “what has been going on?” -> CHAT (quick, 1 s): ok")
     assert check.why("[today 20:21]") and check.why("[today 20:498657")
+
+
+def test_a_reply_opening_in_the_prompt_s_register_is_held_and_asked_again():
+    """The start of a reply that reads out the profile ("User manages the model settings; User is named …") or
+    speaks of ELI by name ("ELI is designed to respond naturally …") is the prompt, not a reply. A message that
+    itself speaks of users or of ELI, as a word ("believe" is no mention of ELI), may have them in its answer."""
+    from eli.cognition import reply_check as rc
+    assert rc.problem("Sam: User manages the model settings; User prefers short answers.", "you ok?") == rc.REASONING
+    assert rc.problem("ELI is designed to respond naturally and with continuity.", "I believe you're fine?") == rc.REASONING
+    assert rc.problem("ELI is the assistant on this machine, and that's me.", "what is eli?") is None
+    assert rc.problem("Each user prefers a different voice, so it is a setting.", "do users get their own voice?") is None

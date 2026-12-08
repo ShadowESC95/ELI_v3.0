@@ -32,10 +32,19 @@ _ABOUT_REQUEST = re.compile(
     r"(?i)\b(?:the\s+user|the\s+(?:request|instructions?|system\s+prompt|prompt|query|guidelines|rules|format)"
     r"|what\s+(?:they|he|she)(?:'re|\s+are|'s|\s+is)\s+asking)\b"
 )
-# ... or talks about "the user" doing something: a reply to them says "you".
+# ... or talks about "the user" doing something: a reply to them says "you". So does the prompt's profile, as it
+# is written there ("User prefers …", "User is named …"), which a small model gave back as its answer.
 _THE_USER = re.compile(
-    r"(?i)\bthe\s+user(?:'s)?\s+(?:is|was|has|had|wants?|wanted|asks?|asked|says?|said|seems?|might|may|"
-    r"just|provided|providing|greets?|greeted|greeting|request|message|query|question|input|mood|tone)\b"
+    r"(?i)\bthe\s+user(?:'s|’s)?\s+(?:is|was|has|had|wants?|wanted|asks?|asked|says?|said|seems?|might|may|"
+    r"just|provided|providing|greets?|greeted|greeting|request|message|query|question|input|mood|tone|"
+    r"prefers?|likes?|dislikes?|works?|needs?|expressed|mentioned|returned|confirmed|challenged|appears?)\b"
+    r"|(?-i:\bUser\s+(?:is|was|has|wants|prefers|likes|dislikes|works|needs|manages|occasionally|actively|"
+    r"follows|asked|said|expressed|mentioned|corrects|returned|confirmed|challenged)\b)"
+)
+# ELI spoken of by name in the third person, as its prompt speaks of it ("ELI is designed to respond naturally").
+_ELI_BY_NAME = re.compile(
+    r"(?i)\bELI(?:'s|’s)?\s+(?:is|was|does|did|has|should|must|will|would|can|explains|attempts|responds|brings|"
+    r"asks|tries|invites|clarifies|clarified|aims|maintains|designed)\b"
 )
 _WORD = re.compile(r"[^\W_]+", re.UNICODE)
 # Markup and the markers a reasoning model puts round its working: not words of a reply.
@@ -61,6 +70,14 @@ def only_markup(text: object) -> bool:
     return bool(_MARKUP.search(t)) and not words_of(t)
 
 
+def tells_of_the_conversation(text: object, asked: object = "") -> bool:
+    """`text` speaks of the person as "the user", or of ELI by its name, in the third person: the prompt's
+    register, not a reply's. Not when the person's own message speaks of users or of ELI."""
+    t, low = str(text or ""), str(asked or "").lower()
+    return bool((not re.search(r"\busers?\b", low) and _THE_USER.search(t))
+                or (not re.search(r"\beli\b", low) and _ELI_BY_NAME.search(t)))
+
+
 def problem(text: object, asked: object = "") -> Optional[str]:
     """What is wrong with `text` as a reply to `asked` (the person's message), or None when it is
     one. "The user" in a reply counts against it only when the person did not speak of users."""
@@ -69,8 +86,7 @@ def problem(text: object, asked: object = "") -> Optional[str]:
     if not words or _BOUNDARY_ONLY.match(_MARKUP.sub(" ", t)):
         return EMPTY
     head = t[:400]
-    about_users = "user" in str(asked or "").lower()
-    if not about_users and _THE_USER.search(head):
+    if tells_of_the_conversation(head, asked):
         return REASONING
     if _OPENING.match(t):
         # reasoning speaks of the person; a reply speaks to them
@@ -96,7 +112,7 @@ def ready(head: str) -> bool:
 def held_back(kind: str) -> str:
     """What ELI says when the model's reply could not be shown, asking again included."""
     if kind == REASONING:
-        what = "My model wrote out its working instead of a reply, so I've held it back."
+        what = "My model wrote out its working or its instructions instead of a reply, so I've held it back."
     else:
         what = "My model gave me nothing to say there."
     return f"{what} Say that again, or pick a stronger model if it keeps happening."
