@@ -118,6 +118,26 @@ def test_only_a_language_model_is_a_chat_model(tmp_path):
     assert not_a_chat_model(chat) == ""
 
 
+def test_a_file_that_is_not_a_language_model_is_named_by_its_own_metadata_before_llama_cpp_sees_it(tmp_path):
+    """A video model (the class its configuration names) and a speech model (its keys) were taken to
+    llama.cpp and answered "a newer llama.cpp may run it". What the file is comes from the file itself,
+    whatever it is called, and the pre-load check and the open check say it before anything is loaded."""
+    from eli.cognition import model_load_diagnostics as mld
+    video = _gguf(tmp_path / "v.gguf", {"general.architecture": "newvid",
+                                        "config": '{"transformer": {"_class_name": "SomeTransformer3DModel"}}'})
+    speech = _gguf(tmp_path / "s.gguf", {"general.architecture": "newtalk", "newtalk.codec.latent_dim": 8,
+                                         "newtalk.sample_rate": 24000})
+    classifier = _gguf(tmp_path / "c.gguf", {"general.architecture": "newbert", "tokenizer.ggml.model": "gpt2",
+                                             "newbert.classifier.pooling_type": 1})
+    assert mld.not_a_chat_model(video).startswith("a video model")
+    assert mld.not_a_chat_model(speech).startswith("a speech or audio model")
+    assert "pools its output" in mld.not_a_chat_model(classifier)
+    for f in (video, speech, classifier):
+        said = mld.preflight_gguf_model(f)
+        assert said and f.name in said and "newer llama.cpp" not in said
+        assert mld.cannot_run(f) == said
+
+
 def test_a_projector_is_told_by_its_metadata_and_paired_whatever_it_is_called(tmp_path, monkeypatch):
     from eli.perception import vision
     proj = _gguf(tmp_path / "vision-weights.gguf", {"general.architecture": "clip", "clip.has_vision_encoder": 1})
