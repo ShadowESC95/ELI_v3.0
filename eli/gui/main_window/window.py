@@ -578,7 +578,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.thinking_btn.setToolTip(
             "Deep thinking on answers (only when the loaded model's chat template "
             "enables a reasoning channel).\n"
-            "ON = higher quality, slower.  OFF = faster.\n"
+            "ON = higher quality, slower.  OFF = faster. Choosing Quick switches it off.\n"
             "Routing / summaries never think. No effect on non-reasoning models.")
         self.thinking_btn.setStyleSheet(design.switch(design.VIOLET))
         try:

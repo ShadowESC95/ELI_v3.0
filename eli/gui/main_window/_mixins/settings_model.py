@@ -16,6 +16,11 @@ def _eli_shutting_down() -> bool:
 class SettingsModelMixin:
     def change_reasoning_mode(self, label: str = 'quick'):
         self._reasoning_mode = self._REASONING_MODE_LABELS.get(label, "quick")
+        # Quick is the fast mode: choosing it switches thinking off on the button itself, so what the button
+        # shows is what the model does; the button turned back on is obeyed in Quick too
+        _think = getattr(self, "thinking_btn", None)
+        if self._reasoning_mode == "quick" and _think is not None and _think.isChecked():
+            _think.setChecked(False)
         try:
             self.chat_display.append(
                 f'<span style="color:#22d3ee;font-size:11px;">⚙️ Mode: {label}</span><br>'
