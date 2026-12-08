@@ -40,8 +40,18 @@ measures on the loaded model:
 
 - **Split files** (`name-00001-of-00003.gguf`): one model. The picker lists the first part, sizing
   and offload count every part, and a missing part is named before the load (`core/gguf_sizes.py`).
-- **Not a language model**: a file with no tokenizer (a projector, an embedder's weights, an image
-  or speech model) is not offered for chat (`model_load_diagnostics.not_a_chat_model`).
+- **Not a language model**: a file that cannot hold a conversation is named as what it is, from its own
+  metadata, before llama.cpp is asked to load it: a video, speech or image model (no tokenizer; the kind
+  from its keys and the model classes its configuration names), an embedding or classifier model (it
+  pools its output), a vision projector or a speculative-decoding draft. It is not offered for chat, and
+  chosen by path it is refused with that answer in the start-up window and at load
+  (`model_load_diagnostics.not_a_chat_model_message`).
+- **Checking every model**: `python -m eli.runtime.gguf_runtime_report [FOLDER ...]` prints one JSON line
+  per GGUF in ELI's model folders: what it is and whether this llama.cpp opens it (asked of llama.cpp
+  with nothing allocated). With `--run` it loads each one that opens as the load planner plans it for
+  this machine, holds a short conversation with it through ELI's own calls (the model's template, the
+  Think button's setting, streamed), judges each reply as a chat reply is judged, and lets it go:
+  placement, load time, memory used, tokens per second and every problem found.
 - **Chat template**: the model's own, with what it does to the system turn found by rendering it
   (`cognition/chat_template.py`). Control tokens to strip come from its vocabulary
   (`model_output_tokens.learn_control_tokens`).
@@ -63,8 +73,9 @@ measures on the loaded model:
 
 `packaging/llama_source.py` builds every bundle and GPU pack from upstream llama-cpp-python with a
 newer llama.cpp, so architectures upstream's release cannot load do load: today llama-cpp-python
-0.3.38 with llama.cpp v1.1.0 (`inkling2_loop`, and qwen35 files with merged tensors). Its version
-is in `packaging/llama_cpp_constraints.txt` (`0.3.38.1`, a label upstream never publishes). Each
+0.3.38 with llama.cpp v1.1.1 (`inkling2_loop`, `minicpm5_moe`, the `qwen4` pre-tokenizer, and qwen35
+files with fused tensors). Its version is in `packaging/llama_cpp_constraints.txt` (`0.3.38.2`, a label
+upstream never publishes). Each
 build holds the bindings to the headers of the llama.cpp it builds (every structure's fields, every
 bound function's arguments, every constant; upstream's own bindings are not always right for the
 llama.cpp they ship) and checks that llama.cpp still writes the log lines the load planner reads;

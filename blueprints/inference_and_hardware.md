@@ -295,8 +295,8 @@ all three.
   older pack is retried too: a failed download used to be recorded as a CPU choice for good.
 - **One source for the runtime**: the bundled `llama-cpp-python` and every pack are built from
   `packaging/llama_source.py`: pinned llama-cpp-python and llama.cpp archives checked against their
-  SHA-256 (0.3.38 with llama.cpp v1.1.0), the binding changes a newer llama.cpp needs, and the
-  version in `packaging/llama_cpp_constraints.txt` (`0.3.38.1`, a label of its own, so installed
+  SHA-256 (0.3.38 with llama.cpp v1.1.1), the binding changes a newer llama.cpp needs, and the
+  version in `packaging/llama_cpp_constraints.txt` (`0.3.38.2`, a label of its own, so installed
   packs are replaced when it moves). The build stops when the bindings disagree with the headers
   (`check_bindings`: structure fields, function arguments, structures passed by value, constants)
   or when llama.cpp no longer writes a log line `load_plan.parse_footprint` reads (`LOG_FORMATS`),

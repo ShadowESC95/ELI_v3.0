@@ -1336,3 +1336,57 @@ anywhere in a message; token rates were not among the runtime's words.
 happened tells ELI nothing to do; the audit's name counts said alone or with a verb; token rates
 are in the runtime explanation's `explains` words.
 
+
+## A model file failed with "unknown model architecture" or "unknown pre-tokenizer type"
+
+**Symptom (3.0.186):** Qwen4 (`qwen4exp`, pre-tokenizer `qwen4`) and MiniCPM5 (`minicpm5_moe`) did not
+load; v2.5.43 also refused Inkling 2 (`inkling2_loop`) and qwen35 files with fused gate and
+beta/alpha tensors.
+**Cause:** ELI's llama.cpp predated them.
+**Fix (3.0.187):** llama.cpp v1.1.1 (build 0.3.38.2) reads every one of them. Which files this
+machine's llama.cpp opens is listed by `python -m eli.runtime.gguf_runtime_report`.
+
+## A video, speech or image GGUF was taken to llama.cpp
+
+**Symptom:** chosen by path, a video model (`ltxv`) and a speech model (`haru`) went to llama.cpp, and
+the answer was that "an ELI release with a newer llama.cpp may run it".
+**Cause:** the check that tells a chat model from a file that is not one was not asked before the
+load, or by the start-up window's preview.
+**Fix (3.0.187):** what the file is comes from its own metadata (no tokenizer, its keys and the model
+classes its configuration names; pooling; `clip.*`) and is said before anything is loaded.
+
+## A reply read out the profile, described the conversation, or was only "END OF THINKING"
+
+**Symptom:** small models answered with the user profile ("User manages …; User is named …"), with
+an account of the prompt ("It appears you are asking for a response to the user's greeting. Keep in
+mind that ELI is designed to …"), with lines of the conversation's record ("[20:19] You: …"), or with
+"END OF THINKING" alone.
+**Cause:** the check for a reply that reads its prompt back caught a sentence only when it was a line
+of the prompt word for word.
+**Fix (3.0.187):** a reply whose start is in the prompt's register is held and the model asked again
+(`reply_check`); a sentence mostly made of the prompt's wording, telling of the user or of ELI in the
+third person, or copying the record's lines is not served (`self_claims`).
+
+## Told "that is not true", ELI agreed with its own claim
+
+**Symptom:** the user quoted ELI's sentence and said it was not true; the reply began "Exactly …".
+**Cause:** the correction was answered from the quoted words alone, so the model was asked about the
+claim, not about the correction.
+**Fix (3.0.187):** the correction is answered as written, a quote of ELI's own words is named as what
+is disputed, and the reply being corrected is seen even before it is stored.
+
+## "Think: ON" did nothing in Quick mode
+
+**Symptom:** the button showed ON, the model did not think, and it then said it was thinking.
+**Cause:** Quick mode switched thinking off whatever the button showed.
+**Fix (3.0.187):** the button decides in every mode; choosing Quick switches it off where it is seen.
+
+## ELI brought up old or sensitive subjects unasked
+
+**Symptom:** weeks-old requests were raised as current topics, and asked what had been going on in
+the last few hours, a model raised a sensitive memory from months before.
+**Cause:** profile facts reached the prompt with the user's old words kept as their evidence, and
+keyword retrieval put any matching memory in the prompt.
+**Fix (3.0.187):** profile facts reach the prompt without those words, and a memory of a death,
+self-harm, illness or abuse reaches it only when the user's own words touch the subject, or with a
+note not to raise it when they name someone it names.
