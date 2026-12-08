@@ -1822,6 +1822,39 @@ def _reads_a_prompt_line(said: str, lines: frozenset, instructions: str) -> bool
     return False
 
 
+def _word_runs(text: Any, n: int = 4) -> set:
+    """Every run of `n` words in `text`, lower case: what two texts share when one is stitched from the other."""
+    words = re.findall(r"[a-z0-9'’]+", str(text or "").lower())
+    return {" ".join(words[i:i + n]) for i in range(len(words) - n + 1)}
+
+
+def _mostly_from(said: str, runs: set) -> bool:
+    """Most of a sentence's runs of words are the prompt's: a reply stitched from fragments of its prompt
+    ("User is named …; User prefers …; Said: …"), which no line of the prompt matches whole."""
+    mine = _word_runs(said)
+    return bool(runs) and len(mine) >= 4 and len(mine & runs) * 2 > len(mine)
+
+
+# The prompt's register, not a reply's: the person spoken to as "the user" doing something, ELI by its name doing
+# something. A reply speaks to "you" as "I"; one that tells of "the user's greeting" or that "ELI is designed to
+# respond naturally" describes its prompt instead of answering it (seen from a Llama 3.1 fine-tune).
+_TELLS_OF_THE_USER = re.compile(
+    r"\b(?:the\s+user|User)(?:['’]s\s+\w+|\s+(?:is|was|has|had|wants|prefers|asked|asks|said|says|seems|expressed|"
+    r"works|likes|dislikes|manages|needs|mentioned|corrects|occasionally|actively|returned|confirmed|challenged|"
+    r"follows|appears)\b)")
+_TELLS_OF_ELI = re.compile(
+    r"\bELI(?:['’]s)?\s+(?:is|was|does|did|has|should|must|will|would|can|explains|attempts|responds|brings|asks|"
+    r"tries|invites|clarifies|clarified|aims|maintains|designed)\b", re.I)
+# A line of the conversation as the prompt lays it out, a speaker after its time ("[20:19] You: …"), or the time
+# alone on a line ("[today 20:21]"). A record line that says what was done ("[today 18:34] “…” -> CHAT") is a report.
+_TRANSCRIPT_LINE = re.compile(
+    r"^\W*\[(?:(?:today|yesterday)\s+)?\d{1,2}:\d{2}\d*\]?\s*(?:(?:you|user|eli|me|assistant)\s*:|\W*$)", re.I)
+# A message about the conversation itself, whose answer may quote it.
+_ASKS_OF_THE_CONVERSATION = re.compile(
+    r"\b(?:said|say|told|tell|asked|earlier|before|history|transcript|conversation|messages?|talk(?:ed)?|"
+    r"discuss(?:ed)?|recap|summar\w*|quote)\b", re.I)
+
+
 class _Check:
     """One turn's claim check, fed a reply one unit (sentence or line) at a time."""
 
@@ -1829,6 +1862,7 @@ class _Check:
         self._instructions = " ".join(str(instructions or "").lower().split())
         # The prompt line by line, for a short line read back whole (a section's tag, "Use the name freely.")
         self._instruction_lines = _prompt_lines(instructions)
+        self._instruction_runs = _word_runs(instructions)
         # what was dropped for reading the prompt back: never served, even in place of an empty reply
         self._echoed: List[str] = []
         facts = _turn_context()
@@ -2078,6 +2112,22 @@ class _Check:
                     return f"quotes code that is not in {self._source.name}"
         return ""
 
+    def _narrates(self, sentence: str) -> str:
+        """Why a sentence tells of the conversation instead of taking part in it, or "": it speaks of the
+        person as "the user" or of ELI by name in the third person (the prompt's register), or it is a line of
+        the conversation's record as the prompt lays it out. Not when the message itself speaks of users or of
+        ELI, asks about the conversation, or asks for writing (a story or a spec may tell of a user)."""
+        asked = self._asked.lower()
+        if self._writing:
+            return ""
+        if _TRANSCRIPT_LINE.match(sentence) and not _ASKS_OF_THE_CONVERSATION.search(asked):
+            return "reads its context back"
+        if "user" not in asked and _TELLS_OF_THE_USER.search(sentence):
+            return "talks about the conversation instead of taking part in it"
+        if "eli" not in asked and _TELLS_OF_ELI.search(sentence):
+            return "talks about the conversation instead of taking part in it"
+        return ""
+
     def why(self, unit: str) -> str:
         s = str(unit or "")
         if not s.strip() or is_settled(s):
@@ -2106,6 +2156,11 @@ class _Check:
             return "reads its own instructions back"
         if self._instruction_lines and _reads_a_prompt_line(said, self._instruction_lines, self._instructions):
             return "reads its own instructions back"
+        if _mostly_from(said, self._instruction_runs):
+            return "reads its own instructions back"
+        narrated = self._narrates(s)
+        if narrated:
+            return narrated
         if _DENIES_A_READ.search(s) or _DENIES_AN_ABILITY.search(s):
             able = self._denies_what_it_can(s)
             if able:
