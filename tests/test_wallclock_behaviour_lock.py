@@ -169,7 +169,6 @@ def test_file_command_containing_todays_date_is_not_a_clock_request():
 @pytest.mark.parametrize("text", [
     "but you do not seem to follow the questions properly without help, "
     "are you sure you are alright?",
-    "why are you processing that so slowly",
     "are you processing this correctly?",
     "you keep processing my request wrong",
     "i only want to know what is happening with you because the conversation is not "
@@ -178,6 +177,11 @@ def test_file_command_containing_todays_date_is_not_a_clock_request():
 def test_behaviour_complaints_do_not_trigger_a_memory_inventory(text):
     """'processing' sat in both halves of a two-signal AND, collapsing the gate."""
     assert str(router.route(text).get("action")) == "CHAT", f"{text!r} dumped memory stats"
+
+
+def test_asking_why_eli_is_slow_is_explained_from_the_runtime_not_the_memory():
+    """Not a memory inventory either: the owner wants the cause of the slowness, told in words from the runtime."""
+    assert str(router.route("why are you processing that so slowly").get("action")) == "EXPLAIN_COGNITION_RUNTIME"
 
 
 @pytest.mark.parametrize("text", [

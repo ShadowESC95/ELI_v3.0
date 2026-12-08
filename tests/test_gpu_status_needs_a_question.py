@@ -17,16 +17,19 @@ An earlier fix taught this guard to ignore words inside QUOTES, after a user
 quoted ELI's own sentence back and had it answered with a VRAM dump. These were
 not quotes; they were the user talking. The missing condition was never "is this
 quoted", it was "is this a request".
+
+The guard is gone (2026-12): the command parser reads a question about the GPU by its form
+(command_parser.route_runtime_question), and these cases hold the whole router to the same line.
 """
 from __future__ import annotations
 
 import pytest
 
-from eli.execution.router_enhanced import _eli_runtime_cognition_failure_guard as guard
+from eli.execution.router_enhanced import route
 
 
 def _dumps(text: str) -> bool:
-    return (guard(text) or {}).get("action") == "GPU_STATUS"
+    return (route(text) or {}).get("action") == "GPU_STATUS"
 
 
 @pytest.mark.parametrize("text", [
@@ -65,8 +68,9 @@ def test_real_requests_still_get_the_grounded_report(text):
 ])
 def test_an_explicit_brush_off_is_not_a_request(text):
     """Whatever else the sentence contains, being told the last report was
-    unwanted must not produce another one."""
+    unwanted must not produce another one, nor a request to forget a memory."""
     assert _dumps(text) is False
+    assert route(text)["action"] != "MEMORY_FORGET"
 
 
 def test_graphics_layers_are_still_excluded():

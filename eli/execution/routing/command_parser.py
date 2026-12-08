@@ -1409,10 +1409,16 @@ def route_runtime_question(text: str, raw: str, low: str, text_l: str) -> Option
         which_model = bool(_WHICH_MODEL.search(q)) and (about_eli or bool(_A_STATE_ASKED.search(q)))
         if which_model:
             named.setdefault("RUNTIME_STATUS", {})
-        if formed and ((_WHY.search(q) and named and (about_eli or "GPU_STATUS" in named))
+        # a why-question asks about what follows its why: "you are on 28 layers- why are you still lying?" asks
+        # about lying, not the layers said before it
+        why = _WHY.search(q)
+        asked_why = named_in(q[why.start():]) if why else {}
+        if formed and ((why and asked_why and (about_eli or "GPU_STATUS" in asked_why))
                        or (speed and (about_eli or _HOW_TO.match(q)))):
             return _mk(explaining, {"question": said, "diagnostic_focus": "inference_runtime"}, 0.9,
                        matched_by="parser.runtime_why", entities={"asked": q})
+        if why and not asked_why and not speed:
+            continue                     # why it does something else ("why are you still lying?")
         if not formed and not _only_names(q, every_state):
             continue                     # a remark ending in "?" ("2 minutes for a response with 41 layers?")
         if formed and _YES_NO.match(q) and not _A_STATE_ASKED.search(q):
