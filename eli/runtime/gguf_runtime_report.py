@@ -10,7 +10,7 @@ import sqlite3
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from eli.utils.log import get_logger
 
@@ -252,8 +252,203 @@ def format_gguf_diagnostics_report(
     return "\n".join(lines)
 
 
+# ── every model file, checked: what it is, whether it opens, and when asked, whether it answers ─────────────
+# Run on any machine, with any models: the folders are ELI's own (eli.core.model_folders), the load plan is
+# the load planner's for the cards and memory this machine has, and the answers are judged by the same
+# checks a reply in chat goes through (eli.cognition.reply_check).
+
+_SYSTEM = "You are a helpful assistant. Answer briefly and directly."
+# (what is asked, what the answer must contain); the last asks about the one before it, as ELI carries a
+# conversation: the earlier turns folded into the prompt
+_TURNS = (
+    ("Hello! Say hello back in one short sentence.", None),
+    ("What is 17 plus 25? Answer with the number only.", "42"),
+    ("And that number doubled? Answer with the number only.", "84"),
+)
+# a reasoning model's markers left in what is shown
+_MARKERS = ("<think>", "</think>", "<thought>", "</thought>", "<|channel|>", "<|start|>", "<|end|>",
+            "<|im_end|>", "<|eot_id|>", "<end_of_turn>")
+
+
+def model_files(folders: Optional[Iterable] = None) -> List[Path]:
+    """Every GGUF in `folders` (ELI's model folders when none are given), each model once: a split model by
+    its first part."""
+    from eli.core.gguf_sizes import is_later_part
+    if folders is None:
+        from eli.core.model_folders import model_folders
+        folders = model_folders()
+    seen, out = set(), []
+    for folder in folders:
+        try:
+            found = sorted(Path(str(folder)).expanduser().rglob("*.gguf"))
+        except OSError:
+            continue
+        for p in found:
+            key = str(p.resolve())
+            if key in seen or is_later_part(p):
+                continue
+            seen.add(key)
+            out.append(p)
+    return out
+
+
+def model_profile(path) -> Dict[str, Any]:
+    """What one model file is and whether this ELI's llama.cpp opens it: read from the file, and asked of
+    llama.cpp with nothing allocated (model_load_diagnostics.cannot_run). No weights are loaded."""
+    from eli.cognition.model_identity import read_gguf_identity
+    from eli.cognition.model_load_diagnostics import cannot_run, installed_llama_version, not_a_chat_model_message
+    from eli.core import load_plan
+    from eli.core.gguf_sizes import model_bytes, model_facts
+    p = Path(str(path))
+    who = read_gguf_identity(p)
+    facts = model_facts(p)
+    refused = not_a_chat_model_message(p) or cannot_run(p)
+    return {
+        "model": p.name, "path": str(p), "size_bytes": model_bytes(p),
+        "architecture": who.get("architecture") or "", "family": who.get("family") or "",
+        "kind": who.get("not_chat") or "chat model",
+        "chat_template": bool(who.get("template")), "thinking": bool(who.get("thinking")),
+        "trained_ctx": facts.trained_ctx if facts else 0,
+        "parameters": facts.parameters if facts else 0,
+        "active_parameters": facts.active_parameters if facts else 0,
+        "runtime": f"llama-cpp-python {installed_llama_version() or 'unknown'}",
+        # whether llama.cpp itself was asked: without a runtime to ask, "opens" is the file's word only
+        "open_checked": bool(load_plan._runtime_ready()),
+        "opens": not refused, "why_not": refused,
+    }
+
+
+def _free_memory() -> Dict[str, Any]:
+    """Free memory as read now: each card's, by its index, and the RAM's."""
+    try:
+        from eli.core.hardware_profile import detect_hardware
+        hw = detect_hardware(force=True)
+        return {"gpus_free_mb": {str(g.get("index")): int(g.get("free_mb") or 0) for g in (hw.gpus or [])},
+                "ram_free_mb": int(float(hw.available_ram_gb) * 1024)}
+    except Exception:
+        log.debug("free memory unreadable", exc_info=True)
+        return {}
+
+
+def _used(before: Dict[str, Any], after: Dict[str, Any]) -> Dict[str, Any]:
+    gpus = {k: before.get("gpus_free_mb", {}).get(k, 0) - v for k, v in after.get("gpus_free_mb", {}).items()}
+    return {"gpus_mb": gpus, "ram_mb": int(before.get("ram_free_mb", 0)) - int(after.get("ram_free_mb", 0))}
+
+
+def _ask(gi, asked: str, history: List[Dict[str, str]], max_tokens: int) -> Dict[str, Any]:
+    """One turn through ELI's own call layer, streamed: the reply, how it came and how fast."""
+    import time
+    t0 = time.perf_counter()
+    first, pieces, text = None, 0, ""
+    for chunk in gi.generate(messages=history + [{"role": "user", "content": asked}], system=_SYSTEM,
+                             max_tokens=max_tokens, temperature=0.2, stream=True):
+        piece = str(chunk.get("response") or chunk.get("token") or "") if isinstance(chunk, dict) else str(chunk or "")
+        if not piece:
+            continue
+        if first is None:
+            first = time.perf_counter() - t0
+        pieces += 1
+        text += piece
+    took = time.perf_counter() - t0
+    try:
+        tokens = len(gi._llm.tokenize(text.encode("utf-8"), add_bos=False)) if text else 0
+    except Exception:
+        tokens = 0
+    writing = took - (first or 0.0)
+    return {"asked": asked, "said": text.strip(), "pieces": pieces, "seconds": round(took, 2),
+            "first_piece_s": round(first, 2) if first is not None else None, "tokens": tokens,
+            "tokens_per_s": round(tokens / writing, 1) if tokens and writing > 0 else None}
+
+
+def run_model(path, *, max_tokens: int = 2048) -> Dict[str, Any]:
+    """Load one model as ELI would on this machine (the load planner decides where it goes), hold a short
+    conversation with it through ELI's own call layer (its chat template, the Think button's setting, streamed)
+    and let it go: what loaded where, how long each step took, what it used, and what was wrong."""
+    import time
+    from eli.cognition import gguf_inference as gi
+    from eli.cognition import reply_check
+    out = model_profile(path)
+    out.update({"loaded": False, "turns": [], "problems": []})
+    if not out["opens"]:
+        out["problems"].append(out["why_not"])
+        return out
+    before = _free_memory()
+    t0 = time.perf_counter()
+    try:
+        gi.load_model(force_reload=True, request=gi.load_request(path))
+    except Exception as exc:
+        out["problems"].append(f"load: {type(exc).__name__}: {exc}"[:800])
+        return out
+    finally:
+        out["load_s"] = round(time.perf_counter() - t0, 2)
+    out["loaded"] = True
+    out["placement"] = {k: v for k, v in (gi.get_live_runtime_override() or {}).items()
+                        if isinstance(v, (str, int, float, bool)) or v is None}
+    out["memory_used"] = _used(before, _free_memory())
+    history: List[Dict[str, str]] = []
+    try:
+        for n, (asked, expected) in enumerate(_TURNS, 1):
+            try:
+                turn = _ask(gi, asked, history, max_tokens)
+            except Exception as exc:
+                out["problems"].append(f"turn {n}: {type(exc).__name__}: {exc}"[:600])
+                break
+            out["turns"].append(turn)
+            said = turn["said"]
+            wrong = reply_check.problem(said, asked)
+            if wrong:
+                out["problems"].append(f"turn {n}: the reply was {wrong}: {said[:120]!r}")
+            left = [m for m in _MARKERS if m in said]
+            if left:
+                out["problems"].append(f"turn {n}: the reply shows the model's markers {left}")
+            if expected and expected not in said:
+                out["problems"].append(f"turn {n}: asked for {expected}, said {said[:120]!r}")
+            if turn["pieces"] <= 1 and len(said) > 40:
+                out["problems"].append(f"turn {n}: the reply came in one piece, not streamed")
+            history += [{"role": "user", "content": asked}, {"role": "assistant", "content": said}]
+    finally:
+        t1 = time.perf_counter()
+        try:
+            gi.unload_model()
+        except Exception as exc:
+            out["problems"].append(f"unload: {type(exc).__name__}: {exc}"[:300])
+        out["unload_s"] = round(time.perf_counter() - t1, 2)
+        out["memory_left"] = _used(before, _free_memory())
+    out["works"] = out["loaded"] and not out["problems"]
+    return out
+
+
+def _main(argv: Optional[List[str]] = None) -> int:
+    """python -m eli.runtime.gguf_runtime_report [--run] [--only NAME ...] [FOLDER ...]
+
+    Every GGUF in the folders given (ELI's model folders when none are): what it is and whether this ELI's
+    llama.cpp opens it, one JSON line each. --run loads each one that opens, holds a short conversation with
+    it and lets it go before the next (it takes a while, and the cards and memory it uses)."""
+    import argparse
+    import json
+    ap = argparse.ArgumentParser(prog="python -m eli.runtime.gguf_runtime_report")
+    ap.add_argument("folders", nargs="*")
+    ap.add_argument("--run", action="store_true", help="load each model that opens and talk with it")
+    ap.add_argument("--only", action="append", default=[], help="only files whose name holds this (repeatable)")
+    args = ap.parse_args(argv)
+    files = model_files(args.folders or None)
+    if args.only:
+        files = [f for f in files if any(o.lower() in f.name.lower() for o in args.only)]
+    for f in files:
+        row = run_model(f) if args.run else model_profile(f)
+        print(json.dumps(row, ensure_ascii=False, default=str), flush=True)
+    return 0
+
+
 __all__ = [
     "format_failure_log_report",
     "format_gguf_diagnostics_report",
+    "model_files",
+    "model_profile",
     "query_executor_failures",
+    "run_model",
 ]
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())

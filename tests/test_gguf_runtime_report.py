@@ -75,3 +75,97 @@ def test_a_window_rounded_up_is_not_called_reduced(monkeypatch):
         "requested": {"n_ctx": 14000}, "effective": {"n_ctx": 14080, "n_gpu_layers": 9}})
     out = g._inference_runtime_lines()
     assert "14080" in out and "rounded up" in out and "reduced" not in out
+
+
+# ── every model file, checked ────────────────────────────────────────────────────────────────────────────────
+
+def _gguf_file(p, kv):
+    """A GGUF header holding `kv` (strings), no tensors."""
+    import struct
+    with open(p, "wb") as f:
+        f.write(b"GGUF" + struct.pack("<I", 3) + struct.pack("<Q", 0) + struct.pack("<Q", len(kv)))
+        for k, v in kv.items():
+            f.write(struct.pack("<Q", len(k)) + k.encode() + struct.pack("<I", 8) + struct.pack("<Q", len(v)) + v.encode())
+    return p
+
+
+def test_every_model_file_in_the_folders_is_found_once(tmp_path):
+    chat = {"general.architecture": "newlm", "tokenizer.ggml.model": "gpt2"}
+    _gguf_file(tmp_path / "a.gguf", chat)
+    (tmp_path / "sub").mkdir()
+    _gguf_file(tmp_path / "sub" / "b.gguf", chat)
+    _gguf_file(tmp_path / "m-00001-of-00002.gguf", chat)
+    _gguf_file(tmp_path / "m-00002-of-00002.gguf", {})
+    names = [p.name for p in grr.model_files([tmp_path, tmp_path / "sub"])]
+    assert sorted(names) == ["a.gguf", "b.gguf", "m-00001-of-00002.gguf"]
+
+
+def test_a_model_file_is_profiled_by_what_it_is_and_whether_it_opens(tmp_path, monkeypatch):
+    monkeypatch.setattr(mld, "cannot_run", lambda p: "")
+    chat = grr.model_profile(_gguf_file(tmp_path / "talk.gguf", {"general.architecture": "newlm",
+                                                                 "tokenizer.ggml.model": "gpt2"}))
+    assert chat["kind"] == "chat model" and chat["opens"] and not chat["why_not"]
+    video = grr.model_profile(_gguf_file(tmp_path / "v.gguf", {
+        "general.architecture": "newvid", "config": '{"transformer": {"_class_name": "XTransformer3DModel"}}'}))
+    assert video["kind"].startswith("a video model") and not video["opens"] and "v.gguf" in video["why_not"]
+    monkeypatch.setattr(mld, "cannot_run", lambda p: "talk.gguf (architecture 'newlm') cannot run on this ELI")
+    assert grr.model_profile(tmp_path / "talk.gguf")["opens"] is False
+
+
+class _Model:
+    """ELI's call layer over a model that answers with `replies`, one per turn, in pieces."""
+
+    def __init__(self, replies):
+        self.replies, self.loaded, self.asked = list(replies), False, []
+        self._llm = type("L", (), {"tokenize": lambda _s, b, add_bos=False: b.split()})()
+
+    def load_request(self, path, **kw):
+        return {"path": str(path)}
+
+    def load_model(self, force_reload=False, request=None):
+        self.loaded = True
+
+    def unload_model(self):
+        self.loaded = False
+
+    def get_live_runtime_override(self):
+        return {"model_path": "talk.gguf", "n_ctx": 8192, "n_gpu_layers": 32, "plan": ["a list is left out"]}
+
+    def generate(self, messages=None, system="", max_tokens=0, temperature=0.0, stream=False):
+        self.asked.append(messages)
+        reply = self.replies.pop(0)
+        return iter([{"response": w + " "} for w in reply.split()])
+
+
+@pytest.mark.parametrize("replies,works,problem", [
+    (["Hello there, nice to meet you.", "42", "84"], True, None),
+    (["END OF THINKING", "42", "84"], False, "turn 1: the reply was empty"),
+    (["Hello!", "<think>adding</think> 42", "84"], False, "markers"),
+    (["Hello!", "43", "86"], False, "turn 2: asked for 42"),
+])
+def test_a_model_is_run_through_elis_own_calls_and_judged_as_a_reply_is(tmp_path, monkeypatch, replies, works, problem):
+    from eli.cognition import gguf_inference as gi
+    model = _Model(replies)
+    for name in ("load_request", "load_model", "unload_model", "get_live_runtime_override", "generate"):
+        monkeypatch.setattr(gi, name, getattr(model, name))
+    monkeypatch.setattr(gi, "_llm", model._llm)
+    monkeypatch.setattr(mld, "cannot_run", lambda p: "")
+    monkeypatch.setattr(grr, "_free_memory", lambda: {"gpus_free_mb": {"0": 8000}, "ram_free_mb": 16000})
+    out = grr.run_model(_gguf_file(tmp_path / "talk.gguf", {"general.architecture": "newlm",
+                                                           "tokenizer.ggml.model": "gpt2"}))
+    assert out["loaded"] and out["works"] is works and not model.loaded, out["problems"]
+    assert len(out["turns"]) == 3 and out["placement"] == {"model_path": "talk.gguf", "n_ctx": 8192, "n_gpu_layers": 32}
+    # the last turn is asked with the conversation before it, as ELI carries one
+    assert len(model.asked[-1]) == 5 and model.asked[-1][-1]["content"].startswith("And that number doubled")
+    if problem:
+        assert any(problem in p for p in out["problems"]), out["problems"]
+
+
+def test_the_check_prints_one_json_line_per_model(tmp_path, monkeypatch, capsys):
+    import json
+    monkeypatch.setattr(mld, "cannot_run", lambda p: "")
+    _gguf_file(tmp_path / "talk.gguf", {"general.architecture": "newlm", "tokenizer.ggml.model": "gpt2"})
+    _gguf_file(tmp_path / "pic.gguf", {"general.architecture": "newimg"})
+    assert grr._main([str(tmp_path), "--only", "talk"]) == 0
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [r["model"] for r in rows] == ["talk.gguf"] and rows[0]["opens"]
