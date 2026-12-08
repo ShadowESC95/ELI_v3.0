@@ -158,7 +158,7 @@ dependencies = [
 # for the GPU they find (CUDA, Metal, ROCm, Vulkan or CPU); tests/test_llama_runtime_pin.py holds the
 # two versions equal.
 llm = [
-    "llama-cpp-python==0.3.38.1",
+    "llama-cpp-python==0.3.38.2",
 ]
 # Image generation. accelerate needs PyTorch, which the installers take from the index for this GPU.
 image = [

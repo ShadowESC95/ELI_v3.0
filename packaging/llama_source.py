@@ -37,14 +37,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PIN = HERE / "llama_cpp_constraints.txt"
 
-# release v0.3.38, then llama.cpp v1.1.0. A moved tag or a changed archive stops the build.
-# v1.1.0 rather than the llama.cpp 0.3.38 vendors (f5e6915c2, 123 commits older): it is a release of
-# its own, its headers differ from that one only in llama_model_quantize_params, and it carries the
-# Inkling 2 graph and sequence-state restore fixes made after it.
+# release v0.3.38, then llama.cpp v1.1.1. A moved tag or a changed archive stops the build.
+# A llama.cpp release of its own rather than the one 0.3.38 vendors (f5e6915c2): its include/llama.h is
+# the one v1.1.0 has (the bindings' changes below are the same), and it reads what v1.1.0 refused: the
+# qwen4 pre-tokenizer, the minicpm5_moe architecture and qwen35 files with fused gate and beta/alpha
+# tensors, besides the Inkling 2 graph and sequence-state restore fixes v1.1.0 brought.
 BINDINGS = ("https://github.com/abetlen/llama-cpp-python/archive/12b4de4141a7419080b451b8254a21abc99fb97f.tar.gz",
             "c36e3f5e18be4022ce4796b500964878a6440ebe57d0ffc366195c9115715f7e")
-LLAMA_CPP = ("https://github.com/ggml-org/llama.cpp/archive/171527522610996f5f0acf12334e185156ca8f44.tar.gz",
-             "00fe7d900aac2906edb7fee0a11c7255709f72c022ac1ba54a58984562eaf60c")
+LLAMA_CPP = ("https://github.com/ggml-org/llama.cpp/archive/1579b02545274244eb159d204218d8dfab37baf0.tar.gz",
+             "4dbb399c78926173db017bf6305c2293193d6701def327ecb886790ec8016862")
 
 # What the bindings do first, once libllama is open: load the backends of a build that keeps them in
 # libraries of their own (GGML_BACKEND_DL). The packaged apps for Linux and Windows are such a build,
@@ -97,7 +98,7 @@ _INSTALL_BACKENDS = '''
 '''
 
 # (file, text upstream has, text ELI's build needs), each found exactly once or the build stops: where
-# 0.3.38's llama_cpp.py disagrees with v1.1.0's include/llama.h and ggml/include/ggml.h (check_bindings
+# 0.3.38's llama_cpp.py disagrees with v1.1.1's include/llama.h and ggml/include/ggml.h (check_bindings
 # lists them; its mtmd_cpp.py agrees), and the loading of backends kept in libraries of their own.
 BINDING_CHANGES = (
     ("llama_cpp/llama_cpp.py", "LLAMA_SESSION_VERSION = 10\n", "LLAMA_SESSION_VERSION = 11\n"),
