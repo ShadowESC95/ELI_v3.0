@@ -15,7 +15,6 @@ import ctypes
 import os
 import re
 import inspect
-import struct
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -71,100 +70,15 @@ def harden_llama_destructor() -> bool:
             return False
 
 
-_SCALAR_SIZES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
 _PROFILE_CACHE: dict[str, "GGUFModelProfile"] = {}
-_METADATA_CACHE: dict[str, dict[str, Any]] = {}
-
-
-def _read_gguf_string(f) -> str:
-    n = struct.unpack("<Q", f.read(8))[0]
-    return f.read(n).decode("utf-8", "replace")
-
-
-def _skip_gguf_value(f, vtype: int) -> None:
-    if vtype == 8:
-        n = struct.unpack("<Q", f.read(8))[0]
-        f.read(n)
-        return
-    if vtype == 9:
-        etype = struct.unpack("<I", f.read(4))[0]
-        ln = struct.unpack("<Q", f.read(8))[0]
-        if etype == 8:
-            for _ in range(ln):
-                n = struct.unpack("<Q", f.read(8))[0]
-                f.read(n)
-        else:
-            esz = _SCALAR_SIZES.get(etype, 4)
-            f.read(esz * ln)
-        return
-    sz = _SCALAR_SIZES.get(vtype)
-    if sz:
-        f.read(sz)
-
-
-def _read_gguf_value(f, vtype: int) -> Any:
-    if vtype == 8:
-        return _read_gguf_string(f)
-    if vtype == 9:
-        _skip_gguf_value(f, 9)
-        return None
-    if vtype == 0:
-        return struct.unpack("<?", f.read(1))[0]
-    if vtype == 4:
-        return struct.unpack("<I", f.read(4))[0]
-    if vtype == 5:
-        return struct.unpack("<i", f.read(4))[0]
-    if vtype == 6:
-        return struct.unpack("<f", f.read(4))[0]
-    if vtype == 10:
-        return struct.unpack("<Q", f.read(8))[0]
-    if vtype == 11:
-        return struct.unpack("<q", f.read(8))[0]
-    if vtype == 12:
-        return struct.unpack("<d", f.read(8))[0]
-    _skip_gguf_value(f, vtype)
-    return None
-
-
-# The fixed start of every GGUF file: magic, version, tensor count, metadata count (4+4+8+8 bytes).
-_GGUF_HEADER_BYTES = struct.calcsize("<4sIQQ")
 
 
 def gguf_metadata(path) -> dict[str, Any]:
-    """Read scalar/string GGUF header metadata. No weights, no llama.cpp. A file that is not a
-    whole GGUF header (a stub, a cut-off download) has none, said in one line and kept: each such
-    file printed a full traceback every time a folder was scanned."""
-    key = str(Path(path).expanduser().resolve())
-    if key in _METADATA_CACHE:
-        return dict(_METADATA_CACHE[key])
-    out: dict[str, Any] = {}
-    try:
-        size = os.path.getsize(key)
-        if size < _GGUF_HEADER_BYTES:
-            log.debug("not a GGUF model (%d bytes, shorter than a GGUF header): %s", size, key)
-            _METADATA_CACHE[key] = out
-            return dict(out)
-        with open(key, "rb") as f:
-            if f.read(4) != b"GGUF":
-                _METADATA_CACHE[key] = out
-                return dict(out)
-            struct.unpack("<I", f.read(4))[0]          # version
-            struct.unpack("<Q", f.read(8))[0]          # tensor count
-            n_kv = struct.unpack("<Q", f.read(8))[0]
-            for _ in range(n_kv):
-                k = _read_gguf_string(f)
-                vtype = struct.unpack("<I", f.read(4))[0]
-                val = _read_gguf_value(f, vtype)
-                if val is not None:
-                    out[k] = val
-    except (struct.error, EOFError, UnicodeDecodeError, ValueError, OverflowError, MemoryError) as failure:
-        log.debug("GGUF header unreadable (%s: %s): %s", type(failure).__name__, failure, key)
-    except OSError as failure:
-        log.debug("GGUF file unreadable (%s): %s", failure, key)
-    except Exception:
-        log.debug("gguf metadata read failed for %s", path, exc_info=True)
-    _METADATA_CACHE[key] = out
-    return dict(out)
+    """The GGUF header's single values (strings, numbers, flags; lists left out), as the one reader of GGUF
+    files reads them (eli.core.gguf_sizes, cached there by path, size and time). No weights, no llama.cpp.
+    A file that is not a whole GGUF header has none."""
+    from eli.core.gguf_sizes import header_meta
+    return {k: v for k, v in header_meta(path).items() if not isinstance(v, list)}
 
 
 @dataclass(frozen=True)

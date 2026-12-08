@@ -37,6 +37,8 @@ _INPUT = re.compile(r"(^|\.)(token_embd|per_layer_token_embd|token_types|positio
 _SCALAR = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?",
            10: "<Q", 11: "<q", 12: "<d"}
 
+# The fixed start of every GGUF file: magic, version, tensor count, metadata count.
+_HEADER_BYTES = struct.calcsize("<4sIQQ")
 _lock = threading.Lock()
 _header_cache: Dict[Tuple[str, int, int], Optional["_Header"]] = {}
 
@@ -219,14 +221,30 @@ def _header(path) -> Optional[_Header]:
     with _lock:
         if key in _header_cache:
             return _header_cache[key]
+    if st.st_size < _HEADER_BYTES:
+        # shorter than a GGUF's fixed start (a stub another program left): not opened, and remembered
+        log.debug("gguf_sizes: not a GGUF model (%d bytes, shorter than a GGUF header): %s", st.st_size, p)
+        with _lock:
+            _header_cache[key] = None
+        return None
     try:
         head = _read_header(p)
+    except (struct.error, EOFError, UnicodeDecodeError, ValueError, OverflowError, MemoryError, KeyError) as failure:
+        # a stub, a cut-off download or a type this reader does not know: one line, not a traceback per scan
+        log.debug("gguf_sizes: not a whole GGUF header (%s: %s): %s", type(failure).__name__, failure, p)
+        head = None
     except Exception:
         log.debug("gguf_sizes: header unreadable for %s", p, exc_info=True)
         head = None
     with _lock:
         _header_cache[key] = head
     return head
+
+
+def header_meta(path) -> Dict[str, Any]:
+    """The GGUF header's metadata, as the one reader of GGUF files read it ({} when it is not a whole GGUF)."""
+    head = _header(path)
+    return dict(head.meta) if head is not None else {}
 
 
 # ── weights ──────────────────────────────────────────────────────────────────
