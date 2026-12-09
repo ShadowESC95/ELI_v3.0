@@ -714,3 +714,57 @@ def test_elis_own_ggml_calls_reach_the_registry_and_buffer_type_llama_cpp_uses(r
         dev_buffer_type = lc._lib["ggml_backend_dev_buffer_type"]
         dev_buffer_type.restype, dev_buffer_type.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
         assert moe_offload.override_table(1)[0].buft == dev_buffer_type(cpu[0])
+
+
+# ── moving to another llama.cpp release ─────────────────────────────────────────────────────────────────────────
+
+def test_what_a_llama_cpp_release_reads_comes_from_its_own_source():
+    source = _source_module()
+    arch = '{ LLM_ARCH_LLAMA,   "llama"   },\n    { LLM_ARCH_NEW_ONE, "new-one" },'
+    vocab = 'if (tokenizer_pre == "llama-bpe" ||\n    tokenizer_pre == "fresh") {'
+    assert source.runtime_names(arch, vocab) == {"architectures": ["llama", "new-one"], "pre_tokenizers": ["fresh", "llama-bpe"]}
+
+
+def test_a_proposed_release_moves_the_pin_the_label_and_says_what_it_adds(tmp_path):
+    """--propose is the change runtime-update.yml tests and the owner applies: the archive and its digest, the
+    release's name, and the build's label one up (installed packs are replaced when it moves)."""
+    import shutil
+    source = _source_module()
+    (tmp_path / "packaging").mkdir()
+    for name in ("llama_source.py", "llama_cpp_constraints.txt"):
+        shutil.copy(ROOT / "packaging" / name, tmp_path / "packaging" / name)
+    shutil.copy(ROOT / "pyproject.toml", tmp_path / "pyproject.toml")
+    pin = source.pinned_version()
+
+    def names(tag):
+        new = tag == "v99.0.0"
+        return source.runtime_names('{ LLM_ARCH_LLAMA, "llama" }' + (' { LLM_ARCH_X, "x-arch" }' if new else ""),
+                                    'tokenizer_pre == "llama-bpe"' + (' tokenizer_pre == "x-pre"' if new else ""))
+
+    out = source.propose("v99.0.0", tmp_path, commit=lambda tag: "c" * 40,
+                         archive=lambda c: (f"https://github.com/ggml-org/llama.cpp/archive/{c}.tar.gz", "d" * 64),
+                         names=names)
+    head, _, last = pin.rpartition(".")
+    assert out["version"] == f"{head}.{int(last) + 1}" and out["from"] == source.LLAMA_CPP_TAG and out["to"] == "v99.0.0"
+    assert out["architectures_added"] == ["x-arch"] and out["pre_tokenizers_added"] == ["x-pre"]
+    moved = (tmp_path / "packaging" / "llama_source.py").read_text(encoding="utf-8")
+    assert 'LLAMA_CPP_TAG = "v99.0.0"' in moved and "c" * 40 in moved and "d" * 64 in moved
+    assert f"llama-cpp-python=={out['version']}" in (tmp_path / "packaging" / "llama_cpp_constraints.txt").read_text(
+        encoding="utf-8")
+    # pyproject moves with it where it names the build exactly (v3); a lower bound (v2's >=) is left as it is
+    if f"llama-cpp-python=={pin}" in (ROOT / "pyproject.toml").read_text(encoding="utf-8"):
+        assert f"llama-cpp-python=={out['version']}" in (tmp_path / "pyproject.toml").read_text(encoding="utf-8")
+
+
+def test_each_new_llama_cpp_release_is_tried_with_the_whole_suite_and_reported_never_pushed():
+    import yaml
+    plan = yaml.safe_load((ROOT / ".github" / "workflows" / "runtime-update.yml").read_text(encoding="utf-8"))
+    suite = yaml.safe_load((ROOT / ".github" / "workflows" / "full-suite.yml").read_text(encoding="utf-8"))
+    # PyYAML reads the key `on` as True
+    assert "schedule" in plan[True] and "workflow_call" in suite[True]
+    assert plan["jobs"]["suite"]["uses"] == "./.github/workflows/full-suite.yml"
+    assert "llama_tag" in plan["jobs"]["suite"]["with"]
+    moved = [s for s in suite["jobs"]["tests"]["steps"] if "--propose" in str(s.get("run", ""))]
+    assert moved and moved[0]["if"] == "inputs.llama_tag != ''"
+    text = (ROOT / ".github" / "workflows" / "runtime-update.yml").read_text(encoding="utf-8")
+    assert "gh issue create" in text and "git push" not in text and plan["permissions"]["contents"] == "read"

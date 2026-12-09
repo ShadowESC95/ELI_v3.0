@@ -12,9 +12,16 @@ on:
   push:
     branches: [main]
     paths-ignore: ['**/*.md', '**/*.pdf', 'blueprints/**', 'docs/**']
+  # runtime-update.yml: the whole suite with ELI's runtime built from a newer llama.cpp release
+  workflow_call:
+    inputs:
+      llama_tag:
+        description: a llama.cpp release to build the runtime from in place of the pin
+        type: string
+        default: ""
 
 concurrency:
-  group: full-suite-${{ github.ref }}
+  group: full-suite-${{ github.ref }}-${{ inputs.llama_tag }}
   cancel-in-progress: true
 
 jobs:
@@ -46,6 +53,21 @@ jobs:
 
       - name: Constraints from the lock (pip reads them through PIP_CONSTRAINT)
         run: python packaging/lock_constraints.py .build-constraints/lock.txt
+
+      # Only when runtime-update.yml asks: the pin moved to that llama.cpp release here, on this runner, so
+      # everything below builds and tests the runtime from it; what the release adds is kept for the report
+      - name: The pin moved to the llama.cpp release asked for
+        if: inputs.llama_tag != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python packaging/llama_source.py --propose "${{ inputs.llama_tag }}" | tee proposal.json
+
+      - name: What the release adds, for the report
+        if: inputs.llama_tag != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-proposal
+          path: proposal.json
 
       - name: System libraries Qt needs with no display, and PortAudio's headers for PyAudio
         run: |

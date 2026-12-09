@@ -1,0 +1,100 @@
+name: runtime-update
+
+# Every day: when llama.cpp publishes a release ELI does not run yet, the whole test suite runs with ELI's runtime
+# built from it (full-suite.yml with llama_tag: the build's own checks first, the bindings against the release's
+# headers, the log lines the load planner reads, the build options ELI passes), and one issue says what came of it
+# and what the release adds (its new architectures and pre-tokenizers). A new model family then runs in ELI as
+# soon as llama.cpp reads it, once the owner moves the pin (`python packaging/llama_source.py --propose <tag>`,
+# the change this run tested), pushes (gpu-packs.yml builds its packs) and releases. Nothing here is pushed: a
+# workflow's own pushes start no other workflow, and these repositories let no workflow open a pull request.
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: runtime-update
+  cancel-in-progress: false
+
+jobs:
+  newest:
+    name: the newest llama.cpp release, and whether ELI runs it yet
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.newest.outputs.tag }}
+      new: ${{ steps.newest.outputs.new }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: newest
+        run: |
+          set -euo pipefail
+          tag=$(gh api repos/ggml-org/llama.cpp/releases/latest --jq .tag_name)
+          have=$(python3 packaging/llama_source.py --tag)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$tag" = "$have" ]; then
+            echo "ELI runs llama.cpp $have, the newest release"
+          elif [ -n "$(gh issue list --state all --search "in:title \"llama.cpp $tag\"" --json number --jq '.[0].number')" ]; then
+            echo "llama.cpp $tag has been tried already (its issue says how it went)"
+          else
+            echo "new=1" >> "$GITHUB_OUTPUT"
+          fi
+
+  suite:
+    name: the whole suite with the runtime built from it
+    needs: newest
+    if: needs.newest.outputs.new == '1'
+    uses: ./.github/workflows/full-suite.yml
+    with:
+      llama_tag: ${{ needs.newest.outputs.tag }}
+
+  report:
+    name: say how it went
+    needs: [newest, suite]
+    if: always() && needs.newest.outputs.new == '1'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.newest.outputs.tag }}
+      RESULT: ${{ needs.suite.result }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-proposal
+        continue-on-error: true
+      - name: One issue for this release
+        run: |
+          set -euo pipefail
+          python3 - <<'EOF' > body.md
+          import json, os
+          tag, result, run = os.environ["TAG"], os.environ["RESULT"], os.environ["RUN"]
+          try:
+              p = json.load(open("proposal.json"))
+          except (OSError, ValueError):
+              p = {}
+          def listed(names):
+              return ", ".join(f"`{n}`" for n in names) if names else "none"
+          lines = [f"llama.cpp {tag} with ELI: the build's checks and the whole test suite **{result}** ({run}).", ""]
+          if p:
+              lines += [f"- From {p['from']} to {p['to']} (commit {p['commit'][:10]}), build {p['version']}.",
+                        f"- Architectures it adds: {listed(p['architectures_added'])}.",
+                        f"- Pre-tokenizers it adds: {listed(p['pre_tokenizers_added'])}.", ""]
+          if result == "success":
+              lines += ["To move ELI to it: `python packaging/llama_source.py --propose " + tag + "` (the change this run "
+                        "tested) in ELI v3, and the same in ELI v2, which builds from the same llama.cpp source; commit "
+                        "and push each (gpu-packs.yml builds the packs for it), then release."]
+          else:
+              lines += ["What stopped it is in the run: a build check (bindings, log lines or build options) means "
+                        "`packaging/llama_source.py` needs a change for this release; a failing test means ELI's code does."]
+          print("\n".join(lines))
+          EOF
+          gh issue create --title "llama.cpp $TAG: $RESULT" --body-file body.md
