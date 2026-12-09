@@ -75,7 +75,10 @@ measures on the loaded model:
 newer llama.cpp, so architectures upstream's release cannot load do load: today llama-cpp-python
 0.3.38 with llama.cpp v1.1.1 (`inkling2_loop`, `minicpm5_moe`, the `qwen4` pre-tokenizer, and qwen35
 files with fused tensors). Its version is in `packaging/llama_cpp_constraints.txt` (`0.3.38.2`, a label
-upstream never publishes). Each
+upstream never publishes). Every day `runtime-update.yml` looks for a newer llama.cpp release; when there
+is one it runs the whole suite with the runtime built from it and opens an issue saying how it went and which
+architectures and pre-tokenizers it adds, and `python packaging/llama_source.py --propose <tag>` makes that
+change for a release (ELI v2 builds from the same source). Each
 build holds the bindings to the headers of the llama.cpp it builds (every structure's fields, every
 bound function's arguments, every constant; upstream's own bindings are not always right for the
 llama.cpp they ship) and checks that llama.cpp still writes the log lines the load planner reads;
