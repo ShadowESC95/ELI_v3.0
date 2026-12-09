@@ -1390,3 +1390,14 @@ keyword retrieval put any matching memory in the prompt.
 **Fix (3.0.187):** profile facts reach the prompt without those words, and a memory of a death,
 self-harm, illness or abuse reaches it only when the user's own words touch the subject, or with a
 note not to raise it when they name someone it names.
+
+## A reasoning model's thinking was shown as its reply
+
+**Symptom (3.0.187):** with Think on, Qwen4, MiniCPM5 and qwen35 fine-tunes answered "The user asks: … 42.42"
+or "Thinking Process: 1. Analyze the request …".
+**Cause:** their templates open the reasoning at the end of the prompt (`<think>`), so ELI found no
+reasoning markers in them; the reply began inside the reasoning, and its closer is a control token left out
+of the text.
+**Fix (3.0.188):** the opener the prompt writes is found, the reply is read as starting with it (the closer
+shown), and the reasoning is taken out of streamed and whole replies alike; a reply that never closed its
+reasoning shows none of it and is asked again without thinking.
