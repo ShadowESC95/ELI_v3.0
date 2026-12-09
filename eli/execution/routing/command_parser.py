@@ -943,11 +943,11 @@ def is_identity_depth_followup(user_input: Any) -> bool:
 
 
 def _something_open() -> bool:
-    """ELI has left something a reply may answer: an offer, a question or a listing (pending_proposal), a
+    """ELI has left something a reply may answer: an offer, a detail asked for or a listing (pending_proposal), a
     habit, code-fix or install offer, a game in its rooms, or someone in them ("I give up" is a move in a
     game there). A reply to one is read by its own readers (the router's pending stages, the game's), not
-    as talk."""
-    readers = (("eli.runtime.pending_proposal", "get_follow_up"), ("eli.planning.habits", "get_pending_habit"),
+    as talk. A question a reply only closed on has no reader: answering it is talk."""
+    readers = (("eli.runtime.pending_proposal", "has_a_reader"), ("eli.planning.habits", "get_pending_habit"),
                ("eli.runtime.code_examiner", "get_pending_fix"), ("eli.runtime.grounded_remediation", "get_pending"),
                ("eli.world.games", "current"), ("eli.world.embodiment", "present"))
     import importlib

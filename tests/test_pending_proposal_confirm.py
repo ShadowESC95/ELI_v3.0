@@ -225,3 +225,23 @@ def test_the_answer_said_first_is_the_answer(reply, stays_open):
     pp.set_pending_proposal("", question="Want me to look into it?", from_reply=True)
     route(reply)
     assert bool(pp.get_follow_up()) is stays_open, reply
+
+
+def test_elis_own_lead_is_not_read_as_the_users_request():
+    """"Let's continue to work together seamlessly and productively" was routed with its lead and read as a request to
+    resume a task, so a "yes" next would have resumed one. Without ELI's lead it is conversation: nothing to do."""
+    out = pp.read_reply("Good to hear it is sorted. Let's continue to work together seamlessly and productively.")
+    assert out["items"] == []
+
+
+def test_a_question_a_reply_only_closed_on_leaves_the_next_message_to_be_read_as_talk():
+    """"What's next?" or "How can I help?" has no reader of its own: what the user says next is read as talk when it is
+    talk. An offer still has one, and the statement is then left to the offer's reader."""
+    from eli.execution.routing import command_parser as cp
+    pp.set_pending_proposal("", question="What's next?", from_reply=True)
+    assert pp.get_follow_up() and not pp.has_a_reader()
+    assert cp.talk("i already sorted it myself") == "a statement"
+    pp.set_pending_proposal("check the calendar for tomorrow", question="Want me to check the calendar?",
+                            from_reply=True)
+    assert pp.has_a_reader()
+    assert cp.talk("i already sorted it myself") == ""

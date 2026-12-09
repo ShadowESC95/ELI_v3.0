@@ -132,8 +132,9 @@ def set_pending_proposal(command: str, summary: str = "", *, items: Optional[Lis
                         "written": written if any(destination(i["command"]) for i in items) else ""}),
             encoding="utf-8",
         )
-        log.debug("[PENDING_PROPOSAL] stored: %r%s%s", (command or question)[:120],
-                  f" ({len(items)} steps)" if len(items) > 1 else "", " (awaiting a detail)" if awaiting else "")
+        log.debug("[PENDING_PROPOSAL] stored: %r%s%s%s", (command or question)[:120],
+                  f" ({len(items)} steps)" if len(items) > 1 else "", " (awaiting a detail)" if awaiting else "",
+                  " (a listing)" if listed and not (command or question) else "")
         if not from_reply:
             from eli.kernel.request_context import note_turn_fact
             note_turn_fact("proposal_set_by_action", True)
@@ -201,6 +202,14 @@ def get_follow_up() -> Optional[Dict[str, Any]]:
             or listed):
         return None
     return data
+
+
+def has_a_reader() -> bool:
+    """Whether what ELI left open has a reader of its own for the user's next message: an offer to agree to, a detail
+    an action asked for, or a listing to go further into. A question a reply only closed on ("what's next?", "how
+    can I help?") has none: the answer to it is conversation."""
+    data = get_follow_up()
+    return bool(data and (data.get("command") or data.get("items") or data.get("awaiting") or data.get("listed")))
 
 
 def get_pending_proposal() -> Optional[Dict[str, Any]]:
@@ -602,6 +611,10 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
     for c in cands:
         text = c["text"]
         if not text or len(text.split()) > 40:
+            continue
+        if c["src"] == "said" and _NON_ACTION.match(_as_request(text) or "continue"):
+            # ELI saying the two of them will go on talking ("let's continue to work together seamlessly") is nothing to
+            # do: read with its lead, "continue" was taken for a request to resume a task
             continue
         asked = c["src"] == "offer"
         if c["src"] == "label" and any(o is not c and o["n"] == c["n"] and o["src"] == "list" for o in cands):
