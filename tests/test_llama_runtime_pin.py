@@ -726,7 +726,7 @@ def test_what_a_llama_cpp_release_reads_comes_from_its_own_source():
 
 
 def test_a_proposed_release_moves_the_pin_the_label_and_says_what_it_adds(tmp_path):
-    """--propose is the change runtime-update.yml tests and the owner applies: the archive and its digest, the
+    """--propose is the change the owner makes to move to another llama.cpp: the archive and its digest, the
     release's name, and the build's label one up (installed packs are replaced when it moves)."""
     import shutil
     source = _source_module()
@@ -754,17 +754,3 @@ def test_a_proposed_release_moves_the_pin_the_label_and_says_what_it_adds(tmp_pa
     # pyproject moves with it where it names the build exactly (v3); a lower bound (v2's >=) is left as it is
     if f"llama-cpp-python=={pin}" in (ROOT / "pyproject.toml").read_text(encoding="utf-8"):
         assert f"llama-cpp-python=={out['version']}" in (tmp_path / "pyproject.toml").read_text(encoding="utf-8")
-
-
-def test_each_new_llama_cpp_release_is_tried_with_the_whole_suite_and_reported_never_pushed():
-    import yaml
-    plan = yaml.safe_load((ROOT / ".github" / "workflows" / "runtime-update.yml").read_text(encoding="utf-8"))
-    suite = yaml.safe_load((ROOT / ".github" / "workflows" / "full-suite.yml").read_text(encoding="utf-8"))
-    # PyYAML reads the key `on` as True
-    assert "schedule" in plan[True] and "workflow_call" in suite[True]
-    assert plan["jobs"]["suite"]["uses"] == "./.github/workflows/full-suite.yml"
-    assert "llama_tag" in plan["jobs"]["suite"]["with"]
-    moved = [s for s in suite["jobs"]["tests"]["steps"] if "--propose" in str(s.get("run", ""))]
-    assert moved and moved[0]["if"] == "inputs.llama_tag != ''"
-    text = (ROOT / ".github" / "workflows" / "runtime-update.yml").read_text(encoding="utf-8")
-    assert "gh issue create" in text and "git push" not in text and plan["permissions"]["contents"] == "read"

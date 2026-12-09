@@ -41,8 +41,8 @@ PIN = HERE / "llama_cpp_constraints.txt"
 
 # upstream's release v0.3.38 of the bindings, then the llama.cpp release named in LLAMA_CPP_TAG (rather than the
 # one 0.3.38 vendors, f5e6915c2: a model family newer than that fails with "unknown model architecture"). A moved
-# tag or a changed archive stops the build. `--propose TAG` moves LLAMA_CPP to another llama.cpp release
-# (runtime-update.yml tries each new one against the build checks below and the whole test suite).
+# tag or a changed archive stops the build. `--propose TAG` moves LLAMA_CPP to another llama.cpp release, when the
+# owner chooses to: a release of ELI keeps the llama.cpp it was built with, on every machine.
 LLAMA_CPP_TAG = "v1.1.1"
 BINDINGS = ("https://github.com/abetlen/llama-cpp-python/archive/12b4de4141a7419080b451b8254a21abc99fb97f.tar.gz",
             "c36e3f5e18be4022ce4796b500964878a6440ebe57d0ffc366195c9115715f7e")
