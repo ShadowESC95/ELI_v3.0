@@ -1379,7 +1379,8 @@ is disputed, and the reply being corrected is seen even before it is stored.
 
 **Symptom:** the button showed ON, the model did not think, and it then said it was thinking.
 **Cause:** Quick mode switched thinking off whatever the button showed.
-**Fix (3.0.187):** the button decides in every mode; choosing Quick switches it off where it is seen.
+**Fix (3.0.187):** the button decides in every mode. Since then the model thinks only while the button is
+on: it starts off (a new install, a run without the window) and no mode changes it.
 
 ## ELI brought up old or sensitive subjects unasked
 

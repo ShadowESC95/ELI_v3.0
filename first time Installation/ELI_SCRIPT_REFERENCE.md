@@ -1175,7 +1175,7 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 | `ELI_BATCH_RES_FACTOR` | Batch memory estimate factor |
 | `ELI_MIN_CTX` / `ELI_CTX_BRIEF_FLOOR` / `ELI_CTX_GEN_RESERVE` / `ELI_CTX_TARGET` | Context sizing floors/reserves |
 | `ELI_LOAD_PROBE` / `ELI_LOAD_PROBE_TIMEOUT` | Model load probe enable/timeout |
-| `ELI_MODEL_THINK` | Enable/disable thinking mode for compatible models |
+| `ELI_MODEL_THINK` | Thinking for compatible models: `1` turns it on; unset or `0` leaves it off (the Think toggle sets it) |
 | `GGML_VK_DISABLE_F16` | Intel Vulkan garbled output workaround |
 
 ### API / server

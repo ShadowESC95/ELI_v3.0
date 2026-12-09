@@ -64,7 +64,7 @@ slow, or unreliable* and must not be in the first-run path. Gate behind a single
 | Surface | Why gated | Default |
 |---|---|---|
 | **Full Control / `SHELL_EXEC`** (the red button) | runs arbitrary shell on the user's machine — the single biggest liability | **OFF**, explicit opt-in + warning, fail-closed |
-| **Think mode** (`Think: ON` today) | the empty-`<think>`/latency footgun on slow HW | **governor-driven** (auto), manual override is Advanced |
+| **Think mode** (off until the user turns it on) | the empty-`<think>`/latency footgun on slow HW | **governor-driven** (auto), manual override is Advanced |
 | **Proactive autonomy / self-improvement / autonomy tick** | acts/learns without the user; churn + surprise | **OFF** or low-key; opt-in |
 | **Coding agent (`CODE_SOLVE`)** | powerful but unreliable; long runs | Advanced tab only |
 | **Ambient vision (`Watch`), Gaze** | privacy-sensitive, always-on capture | **OFF**, explicit consent |
@@ -81,7 +81,7 @@ it can meet the Core bar today.** Everything else waits behind the wall — visi
 
 ## 3. GUI productization (Simple Mode default)
 The current GUI is a 14-tab, ~14-toggle cockpit — perfect for *you*, overwhelming and
-footgun-laden for a new user (e.g. `Full Control`, `Think: ON`, `Gaze`, `Watch` exposed as
+footgun-laden for a new user (e.g. `Full Control`, `Think`, `Gaze`, `Watch` exposed as
 front-line buttons).
 
 - **Default = Simple Mode:** Chat + send/clear + mic + a *privacy/offline* indicator + a model
