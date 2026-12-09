@@ -138,6 +138,20 @@ def test_a_file_that_is_not_a_language_model_is_named_by_its_own_metadata_before
         assert mld.cannot_run(f) == said
 
 
+def test_a_model_in_the_format_before_gguf_is_named_so_not_called_broken(tmp_path):
+    """A GGML file (llama.cpp's format before GGUF) was "not a valid GGUF — the download is truncated or corrupt":
+    it is whole, only old. Both checks name it and say how to get a GGUF of it."""
+    from eli.cognition import model_load_diagnostics as mld
+    old = tmp_path / "old-model.bin"
+    old.write_bytes(struct.pack("<I", 0x67676A74) + b"\0" * 64)        # ggjt, as llama.cpp wrote it
+    said = mld.preflight_gguf_model(old)
+    assert said and "GGML" in said and "corrupt" not in said and "convert" in said
+    assert mld.cannot_run(old) == said
+    assert mld.explain_load_failure(ValueError("x"), ["invalid magic number"], old) == said
+    assert mld.old_ggml_message(_gguf(tmp_path / "chat.gguf", {"general.architecture": "llama",
+                                                               "tokenizer.ggml.model": "gpt2"})) == ""
+
+
 def test_a_projector_is_told_by_its_metadata_and_paired_whatever_it_is_called(tmp_path, monkeypatch):
     from eli.perception import vision
     proj = _gguf(tmp_path / "vision-weights.gguf", {"general.architecture": "clip", "clip.has_vision_encoder": 1})
