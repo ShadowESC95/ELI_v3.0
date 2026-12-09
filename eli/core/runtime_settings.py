@@ -129,9 +129,10 @@ DEFAULTS: Dict[str, Any] = {
     "gpu_devices": "",
     "gpu_profiles_file": "",
     # Deep thinking on the answer call for models whose chat template has a reasoning channel
-    # (detected from metadata, not names). On is higher quality and slower. Utility calls (routing,
-    # JSON, summary) never think. No effect on non-reasoning models. GUI-toggleable.
-    "model_thinking": True,
+    # (detected from metadata, not names): only when the user turns it on (the Think button), in every
+    # mode; on is higher quality and slower. Utility calls (routing, JSON, summary) never think. No
+    # effect on non-reasoning models.
+    "model_thinking": False,
     "cache_type_k": "",
     "cache_type_v": "",
     "auto_speak": False,
@@ -859,7 +860,7 @@ def apply_env(settings=None):
     # Deep-thinking toggle for reasoning models → ELI_MODEL_THINK (read by
     # gguf_inference._no_think_prefill). Don't clobber an explicit shell override.
     if "ELI_MODEL_THINK" not in os.environ:
-        os.environ["ELI_MODEL_THINK"] = "1" if bool(s.get("model_thinking", True)) else "0"
+        os.environ["ELI_MODEL_THINK"] = "1" if bool(s.get("model_thinking", False)) else "0"
 
     model_path = str(
         s.get("model_path", "")

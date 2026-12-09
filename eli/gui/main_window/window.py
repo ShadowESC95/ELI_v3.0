@@ -566,19 +566,21 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.auto_speak_btn.toggled.connect(self._on_auto_speak_toggled)
         btn_layout.addWidget(self.auto_speak_btn)
 
-        # Deep-thinking toggle (reasoning-capable chat templates): ON lets the answer call think; utility calls never do.
+        # Deep-thinking toggle (reasoning-capable chat templates): only ON lets the answer call think, off until the
+        # user turns it on; utility calls never do.
         try:
             from eli.core.runtime_settings import load_settings as _ls_think
-            _think_on = bool(_ls_think().get("model_thinking", True))
+            _think_on = bool(_ls_think().get("model_thinking", False))
         except Exception:
-            _think_on = True
+            _think_on = False
         self.thinking_btn = QPushButton("🧠 Think: ON" if _think_on else "🧠 Think: OFF")
         self.thinking_btn.setCheckable(True)
         self.thinking_btn.setChecked(_think_on)
         self.thinking_btn.setToolTip(
             "Deep thinking on answers (only when the loaded model's chat template "
             "enables a reasoning channel).\n"
-            "ON = higher quality, slower.  OFF = faster. Choosing Quick switches it off.\n"
+            "ON = the model thinks first, in every mode: higher quality, slower.\n"
+            "OFF (the default) = it never thinks: faster.\n"
             "Routing / summaries never think. No effect on non-reasoning models.")
         self.thinking_btn.setStyleSheet(design.switch(design.VIOLET))
         try:
