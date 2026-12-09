@@ -1,7 +1,7 @@
 # ELI v3 — Installation Guide (every OS / machine / user)
 
-**Version:** 3.0.187  
-**Release:** https://github.com/ShadowESC95/ELI_v3.0/releases/tag/v3.0.187
+**Version:** 3.0.188  
+**Release:** https://github.com/ShadowESC95/ELI_v3.0/releases/tag/v3.0.188
 
 This guide answers: **which download, which first click, and what the wizard actually installs.**
 
@@ -72,7 +72,7 @@ So: the wizard makes **chat + memory + voice + GUI** complete and hardware-aware
 
 | You are… | Download | First action |
 |----------|----------|--------------|
-| Windows, simplest | `ELI-Setup-3.0.187.exe` | Run Setup |
+| Windows, simplest | `ELI-Setup-3.0.188.exe` | Run Setup |
 | Windows, unzip | `ELI_v3-*-windows-x64.zip` | `ELI\ELI.exe` |
 | Windows, from the source | `*-windows-portable.zip` (packages fetched) or `*-windows-portable-full.zip` (offline) | `ELI_Setup.bat` |
 | Linux, simplest | `ELI_v3-*-x86_64.AppImage` | `chmod +x` → run |
@@ -90,20 +90,20 @@ So: the wizard makes **chat + memory + voice + GUI** complete and hardware-aware
 
 ### Linux AppImage
 ```bash
-chmod +x ELI_v3-3.0.187-x86_64.AppImage
-./ELI_v3-3.0.187-x86_64.AppImage
+chmod +x ELI_v3-3.0.188-x86_64.AppImage
+./ELI_v3-3.0.188-x86_64.AppImage
 ```
 
 ### Linux portable
 ```bash
-tar -xzf ELI_v3.0-3.0.187-linux-portable.tar.gz
-cd ELI_v3.0-3.0.187-linux-portable
+tar -xzf ELI_v3.0-3.0.188-linux-portable.tar.gz
+cd ELI_v3.0-3.0.188-linux-portable
 chmod +x ELI_Setup.sh && ./ELI_Setup.sh
 ./RUN_ELI.sh
 ```
 
 ### Windows Setup
-Run **`ELI-Setup-3.0.187.exe`**. It installs the Microsoft C++ runtime if it is missing. The desktop
+Run **`ELI-Setup-3.0.188.exe`**. It installs the Microsoft C++ runtime if it is missing. The desktop
 shortcut is **ELI** (the Server is in the Start Menu), and a second ELI window is refused. Your data:
 `%LOCALAPPDATA%\ELI_v3\`. The GPU pack (llama.cpp built for your card) is fetched by ELI at its first
 launch.

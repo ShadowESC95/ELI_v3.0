@@ -3,7 +3,7 @@
 > Maintainer: **ShadowESC95/ELI_v3.0** on GitHub  
 > **New users:** **`first time Installation/INSTALLATION_GUIDE.md`**
 
-Current semver: **`pyproject.toml`** → **3.0.187** (tag **`v3.0.187`**).
+Current semver: **`pyproject.toml`** → **3.0.188** (tag **`v3.0.188`**).
 
 ## 1. Build packages
 
@@ -11,7 +11,7 @@ Current semver: **`pyproject.toml`** → **3.0.187** (tag **`v3.0.187`**).
 
 ```bash
 bash scripts/package_desktop_app.sh
-# Output: dist/app_packages/ELI_v3.0-3.0.187-linux-portable.tar.gz
+# Output: dist/app_packages/ELI_v3.0-3.0.188-linux-portable.tar.gz
 ```
 
 Optional full bundle (local models — very large):

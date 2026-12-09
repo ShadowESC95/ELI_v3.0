@@ -1,6 +1,6 @@
 # ELI v3.0 — The Complete Setup Guide (Plain English)
 
-> Release **v3.0.187** on GitHub; cognition
+> Release **v3.0.188** on GitHub; cognition
 > pipeline unified (gradient orchestrator, shared retrieval, S01–S12 tracing).
 > Primary install: **prebuilt installers on GitHub Releases** — `ELI-Setup-<v>.exe`
 > (Windows), the `.dmg` (macOS, Apple Silicon), the `.AppImage` (Linux). The Linux
