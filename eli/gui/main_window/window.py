@@ -859,7 +859,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
                     "SELF_ANALYZE", "SELF_IMPROVE", "SELF_PATCH",
                     "SELF_TEST", "SELF_UPGRADE",
                     "GENERATE_DOCUMENT", "GENERATE_SCRIPT",
-                    "GENERATE_PROJECT", "CREATE_DOCUMENT",
+                    "GENERATE_PROJECT", "DOC_GENERATE",
                     "FIX_FILE", "SHOW_DIFF", "DATA_FABRICATOR",
                     "PLUGIN_LIST", "PLUGIN_INSTALL", "PLUGIN_UNINSTALL",
                     "PLUGIN_ENABLE", "PLUGIN_DISABLE", "PLUGIN_SEARCH",

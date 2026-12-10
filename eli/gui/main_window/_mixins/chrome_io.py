@@ -1712,8 +1712,7 @@ class ChromeIoMixin:
         action = str(result.get("action") or "").upper()
         if action not in {
             "GENERATE_SCRIPT", "CREATE_SCRIPT", "WRITE_SCRIPT",
-            "FIX_FILE", "GENERATE_DOCUMENT", "CREATE_DOCUMENT",
-            "CREATE_DOC", "WRITE_DOCUMENT",
+            "FIX_FILE", "GENERATE_DOCUMENT", "DOC_GENERATE",
         }:
             return
 

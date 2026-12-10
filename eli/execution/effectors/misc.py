@@ -38,7 +38,7 @@ def _h_data_fabricator(a, args):
         # If a topic/prompt is provided, generate a document first then open it.
         topic = str((args or {}).get("topic") or (args or {}).get("query") or (args or {}).get("text") or (args or {}).get("message") or "").strip()
         if topic:
-            r = _execute_impl(action="CREATE_DOCUMENT", args={"topic": topic, "format": (args or {}).get("format") or "md"})
+            r = _execute_impl(action="GENERATE_DOCUMENT", args={"topic": topic, "format": (args or {}).get("format") or "md"})
             # If generation succeeded, also open it in this OS's editor
             if r.get("ok") and r.get("path"):
                 from eli.utils.platform_compat import open_role

@@ -85,7 +85,7 @@ def _h_self_analyze(a, args):
                 return err      # what the pipeline recorded, not a guess at it
             if "missing topic for document generation" in low:
                 return (
-                    "CREATE_DOCUMENT was called without topic/name/target — "
+                    "GENERATE_DOCUMENT was called without topic/name/target — "
                     "fixed in current builds via alias fallbacks."
                 )
             if "missing app name" in low:

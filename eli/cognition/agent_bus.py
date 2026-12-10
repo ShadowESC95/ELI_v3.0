@@ -1242,7 +1242,7 @@ class SystemAgent(_BaseAgent):
     # LLM-heavy actions run once in the engine after the bus returns, never in the parallel phase.
     LLM_ACTIONS: Set[str] = {
         "GENERATE_SCRIPT", "GENERATE_PROJECT", "GENERATE_DOCUMENT",
-        "DOC_GENERATE", "CREATE_DOCUMENT", "FIX_FILE", "DATA_FABRICATOR",
+        "DOC_GENERATE", "FIX_FILE", "DATA_FABRICATOR",
         "SHOW_DIFF", "SUMMARIZE_FILE", "CONVERT_DOCUMENT", "CHAT",
         "ANALYZE_PDF", "ANALYZE_CSV", "ANALYZE_PDF_FOLDER",
     }

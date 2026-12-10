@@ -344,3 +344,18 @@ def test_a_generated_script_opens_in_the_labs_ide_or_as_text(tmp_path, labs_open
     ChromeIoMixin._open_generated_artifact_from_result(fake, {"action": "GENERATE_SCRIPT", "script_path": str(script)})
     assert opened == [("labs" if labs_open else "text", script)]
     assert not any("Failed" in s for s in said)
+
+
+def test_text_given_is_saved_as_written_and_no_text_is_no_document(monkeypatch, tmp_path):
+    """Two writers saved a document's given text, in two folders. One does now. Without text one of them wrote a
+    placeholder and said the document was saved and opened."""
+    from eli.execution import executor_enhanced as ex
+    monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(tmp_path / "artifacts"))
+    monkeypatch.setattr("eli.utils.platform_compat.open_file", lambda _p: None)
+    first = ex.execute("CREATE_DOCUMENT", {"title": "Trip notes", "content": "Day one: the harbour."})
+    second = ex.execute("WRITE_DOCUMENT", {"title": "Trip notes", "text": "Day two: the hills."})
+    assert first["ok"] and second["ok"] and first["doc_path"] != second["doc_path"]
+    assert Path(first["doc_path"]).read_text(encoding="utf-8") == "Day one: the harbour."
+    assert str(tmp_path / "artifacts" / "documents") in first["doc_path"]
+    nothing = ex.execute("DOC_GENERATE", {"title": "Empty"})
+    assert nothing["ok"] is False and not (tmp_path / "artifacts" / "documents" / "Empty.md").exists()

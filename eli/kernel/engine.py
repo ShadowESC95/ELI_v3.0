@@ -6401,7 +6401,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         # execute them here regardless of the grounded fast-path line.
         _FILE_SELF_CONTAINED_ACTIONS = {
             "SUMMARIZE_FILE", "CONVERT_DOCUMENT", "ANALYZE_PDF", "ANALYZE_CSV",
-            "ANALYZE_PDF_FOLDER", "GENERATE_DOCUMENT", "CREATE_DOCUMENT", "DOC_GENERATE",
+            "ANALYZE_PDF_FOLDER", "GENERATE_DOCUMENT", "DOC_GENERATE",
         }
         _is_file_self_contained = str(action or "").upper() in _FILE_SELF_CONTAINED_ACTIONS
         _fast = bus_result is not None and _bus_grounding_ok and _fast_path_stands(_bus_aggregated)
@@ -6459,7 +6459,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     # squeeze the summary out of n_ctx ("no content provided"). Return the handler's answer.
                     _SELF_CONTAINED_LLM_ACTIONS = {
                         "SUMMARIZE_FILE", "CONVERT_DOCUMENT", "GENERATE_DOCUMENT",
-                        "DOC_GENERATE", "CREATE_DOCUMENT", "ANALYZE_PDF", "ANALYZE_CSV",
+                        "DOC_GENERATE", "ANALYZE_PDF", "ANALYZE_CSV",
                         "ANALYZE_PDF_FOLDER",
                         # MORNING_REPORT is a complete structured report — return it
                         # verbatim. Re-synthesising it lost half the content and the
@@ -7176,7 +7176,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             # body into chat.
             "GENERATE_SCRIPT", "CREATE_SCRIPT", "WRITE_SCRIPT",
             "GENERATE_PROJECT", "FIX_FILE",
-            "GENERATE_DOCUMENT", "CREATE_DOCUMENT", "CREATE_DOC", "WRITE_DOCUMENT",
+            "GENERATE_DOCUMENT", "DOC_GENERATE",
             "SELF_IMPROVEMENT_LOG",
             # Self-maintenance actions return a complete step report from the executor ("Upgrade
             # complete. 6/6 steps succeeded."). Re-synthesising it through GGUF confabulated false
@@ -7360,8 +7360,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             # generative action like GENERATE_SCRIPT, which dead-ends on "no description supplied".
             # If the text has no create-intent, it's conversation: route to CHAT.
             _gen_actions = {"GENERATE_SCRIPT", "CREATE_SCRIPT", "WRITE_SCRIPT",
-                            "GENERATE_PROJECT", "GENERATE_DOCUMENT", "CREATE_DOCUMENT",
-                            "WRITE_DOCUMENT", "CODE_SOLVE"}
+                            "GENERATE_PROJECT", "GENERATE_DOCUMENT", "DOC_GENERATE",
+                            "CODE_SOLVE"}
             if li and str(li.get("action") or "").upper() in _gen_actions:
                 import re as _re_gi
                 if not _re_gi.search(

@@ -3312,10 +3312,10 @@ def _eli_self_description_block(limit: int = 2600) -> str:
 
 # Generative actions grounded in gathered evidence before synthesis (the hook atop _execute_impl).
 _GENERATIVE_EVIDENCE_ACTIONS = {
-    "GENERATE_DOCUMENT", "CREATE_DOCUMENT", "DOC_GENERATE",
+    "GENERATE_DOCUMENT",
     "GENERATE_SCRIPT", "CREATE_SCRIPT", "WRITE_SCRIPT", "GENERATE_PROJECT",
 }
-# DATA_FABRICATOR is not here: it delegates to CREATE_DOCUMENT, which gathers itself.
+# DATA_FABRICATOR is not here: it delegates to GENERATE_DOCUMENT, which gathers itself. DOC_GENERATE saves text given.
 
 
 # Dispatcher
@@ -3337,8 +3337,10 @@ _ACTION_ALIASES = {
     "LIST_DIRECTORY": "LIST_DIR",
     "LIST_CONTENTS": "LIST_DIR",
     "LS": "LIST_DIR",
-    "CREATE_DOC": "CREATE_DOCUMENT",
-    "WRITE_DOCUMENT": "CREATE_DOCUMENT",
+    # one drafting of a document; text given with any of them is saved as written (the schema guard below)
+    "CREATE_DOCUMENT": "GENERATE_DOCUMENT",
+    "CREATE_DOC": "GENERATE_DOCUMENT",
+    "WRITE_DOCUMENT": "GENERATE_DOCUMENT",
     # Other names for a script: one generator writes them all (effectors/coding.py).
     "CREATE_SCRIPT": "GENERATE_SCRIPT",
     "WRITE_SCRIPT": "GENERATE_SCRIPT",
@@ -4324,7 +4326,7 @@ def _action_pre_dispatch(
 
 
 _INDEXED_AFTER = frozenset((
-    "READ_FILE", "SUMMARIZE_FILE", "ANALYZE_PDF", "CREATE_DOCUMENT", "DOC_GENERATE", "GENERATE_DOCUMENT",
+    "READ_FILE", "SUMMARIZE_FILE", "ANALYZE_PDF", "DOC_GENERATE", "GENERATE_DOCUMENT",
     "CONVERT_DOCUMENT", "WRITE_NOTE", "NEW_NOTE",
 ))
 _DOCUMENT_PATH_KEYS = ("path", "file", "output", "output_path", "saved_to", "pdf_path")
@@ -4796,76 +4798,6 @@ try:
 except NameError:
     _ELI_SCHEMA_CONTRACT_ORIGINAL_EXECUTE = execute
 
-    def _eli_schema_project_root():
-        env_root = os.environ.get("ELI_PROJECT_ROOT")
-        if env_root:
-            return Path(env_root).expanduser().resolve()
-        return Path(__file__).resolve().parents[2]
-
-    def _eli_schema_artifacts_dir():
-        root = _eli_schema_project_root()
-        env_artifacts = os.environ.get("ELI_ARTIFACTS_DIR")
-        if env_artifacts:
-            candidate = Path(env_artifacts).expanduser()
-            return candidate.resolve() if candidate.is_absolute() else (root / candidate).resolve()
-        return (root / "artifacts").resolve()
-
-    def _eli_schema_slug(value, default="document"):
-        slug = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or "").strip()).strip("._-")
-        return slug or default
-
-    def _eli_schema_create_document(args):
-        args = args if isinstance(args, dict) else {}
-        topic = args.get("topic") or args.get("title") or args.get("name") or "document"
-        title = args.get("title") or args.get("name") or topic
-        fmt = str(args.get("format") or args.get("ext") or "md").lower().lstrip(".")
-        if fmt not in {"md", "txt", "json", "csv", "tex", "py"}:
-            fmt = "md"
-
-        content = (
-            args.get("content")
-            or args.get("body")
-            or args.get("text")
-            or args.get("markdown")
-        )
-        if content is None:
-            return _eli_schema_failure(
-                "CREATE_DOCUMENT",
-                "Document write refused: no substantive body was supplied. "
-                "Use GENERATE_DOCUMENT/CREATE_DOCUMENT with a topic for model drafting, "
-                "or WRITE_DOCUMENT with explicit content.",
-            )
-
-        out_dir = _eli_schema_artifacts_dir() / "documents"
-        out_dir.mkdir(parents=True, exist_ok=True)
-
-        filename = _eli_schema_slug(title, "document")
-        if not filename.lower().endswith(f".{fmt}"):
-            filename = f"{filename}.{fmt}"
-
-        path = out_dir / filename
-        if path.exists() and not bool(args.get("overwrite", False)):
-            stem = path.stem
-            suffix = path.suffix
-            idx = 2
-            while True:
-                candidate = out_dir / f"{stem}_{idx}{suffix}"
-                if not candidate.exists():
-                    path = candidate
-                    break
-                idx += 1
-
-        path.write_text(str(content), encoding="utf-8")
-        msg = f"Document saved: {path}"
-        return {
-            "ok": True,
-            "action": "CREATE_DOCUMENT",
-            "doc_path": str(path),
-            "path": str(path),
-            "content": msg,
-            "response": msg,
-        }
-
     def _eli_schema_failure(action_name, message):
         return {
             "ok": False,
@@ -4900,14 +4832,10 @@ except NameError:
         call_args = args if isinstance(args, dict) else {}
 
         if action_name in {"CREATE_DOCUMENT", "CREATE_DOC", "WRITE_DOCUMENT"}:
-            has_explicit_body = any(
-                isinstance(call_args.get(key), str) and call_args.get(key).strip()
-                for key in ("content", "body", "text", "markdown")
-            )
-            if has_explicit_body:
-                return _eli_schema_create_document(call_args)
-            result = _ELI_SCHEMA_CONTRACT_ORIGINAL_EXECUTE(action, args, *pargs, **kwargs)
-            return _eli_schema_normalise_failure(action_name, result)
+            # with its text given, the document is saved as written (the one writer of documents); without, drafted
+            from eli.execution.effectors.document_creation import save_written_document, written_text
+            if written_text(call_args):
+                return save_written_document("DOC_GENERATE", call_args)
 
         result = _ELI_SCHEMA_CONTRACT_ORIGINAL_EXECUTE(action, args, *pargs, **kwargs)
         return _eli_schema_normalise_failure(action_name, result)

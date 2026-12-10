@@ -162,7 +162,7 @@ def test_common_directory_file_listing_routes_to_list_dir():
 def test_raise_document_does_not_route_as_volume():
     result = route_full("raise a document about sir roger penrose")
 
-    assert result["action"] == "CREATE_DOCUMENT"
+    assert result["action"] == "GENERATE_DOCUMENT"
     assert result["args"]["topic"].lower() == "sir roger penrose"
 
 

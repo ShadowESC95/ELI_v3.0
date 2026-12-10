@@ -43,7 +43,7 @@ MEMORIES, GOALS = 16, 8
 # What ELI did for the user, by what came of it, and where in the house it stands.
 DONE = {
     "WEB_SEARCH": "found", "NEWS_FETCH": "found", "GET_WEATHER": "found",
-    "CREATE_DOCUMENT": "written", "GENERATE_DOCUMENT": "written", "WRITE_DOCUMENT": "written",
+    "GENERATE_DOCUMENT": "written", "DOC_GENERATE": "written",
     "CONVERT_DOCUMENT": "written", "CREATE_FILE": "written",
     "PLAY_MEDIA": "playing", "NOW_PLAYING": "playing", "NEXT_MEDIA": "playing", "PREVIOUS_MEDIA": "playing",
     "SCREENSHOT": "seen", "ANALYZE_IMAGE": "seen", "OCR_IMAGE": "seen",

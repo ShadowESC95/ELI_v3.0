@@ -644,7 +644,7 @@ def artifact_snapshot(kind: str = "all", limit: int = 12) -> List[Dict[str, Any]
 # Actions that genuinely produce a user-facing artifact.
 _GENERATION_ACTIONS = (
     "GENERATE_SCRIPT", "CODE_SOLVE", "GENERATE_DOCUMENT", "DOC_GENERATE",
-    "CREATE_DOCUMENT", "CONVERT_DOCUMENT", "CREATE_FILE", "GENERATE_PROJECT",
+    "CONVERT_DOCUMENT", "CREATE_FILE", "GENERATE_PROJECT",
 )
 
 

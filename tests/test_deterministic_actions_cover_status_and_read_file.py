@@ -30,7 +30,7 @@ evidence-constrained internal model call and the chat-facing content is
 already the complete final answer (or a deterministic "saved to X"
 confirmation -- the raw analysis goes to a file, not this string);
 SCREEN_READ_ANALYZE just wraps ANALYZE_IMAGE; DATA_FABRICATOR delegates to
-CREATE_DOCUMENT or returns its own confirmation; GENERATE_PROJECT's
+GENERATE_DOCUMENT or returns its own confirmation; GENERATE_PROJECT's
 success path embeds real generated code that must not be paraphrased, and
 its fallback already calls chat() and returns finished text either way;
 SEQUENCE and MULTI_COMMAND never call a model themselves, they mechanically
@@ -103,7 +103,7 @@ AUDITED_2026_09_18_PASS3 = {
     "CODE_CHANGES", "TRANSCRIBE", "DICTATE", "SMART_HOME", "PERSONA_REFRESH",
     "PROACTIVE_START", "PROACTIVE_STOP", "HELP", "LIST_CAPABILITIES",
     "MEMORY_RECALL", "TEST_REVIEW", "OCR_IMAGE", "SUMMARIZE_FILE",
-    "CONVERT_DOCUMENT", "ANALYZE_CSV", "GENERATE_TESTS", "CREATE_DOCUMENT",
+    "CONVERT_DOCUMENT", "ANALYZE_CSV", "GENERATE_TESTS",
     "GENERATE_DOCUMENT", "DOC_GENERATE", "DESIGN_VOICE", "CREATE_VOICE",
 }
 

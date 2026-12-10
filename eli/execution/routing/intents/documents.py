@@ -1,4 +1,4 @@
-"""Document creation, clipboard, weather and calendar lookups (CREATE_DOCUMENT / DATA_FABRICATOR and the guards beside them)."""
+"""Document creation, clipboard, weather and calendar lookups (GENERATE_DOCUMENT / DATA_FABRICATOR and the guards beside them)."""
 from __future__ import annotations
 
 import re
@@ -15,7 +15,7 @@ def route_documents(text: str, raw: str, low: str, text_l: str):
         re.I)
     if m:
         topic = m.group(2).strip()
-        return _mk("CREATE_DOCUMENT", {"topic": topic, "format": "md", "use_advanced_generator": True, "use_gguf_only": True,
+        return _mk("GENERATE_DOCUMENT", {"topic": topic, "format": "md", "use_advanced_generator": True, "use_gguf_only": True,
                    "forbid_ollama": True}, 0.9, matched_by="doc.generate_structured", entities={"topic": topic})
 
     # Data fabricator alias
