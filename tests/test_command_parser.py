@@ -703,3 +703,20 @@ def test_a_file_saved_with_its_contents_is_made():
     """It was stored as a memory: the memory rule read every "save" before the file rule."""
     got = route("save a file called notes.txt containing hello")
     assert (got["action"], got["args"]["path"], got["args"]["content"]) == ("CREATE_FILE", "notes.txt", "hello")
+
+
+@pytest.mark.parametrize("said, words", [("say good morning", "good morning"),
+                                         ("say system check complete", "system check complete"),
+                                         ("could you say thank you to everyone please", "thank you to everyone"),
+                                         ('speak "dinner is ready"', "dinner is ready")])
+def test_words_given_to_say_are_said(said, words):
+    got = route(said)
+    assert (got["action"], got["args"]["text"]) == ("SPEAK", words), got
+
+
+@pytest.mark.parametrize("said", ["speak in full", "speak english", "speak properly", "speak to me", "speak up",
+                                  "say that again", "say it in french", "say something", "say what you mean"])
+def test_how_to_speak_is_not_words_to_say(said):
+    """After a one-word answer "speak in full" spoke the words "in full": anything after "say" or "speak" was read as
+    the words."""
+    assert route(said)["action"] != "SPEAK"

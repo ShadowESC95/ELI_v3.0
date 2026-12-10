@@ -1194,8 +1194,8 @@ def _route_plugin_bridge_prepass(raw: str, low: str):
     High-priority plugin routing prepass.
 
     This must run before broad runtime/status routing because phrases like
-    "system stats" and "say system check complete" otherwise get stolen by
-    generic status/identity rules.
+    "system stats" otherwise get stolen by generic status/identity rules. Words
+    to say aloud ("say system check complete") are the parser's (frame "say").
     """
     # Web plugin: explicit only. Generic "search for X" stays browser-routed.
     _web_m = re.match(
@@ -1208,18 +1208,6 @@ def _route_plugin_bridge_prepass(raw: str, low: str):
         if query:
             return _mk("WEB_SEARCH", {"query": query}, 0.98, matched_by="plugin.prepass.web_search",
                        entities={"query": query})
-
-    # TTS plugin: must beat runtime/status rules when spoken text contains "system".
-    _speak_m = re.match(
-        r"^(?:speak|say|read\s+aloud|tts)\s+(.+)$",
-        raw,
-        re.I,
-    )
-    if _speak_m:
-        text_to_say = _speak_m.group(1).strip()
-        if text_to_say:
-            return _mk("SPEAK", {"text": text_to_say}, 0.98, matched_by="plugin.prepass.tts_speak",
-                       entities={"text": text_to_say})
 
     # System stats plugin: must beat generic runtime/status routing.
     if re.match(r"^(?:system\s+stats|system\s+statistics|resource\s+usage|show\s+system\s+stats)$", low):

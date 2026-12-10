@@ -255,6 +255,7 @@ SAID_FOR: Dict[str, Tuple[str, ...]] = {
     "turn down": ("turn down", "lower", "decrease", "turn the volume down"),
     "describe": ("describe", "describe the picture", "describe the image", "describe the photo"),
     "save": ("save", "export", "put"),
+    "say": ("say", "speak", "read aloud", "tts"),
     "ocr": ("ocr", "read the text in", "read the text from", "read the text on", "read the words in",
             "extract the text from", "get the text from", "pull the text out of", "pull the text from"),
 }
@@ -287,7 +288,7 @@ class Frame:
     name: str                       # names the route: matched_by "parser.<name>"
     verb: str                       # key of SAID_FOR
     action: str
-    kind: str                       # what the object is: url | place | app | text | media | duration | clock | screen | volume | image | reply
+    kind: str                       # what the object is: url | place | app | text | words | media | duration | clock | screen | volume | image | reply
     modifiers: Tuple[str, ...] = () # prepositions read as modifiers
     strict: bool = False            # a frame whose object is an atom: run before the rules
     confidence: float = 0.9
@@ -321,6 +322,8 @@ FRAMES: Tuple[Frame, ...] = (
     # file", "save it as report.md", "save that to my notes"
     Frame("save_reply", "save", "DOC_GENERATE", "reply", ("as", "into", "in", "to"), strict=True, confidence=0.93),
     Frame("save_reply_note", "save", "WRITE_NOTE", "reply", ("as", "into", "in", "to"), strict=True, confidence=0.93),
+    # words to say aloud: "say good morning", 'speak "dinner is ready"' (_words_to_say)
+    Frame("say", "say", "SPEAK", "words", (), strict=True, confidence=0.95),
     # the volume's own words are atoms: these run before the rules (see also volume_said)
     Frame("volume_up", "turn up", "VOLUME", "volume", (), strict=True, confidence=0.9),
     Frame("volume_down", "turn down", "VOLUME", "volume", (), strict=True, confidence=0.9),
@@ -588,6 +591,30 @@ _IMAGE_FILE = re.compile(r"\.(?:png|jpe?g|gif|bmp|webp|tiff?|heic)[\"'”]?$", r
 _BARE_TRANSPORT = frozenset(("next", "skip", "previous", "pause", "stop"))
 
 
+# Words given as they are to be said: quoted.
+_GIVEN_WORDS = re.compile(r"^[\"“'‘](?P<quoted>.+)[\"”'’]$", re.S)
+# What follows "say" when it is not the words: what was said before ("say that again", "say it slower"), how or to
+# whom ("say in full", "say to him"), or a thing to talk about ("say something", "say what you mean").
+_NOT_THE_WORDS = re.compile(r"^(?:it|that|this|them|something|anything|nothing|more|what|why|how|who|whatever|"
+                            r"in|to|with|like|about|up|out|for|at|on|from|into|back)\b", re.I)
+
+
+def _words_to_say(frame: Frame, cmd: Command, entities: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """SPEAK for the words a "say" command gives, or None when what follows the verb is not the words. "speak" is
+    followed by how ("speak in full", "speak english", "speak slower", "speak to me like a pirate"), so it gives
+    words only quoted."""
+    words = cmd.text[len(cmd.said):].strip()
+    given = _GIVEN_WORDS.match(words)
+    if given:
+        words = given.group("quoted").strip()
+    elif cmd.said == "speak" or _NOT_THE_WORDS.match(words):
+        return None
+    if not words:
+        return None
+    return _mk(frame.action, {"text": words}, frame.confidence, matched_by=f"parser.{frame.name}",
+               entities={**entities, "text": words})
+
+
 def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, Any]]:
     """The route for a Command read under a frame, or None when the frame does not fit it."""
     obj, mods = _split_modifiers(cmd.object, frame.modifiers)
@@ -709,6 +736,8 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
             return None
         args = {"direction": direction, **({"delta": delta} if delta else {})}
         return _mk(frame.action, args, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
+    if frame.kind == "words":
+        return _words_to_say(frame, cmd, entities)
     if frame.kind == "text":
         if strict:
             return None
