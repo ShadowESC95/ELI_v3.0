@@ -179,7 +179,7 @@ def _quarantine(path: Any, reason: str) -> None:
 
 
 _SCRIPT_ACTIONS = frozenset({"GENERATE_SCRIPT", "CREATE_SCRIPT", "WRITE_SCRIPT", "GENERATE_CODE", "WRITE_CODE"})
-_DOCUMENT_ACTIONS = frozenset({"GENERATE_DOCUMENT", "DOC_GENERATE"})
+_DOCUMENT_ACTIONS = frozenset({"GENERATE_DOCUMENT"})   # drafted by the model; text given to save is the user's own
 # Where a generated script's result names its file (the generator says script_path).
 _SCRIPT_PATH_KEYS = ("script_path", "path", "file", "filepath", "saved_path", "output_path")
 

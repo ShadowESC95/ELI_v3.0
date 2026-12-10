@@ -254,6 +254,7 @@ SAID_FOR: Dict[str, Tuple[str, ...]] = {
     "turn up": ("turn up", "raise", "increase", "crank up", "bump up", "turn the volume up"),
     "turn down": ("turn down", "lower", "decrease", "turn the volume down"),
     "describe": ("describe", "describe the picture", "describe the image", "describe the photo"),
+    "save": ("save", "export", "put"),
     "ocr": ("ocr", "read the text in", "read the text from", "read the text on", "read the words in",
             "extract the text from", "get the text from", "pull the text out of", "pull the text from"),
 }
@@ -286,7 +287,7 @@ class Frame:
     name: str                       # names the route: matched_by "parser.<name>"
     verb: str                       # key of SAID_FOR
     action: str
-    kind: str                       # what the object is: url | place | app | text | media | duration | clock | screen | volume | image
+    kind: str                       # what the object is: url | place | app | text | media | duration | clock | screen | volume | image | reply
     modifiers: Tuple[str, ...] = () # prepositions read as modifiers
     strict: bool = False            # a frame whose object is an atom: run before the rules
     confidence: float = 0.9
@@ -316,6 +317,8 @@ FRAMES: Tuple[Frame, ...] = (
     # a picture named by its file is an atom: describe it, or read the text in it
     Frame("describe_image", "describe", "ANALYZE_IMAGE", "image", (), strict=True, confidence=0.93),
     Frame("ocr_image", "ocr", "OCR_IMAGE", "image", (), strict=True, confidence=0.93),
+    # what ELI just wrote, saved as a document: "save that as a document", "put your answer in a file"
+    Frame("save_reply", "save", "DOC_GENERATE", "reply", ("as", "into", "in", "to"), strict=True, confidence=0.93),
     # the volume's own words are atoms: these run before the rules (see also volume_said)
     Frame("volume_up", "turn up", "VOLUME", "volume", (), strict=True, confidence=0.9),
     Frame("volume_down", "turn down", "VOLUME", "volume", (), strict=True, confidence=0.9),
@@ -548,6 +551,10 @@ def _by_the_rules(frame: Frame, cmd: Command, obj: str, entities: Dict[str, Any]
     return {**hit, "meta": meta}
 
 
+# ELI's own reply pointed at, and a document as where it goes
+_POINTS_AT_A_REPLY = re.compile(r"^(?:that|this|it|that\s+one|(?:(?:your|last|latest)\s+)*(?:answer|reply|response|message)"
+                                r"|what\s+you\s+(?:just\s+)?(?:wrote|said|gave\s+me))$", re.I)
+_A_DOCUMENT = re.compile(r"^(?:(?:a|an|the|new)\s+)*(?:(?:text|word|markdown)\s+)?(?:document|doc|file)$", re.I)
 # a picture by its file name ("cat.jpg", "~/Pictures/scan.png")
 _IMAGE_FILE = re.compile(r"\.(?:png|jpe?g|gif|bmp|webp|tiff?|heic)[\"'”]?$", re.I)
 _BARE_TRANSPORT = frozenset(("next", "skip", "previous", "pause", "stop"))
@@ -631,6 +638,11 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         else:
             args = {}
         return _mk(frame.action, args, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
+    if frame.kind == "reply":
+        if not _POINTS_AT_A_REPLY.match(obj) or not any(_A_DOCUMENT.match(v) for v in mods.values()):
+            return None
+        return _mk(frame.action, {"referent": "last_reply"}, frame.confidence, matched_by=f"parser.{frame.name}",
+                   entities=entities)
     if frame.kind == "image":
         if not _IMAGE_FILE.search(obj):
             return None

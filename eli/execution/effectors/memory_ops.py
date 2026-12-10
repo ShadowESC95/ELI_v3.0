@@ -17,13 +17,8 @@ _ASKS_FOR_THE_RECORD = re.compile(r"\b(?:logs?|transcripts?|records?|time\s?stam
 def _named_in_last_reply(mem: Any) -> List[str]:
     """Proper names in ELI's last reply, longest first: what a bare "him", "her" or "that" points at
     when ELI itself just named it ("▶ Playing — spotify (Quiet Rivers — Marigold Avenue)")."""
-    try:
-        from eli.kernel.request_context import turn_session
-        last = next((str(t.get("content") or "") for t in reversed(
-                     mem.get_recent_conversation(limit=6, session_id=turn_session()) or [])
-                     if str(t.get("role", "")).lower() in ("assistant", "eli")), "")
-    except Exception:
-        return []
+    from eli.runtime.session_continuity import elis_last_reply
+    last = elis_last_reply(mem)
     names = re.findall(r"\b(?:[A-Z][\w'’]+(?:\s+(?:of|the|and|&)\s+)?){2,}|\b[A-Z][\w'’]{3,}\b", last)
     try:
         from eli.kernel.state import get_user_name

@@ -47,6 +47,20 @@ _HISTORY_NOTE = ("each line is timestamped. Lines from before today are history:
                  "true then (a song playing, an app open, a plan) is not the current state")
 
 
+def elis_last_reply(mem: Any = None) -> str:
+    """ELI's last reply in this conversation, from memory's record of it; "" when there is none."""
+    try:
+        if mem is None:
+            from eli.memory.memory import get_memory
+            mem = get_memory()
+        from eli.kernel.request_context import turn_session
+        return next((str(t.get("content") or "") for t in reversed(
+                     mem.get_recent_conversation(limit=6, session_id=turn_session()) or [])
+                     if str(t.get("role", "")).lower() in ("assistant", "eli")), "")
+    except Exception:
+        return ""
+
+
 def prior_turns_excluding_current(turns: Any, user_input: str = "") -> List[dict]:
     """Chronological turns before the current user message (for injection)."""
     _key = str(user_input or "").strip()[:80]

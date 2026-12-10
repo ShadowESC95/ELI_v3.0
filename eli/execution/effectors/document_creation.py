@@ -285,6 +285,12 @@ def save_written_document(a, args, *, open_it: bool = False):
     from pathlib import Path
     args = args if isinstance(args, dict) else {}
     body = written_text(args)
+    if not body and args.get("referent") == "last_reply":
+        # "save that as a document": what ELI last wrote, titled by its first line unless a title is given
+        from eli.runtime.session_continuity import elis_last_reply
+        body = elis_last_reply()
+        if body and not (args.get("title") or args.get("name")):
+            args = {**args, "title": re.sub(r"^[#*\s]+", "", body.strip().splitlines()[0])[:60] or "reply"}
     if not body:
         msg = "No text was given to save as a document, so nothing was saved."
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}

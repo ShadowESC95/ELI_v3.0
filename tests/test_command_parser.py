@@ -655,3 +655,16 @@ def test_shut_down_closes_an_app_and_is_the_machines_power_only_when_the_machine
 def test_browse_opens_what_it_names(said, action):
     """"browse reddit" and "browse my documents" went to chat."""
     assert route(said)["action"] == action
+
+
+@pytest.mark.parametrize("said", ["save that as a document", "put your answer in a file",
+                                  "save what you just wrote to a text file"])
+def test_elis_reply_pointed_at_is_saved_as_a_document(said):
+    """"save that as a document" was stored as a memory reading "as a document"."""
+    got = route(said)
+    assert (got["action"], got["args"].get("referent")) == ("DOC_GENERATE", "last_reply"), got
+
+
+@pytest.mark.parametrize("said", ["save a note: buy milk", "put on some jazz", "remember that my sister likes tea"])
+def test_saving_reads_only_a_reply_pointed_at_into_a_document(said):
+    assert route(said)["action"] != "DOC_GENERATE"

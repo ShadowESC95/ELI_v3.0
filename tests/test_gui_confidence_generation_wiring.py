@@ -359,3 +359,16 @@ def test_text_given_is_saved_as_written_and_no_text_is_no_document(monkeypatch, 
     assert str(tmp_path / "artifacts" / "documents") in first["doc_path"]
     nothing = ex.execute("DOC_GENERATE", {"title": "Empty"})
     assert nothing["ok"] is False and not (tmp_path / "artifacts" / "documents" / "Empty.md").exists()
+
+
+def test_the_reply_pointed_at_is_what_is_saved_titled_by_its_first_line(monkeypatch, tmp_path):
+    from eli.execution import executor_enhanced as ex
+    monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(tmp_path / "artifacts"))
+    monkeypatch.setattr("eli.utils.platform_compat.open_file", lambda _p: None)
+    monkeypatch.setattr("eli.runtime.session_continuity.elis_last_reply",
+                        lambda mem=None: "# Harbour walk\n\nStart at the pier and follow the coast path.")
+    got = ex.execute("DOC_GENERATE", {"referent": "last_reply"})
+    assert got["ok"] and Path(got["doc_path"]).name == "Harbour_walk.md"
+    assert "follow the coast path" in Path(got["doc_path"]).read_text(encoding="utf-8")
+    monkeypatch.setattr("eli.runtime.session_continuity.elis_last_reply", lambda mem=None: "")
+    assert ex.execute("DOC_GENERATE", {"referent": "last_reply"})["ok"] is False
