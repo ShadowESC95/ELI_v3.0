@@ -183,7 +183,10 @@ _add("Files & notes", "SEARCH_NOTES", "Search notes", "“search notes for budge
 _add("Files & notes", "GET_CLIPBOARD", "Read the clipboard", "“what's in my clipboard”", shown="quick", direct=True)
 _add("Files & notes", "SET_CLIPBOARD", "Write to the clipboard", "“copy this to the clipboard”", shown="quick", direct=True)
 
-_add("Generation (docs/code)", "GENERATE_DOCUMENT", "Grounded document via the multi-stage pipeline (evidence → plan/outline → sections → review→revise)", "“generate a document about X”", "“write a report on Y”", "“create a document on X”", shown="quick")
+_add("Generation (docs/code)", "GENERATE_DOCUMENT", "Grounded document via the multi-stage pipeline (evidence → plan/outline → sections → review→revise)", "“generate a document about X”", "“write a report on Y”", shown="quick")
+# The same drafting under a second name: the intent resolver reads each "NAME: description" here, and a change to the
+# list moved its answers on unrelated sentences (the model gate), so the names it has always been offered stay.
+_add("Generation (docs/code)", "CREATE_DOCUMENT", "Multi-stage grounded document (plan→draft→review); single-pass fallback", "“create a document on X”", shown="quick")
 _add("Generation (docs/code)", "DATA_FABRICATOR", "Generate synthetic/test data", "“fabricate a test dataset for X”", shown="quick")
 _add("Generation (docs/code)", "GENERATE_SCRIPT", "Generate a runnable script via the coding agent", "“write a bash script to monitor the GPU”")
 _add("Generation (docs/code)", "GENERATE_PROJECT", "Scaffold a multi-file project", "“generate a project that does X”", shown="quick")
@@ -290,7 +293,7 @@ _add("Voice", "DESIGN_VOICE", "Build a custom style voice from a base voice with
 _add("Conversation & persona", "SET_AI_MODE", "Set the reasoning mode (Quick, Normal, Advanced, Research, Expert); reached through the intent resolver or the mode selector", "(no dedicated phrase)", explicit=True)
 _add("Memory & profile", "USER_INFO_REPORT", "Full report of the living user profile; reached through the intent resolver", "(no dedicated phrase)")
 _add("Vision & screen", "IMAGE_STATUS", "Status of the latest image job", "“what is the latest image status”")
-_add("Generation (docs/code)", "DOC_GENERATE", "Save text already written as a document file and open it (refused without the text)", "“save this as a document: …”", shown="quick")
+_add("Generation (docs/code)", "DOC_GENERATE", "Alias of GENERATE_DOCUMENT", "“generate a document about tides”", "“save this as a document: …”", shown="quick")
 _add("Plugins", "PLUGIN_STATUS", "Status of one plugin; reached through the intent resolver (“list plugins” lists them all)", "(no dedicated phrase)", shown="quick")
 _add("Plugins", "MCP_LIST", "List configured MCP servers", "“list mcp servers”", shown="quick")
 _add("Plugins", "MCP_STATUS", "Status of MCP servers and their tools", "“mcp status”", shown="quick")

@@ -1,5 +1,5 @@
-"""Documents: GENERATE_DOCUMENT drafts one on a topic (CREATE_DOCUMENT is another name for it), and DOC_GENERATE
-saves text already written as a document. One writer saves both kinds."""
+"""Documents: GENERATE_DOCUMENT drafts one on a topic (CREATE_DOCUMENT and DOC_GENERATE are other names for it), and
+text already written, given with any of them, is saved as written (save_written_document)."""
 from __future__ import annotations
 
 import json
@@ -325,10 +325,14 @@ def save_written_document(a, args, *, open_it: bool = False):
 
 
 def _h_doc_generate(a, args):
-    return save_written_document(a, args, open_it=True)
+    """Text given, or ELI's last reply pointed at, is saved and opened; a topic is drafted like GENERATE_DOCUMENT."""
+    if written_text(args) or args.get("referent") == "last_reply":
+        return save_written_document(a, args, open_it=True)
+    return _h_generate_document(a, args)
 
 
 from eli.execution.effectors.registry import register as _register
 
 _register("GENERATE_DOCUMENT", _h_generate_document)
+_register("CREATE_DOCUMENT", _h_generate_document)
 _register("DOC_GENERATE", _h_doc_generate)

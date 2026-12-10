@@ -3312,10 +3312,10 @@ def _eli_self_description_block(limit: int = 2600) -> str:
 
 # Generative actions grounded in gathered evidence before synthesis (the hook atop _execute_impl).
 _GENERATIVE_EVIDENCE_ACTIONS = {
-    "GENERATE_DOCUMENT",
+    "GENERATE_DOCUMENT", "CREATE_DOCUMENT",
     "GENERATE_SCRIPT", "CREATE_SCRIPT", "WRITE_SCRIPT", "GENERATE_PROJECT",
 }
-# DATA_FABRICATOR is not here: it delegates to GENERATE_DOCUMENT, which gathers itself. DOC_GENERATE saves text given.
+# DATA_FABRICATOR is not here: it delegates to GENERATE_DOCUMENT, which gathers itself, as DOC_GENERATE's drafting does.
 
 
 # Dispatcher
@@ -3338,7 +3338,6 @@ _ACTION_ALIASES = {
     "LIST_CONTENTS": "LIST_DIR",
     "LS": "LIST_DIR",
     # one drafting of a document; text given with any of them is saved as written (the schema guard below)
-    "CREATE_DOCUMENT": "GENERATE_DOCUMENT",
     "CREATE_DOC": "GENERATE_DOCUMENT",
     "WRITE_DOCUMENT": "GENERATE_DOCUMENT",
     # Other names for a script: one generator writes them all (effectors/coding.py).
@@ -4326,7 +4325,7 @@ def _action_pre_dispatch(
 
 
 _INDEXED_AFTER = frozenset((
-    "READ_FILE", "SUMMARIZE_FILE", "ANALYZE_PDF", "DOC_GENERATE", "GENERATE_DOCUMENT",
+    "READ_FILE", "SUMMARIZE_FILE", "ANALYZE_PDF", "DOC_GENERATE", "GENERATE_DOCUMENT", "CREATE_DOCUMENT",
     "CONVERT_DOCUMENT", "WRITE_NOTE", "NEW_NOTE",
 ))
 _DOCUMENT_PATH_KEYS = ("path", "file", "output", "output_path", "saved_to", "pdf_path")

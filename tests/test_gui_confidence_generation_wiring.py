@@ -346,10 +346,11 @@ def test_a_generated_script_opens_in_the_labs_ide_or_as_text(tmp_path, labs_open
     assert not any("Failed" in s for s in said)
 
 
-def test_text_given_is_saved_as_written_and_no_text_is_no_document(monkeypatch, tmp_path):
+def test_text_given_is_saved_as_written_and_a_topic_is_drafted(monkeypatch, tmp_path):
     """Two writers saved a document's given text, in two folders. One does now. Without text one of them wrote a
-    placeholder and said the document was saved and opened."""
+    placeholder and said the document was saved and opened: a topic is drafted now, and nothing at all is refused."""
     from eli.execution import executor_enhanced as ex
+    from eli.execution.effectors import document_creation as dc
     monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(tmp_path / "artifacts"))
     monkeypatch.setattr("eli.utils.platform_compat.open_file", lambda _p: None)
     first = ex.execute("CREATE_DOCUMENT", {"title": "Trip notes", "content": "Day one: the harbour."})
@@ -357,8 +358,11 @@ def test_text_given_is_saved_as_written_and_no_text_is_no_document(monkeypatch, 
     assert first["ok"] and second["ok"] and first["doc_path"] != second["doc_path"]
     assert Path(first["doc_path"]).read_text(encoding="utf-8") == "Day one: the harbour."
     assert str(tmp_path / "artifacts" / "documents") in first["doc_path"]
-    nothing = ex.execute("DOC_GENERATE", {"title": "Empty"})
-    assert nothing["ok"] is False and not (tmp_path / "artifacts" / "documents" / "Empty.md").exists()
+    nothing = ex.execute("DOC_GENERATE", {})
+    assert nothing["ok"] is False and len(list((tmp_path / "artifacts" / "documents").iterdir())) == 2
+    drafted = []
+    monkeypatch.setattr(dc, "_h_generate_document", lambda a, args: drafted.append(args) or {"ok": True, "action": a})
+    assert ex.execute("DOC_GENERATE", {"title": "Harbour guide"})["ok"] and drafted[-1]["title"] == "Harbour guide"
 
 
 def test_the_reply_pointed_at_is_what_is_saved_titled_by_its_first_line(monkeypatch, tmp_path):
