@@ -608,7 +608,6 @@ def _eli_phase19_rebind_grounded_followup(engine, user_input: str, intent: Dict[
         "allow_chat_without_evidence": False,
         "task_family": _eli_phase19_followup_task_family(prior_action),
     })
-    # ELI_PHASE19B_COMMIT_REBOUND_META_V2
     # Persist the rebound metadata into the routed intent packet.
     current["meta"] = meta
     current["action"] = prior_action
@@ -1630,7 +1629,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 _agenda_boot.restore()
             except Exception as _ag_err:
                 log.debug(f"[COGNITIVE] agenda restore skipped: {_ag_err}")
-        log.debug("[COGNITIVE] active == canonical ✓")  # Fix 6b: startup path log
+        log.debug("[COGNITIVE] active == canonical ✓")
         if not self._test_mode:
             self._start_proactive_listener()
         else:
@@ -2438,7 +2437,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         words = len(low.split())
         ctx_len = len(memory_context or "")
 
-        # Fix 3: Only bypass for true one-liner phatics
+        # Only a one-line greeting or ack bypasses
         if _is_brief_phatic_prompt(low):
             return True
 
@@ -4468,7 +4467,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 reasoning_mode: Optional[str] = None, **kwargs) -> Any:
         # Record the live reasoning mode so REASONING_MODE_STATUS isn't a stale snapshot (last_trace.json
         # only lands at request end). Also mirrored onto the engine attr.
-        # ELI_PHATIC_MODE_FASTPATH_V1: a greeting or ack has nothing to reason about, and a multi-pass mode
+        # A greeting or ack has nothing to reason about, and a multi-pass mode
         # on "good morning" costs two generations for nothing. Phatic turns drop to single-pass quick.
         # Opt out with ELI_PHATIC_FASTPATH=0.
         try:
@@ -5249,7 +5248,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             confidence=float((intent or {}).get("confidence", 0.0) or 0.0),
             mode=(reasoning_mode or "quick"),
         )
-        # ELI_PHASE19_APPLY_GROUNDED_FOLLOWUP_REBIND_V1
         _eli_p19_before_action = str((intent or {}).get("action") or "CHAT").upper()
         intent = _eli_phase19_rebind_grounded_followup(self, user_input, intent)
         _eli_p19_after_action = str((intent or {}).get("action") or "CHAT").upper()
@@ -5478,7 +5476,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 if _corr_result is not None:
                     return _corr_result
             _qclass = 'GENERAL'
-        # PHASE36_SILENT_QUICK_CONTROLS: volume is a local OS control, not a conversational request.
+        # Volume is a local OS control, not a conversational request.
         # Execute it and return a silent result so the GUI doesn't ask the LLM to "respond" to a
         # knob turn.
         _quick_silent_actions = {"VOLUME", "KEYBOARD"
@@ -5768,7 +5766,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 )
             )
 
-            # PHASE33_DIRECT_ACTION_CONTENT_RETURN:
             # Executor/system actions already contain the grounded answer. Return them
             # immediately instead of feeding them into GGUF.
             try:
@@ -6421,7 +6418,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                         if isinstance(_bus_ar, dict) and _bus_ar:
                             _action_result = dict(_bus_ar)
                     if _action_result is None and bus_result is not None:
-                        # Phase 13b: reuse system/plugin bus action result before direct fallback.
+                        # Reuse the system/plugin bus action result before the direct fallback.
                         # Prevents duplicate execution when AgentBus already ran the action,
                         # especially failed direct actions such as ANALYZE_PDF.
                         try:
@@ -6900,8 +6897,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     ).strip()
                     log.debug(f"[COGNITIVE][TIMING] direct_chat={time.perf_counter() -t_chat:.3f}s")
                     response = _normalize_assistant_text(user_input, response)
-                    # Fix 3b: compute bypass_score via
-                    # _score_response_confidence
                     bypass_score = self._score_response_confidence(
     user_input, response, memory_context, intent.get(
         "confidence", 0.6), None)

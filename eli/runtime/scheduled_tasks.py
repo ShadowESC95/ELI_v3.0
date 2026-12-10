@@ -386,7 +386,7 @@ def _arm(pid: str, request: str, when_ts: float, when_spec: str, kind: str,
     meta = {"request": request, "when_spec": when_spec, "kind": kind, "pid": pid,
             "recurring": bool(recurring)}
     if project:
-        meta["project"] = project  # Phase 3: the project that owns this task
+        meta["project"] = project  # the project that owns this task
 
     def worker(req, *a, **k):
         # VRAM interlock: wait for the main model; if it never loads in the window, skip (a recurring job re-arms).

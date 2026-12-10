@@ -365,7 +365,7 @@ class _WorkspacesTab(QWidget):
             "notes": self._ws_notes.toPlainText(),
             "last_saved": datetime.now().isoformat(),
         }
-        if prev.get("last_state"):  # Phase 4: don't lose a saved resume-state on edit
+        if prev.get("last_state"):  # a saved resume-state is kept through an edit
             self._workspaces[name]["last_state"] = prev["last_state"]
         self._save()
 

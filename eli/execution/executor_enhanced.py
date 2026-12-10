@@ -3884,7 +3884,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         return set_communication_style_action(str(args.get("style", "")))
 
 
-    # SELF_REPAIR_PLAYBOOK
     if a == "SELF_REPAIR_PLAYBOOK":
         try:
             from eli.runtime.repair_playbook import build_repair_playbook_report
@@ -4792,7 +4791,6 @@ except Exception as _media_runtime_error:
     log.debug(f"[MEDIA_RUNTIME] failed to install media executor wrapper: {_media_runtime_error}")
 
 
-# gui_schema_contract_guard
 try:
     _ELI_SCHEMA_CONTRACT_ORIGINAL_EXECUTE
 except NameError:
@@ -4914,7 +4912,7 @@ except NameError:
         result = _ELI_SCHEMA_CONTRACT_ORIGINAL_EXECUTE(action, args, *pargs, **kwargs)
         return _eli_schema_normalise_failure(action_name, result)
 
-# voice_runtime_executor_contract_guard: direct voice rules, using commands found through PATH and platform APIs.
+# Direct voice rules, using commands found through PATH and platform APIs.
 
 try:
     _ELI_VOICE_CONTRACT_ORIG_EXECUTE
@@ -5062,7 +5060,6 @@ except NameError:
                 return direct
             return _ELI_VOICE_CONTRACT_ORIG_EXECUTE_ACTION(action, args, *pargs, **kwargs)
 
-# portable_runtime_contract_v3_executor_hook
 try:
     _ELI_PORTABLE_V3_ORIG_EXECUTE
 except NameError:

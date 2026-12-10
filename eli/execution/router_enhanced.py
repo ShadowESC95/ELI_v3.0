@@ -3970,7 +3970,7 @@ def _eli_mqc_clean_query(q: str) -> str:
 # and persona-route override all use the top-level re import.
 
 
-# voice_runtime_contract_guard: deterministic voice-command grammar for common local-control
+# Deterministic voice-command grammar for common local-control
 # requests. Fixes ASR wording variants before the tiny-fragment/fallback chat guards see them. No
 # absolute paths.
 
@@ -4067,7 +4067,6 @@ for _obj in list(globals().values()):
             except Exception:
                 _SWLOG.debug("suppressed exception", exc_info=True)
 
-# portable_runtime_contract_v3_router_hook
 
 
 # ELI_LIVE_ROUTE_SECOND_FIX_20260505
@@ -4208,7 +4207,6 @@ def _eli_lrf_pre_route(text):
     return None
 
 
-# ELI_PERSONAL_MEMORY_MODE_AWARE_ROUTER_FIX_20260505
 # High-priority route wrapper: personal memory questions need synthesis, not raw truth reports/search.
 import re as _eli_pm_re
 from eli.cognition.self_claims import WHAT_JUST_HAPPENED as _WHAT_JUST_HAPPENED
@@ -5053,7 +5051,6 @@ def _eli_phase11_enrich_pdf_route(raw, result):
                 entities["path"] = args["path"]
                 entities["paths"] = paths
             meta["multipdf_count"] = len(paths)
-            # ELI_PHASE33_MULTIPDF_IDEMPOTENT
             _phase11_matched_by = str(meta.get("matched_by") or "analyze.pdf")
             if "+phase11_multipdf" not in _phase11_matched_by:
                 meta["matched_by"] = _phase11_matched_by + "+phase11_multipdf"

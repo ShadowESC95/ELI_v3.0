@@ -866,7 +866,6 @@ def output_violates_evidence(text: Any, evidence_text: Any = "") -> bool:
                 continue
             return True
 
-    # ELI_PHASE19_CONTROL_TRUTH_CHECKS_V1
     # Exact line references and claims of code mutation are not allowed unless
     # the deterministic evidence packet supports them.
     if not _eli_phase19_line_claims_supported(out, ev):

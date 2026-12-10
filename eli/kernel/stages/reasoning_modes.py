@@ -716,7 +716,6 @@ class ReasoningModesMixin:
                     f'[COGNITIVE][FINAL] retry next_pass={pass_no + 1} reason=below_threshold')
         if best_score < threshold and profile.get(
             'clarify', True):
-            # ELI_GROUNDED_CONTROL_NO_CLARIFY_CUTPOINT_V2
             _eli_gc_action = ""
             try:
                 if isinstance(intent, dict):
