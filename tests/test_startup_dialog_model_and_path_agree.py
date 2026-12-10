@@ -170,3 +170,32 @@ def test_a_model_this_elis_llamacpp_cannot_run_is_said_before_ok_and_the_user_ca
     d.show()
     d.accept()
     assert d.result() == d.DialogCode.Accepted and not d.should_load_now(), "carried on without loading it"
+
+
+def test_each_other_job_has_its_own_model_and_what_no_job_uses_is_named(app, tmp_path, monkeypatch):
+    """The start-up window offers the model of every job besides the conversation, through the Models page's own part
+    (eli/gui/panels/model_jobs.py), read from each file's metadata whatever it is called: an embedding model is
+    offered to memory, and a file no job reads is listed with why. Nothing is scanned until the section is opened."""
+    from tests._state_env import state_env
+    from tests.test_any_gguf import _gguf
+    for name, value in state_env(tmp_path / "state").items():
+        monkeypatch.setenv(name, value)
+    models = tmp_path / "models"
+    models.mkdir()
+    monkeypatch.setenv("ELI_MODEL_DIRS", str(models))
+    _gguf(models / "talker.gguf", {"general.architecture": "llama", "tokenizer.ggml.model": "gpt2"})
+    finder = _gguf(models / "finder.gguf", {"general.architecture": "newbert", "tokenizer.ggml.model": "bert",
+                                            "newbert.pooling_type": 1})
+    _gguf(models / "clip-maker.gguf", {"general.architecture": "newvid",
+                                       "config": '{"transformer": {"_class_name": "SomeTransformer3DModel"}}'})
+    d = _dialog([], "")
+    assert d.model_jobs is None
+    d._jobs_toggle.setChecked(True)
+    jobs = d.model_jobs
+    at = jobs.embedder_combo.findData(str(finder.resolve()))
+    assert at > 0
+    jobs.embedder_combo.setCurrentIndex(at)
+    assert jobs.chosen()["embedder_model_path"] == str(finder.resolve())
+    unused = jobs.unused_note.text()
+    assert "clip-maker.gguf" in unused and "ELI makes no video" in unused
+    assert "talker.gguf" not in unused and "finder.gguf" not in unused

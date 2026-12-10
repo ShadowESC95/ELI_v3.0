@@ -255,49 +255,12 @@ class SettingsModelMixin:
         refresh_ollama_btn.clicked.connect(self.refresh_ollama_models)
         form4.addRow("", refresh_ollama_btn)
 
-        # Vision: a model and the projector beside it, the pair chosen as one
-        form5 = self._section_card(vbox, "VISION — DESCRIBING IMAGES AND THE SCREEN")
-        self.vision_pair_combo = QComboBox()
-        self.vision_pair_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.vision_pair_combo.activated.connect(lambda _i: self._vision_pair_chosen(fast=False))
-        form5.addRow(self._field_label("Model"), self.vision_pair_combo)
-        self.vision_fast_pair_combo = QComboBox()
-        self.vision_fast_pair_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.vision_fast_pair_combo.activated.connect(lambda _i: self._vision_pair_chosen(fast=True))
-        form5.addRow(self._field_label("Quick glance"), self.vision_fast_pair_combo)
-        vision_btns = QHBoxLayout()
-        vision_btns.setSpacing(8)
-        browse_vision_btn = QPushButton("Browse model…")
-        browse_vision_btn.clicked.connect(lambda: self.browse_vision_model(fast=False))
-        vision_btns.addWidget(browse_vision_btn)
-        browse_fast_btn = QPushButton("Browse quick-glance model…")
-        browse_fast_btn.clicked.connect(lambda: self.browse_vision_model(fast=True))
-        vision_btns.addWidget(browse_fast_btn)
-        vision_btns.addStretch()
-        form5.addRow("", vision_btns)
-        self.vision_note = QLabel("")
-        self.vision_note.setWordWrap(True)
-        self.vision_note.setStyleSheet("color:#8aa4c8;font-size:11px;")
-        form5.addRow("", self.vision_note)
-        self._vision_pick = ("", "")
-        self._vision_fast_pick = ("", "")
-
-        # Image generation: the same setting the Image Studio and the Identity page use
-        form6 = self._section_card(vbox, "IMAGE GENERATION")
-        self.image_model_select = QComboBox()
-        self.image_model_select.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.image_model_select.activated.connect(self._image_model_selected)
-        form6.addRow(self._field_label("Model"), self.image_model_select)
-        image_btns = QHBoxLayout()
-        image_btns.setSpacing(8)
-        image_browse_btn = QPushButton("Browse…")
-        image_browse_btn.clicked.connect(self.browse_image_model_path)
-        image_btns.addWidget(image_browse_btn)
-        image_detect_btn = QPushButton("Detect")
-        image_detect_btn.clicked.connect(self.refresh_image_model_sources)
-        image_btns.addWidget(image_detect_btn)
-        image_btns.addStretch()
-        form6.addRow("", image_btns)
+        # The model of every other job (vision, image generation, speech to text, memory's embedder), and what no
+        # job uses: the same part the start-up window shows
+        from eli.gui.panels.model_jobs import ModelJobs
+        self.model_jobs = ModelJobs(self._section_card, self._field_label)
+        self.model_jobs.image_model_chosen.connect(self._image_model_selected)
+        vbox.addWidget(self.model_jobs)
 
         # Voice: the same voice list as the Runtime page, applied at once
         form7 = self._section_card(vbox, "VOICE")
@@ -321,16 +284,6 @@ class SettingsModelMixin:
         voice_note.setStyleSheet("color:#8aa4c8;font-size:11px;")
         form7.addRow("", voice_note)
 
-        form8 = self._section_card(vbox, "SPEECH TO TEXT")
-        self.stt_model_combo = QComboBox()
-        self.stt_model_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        form8.addRow(self._field_label("Model"), self.stt_model_combo)
-        stt_note = QLabel("Takes effect at the next transcription. A model not on this computer downloads "
-                          "on first use. ELI_WHISPER_MODEL in the environment overrides this.")
-        stt_note.setWordWrap(True)
-        stt_note.setStyleSheet("color:#8aa4c8;font-size:11px;")
-        form8.addRow("", stt_note)
-
         # Model folders: the one list every scanner reads
         form9 = self._section_card(vbox, "MODEL FOLDERS")
         self.model_folders_list = QListWidget()
@@ -350,18 +303,6 @@ class SettingsModelMixin:
         folder_btns.addStretch()
         form9.addRow("", folder_btns)
 
-        # Memory embedder: shown, not changed here (memory's index is built for it)
-        form10 = self._section_card(vbox, "MEMORY EMBEDDER")
-        self.embedder_label = QLabel("")
-        self.embedder_label.setWordWrap(True)
-        self.embedder_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        form10.addRow(self._field_label("Model"), self.embedder_label)
-        embed_note = QLabel("Memory's index is built for this embedder. To use another, set ELI_EMBED_MODEL_PATH "
-                            "and rebuild the index (Advanced → Rebuild FAISS).")
-        embed_note.setWordWrap(True)
-        embed_note.setStyleSheet("color:#8aa4c8;font-size:11px;")
-        form10.addRow("", embed_note)
-
         vbox.addStretch()
         self.refresh_model_choices()
         return page
@@ -370,17 +311,10 @@ class SettingsModelMixin:
     def refresh_model_choices(self):
         """Fill every list on the Models page from the model folders, keeping what is chosen."""
         self._refresh_custom_model_combo()
-        self._refresh_vision_combos()
+        self.model_jobs.refresh()
         self.refresh_image_model_sources()
         self._reload_voice_selectors()
-        self._refresh_stt_models()
         self._refresh_model_folders_list()
-        try:
-            from eli.memory.vector_store import resolve_embedder_path
-            self.embedder_label.setText(resolve_embedder_path())
-        except Exception as ex:
-            log.debug(f"[GUI] embedder path unavailable: {ex}", exc_info=True)
-            self.embedder_label.setText("not found")
 
     def _refresh_custom_model_combo(self):
         combo = getattr(self, "custom_model_combo", None)
@@ -417,83 +351,8 @@ class SettingsModelMixin:
         if idx >= 0:
             self.provider_combo.setCurrentIndex(idx)
 
-    def _vision_pairs(self):
-        try:
-            from eli.perception.vision import discovered_pairs, rescan
-            rescan()
-            return list(discovered_pairs())
-        except Exception as ex:
-            log.debug(f"[GUI] vision pair scan failed: {ex}", exc_info=True)
-            return []
-
-    def _refresh_vision_combos(self):
-        pairs = self._vision_pairs()
-        from eli.core.mem_units import bytes_to_gib
-        for combo, auto_label, pick in (
-                (getattr(self, "vision_pair_combo", None), "Auto — the largest pair found", self._vision_pick),
-                (getattr(self, "vision_fast_pair_combo", None), "Auto — the smallest pair found", self._vision_fast_pick)):
-            if combo is None:
-                continue
-            combo.blockSignals(True)
-            combo.clear()
-            combo.addItem(auto_label, ("", ""))
-            for base, proj, size in pairs:
-                combo.addItem(f"{Path(base).name} + {Path(proj).name}  ({bytes_to_gib(size):.2f} GB)",
-                              (str(base), str(proj)))
-            if pick and pick[0]:
-                idx = next((i for i in range(combo.count()) if (combo.itemData(i) or ("", ""))[0] == pick[0]), -1)
-                if idx < 0:
-                    combo.addItem(f"{Path(pick[0]).name}" + (f" + {Path(pick[1]).name}" if pick[1] else "  (no projector)"), pick)
-                    idx = combo.count() - 1
-                combo.setCurrentIndex(idx)
-            else:
-                combo.setCurrentIndex(0)
-            combo.blockSignals(False)
-        if hasattr(self, "vision_note"):
-            self.vision_note.setText(
-                f"{len(pairs)} vision model(s) with a projector found in the model folders." if pairs else
-                "No vision model with a projector found. A vision GGUF needs its mmproj file beside it; "
-                "put both in a model folder, or add their folder below.")
-
-    def _vision_pair_chosen(self, *, fast: bool):
-        combo = self.vision_fast_pair_combo if fast else self.vision_pair_combo
-        pick = tuple(combo.currentData() or ("", ""))
-        if fast:
-            self._vision_fast_pick = pick
-        else:
-            self._vision_pick = pick
-
-    def browse_vision_model(self, *, fast: bool = False):
-        """A vision GGUF chosen by file; the projector found beside it comes with it, and its folder
-        joins the model folders."""
-        path, _ = QFileDialog.getOpenFileName(self, "Choose a vision model", "", "GGUF Files (*.gguf);;All Files (*)")
-        if not path:
-            return
-        proj = ""
-        try:
-            from eli.perception.vision import _discover_vl_pairs
-            for base, projector, _size in _discover_vl_pairs(Path(path).parent):
-                if Path(base).resolve() == Path(path).resolve():
-                    proj = str(projector)
-                    break
-        except (ImportError, OSError, ValueError) as ex:
-            log.debug(f"[GUI] projector lookup failed: {ex}", exc_info=True)
-        pick = (path, proj)
-        if fast:
-            self._vision_fast_pick = pick
-        else:
-            self._vision_pick = pick
-        try:
-            from eli.core.model_folders import remember_folder_of
-            remember_folder_of(path)
-        except (ImportError, OSError, ValueError) as ex:
-            log.debug(f"[GUI] folder not remembered: {ex}", exc_info=True)
-        self._refresh_vision_combos()
-        if not proj:
-            self.vision_note.setText(f"No projector (mmproj) found beside {Path(path).name}; vision needs one to run.")
-
-    def _image_model_selected(self, _index: int):
-        path = str(self.image_model_select.currentData() or "")
+    def _image_model_selected(self, path: str):
+        """The image model chosen on the Models page is the Image Studio's too."""
         if hasattr(self, "image_model_path_input"):
             self.image_model_path_input.setText(path)
         if hasattr(self, "image_model_combo"):
@@ -502,27 +361,6 @@ class SettingsModelMixin:
                 self.image_model_combo.setCurrentIndex(idx)
             else:
                 self.image_model_combo.setEditText(path)
-
-    def _refresh_stt_models(self):
-        combo = getattr(self, "stt_model_combo", None)
-        if combo is None:
-            return
-        try:
-            from eli.perception.local_whisper_stt import available_models
-            models = available_models()
-        except Exception as ex:
-            log.debug(f"[GUI] speech model list failed: {ex}", exc_info=True)
-            models = []
-        current = combo.currentData() or getattr(self, "_stt_model_saved", "")
-        combo.blockSignals(True)
-        combo.clear()
-        combo.addItem("— ELI's default —", "")
-        for m in models:
-            combo.addItem(f"{m['name']}   ({'on this computer' if m.get('on_disk') else 'downloads on first use'})",
-                          m["name"])
-        idx = combo.findData(current) if current else -1
-        combo.setCurrentIndex(idx if idx >= 0 else 0)
-        combo.blockSignals(False)
 
     def _refresh_model_folders_list(self):
         widget = getattr(self, "model_folders_list", None)
@@ -2703,14 +2541,9 @@ class SettingsModelMixin:
             self.ollama_model_combo.setEditText(s.get("ollama_model", ""))
         except Exception as e:
             print(f"⚠️ Failed to apply provider/path settings to widgets: {e}")
-        # The Models page: vision pairs, the speech model, the chat model list
+        # The Models page: the model of every other job, the chat model list
         try:
-            self._vision_pick = (str(s.get("vision_model_path") or ""), str(s.get("vision_mmproj_path") or ""))
-            self._vision_fast_pick = (str(s.get("vision_fast_model_path") or ""),
-                                      str(s.get("vision_fast_mmproj_path") or ""))
-            self._stt_model_saved = str(s.get("stt_model") or "")
-            self._refresh_vision_combos()
-            self._refresh_stt_models()
+            self.model_jobs.load(s)
             self._refresh_custom_model_combo()
         except Exception as e:
             log.debug(f"[GUI] Models page settings not applied: {e}", exc_info=True)
@@ -2914,11 +2747,8 @@ class SettingsModelMixin:
             "image_profile_notes": self.image_profile_notes_input.toPlainText().strip(),
             "image_backend": self.image_backend_default_combo.currentText().strip(),
             "image_model_path": self.image_model_path_input.text().strip() or self._selected_image_model_path(),
-            "vision_model_path": str(getattr(self, "_vision_pick", ("", ""))[0] or ""),
-            "vision_mmproj_path": str(getattr(self, "_vision_pick", ("", ""))[1] or ""),
-            "vision_fast_model_path": str(getattr(self, "_vision_fast_pick", ("", ""))[0] or ""),
-            "vision_fast_mmproj_path": str(getattr(self, "_vision_fast_pick", ("", ""))[1] or ""),
-            "stt_model": str(self.stt_model_combo.currentData() or "") if hasattr(self, "stt_model_combo") else "",
+            # vision, the quick glance, speech to text and memory's embedder; the image model is the Image Studio's above
+            **{k: v for k, v in self.model_jobs.chosen().items() if k != "image_model_path"},
             "image_device": self.image_device_default_combo.currentText().strip(),
             "image_quality_preset": self.image_quality_default_combo.currentText().strip(),
             "image_steps": int(self.image_steps_default_input.value()),

@@ -370,45 +370,54 @@ def is_draft_only_gguf(model_path, arch: Optional[str] = None) -> bool:
 # its keys and the model classes a configuration it carries names. Video first: a speech model's keys speak of
 # frames too, and an audio-video model is a video model.
 _KIND_BY_ITS_WORDS = (
-    ("a video model", re.compile(r"video|3d|temporal", re.I)),
-    ("a speech or audio model", re.compile(r"audio|codec|speech|vocoder|sample_rate", re.I)),
-    ("an image model", re.compile(r"image|unet|vae|diffusion", re.I)),
-    ("an embedding model", re.compile(r"contrastive|embedder", re.I)),
+    ("video", re.compile(r"video|3d|temporal", re.I)),
+    ("speech", re.compile(r"audio|codec|speech|vocoder|sample_rate", re.I)),
+    ("image", re.compile(r"image|unet|vae|diffusion", re.I)),
+    ("vector", re.compile(r"contrastive|embedder", re.I)),
 )
+# What each kind of file is, as ELI says it.
+KINDS = {
+    "chat": "a chat model",
+    "draft": "a draft model for speculative decoding",
+    "projector": "a vision projector, used beside its language model",
+    "embedding": "an embedding or classifier model: it pools its output into one vector, it does not write replies",
+    "video": "a video model, not a language model: it has no tokenizer",
+    "speech": "a speech or audio model, not a language model: it has no tokenizer",
+    "image": "an image model, not a language model: it has no tokenizer",
+    "vector": "an embedding model, not a language model: it has no tokenizer",
+    "media": "an image, video or audio model, not a language model: it has no tokenizer",
+}
 
 
-def _kind_without_tokenizer(arch: str, md: dict) -> str:
-    words = [arch] + [str(k) for k in md] + [
-        c for v in md.values() if isinstance(v, str) for c in re.findall(r'"_class_name"\s*:\s*"([^"]+)"', v)]
-    said = " ".join(words)
-    for kind, pattern in _KIND_BY_ITS_WORDS:
-        if pattern.search(said):
-            return kind
-    return "an image, video or audio model"
-
-
-def not_a_chat_model(model_path, arch: Optional[str] = None, metadata: Optional[dict] = None) -> str:
-    """What a GGUF is when it cannot hold a conversation, read from the file's own metadata: a
-    speculative-decoding draft head, a vision projector (architecture "clip", used beside its
-    language model), a model with no tokenizer (it makes or reads pictures, video or sound), or an
-    embedding or classifier model (it pools its output into one vector, under whatever key its
-    architecture keeps it). "" for a chat model."""
+def model_kind(model_path, arch: Optional[str] = None, metadata: Optional[dict] = None) -> str:
+    """What a GGUF is, read from the file's own metadata whatever it is called (a key of KINDS): a speculative-decoding
+    draft head, a vision projector (architecture "clip", used beside its language model), a model with no tokenizer
+    (it makes or reads pictures, video or sound, or embeds them), an embedding or classifier model (it pools its output
+    into one vector, under whatever key its architecture keeps it), or a chat model."""
     arch = str(arch or gguf_architecture(model_path) or "").lower()
     if is_draft_only_gguf(model_path, arch):
-        return "a draft model for speculative decoding"
+        return "draft"
     md = metadata if metadata is not None else (gguf_metadata(model_path) or {})
     if arch == "clip" or any(str(k).startswith("clip.") for k in md):
-        return "a vision projector, used beside its language model"
+        return "projector"
     if md and not any(str(k).startswith("tokenizer.") for k in md):
-        return f"{_kind_without_tokenizer(arch, md)}, not a language model: it has no tokenizer"
+        words = " ".join([arch] + [str(k) for k in md] + [
+            c for v in md.values() if isinstance(v, str) for c in re.findall(r'"_class_name"\s*:\s*"([^"]+)"', v)])
+        return next((kind for kind, pattern in _KIND_BY_ITS_WORDS if pattern.search(words)), "media")
     for key, value in md.items():
         if str(key).startswith(f"{arch}.") and str(key).endswith("pooling_type"):
             try:
                 if int(value or 0) > 0:
-                    return "an embedding or classifier model: it pools its output into one vector, it does not write replies"
+                    return "embedding"
             except (TypeError, ValueError):
                 log.debug("pooling type unreadable", exc_info=True)
-    return ""
+    return "chat"
+
+
+def not_a_chat_model(model_path, arch: Optional[str] = None, metadata: Optional[dict] = None) -> str:
+    """What a GGUF is when it cannot hold a conversation (model_kind, said); "" for a chat model."""
+    kind = model_kind(model_path, arch, metadata)
+    return "" if kind == "chat" else KINDS[kind]
 
 
 def not_a_chat_model_message(model_path, arch: Optional[str] = None) -> str:
@@ -719,7 +728,7 @@ __all__ = ["ModelLoadError", "cannot_run", "deactivate_gpu_pack", "harden_llama_
            "GGUFModelProfile", "gguf_architecture", "gguf_metadata",
            "gguf_model_profile", "architecture_requires_modern_runtime",
            "installed_llama_version", "installed_llama_version_tuple",
-           "preflight_gguf_model", "is_draft_only_gguf", "not_a_chat_model", "not_a_chat_model_message", "old_ggml_message",
+           "preflight_gguf_model", "is_draft_only_gguf", "not_a_chat_model", "not_a_chat_model_message", "old_ggml_message", "model_kind", "KINDS",
            "draft_only_load_message",
            "gpu_pack_is_too_old", "MIN_MODERN_ARCH_VERSION",
            "capture_llama_log", "explain_load_failure",

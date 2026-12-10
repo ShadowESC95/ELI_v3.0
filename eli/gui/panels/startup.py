@@ -14,9 +14,9 @@ from typing import Any, Dict, List, Optional
 
 from eli.gui.panels._qt import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget,
-    QDoubleSpinBox, QFileDialog, QFormLayout, QGridLayout, QLabel, QLineEdit, QTimer,
-    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox,
-    QTabWidget, QThread, QVBoxLayout, QHBoxLayout, QWidget, Qt,
+    QDoubleSpinBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QLabel, QLineEdit, QTimer,
+    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox,
+    QTabWidget, QThread, QToolButton, QVBoxLayout, QHBoxLayout, QWidget, Qt,
     QApplication, now_hms, pyqtSignal,
 )
 
@@ -605,6 +605,21 @@ class StartupModelSelectionDialog(QDialog):
         form.addRow("Voice engine", self.tts_engine_combo)
         layout.addLayout(form)
 
+        # The model of each of ELI's other jobs, the same part as the Models page (eli/gui/panels/model_jobs.py);
+        # read from the model folders when first opened, so the window opens as fast as before
+        self._jobs_toggle = QToolButton()
+        self._jobs_toggle.setText("Models for ELI's other jobs (vision, image generation, speech to text, memory)")
+        self._jobs_toggle.setCheckable(True)
+        self._jobs_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._jobs_toggle.setArrowType(Qt.ArrowType.RightArrow)
+        layout.addWidget(self._jobs_toggle)
+        self._jobs_area = QScrollArea()
+        self._jobs_area.setWidgetResizable(True)
+        self._jobs_area.setVisible(False)
+        self.model_jobs = None
+        layout.addWidget(self._jobs_area)
+        self._jobs_toggle.toggled.connect(self._show_model_jobs)
+
         self.auto_tune_checkbox = QCheckBox(
             "Hardware tuning is required for GGUF and runs before load"
         )
@@ -956,6 +971,12 @@ class StartupModelSelectionDialog(QDialog):
                 os.environ["ELI_MODEL_TRAIN_CTX"] = str(int(self.model_train_ctx_spin.value()))
             else:
                 os.environ.pop("ELI_MODEL_TRAIN_CTX", None)
+            if self.model_jobs is not None:
+                try:
+                    from eli.core.runtime_settings import update_settings as _rs_jobs
+                    _rs_jobs(**self.model_jobs.chosen())
+                except Exception:
+                    log.debug("the other jobs' models not saved", exc_info=True)
 
 
         _old_accept = super().accept
@@ -1293,6 +1314,24 @@ class StartupModelSelectionDialog(QDialog):
                     self._select_model_path(path)
             except Exception:
                 pass
+
+    def _show_model_jobs(self, shown: bool) -> None:
+        """The other jobs' models, built and read from the model folders the first time they are opened."""
+        self._jobs_toggle.setArrowType(Qt.ArrowType.DownArrow if shown else Qt.ArrowType.RightArrow)
+        if shown and self.model_jobs is None:
+            from eli.core.runtime_settings import load_settings
+            from eli.gui.panels.model_jobs import ModelJobs
+
+            def _card(parent_layout, title: str) -> QFormLayout:
+                box = QGroupBox(title)
+                form = QFormLayout(box)
+                parent_layout.addWidget(box)
+                return form
+
+            self.model_jobs = ModelJobs(_card, QLabel)
+            self.model_jobs.load(load_settings() or {})
+            self._jobs_area.setWidget(self.model_jobs)
+        self._jobs_area.setVisible(shown)
 
     def _sync_model_path_from_combo(self):
         if self.selected_provider() == "ollama":

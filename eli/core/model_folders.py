@@ -235,5 +235,33 @@ def chat_models(current: Optional[Path] = None) -> Dict[str, Path]:
     return out
 
 
-__all__ = ["ENV", "MODEL_SETTINGS", "SETTING", "add_model_folder", "chat_models", "model_folders",
+def models_by_kind() -> Dict[str, List[Path]]:
+    """Every GGUF in every model folder (a split model once), by what it is (model_load_diagnostics.model_kind: chat,
+    projector, embedding, draft, image, video, speech, ...), each kind's files by name. For the choices of each job
+    ELI has a model for, and to say what is found that no job uses."""
+    import eli.core.hardware_profile as hardware
+    from eli.cognition.model_load_diagnostics import model_kind
+    out: Dict[str, List[Path]] = {}
+    seen = set()
+    for folder in model_folders():
+        try:
+            found = hardware.discover_models(folder, include_embedders=True)
+        except (OSError, ValueError, KeyError, RuntimeError) as failure:
+            log.debug("model folder %s could not be scanned: %s", folder, failure)
+            continue
+        for model in found:
+            path = Path(model["path"])
+            if path in seen:
+                continue
+            seen.add(path)
+            try:
+                kind = model_kind(path)
+            except (OSError, ValueError) as failure:
+                log.debug("model file %s could not be read: %s", path, failure)
+                continue
+            out.setdefault(kind, []).append(path)
+    return {kind: sorted(paths, key=lambda p: p.name.lower()) for kind, paths in out.items()}
+
+
+__all__ = ["ENV", "MODEL_SETTINGS", "SETTING", "add_model_folder", "chat_models", "model_folders", "models_by_kind",
            "named_model_folders", "refused_as_folder", "remember_folder_of", "remove_model_folder"]
