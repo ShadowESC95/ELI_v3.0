@@ -318,7 +318,7 @@ def _asks_rather_than_tells(sentence: str) -> bool:
 # What a correction starts with, before what it names; an adverb may come between "i" and its verb.
 _I_MEANT = r"i\s+(?:\w+ly\s+)?(?:meant|said|asked\s+(?:about|for))\b[\s,:-]*"
 _CORRECTION_LEAD = re.compile(
-    r"^\s*(?:(?:no+|nope|nah|not\s+(?:that|this|it)|wrong)\b[\s,.!:-]*"
+    r"^\s*(?:(?:no+|nope|nah|not\s+(?:that|this|it)(?:\s+one)?|wrong)\b[\s,.!:-]*"
     r"(?:(?:dude|man|mate|bro|buddy|bud|pal|eli|mister|sir)\b[\s,.!:-]*)?"
     rf"(?:{_I_MEANT})?"
     rf"|{_I_MEANT})", re.I)

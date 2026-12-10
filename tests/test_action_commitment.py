@@ -1,4 +1,5 @@
 """No fake actions: detect when ELI commits to / fakes an action."""
+import pytest
 from eli.runtime.action_commitment import detect_action_commitment as d
 
 
@@ -196,6 +197,26 @@ def test_an_instruction_said_again_after_i_said_is_carried_out():
 
 def test_a_correction_that_asks_is_not_an_instruction():
     assert corrected_action("i said what time is it?", None) is None
+
+
+_OPENED = {"action": "OPEN_APP", "args": {"name": "virtual keyboard", "target": "virtual keyboard"}}
+
+
+@pytest.mark.parametrize("said", ["no thank you", "no thanks", "no, I'm good", "no that's fine", "nah, never mind",
+                                  "no, maybe later", "nope, all good", "no need"])
+def test_turning_an_offer_down_redoes_nothing(said):
+    """Live: asked "Do you want me to open the virtual keyboard website instead?", "no thank you" opened an
+    app named "thank you"."""
+    import time as _t
+    assert corrected_action(said, dict(_OPENED, ts=_t.time())) is None
+
+
+@pytest.mark.parametrize("said, named", [("no, onboard", "onboard"), ("not that one, the blue one", "the blue one"),
+                                         ("no dude, ORBIT and Northwind", "ORBIT and Northwind")])
+def test_a_correction_naming_something_else_still_redoes_it_on_that(said, named):
+    import time as _t
+    fix = corrected_action(said, dict(_OPENED, ts=_t.time()))
+    assert fix and fix["args"]["name"] == named
 
 
 # ── an offer or a condition is not a promise to act now ─────────────────────────────────────────────

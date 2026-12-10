@@ -149,6 +149,9 @@ def corrected_action(text: str, last_cmd: Optional[Dict[str, Any]],
     action, recent, acted on one named thing (route_contracts.TARGET_ARGS)."""
     from eli.execution.route_contracts import TARGET_ARGS
     from eli.runtime.command_splitter import correction, starts_with_command
+    from eli.runtime.pending_proposal import declines
+    if declines(text):
+        return None                     # "no thank you" turns an offer down: it opened an app named "thank you"
     named = correction(text)
     # A correction that is an instruction of its own is read as that instruction, whatever ran last.
     if named and "?" not in named and starts_with_command(named, after_lead=True):
