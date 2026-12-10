@@ -53,6 +53,7 @@ from fastapi import FastAPI, HTTPException, Depends, Header, Request
 from fastapi.responses import HTMLResponse, StreamingResponse, Response
 from pydantic import BaseModel
 from typing import Optional, Any, List
+import contextlib
 import json
 import os
 import secrets
@@ -4127,7 +4128,7 @@ def chat(request: ChatRequest, principal: Principal = Depends(require_member)):
         # The engine is one process-wide instance: the turn runs as this caller, in this session, so
         # concurrent callers never read or overwrite each other's turn state; its actions are this account's.
         from eli.runtime import authority_gate as _gate
-        with _gate.acting_for(_gate.API, principal.user_id):
+        with _gate.acting_for(_gate.API, principal.user_id), _as_said(principal.user_id, request.message):
             result = engine.process(
                 request.message,
                 source=f"api:{_turn_label(who)}",
@@ -4165,7 +4166,7 @@ def chat_stream(request: ChatRequest, principal: Principal = Depends(require_mem
         result = None
         try:
             from eli.runtime import authority_gate as _gate
-            with _gate.acting_for(_gate.API, principal.user_id):
+            with _gate.acting_for(_gate.API, principal.user_id), _as_said(principal.user_id, request.message):
                 result = engine.process(request.message, source=f"api:{_turn_label(who)}", stream=True,
                                         user_id=who, session_id=session_id)
             if isinstance(result, dict):
@@ -5374,8 +5375,31 @@ def voice_voices():
 
 _VOICE_EXTS = {"webm", "ogg", "mp4", "m4a", "wav", "mp3"}
 
-@app.post("/v1/voice/stt", tags=["Voice"], dependencies=[Depends(require_member)])
-async def voice_stt(request: Request, ext: str = "webm"):
+# What /v1/voice/stt last heard from each caller. A message that is that text was spoken; any other was typed. The
+# router asks a speaker, not a typist, to say a lone word again (_eli_phase38_tiny_fragment_post): "thanks" typed in
+# the web page got "I only caught 'thanks'".
+_LAST_HEARD: dict = {}
+_LAST_HEARD_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _as_said(user_id: str, message: str):
+    """The turn runs with the way its message came: "spoken" when it is what this caller was last heard saying (once),
+    else "typed"."""
+    from eli.kernel.request_context import input_channel_var
+    with _LAST_HEARD_LOCK:
+        spoken = bool(message) and _LAST_HEARD.get(user_id) == str(message).strip()
+        if spoken:
+            del _LAST_HEARD[user_id]
+    token = input_channel_var.set("spoken" if spoken else "typed")
+    try:
+        yield
+    finally:
+        input_channel_var.reset(token)
+
+
+@app.post("/v1/voice/stt", tags=["Voice"])
+async def voice_stt(request: Request, ext: str = "webm", principal: Principal = Depends(require_member)):
     """Transcribe a raw audio clip (POST body) with ELI's local whisper model.
     Body is the audio bytes; `?ext=` (or the Content-Type subtype) names the
     container. The web page sends a WAV its browser decoded; ELI reads WAV, FLAC,
@@ -5397,6 +5421,8 @@ async def voice_stt(request: Request, ext: str = "webm"):
         from fastapi.concurrency import run_in_threadpool
         # Offload the blocking transcription so it doesn't stall the event loop.
         text = (await run_in_threadpool(transcribe_file, tmp_path) or "").strip()
+        with _LAST_HEARD_LOCK:
+            _LAST_HEARD[principal.user_id] = text
         return {"ok": True, "text": text}
     except Exception as e:
         return {"ok": False, "error": str(e)}
@@ -5437,8 +5463,9 @@ def _world_chat(text: str, principal, session_id: str = "") -> str:
     same person as /v1/chat: a body is another surface of the owner, not another user, so
     the turn is never attributed to the client's own name."""
     who = _turn_user(principal)
-    result = get_engine().process(text, source=f"api:{_turn_label(who)}", stream=False,
-                                  user_id=who, session_id=session_id or None)
+    with _as_said(principal.user_id, text):
+        result = get_engine().process(text, source=f"api:{_turn_label(who)}", stream=False,
+                                      user_id=who, session_id=session_id or None)
     _audit("api_chat", user_id=_turn_label(who), action="CHAT", subject="world", session_id=session_id or "")
     return _extract_response_text(result)
 

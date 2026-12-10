@@ -4,7 +4,11 @@ Typing "thanks" got "I only caught 'thanks' — could you say that again?": the 
 fragments ("ply", "find your mo") ran on typed text too. The window marks what was typed.
 """
 import contextvars
+import os
 import pathlib
+import subprocess
+import sys
+import textwrap
 
 from eli.execution.router_enhanced import route
 from eli.kernel.request_context import input_channel_var
@@ -26,3 +30,36 @@ def test_typed_thanks_is_conversation():
 
 def test_speech_fragments_are_still_asked_about():
     assert route("thanks")["action"] == "NOOP"
+
+
+# The real FastAPI stack in a clean process: the suite's conftest mocks fastapi in-process (test_api_security.py).
+_API_DRIVER = textwrap.dedent("""
+    import os
+    os.environ.pop("ELI_API_TOKEN", None)
+    os.environ["ELI_API_ALLOW_TOKENLESS"] = "1"
+    from fastapi.testclient import TestClient
+    import api.server as S
+    import eli.perception.local_whisper_stt as W
+    from eli.kernel.request_context import input_channel_var
+    seen = []
+    class Engine:
+        def process(self, text, **kw):
+            seen.append(input_channel_var.get())
+            return {"response": "ok"}
+    S.get_engine = lambda: Engine()
+    W.transcribe_file = lambda path: "thanks"
+    c = TestClient(S.app, base_url="http://127.0.0.1")
+    assert c.post("/v1/voice/stt?ext=wav", content=b"RIFF").json()["text"] == "thanks"
+    for said in ("thanks", "thanks", "cheers"):
+        assert c.post("/v1/chat", json={"message": said}).status_code == 200
+    assert seen == ["spoken", "typed", "typed"], seen
+    print("CHANNEL_OK")
+""")
+
+
+def test_the_api_says_what_was_typed_and_what_was_heard():
+    """A one-word message typed in the web page got "I only caught …": only the window marked typing. What the
+    server's own speech-to-text heard from a caller is spoken, once; every other message is typed."""
+    r = subprocess.run([sys.executable, "-c", _API_DRIVER], cwd=str(ROOT), capture_output=True, text=True,
+                       env={k: v for k, v in os.environ.items() if not k.startswith("ELI_API_")})
+    assert r.returncode == 0 and "CHANNEL_OK" in r.stdout, f"{r.stdout[-1500:]}\n{r.stderr[-2500:]}"
