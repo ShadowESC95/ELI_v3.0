@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import re
 
+from eli.execution.app_aliases import WEBSITE_ALIASES
 from eli.execution.routing._helpers import (
-    WEBSITE_ALIASES,
     _known_dir_path,
     _mk,
 )

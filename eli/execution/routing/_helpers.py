@@ -31,13 +31,6 @@ except Exception:
     }
 
 
-# Bare site names an "open X" command may use instead of a URL. Lives here rather
-# than in the router so the intent stages can resolve a site without importing
-# router_enhanced back.
-# One table: eli/execution/app_aliases.py (the portable contract and the executor each had their own).
-from eli.execution.app_aliases import WEBSITE_ALIASES  # noqa: E402,F401
-
-
 def _known_dir_path(s: str) -> str:
     """Expanded path when *s* NAMES a well-known user folder, else "".
 
@@ -258,15 +251,6 @@ def _extract_pdf_path(raw: str) -> Optional[str]:
     return paths[0] if paths else None
 
 
-def _extract_int(raw: str, default: int, min_value: int,
-                 max_value: int) -> int:
-    m = re.search(r'(\d+)', raw)
-    if not m:
-        return default
-    n = int(m.group(1))
-    return max(min_value, min(max_value, n))
-
-
 
 _WALLCLOCK_TIME_PATTERNS = (
     r"\bwhat(?:'?s|\s+is)?\s+(?:the\s+)?time\b",
@@ -368,4 +352,4 @@ def _tone_is_negated(low: str, tone: str) -> bool:
     return False
 
 
-__all__ = ['COMMON_DIRS', '_known_dir_path', '_mk', '_normalize_text', '_is_likely_url', '_normalize_url', '_is_likely_path', '_extract_path_from_text', '_extract_pdf_paths', '_extract_pdf_path', '_extract_int']
+__all__ = ['COMMON_DIRS', '_known_dir_path', '_mk', '_normalize_text', '_is_likely_url', '_normalize_url', '_is_likely_path', '_extract_path_from_text', '_extract_pdf_paths', '_extract_pdf_path']

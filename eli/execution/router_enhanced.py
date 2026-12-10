@@ -71,7 +71,7 @@ import os
 import json
 import re
 from pathlib import Path
-from typing import Dict, Any, Optional, Tuple, List
+from typing import Dict, Any, Optional, List
 
 # Logger for safety-wrapper suppressed-exception reporting (used before the
 # module's main logger exists; must be defined at the top of the file).
@@ -82,15 +82,11 @@ _SWLOG = _swlog_logging.getLogger(__name__)
 # Wall-clock requests, shared by the TIME/DATE routes and the long-question guard. The guard must
 # not divert a clock question into CHAT, where the model has no clock and truthfully says it can't
 # read one, which reads as ELI denying a capability it has.
-from eli.execution.routing._helpers import (  # noqa: F401  (moved there so intent stages can share them)
-    _NEGATORS,
+from eli.execution.routing._helpers import (
     _WALLCLOCK_DATE_PATTERNS,
-    _WALLCLOCK_META_RE,
     _WALLCLOCK_TIME_PATTERNS,
-    _has_wallclock_pattern,
     _is_wallclock_meta_question,
     _is_wallclock_question,
-    _tone_is_negated,
 )
 
 
@@ -134,15 +130,13 @@ from eli.execution.routing.intents import (
 )
 # Route helpers live in eli.execution.routing._helpers (v3 modularisation). Change them there:
 # an inline copy here is what let a v2 port silently drop _mk(meta_extra=).
-from eli.execution.routing._helpers import (  # noqa: F401
+from eli.execution.app_aliases import WEBSITE_ALIASES  # noqa: E402
+from eli.execution.routing._helpers import (
     COMMON_DIRS,
-    WEBSITE_ALIASES,
     _known_dir_path,
-    _extract_int,
     _extract_path_from_text,
     _extract_pdf_path,
     _extract_pdf_paths,
-    _is_likely_path,
     _is_likely_url,
     _mk,
     _normalize_text,
@@ -660,9 +654,7 @@ def _eli_resolve_known_eli_file(low: str):
     "read your persona.auto.txt" / "is your settings file up to date" resolve to
     the real file instead of confabulating."""
     try:
-        from pathlib import Path as _P
         from eli.core.paths import persona_auto_path, persona_path
-        root = _P(__file__).resolve().parents[2]  # project root
         candidates = []
         if re.search(r"persona\.?\s*auto|auto\.txt|persona overlay|auto[- ]persona", low):
             # Where the overlay lives is eli.core.paths' to say (the config folder in an install, the
@@ -4912,11 +4904,8 @@ def _eli_recent_memory_processing_question(text: object) -> bool:
 # it's the maintenance question this contract is for; mid-chat about Oblivion it's small talk and
 # a git/runtime dump is worse than the invented activity it prevents. Bare activity phrasings
 # need a development subject somewhere in the question; ones that name it themselves don't.
-from eli.execution.routing.memory_runtime import (  # noqa: F401  (moved there so intent stages can share them)
+from eli.execution.routing.memory_runtime import (
     _BARE_ACTIVITY_PHRASES,
-    _DEV_UPDATE_SUBJECT_RE,
-    _MEMORY_MACHINERY_RE,
-    _RECALL_CONTENT_RE,
     _asks_for_remembered_content,
     _eli_activity_question_is_about_dev_work,
     _eli_memory_runtime_route_lock_should_trigger,
