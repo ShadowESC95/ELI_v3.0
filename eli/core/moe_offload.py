@@ -54,8 +54,8 @@ def expert_fraction() -> float:
 
 def profile(model_path: Optional[str]):
     try:
-        from eli.cognition.model_load_diagnostics import gguf_model_profile
-        return gguf_model_profile(model_path) if model_path else None
+        from eli.core.gguf_sizes import model_facts
+        return model_facts(model_path) if model_path else None
     except Exception:
         log.debug("moe: model profile unavailable", exc_info=True)
         return None
@@ -87,7 +87,7 @@ def plan(model_path: Optional[str], model_size_gb: float, *, free_vram_mb: int, 
     if float(available_ram_gb) < experts_gb * 0.75:
         return None
     return {"resident_gb": round(resident_gb, 2), "experts_gb": round(experts_gb, 2),
-            "layers": int(prof.block_count or 0)}
+            "layers": int(prof.blocks or 0)}
 
 
 def _zero_copy_experts_wanted() -> bool:

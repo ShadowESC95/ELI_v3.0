@@ -50,40 +50,11 @@ def cpu_ctx_ceiling_from_ram(model_gb: float, train_ctx: int = 0, model_path: Op
                                     model_path=model_path))
 
 
-_TRAIN_CTX_CACHE: dict = {}
-
-
 def _gguf_metadata_ctx(model_path: str) -> int:
-    """The model's REAL trained context (`<arch>.context_length`) from the GGUF header via a cheap
-    vocab-only load; cached per path, 0 if unavailable. Model-agnostic: any GGUF carries it."""
-    key = str(model_path)
-    if key in _TRAIN_CTX_CACHE:
-        return _TRAIN_CTX_CACHE[key]
-    val = 0
-    try:
-        from eli.cognition.model_load_diagnostics import gguf_model_profile
-        prof = gguf_model_profile(model_path)
-        if prof.context_length and prof.context_length > 0:
-            val = int(prof.context_length)
-    except Exception:
-        val = 0
-    if not val:
-        try:
-            from llama_cpp import Llama
-            _m = Llama(model_path=str(model_path), vocab_only=True, verbose=False)
-            md = getattr(_m, "metadata", None) or {}
-            arch = str(md.get("general.architecture") or "").strip()
-            raw = md.get(f"{arch}.context_length") or md.get("context_length")
-            if raw is not None:
-                val = int(str(raw).strip())
-            try:
-                del _m
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
-        except Exception:
-            val = 0
-    _TRAIN_CTX_CACHE[key] = val
-    return val
+    """The model's trained context (`<arch>.context_length`) from its GGUF header (gguf_sizes.model_facts, which
+    reads and caches the header once); 0 when the header does not say."""
+    from eli.core.gguf_sizes import model_facts
+    return int(getattr(model_facts(model_path), "trained_ctx", 0) or 0)
 
 
 def trained_ctx(model_path) -> int:

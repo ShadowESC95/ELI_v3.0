@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from eli.cognition import model_load_diagnostics as mld
+from eli.core.gguf_sizes import model_facts
 from eli.core.hardware_profile import layers_for_model, smart_fit_config
 
 
@@ -41,15 +42,14 @@ def test_block_count_read_from_gguf_header(tmp_path):
             "gpt-oss.expert_used_count": (4, 4),
         },
     )
-    prof = mld.gguf_model_profile(p)
-    assert prof.architecture == "gpt-oss"
-    assert prof.block_count == 24
-    assert prof.context_length == 131072
-    assert prof.expert_count == 32
-    assert prof.expert_used_count == 4
-    assert prof.is_moe is True
-    assert prof.uses_swa_kv is True
-    assert prof.layer_count(size_gb=21.0) == 24
+    facts = model_facts(p)          # a header without its tensor table still says what the model is
+    assert facts.architecture == "gpt-oss"
+    assert facts.blocks == 24
+    assert facts.trained_ctx == 131072
+    assert facts.experts == 32
+    assert facts.experts_used == 4
+    assert facts.is_moe is True
+    assert mld.gguf_architecture(p) == "gpt-oss"
 
 
 def test_layers_for_model_prefers_metadata_over_size_heuristic(tmp_path):
@@ -89,9 +89,9 @@ def test_smart_fit_uses_real_block_count_for_heavy_layers(tmp_path):
 )
 def test_local_gpt_oss_block_count_when_present():
     p = Path("models/gpt-oss-20b-eddy.Q6_K.gguf").resolve()
-    prof = mld.gguf_model_profile(p)
-    assert prof.architecture == "gpt-oss"
-    assert prof.block_count == 24
+    facts = model_facts(p)
+    assert facts.architecture == "gpt-oss"
+    assert facts.blocks == 24
     assert layers_for_model(str(p), p.stat().st_size / (1024 ** 3)) == 24
 
 

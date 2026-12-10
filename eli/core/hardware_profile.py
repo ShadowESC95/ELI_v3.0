@@ -139,10 +139,10 @@ def layers_for_model(model_path: Optional[str] = None, size_gb: Optional[float] 
     """Layer count for VRAM fit — GGUF ``block_count`` when readable, else size heuristic."""
     if model_path:
         try:
-            from eli.cognition.model_load_diagnostics import gguf_model_profile
-            prof = gguf_model_profile(model_path)
-            if prof.block_count and prof.block_count > 0:
-                return int(prof.block_count)
+            from eli.core.gguf_sizes import model_facts
+            facts = model_facts(model_path)
+            if facts is not None and facts.blocks > 0:
+                return int(facts.blocks)
         except Exception:
             log.debug("gguf layer count unavailable for %s", model_path, exc_info=True)
     if size_gb is not None and size_gb > 0:

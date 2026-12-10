@@ -354,6 +354,11 @@ class ModelFacts:
     name: str = ""
 
     @property
+    def is_moe(self) -> bool:
+        """A mixture of experts: more than one expert per layer, or an architecture named as one."""
+        return self.experts > 1 or "moe" in self.architecture.lower()
+
+    @property
     def active_parameters(self) -> int:
         """The values one token goes through: everything but the experts, and of the experts the
         share each token uses (experts_used of experts). Shared experts are not expert tensors here
@@ -365,17 +370,22 @@ class ModelFacts:
 
 
 def model_facts(model_path) -> Optional[ModelFacts]:
-    """The model file's own account of itself, or None when its header cannot be read."""
+    """The model file's own account of itself, or None when its header cannot be read. A header without its tensor
+    table (a file cut short) still says what it is; its parameters are then 0."""
     head = _header(model_path)
-    if head is None or not head.elements:
+    if head is None:
         return None
     arch = str(head.meta.get("general.architecture") or "")
 
     def _int(key: str) -> int:
-        try:
-            return int(head.meta.get(f"{arch}.{key}") or 0)
-        except (TypeError, ValueError):
-            return 0
+        for said in (f"{arch}.{key}", key):        # a key without its architecture, as some converters wrote it
+            try:
+                value = int(head.meta.get(said) or 0)
+            except (TypeError, ValueError):
+                value = 0
+            if value > 0:
+                return value
+        return 0
     return ModelFacts(
         architecture=arch, blocks=_int("block_count"), parameters=sum(head.elements.values()),
         expert_parameters=sum(n for name, n in head.elements.items() if _EXPERTS.match(name)),

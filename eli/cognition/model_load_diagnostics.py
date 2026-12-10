@@ -12,12 +12,10 @@ remedy.
 from __future__ import annotations
 
 import ctypes
-import os
 import re
 import inspect
 import threading
 from contextlib import contextmanager
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 from unittest.mock import Mock
@@ -70,9 +68,6 @@ def harden_llama_destructor() -> bool:
             return False
 
 
-_PROFILE_CACHE: dict[str, "GGUFModelProfile"] = {}
-
-
 def gguf_metadata(path) -> dict[str, Any]:
     """The GGUF header's single values (strings, numbers, flags; lists left out), as the one reader of GGUF
     files reads them (eli.core.gguf_sizes, cached there by path, size and time). No weights, no llama.cpp.
@@ -81,101 +76,11 @@ def gguf_metadata(path) -> dict[str, Any]:
     return {k: v for k, v in header_meta(path).items() if not isinstance(v, list)}
 
 
-@dataclass(frozen=True)
-class GGUFModelProfile:
-    """Model-agnostic dimensions read from a GGUF header."""
-
-    path: str = ""
-    architecture: Optional[str] = None
-    block_count: Optional[int] = None
-    context_length: Optional[int] = None
-    expert_count: Optional[int] = None
-    expert_used_count: Optional[int] = None
-    sliding_window: Optional[int] = None
-
-    def layer_count(self, size_gb: float = 0.0) -> int:
-        if self.block_count and self.block_count > 0:
-            return int(self.block_count)
-        from eli.core.hardware_profile import _layers_for_size
-        return _layers_for_size(size_gb)
-
-    @property
-    def is_moe(self) -> bool:
-        if (self.expert_count or 0) > 1:
-            return True
-        return "moe" in (self.architecture or "").lower()
-
-    @property
-    def uses_swa_kv(self) -> bool:
-        if self.sliding_window and self.sliding_window > 0:
-            return True
-        arch = (self.architecture or "").lower().replace("_", "-")
-        return arch in ("gpt-oss",)
-
-
-def _meta_int(meta: dict[str, Any], *keys: str) -> Optional[int]:
-    for key in keys:
-        if not key:
-            continue
-        raw = meta.get(key)
-        if raw is None:
-            continue
-        try:
-            val = int(raw)
-        except (TypeError, ValueError):
-            continue
-        if val > 0:
-            return val
-    return None
-
-
-def gguf_model_profile(path) -> GGUFModelProfile:
-    """Architecture + layer/context counts from the GGUF header only."""
-    resolved = str(Path(path).expanduser().resolve())
-    if resolved in _PROFILE_CACHE:
-        return _PROFILE_CACHE[resolved]
-    meta = gguf_metadata(resolved)
-    arch_raw = meta.get("general.architecture")
-    arch = str(arch_raw).strip() if arch_raw is not None else None
-    if not arch:
-        arch = None
-    prefix = f"{arch}." if arch else ""
-    profile = GGUFModelProfile(
-        path=resolved,
-        architecture=arch,
-        block_count=_meta_int(
-            meta,
-            f"{prefix}block_count",
-            "block_count",
-            f"{prefix}n_layer",
-            "llama.block_count",
-        ),
-        context_length=_meta_int(
-            meta,
-            f"{prefix}context_length",
-            "context_length",
-            f"{prefix}n_ctx",
-        ),
-        expert_count=_meta_int(meta, f"{prefix}expert_count", "expert_count"),
-        expert_used_count=_meta_int(
-            meta, f"{prefix}expert_used_count", "expert_used_count"
-        ),
-        sliding_window=_meta_int(
-            meta,
-            f"{prefix}attention.sliding_window",
-            f"{prefix}sliding_window",
-            "sliding_window",
-        ),
-    )
-    _PROFILE_CACHE[resolved] = profile
-    return profile
-
-
 def gguf_architecture(path) -> Optional[str]:
     """``general.architecture`` from a GGUF header. Reads bytes only — no
     weights, no llama.cpp, no allocation. Returns None if unreadable."""
     try:
-        return gguf_model_profile(path).architecture
+        return str(gguf_metadata(path).get("general.architecture") or "").strip() or None
     except Exception:
         log.debug("gguf header read failed", exc_info=True)
         return None
@@ -725,8 +630,8 @@ def cannot_run(model_path) -> str:
 
 
 __all__ = ["ModelLoadError", "cannot_run", "deactivate_gpu_pack", "harden_llama_destructor",
-           "GGUFModelProfile", "gguf_architecture", "gguf_metadata",
-           "gguf_model_profile", "architecture_requires_modern_runtime",
+           "gguf_architecture", "gguf_metadata",
+           "architecture_requires_modern_runtime",
            "installed_llama_version", "installed_llama_version_tuple",
            "preflight_gguf_model", "is_draft_only_gguf", "not_a_chat_model", "not_a_chat_model_message", "old_ggml_message", "model_kind", "KINDS",
            "draft_only_load_message",

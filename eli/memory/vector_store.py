@@ -473,8 +473,8 @@ class VectorStore:
                 raise FileNotFoundError('Embed model not found: ' + str(_model_path))
             # the embedder's own trained context and the CPU rule the main model uses
             try:
-                from eli.cognition.model_load_diagnostics import gguf_model_profile
-                _embed_ctx = int(gguf_model_profile(_model_path).context_length or 0)
+                from eli.core.gguf_sizes import model_facts
+                _embed_ctx = int(getattr(model_facts(_model_path), "trained_ctx", 0) or 0)
             except Exception:
                 _embed_ctx = 0
             try:

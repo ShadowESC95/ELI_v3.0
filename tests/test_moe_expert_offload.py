@@ -4,7 +4,7 @@ from eli.core import moe_offload
 
 
 def _prof(moe=True, blocks=40):
-    return SimpleNamespace(is_moe=moe, block_count=blocks)
+    return SimpleNamespace(is_moe=moe, blocks=blocks)
 
 
 def test_plans_only_for_moe_that_does_not_fit(monkeypatch):
