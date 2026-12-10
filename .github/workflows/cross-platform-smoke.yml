@@ -154,7 +154,13 @@ jobs:
         # --noconftest because the repo conftest mocks pydantic/PySide6 for the fast unit
         # suite, which makes the server un-importable. This is where the home-mesh config
         # merge fix and the orchestration/mesh contracts are actually enforced.
-        run: python -m pytest -q -p no:cacheprovider --noconftest tests/test_api_server.py tests/test_world_spatial_feed.py
+        # The start-up window's own tests need the real Qt too: under the conftest's stand-in they skip, and a name
+        # the window used without importing it broke it while every run passed.
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: >
+          python -m pytest -q -p no:cacheprovider --noconftest tests/test_api_server.py tests/test_world_spatial_feed.py
+          tests/test_startup_dialog_model_and_path_agree.py
 
       - name: First-run DB autobuild (cross-platform paths)
         run: python -m eli.core.init_data

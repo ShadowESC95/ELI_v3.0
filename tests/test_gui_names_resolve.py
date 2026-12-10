@@ -19,9 +19,13 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WINDOW_MODULE = "eli.gui.main_window"
+# The start-up window and the parts it shares with the window: modules of their own, which the window's name check
+# did not read. One used three Qt classes it never imported, and the start-up window failed only when it opened.
+PANEL_MODULES = sorted(f"eli.gui.panels.{p.stem}" for p in (ROOT / "eli" / "gui" / "panels").glob("*.py")
+                       if not p.stem.startswith("_"))
 
 
-def _run(what: str, tmp_path, timeout: int = 300) -> dict:
+def _run(what: str, tmp_path, timeout: int = 300, module: str = WINDOW_MODULE) -> dict:
     env = dict(os.environ)
     for key in ("HOME", "USERPROFILE", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
         env[key] = str(tmp_path / "home")
@@ -32,7 +36,7 @@ def _run(what: str, tmp_path, timeout: int = 300) -> dict:
                # the run's own settings file would take what the window saves (ELI_SETTINGS_FILE wins
                # over ELI_CONFIG_DIR), and every later test would read it
                ELI_SETTINGS_FILE=str(tmp_path / "config" / "settings.json"))
-    proc = subprocess.run([sys.executable, "-m", "tests._gui_runtime_checks", what, WINDOW_MODULE],
+    proc = subprocess.run([sys.executable, "-m", "tests._gui_runtime_checks", what, module],
                           cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout)
     lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("RESULT ")]
     assert lines, f"exit {proc.returncode}\n{proc.stdout[-3000:]}\n{proc.stderr[-3000:]}"
@@ -42,8 +46,9 @@ def _run(what: str, tmp_path, timeout: int = 300) -> dict:
     return result
 
 
-def test_every_name_resolves_when_the_module_runs(tmp_path):
-    missing = _run("names", tmp_path)["missing"]
+@pytest.mark.parametrize("module", [WINDOW_MODULE, *PANEL_MODULES])
+def test_every_name_resolves_when_the_module_runs(tmp_path, module):
+    missing = _run("names", tmp_path, module=module)["missing"]
     assert not missing, "names that do not exist at runtime:\n" + "\n".join(missing)
 
 
