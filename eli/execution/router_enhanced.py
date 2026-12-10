@@ -5042,31 +5042,6 @@ def _eli_phase11_enrich_pdf_route(raw, result):
         return result
 
 
-# Canonical public router surface (ELI_PHASE33_CANONICAL_PUBLIC_ROUTER_SURFACE_EXPORT). The
-# exported surfaces had drifted (route/route_intent latest, route_command partly stale,
-# parse_command/classify more so). Aliases must not capture old wrappers: until this file is
-# flattened every exported surface resolves to the final route() below.
-try:
-    _ELI_PHASE33_FINAL_CANONICAL_ROUTE = route
-
-    if callable(_ELI_PHASE33_FINAL_CANONICAL_ROUTE):
-
-        print(
-            flush=True,
-        )
-    else:
-        log.debug(
-            "[ROUTER] canonical public routing surface export skipped: final route is not callable",
-        )
-
-except Exception as _eli_phase33_router_surface_err:
-    log.debug(
-        f"[ROUTER] canonical public routing surface export failed: "
-        f"{_eli_phase33_router_surface_err}",
-    )
-# =============================================================================
-
-
 # Flattened canonical dispatch (ELI_PHASE38_FLATTENED_CANONICAL_DISPATCH_V1): one explicit
 # pipeline instead of the nested wrapper chain, same semantics and stage order. It shadows the
 # old wrapper blocks rather than deleting them; prune once parity is proven.
