@@ -67,6 +67,8 @@ def test_not_redo():
         "i'll check it myself later",   # user doing it
         "that's a good check",
         "thanks, that's great",
+        "what did you actually search for?",   # live: it searched again, for these words
+        "which file did you even open?",
     ]:
         assert not redo(t), f"false redo: {t!r}"
 

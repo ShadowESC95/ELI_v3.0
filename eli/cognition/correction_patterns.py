@@ -313,12 +313,17 @@ REDO_RE = re.compile(
 )
 
 
+# Asking what was done, not whether: "what did you actually search for?" re-ran the search on those words.
+_ASKS_WHAT_WAS_DONE = re.compile(r"\b(?:what|which|where|who|whom|how|when|why)\s+(?:\w+\s+){0,2}did\s+you\s+"
+                                 r"(?:actually|even|really)\b", re.I)
+
+
 def is_redo_directive(text: str) -> bool:
     """True when the user is telling ELI to actually (re-)perform the task —
     so the caller can re-run the LAST real action rather than route to chat."""
     s = str(text or "")
     m = REDO_RE.search(s)
-    if not m:
+    if not m or _ASKS_WHAT_WAS_DONE.search(s):
         return False
     # Exclude "I'll check it myself" — the USER doing it, not a directive to ELI.
     pre = s[max(0, m.start() - 25):m.start()].lower()
