@@ -621,3 +621,37 @@ def test_a_declared_saying_is_one_command_and_its_own_action(said, action):
     """The chronal check was answered as the plain time though it has a handler of its own, and "run the tests and
     tell me what to fix" was split into the tests and talk."""
     assert route(said)["action"] == action
+
+
+# ── what a command acts on, for the voice gate ──────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("said, acts", [
+    ("could you delete my downloads", True), ("get rid of that file", True), ("please uninstall vlc", True),
+    ("shut down the pc", True), ("restart my laptop", True), ("power off", True), ("make a folder called projects", True),
+    ("copy notes.txt to the desktop", True), ("close it", True), ("please open spotify", True),
+    ("start a timer for 5 minutes", False), ("take a screenshot", False), ("tell me about rome", False),
+    ("play some jazz", False), ("move on", False), ("restart the song", False), ("turn off the music", False),
+])
+def test_what_acts_on_the_machine_is_read_from_the_words_whatever_stands_in_front(said, acts):
+    """The voice gate kept its own list of verbs it held behind the wake word, as prefixes: "shut down the pc" and
+    "make a folder" passed it in a conversation (only "shutdown" and "create folder" were listed), and a request in
+    front ("could you") hid the rest. The parser reads the verb and what it is said of, without routing."""
+    assert cp.acts_on_the_machine(said) is acts
+
+
+@pytest.mark.parametrize("said, waits", [("open", True), ("delete", True), ("browse", True), ("search", True),
+                                         ("pause", False), ("play", False), ("shut down", False), ("next", False)])
+def test_a_verb_said_alone_waits_for_what_it_acts_on_only_when_it_needs_one(said, waits):
+    assert cp.waits_for_an_object(said) is waits
+
+
+def test_shut_down_closes_an_app_and_is_the_machines_power_only_when_the_machine_is_said():
+    assert route("shut down firefox")["action"] == "CLOSE_APP"
+    assert cp.read("shut down the computer").verbs == ("power",)
+    assert cp.read("shut down firefox").verbs == ("close",)
+
+
+@pytest.mark.parametrize("said, action", [("browse reddit", "OPEN_URL"), ("browse the web", "OPEN_BROWSER"),
+                                          ("browse my documents", "OPEN_FILE_SYSTEM")])
+def test_browse_opens_what_it_names(said, action):
+    """"browse reddit" and "browse my documents" went to chat."""
+    assert route(said)["action"] == action

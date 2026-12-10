@@ -156,7 +156,7 @@ _NOTE_LEAD = re.compile(r"^(?:that\s+|saying\s+|saying\s+that\s+|of\s+|this:?\s+
 _SCREEN = re.compile(r"^(?:screenshot|screen\s*shot|screen\s*grab|screen\s*capture|capture\s+of\s+(?:the|my)\s+screen|"
                      r"screen)$", re.I)
 _SCREEN_OF = re.compile(r"^(?:the|my)\s+(?:screen|desktop|display)$|^(?:this|it|everything)$", re.I)
-_BROWSER = re.compile(r"^(?:web\s+)?browser$", re.I)
+_BROWSER = re.compile(r"^(?:(?:web\s+)?browser|web|internet)$", re.I)
 _IDE = re.compile(r"^(?:ide|editor|built[- ]in\s+ide|eli\s+ide|internal\s+ide|ide\s+tab)$", re.I)
 
 
@@ -233,8 +233,8 @@ def place_referred_to(phrase: str) -> Optional[str]:
 # What else is said for a catalogue verb. The first form of each frame's `verbs` is the catalogue's.
 SAID_FOR: Dict[str, Tuple[str, ...]] = {
     "open": ("open", "launch", "start", "run", "fire up", "bring up", "pull up", "boot up", "start up", "open up",
-             "go to"),
-    "close": ("close", "quit", "exit", "kill", "shut", "close down", "terminate"),
+             "go to", "browse"),
+    "close": ("close", "quit", "exit", "kill", "shut", "shut down", "close down", "terminate"),
     "focus": ("focus", "focus on", "switch to", "jump to", "go over to"),
     "maximise": ("maximise", "maximize", "fullscreen", "full screen", "make fullscreen"),
     "minimise": ("minimise", "minimize", "hide"),
@@ -257,6 +257,28 @@ SAID_FOR: Dict[str, Tuple[str, ...]] = {
     "ocr": ("ocr", "read the text in", "read the text from", "read the text on", "read the words in",
             "extract the text from", "get the text from", "pull the text out of", "pull the text from"),
 }
+
+# Verbs ELI reads but never carries out from a reading of form (the module docstring): a deletion, a copy, move or
+# rename, an install, a shell command, the machine's power. No frame realises them; the rules route the explicit
+# sayings ELI has for some of them (RUN_CMD, PLUGIN_INSTALL, MEMORY_FORGET). They are read so that what a sentence
+# asks is known: the voice gate keeps them behind the wake word (acts_on_the_machine), and "shut down firefox" is
+# told from "shut down the computer".
+EXPLICIT_ONLY: Dict[str, Tuple[str, ...]] = {
+    "delete": ("delete", "remove", "erase", "wipe", "trash", "get rid of", "rm"),
+    "copy": ("copy",),
+    "move": ("move",),
+    "rename": ("rename",),
+    "install": ("install", "uninstall", "reinstall"),
+    "shell": ("sudo", "execute", "cd", "mkdir", "chmod", "chown"),
+    "power": ("shut down", "shutdown", "power off", "power down", "reboot", "restart", "log out", "log off",
+              "sign out", "turn off", "switch off"),
+}
+# The machine itself as the object: "shut down the computer", "restart my laptop".
+_THE_MACHINE = re.compile(r"^(?:computer|pc|laptop|machine|system|workstation)(?:\s+(?:now|please))*$", re.I)
+# The power words that say the machine's power alone ("shut down", "reboot"); the rest must name it ("restart" alone
+# is as often a song or a game, "turn off" the lights).
+_POWER_ALONE = frozenset(("shut down", "shutdown", "power off", "power down", "reboot", "log out", "log off",
+                          "sign out"))
 
 
 @dataclass(frozen=True)
@@ -370,7 +392,7 @@ def _verb_forms() -> List[Tuple[str, Tuple[str, ...]]]:
     """(said form, the verbs it may be) longest first, so "search the web for" is read before
     "search"; "start" is open or set, and the frames decide by the object."""
     by_form: Dict[str, List[str]] = {}
-    for verb, said in SAID_FOR.items():
+    for verb, said in (*SAID_FOR.items(), *EXPLICIT_ONLY.items()):
         for form in said:
             by_form.setdefault(form, []).append(verb)
     return sorted(((form, tuple(verbs)) for form, verbs in by_form.items()), key=lambda f: -len(f[0]))
@@ -409,11 +431,19 @@ def read(text: str) -> Optional[Command]:
     for form, verbs in _FORMS:
         if low == form or low.startswith(form + " "):
             rest = said[len(form):].strip()
-            if rest and _NOT_AN_OBJECT.match(rest) and set(verbs) & {"open", "close", "focus", "play", "set"}:
-                continue
+            if rest and _NOT_AN_OBJECT.match(rest) and set(verbs) & ({"open", "close", "focus", "play", "set"}
+                                                                      | set(EXPLICIT_ONLY) - {"power"}):
+                continue       # "move on", "remove from that list": a particle, not what is acted on
             if form in _ANOTHER_VERB and _ANOTHER_VERB[form].search(rest):
                 return None
             obj = _ARTICLE.sub("", rest) if rest else ""
+            if "power" in verbs:
+                # the machine's power when the machine is said, or nothing after a word that says it alone;
+                # "shut down firefox" closes firefox
+                machine = bool(_THE_MACHINE.match(obj)) or (not obj and form in _POWER_ALONE)
+                verbs = ("power",) if machine else tuple(v for v in verbs if v != "power")
+                if not verbs:
+                    continue
             return Command(verb=verbs[0], said=form, object=obj, text=said, verbs=verbs)
     return None
 
@@ -679,6 +709,53 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
             return _mk(frame.action, {"text": body}, frame.confidence, matched_by=f"parser.{frame.name}",
                        entities={**entities, "text": body})
     return None
+
+
+# ── what a command acts on, for the voice gate ───────────────────────────────────────────────────
+# The catalogue's category of the actions that act on the machine's apps and windows (the open and close frames').
+_APPS_AND_WINDOWS = "App & window control"
+# Frame kinds whose command is whole without an object: "pause", "take a screenshot", "turn it up".
+_WHOLE_ALONE = frozenset(("media", "screen", "volume"))
+# Frame kinds read from the words alone, without the rules: a duration, a time of day, the screen, a picture, the volume.
+_READ_ALONE = frozenset(("duration", "clock", "screen", "image", "volume"))
+# Something new made on the disk: "make a folder called projects", "create a new file".
+_NEW_ON_DISK = re.compile(r"^(?:new\s+)?(?:folder|directory|dir|file)s?\b", re.I)
+
+
+def _frames_of(cmd: Command) -> List[Frame]:
+    return [f for f in FRAMES if f.verb in cmd.verbs]
+
+
+def acts_on_the_machine(text: str) -> bool:
+    """Whether a sentence tells ELI to act on the machine: open, close or switch an app or a window, delete, copy,
+    move or rename, install, run a shell command, make something new on the disk, or the machine's power. The voice
+    gate asks it so that a voice it cannot tell is the user's (a television, another person) starts none of these
+    without the wake word. Read from the words alone: routing changes what is pending, so it is not asked."""
+    cmd = read(text)
+    if cmd is None:
+        return False
+    if any(v in EXPLICIT_ONLY for v in cmd.verbs):
+        return True
+    frames = _frames_of(cmd)
+    # "start a timer for 5 minutes", "take a screenshot": a frame that leaves the machine alone fits the words
+    if any(f.kind in _READ_ALONE and _realise(f, cmd, strict=True) is not None for f in frames):
+        return False
+    if "set" in cmd.verbs and _NEW_ON_DISK.match(cmd.object):
+        return True
+    from eli.tools.registry.capabilities_doc import _C
+    return any((_C.get(f.action) or ("",))[0] == _APPS_AND_WINDOWS for f in frames)
+
+
+def waits_for_an_object(text: str) -> bool:
+    """A command's verb said with nothing after it that needs something to act on ("open", "delete", "search"): the
+    voice gate waits for the rest. "pause", "play", "take a screenshot" and "shut down" are whole."""
+    cmd = read(text)
+    if cmd is None or cmd.object.strip() or "power" in cmd.verbs:
+        return False
+    if any(v in EXPLICIT_ONLY for v in cmd.verbs):
+        return True
+    frames = _frames_of(cmd)
+    return bool(frames) and not any(f.kind in _WHOLE_ALONE or f.name == "play" for f in frames)
 
 
 # ── the volume, said by its noun ─────────────────────────────────────────────────────────────────

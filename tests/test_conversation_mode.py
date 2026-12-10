@@ -409,6 +409,11 @@ def test_in_conversation_every_turn_is_for_eli_and_a_sentence_left_hanging_is_wa
     action, said, _ = gate.classify("trip next week")
     assert action == "dispatch" and said == "i was thinking about the trip next week"
     assert gate.classify("delete all my files")[0] == "guarded_without_wake"
+    # what acts on the machine whatever is said in front of it, read by the parser; talk and a timer go through
+    for said in ("could you shut down the pc", "make a folder called projects", "restart my laptop"):
+        assert gate.classify(said)[0] == "guarded_without_wake", said
+    for said in ("set a timer for five minutes", "tell me about rome"):
+        assert gate.classify(said)[0] == "dispatch", said
     assert gate.end_of_phrase_pause(0.5) == 0.5
     gate.note_inner_pause(0.9)
     assert gate.end_of_phrase_pause(0.5) == pytest.approx(0.9 * gate.CONTINUATION_SLACK)

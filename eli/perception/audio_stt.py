@@ -517,23 +517,6 @@ SAFE_DIRECT_COMMANDS = {
     "louder", "quieter",
 }
 
-GUARDED_PREFIXES = (
-    "open ", "launch ", "start ", "run ", "execute ",
-    "close ", "quit ", "kill ", "stop process ",
-    "delete ", "remove ", "rm ", "move ", "copy ", "rename ",
-    "mkdir ", "create folder", "create directory",
-    "open folder", "open directory", "browse ",
-    "go to ", "change directory", "cd ",
-    "install ", "uninstall ", "sudo ",
-    "shutdown", "reboot", "power off",
-    "open browser", "open chrome", "open firefox",
-    "open settings", "open spotify", "open terminal",
-)
-
-GUARDED_EXACT = {
-    "settings", "spotify", "terminal", "browser", "chrome", "firefox",
-}
-
 MAIN_TIMEOUT = float(os.environ.get("ELI_STT_MAIN_TIMEOUT", "1.2"))
 ARMED_MAIN_TIMEOUT = float(os.environ.get("ELI_STT_ARMED_MAIN_TIMEOUT", "4.0"))
 PHRASE_TIME_LIMIT = float(os.environ.get("ELI_STT_PHRASE_TIME_LIMIT", "6.0"))
@@ -1019,12 +1002,16 @@ def _is_safe_direct(text: str) -> bool:
 
 
 def _is_guarded_command(text: str) -> bool:
+    """Whether what was heard tells ELI to act on the machine (command_parser.acts_on_the_machine, which reads a
+    "could you" or "please" in front, and every way of saying a deletion, an install or the power): a voice the gate
+    cannot tell is the user's starts none of it without the wake word. An app's name said alone opens it."""
     t = _collapse_repeated_phrase(text)
     if not t:
         return False
-    if t in GUARDED_EXACT:
+    if t in _SAFE_FAST_APP_TARGETS:
         return True
-    return any(t.startswith(prefix) for prefix in GUARDED_PREFIXES)
+    from eli.execution.routing.command_parser import acts_on_the_machine
+    return acts_on_the_machine(t)
 
 
 def _mic_resolver_diagnostics() -> dict:
@@ -1064,19 +1051,14 @@ def stt_diagnostics() -> dict:
     return out
 
 
-# Bare command verbs that need a target — if heard alone, wait for more
-_INCOMPLETE_COMMAND_VERBS = {
-    "open", "launch", "start", "run", "execute",
-    "close", "quit", "kill",
-    "delete", "remove", "move", "copy", "rename",
-    "install", "uninstall",
-    "go to", "browse", "search",
-}
-
 def _is_incomplete_command(text: str) -> bool:
-    """Return True if text is a bare command verb without a target."""
+    """A command's verb heard with nothing after it that needs something to act on ("open", "delete", "search"):
+    the gate waits for the target (command_parser.waits_for_an_object)."""
     t = _cleanup(text).strip()
-    return t in _INCOMPLETE_COMMAND_VERBS
+    if not t:
+        return False
+    from eli.execution.routing.command_parser import waits_for_an_object
+    return waits_for_an_object(t)
 
 
 # Words a spoken sentence does not end on: someone who stops after "and", "the" or "because" is
