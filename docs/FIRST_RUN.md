@@ -21,7 +21,9 @@ What happens the first time ELI v3 opens, and how to get there from a source che
 6. **The start-up window.** Pick the model, the compute (Auto, GPU or CPU only), the hardware fit
    profile (Balanced, Max GPU, Max context) and, for a mixture-of-experts model, where its experts go;
    with several GPUs, which cards to use and an **Automatic** or **Manual** split. A load-plan preview
-   shows what will fit and where before anything loads.
+   shows what will fit and where before anything loads. **Models for ELI's other jobs** opens the model
+   of each other job (vision, image generation, speech to text, memory's embedder), the same choices as
+   Settings → Models, and lists what your folders hold that no job uses.
 7. **A blank slate.** ELI knows nothing about you yet. A short interview asks your name, what you do,
    how you like answers and your main focus; say "skip" at any step, and a real first message goes
    straight through.

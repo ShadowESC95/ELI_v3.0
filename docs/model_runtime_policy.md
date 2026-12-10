@@ -52,6 +52,11 @@ measures on the loaded model:
   this machine, holds a short conversation with it through ELI's own calls (the model's template, the
   Think button's setting, streamed), judges each reply as a chat reply is judged, and lets it go:
   placement, load time, memory used, tokens per second and every problem found.
+  Measured with it on two 8 GB cards (llama.cpp v1.1.1's CUDA pack, Think off, 2026-12-10): KorshAI 7.5B
+  answers at about 15 tokens a second; Inkling 2 Mini, a looped mixture of experts with every expert in RAM
+  and 40 of its 48 layers on the cards, reads prompts at 11 to 13 tokens a second and writes at about 1.5, so a
+  short turn takes 10 to 17 seconds. With Think on the same turns took from half a minute to five minutes:
+  thinking is the user's to turn on, and it starts off.
 - **Chat template**: the model's own, with what it does to the system turn found by rendering it
   (`cognition/chat_template.py`). Control tokens to strip come from its vocabulary
   (`model_output_tokens.learn_control_tokens`).

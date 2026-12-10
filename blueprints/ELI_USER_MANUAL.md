@@ -625,6 +625,11 @@ flowchart LR
   - **Finish:** *"stop the conversation"* (or *"goodbye"*), or click the button again. It also ends
     by itself after a silence longer than you usually take to answer.
   - Typing works the whole time; replies are still spoken.
+  - **What still needs the wake word:** anything that acts on the computer — opening, closing or
+    switching apps and windows, deleting, copying, moving or renaming, installing, a shell command,
+    making a folder or file, shutting down or restarting — however it is asked (*"could you shut
+    down the pc"*). A television or someone else in the room cannot start those; say the wake word
+    first. Talk, questions, timers, notes and the music need none.
 - **Hearing you in a noisy room:** ELI measures the room all the time and listens for speech just
   above it — a fan, a television or music raise the level it needs, and it comes back down when the
   room is quiet. **Settings ▸ Audio** shows the level live; *Automatic sensitivity* is on by default
@@ -870,10 +875,16 @@ You can also just **drop any `.gguf` file** into the `models/` folder and ELI fi
 - **Model folders**: every folder ELI scans — its own, the folders of the models in use, and
   the ones you add with **Add folder…**. Every list above reads this one list, so a folder added
   once is seen by all of them. (`ELI_MODEL_DIRS` in the environment names folders too.)
-- **Memory embedder**: shown, not changed here: it is chosen at first launch or with `--choose`, and
-  memory's index is rebuilt for a new one.
+- **Memory embedder**: the embedding models found in your model folders, or ELI's default. Another one
+  takes effect at the next start, and memory's index is rebuilt for it then, from your stored memories.
+- **In the model folders, used by no job**: every file no job of ELI's can use, with what it is (read
+  from the file itself, whatever it is called) and why: a video model, a speech-codec model, a GGUF
+  image model (image generation reads diffusers models), a draft model, a projector with no model
+  beside it.
 
-Everything but the voice is saved with the **Save** button at the foot of the page.
+The start-up window has the same sections, under **Models for ELI's other jobs** (they are read from
+the model folders when you open it). Everything but the voice is saved with the **Save** button at the
+foot of the page, or with **OK** in the start-up window.
 
 ### Using Ollama instead (Windows, macOS, Linux)
 🟡 If you already run **Ollama**, ELI can use your Ollama models instead of a GGUF file —
@@ -963,6 +974,11 @@ of ELI's internal helpers for hard problems.
 
 Ask "what reasoning mode are you in?" or "explain all your reasoning modes". For most people the
 default is right — ELI also deepens on its own when a problem clearly needs it.
+
+**🧠 Think** is separate from the mode: a model whose own template has a thinking step (reasoning
+models such as Qwen4, MiniCPM5 or the qwen35 family) thinks before it answers only while this button is
+on, in every mode. It starts off; on is slower and often better on hard questions, and choosing a mode
+never changes it. Models without a thinking step answer the same either way.
 
 ---
 
