@@ -150,6 +150,7 @@ def corrected_action(text: str, last_cmd: Optional[Dict[str, Any]],
     from eli.execution.route_contracts import TARGET_ARGS
     from eli.runtime.command_splitter import correction, starts_with_command
     from eli.runtime.pending_proposal import declines
+    from eli.cognition.correction_patterns import SAYS_HOW_IT_WENT_RE
     if declines(text):
         return None                     # "no thank you" turns an offer down: it opened an app named "thank you"
     named = correction(text)
@@ -163,6 +164,8 @@ def corrected_action(text: str, last_cmd: Optional[Dict[str, Any]],
         return None
     if not named or "?" in named or starts_with_command(named) or len(named.split()) > 12:
         return None
+    if SAYS_HOW_IT_WENT_RE.search(named):
+        return None                     # "no still not opened" opened a web address "still not opened"
     if not [w for w in re.findall(r"[a-z0-9']+", named.lower()) if w not in _POINTS_BACK]:
         return None                     # "the other one" points back; it names nothing new
     args = dict(last_cmd.get("args") or {})

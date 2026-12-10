@@ -283,6 +283,13 @@ def complains_about_eli(text: Any) -> bool:
     return True
 
 
+# What an action was meant to do, said of it not happening ("it didn't open", "still not opened").
+_OUTCOME_VERBS = (r"(?:open|opened|play|played|playing|start|started|launch|launched|load|loaded|work|worked|working|"
+                  r"happen|happened)")
+# How the last action went, said: "still not opened", "not working", "nothing happened", "it didn't load". It names
+# nothing to do the action on.
+SAYS_HOW_IT_WENT_RE = re.compile(rf"(?:\bnot|n['’]t|\bnever|\bnothing)\s+(?:\w+\s+)?{_OUTCOME_VERBS}\b", re.I)
+
 # Directives that mean "actually (re-)do the task": they need "again / it / that" or a doubt, so a fresh request is not a redo.
 REDO_RE = re.compile(
     r"\b(?:"
@@ -299,7 +306,7 @@ REDO_RE = re.compile(
     # The same, asked: "why did you not fetch the real story", "why didn't you open it".
     r"(?:did\s+you\s+not|didn'?t\s+you|have\s*n'?t\s+you)\s+(?:actually\s+|even\s+|really\s+)?\w+|"
     r"\b(?!(?:i|we)\b)\w+\s+(?:did\s*n[o']?t|didn'?t|never|has\s*n[o']?t|hasn'?t|won'?t)\s+"
-    r"(?:open|opened|play|played|start|started|launch|launched|load|loaded|work|worked|happen|happened)|"
+    rf"{_OUTCOME_VERBS}|"
     r"nothing\s+(?:happened|opened|played|started|is\s+playing)"
     r")\b",
     re.I,

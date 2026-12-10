@@ -211,8 +211,17 @@ def test_turning_an_offer_down_redoes_nothing(said):
     assert corrected_action(said, dict(_OPENED, ts=_t.time())) is None
 
 
+@pytest.mark.parametrize("said", ["no still not opened", "no, it didn't open", "nope, nothing happened",
+                                  "no, still not working", "no it won't load"])
+def test_saying_how_it_went_redoes_nothing_on_those_words(said):
+    """Live: after "where is it eli? it didn't open", "no still not opened" opened a web address "still not opened"."""
+    import time as _t
+    assert corrected_action(said, dict(_OPENED, ts=_t.time())) is None
+
+
 @pytest.mark.parametrize("said, named", [("no, onboard", "onboard"), ("not that one, the blue one", "the blue one"),
-                                         ("no dude, ORBIT and Northwind", "ORBIT and Northwind")])
+                                         ("no dude, ORBIT and Northwind", "ORBIT and Northwind"),
+                                         ("no, Not Afraid by Eminem", "Not Afraid by Eminem")])
 def test_a_correction_naming_something_else_still_redoes_it_on_that(said, named):
     import time as _t
     fix = corrected_action(said, dict(_OPENED, ts=_t.time()))
