@@ -141,7 +141,7 @@ evidence-planner first (real code/web/memory analysis) before synthesising.
 | `FILE_AUDIT` | Audit files for issues | “audit my files” | Core |
 | `SUMMARIZE_FILE` | Summarise a document/file | “summarise report.docx” | Core |
 | `CONVERT_DOCUMENT` | Convert between document formats | “convert report.md to pdf” | Core |
-| `WRITE_NOTE` | Write a quick note | “write a note saying buy milk” | Core |
+| `WRITE_NOTE` | Write a quick note | “write a note saying buy milk” · “save that to my notes” | Core |
 | `NEW_NOTE` | Create a new note | “new note” | Plugin |
 | `LIST_NOTES` | List saved notes | “list my notes” | Plugin |
 | `SEARCH_NOTES` | Search notes | “search notes for budget” | Plugin |
