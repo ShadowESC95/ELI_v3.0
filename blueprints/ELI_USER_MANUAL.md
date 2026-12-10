@@ -311,6 +311,7 @@ and ELI opens or reports the right thing.
 ### 📄 Files & notes
 - "create a file notes.txt" · "make a folder called projects" · "read notes.txt"
 - "list the files in ~/Documents" · "write a note saying buy milk" · "search notes for budget"
+- What ELI just wrote: "save that as a document" · "save your answer as report.md" · "save that to my notes"
 - "what's in my clipboard?" · "summarise report.docx" · "convert report.md to pdf"
 
 ### ✍️ Writing, documents & code
@@ -582,7 +583,8 @@ flowchart LR
 - **Personalise to your voice:** "enroll my wake word" (records you saying it and adapts).
 - **Dictation:** "start dictation" / "stop dictating" — speak and ELI types into the active field.
 - **Transcribe a recording:** "transcribe audio.wav"
-- **ELI speaking back:** "say good morning"
+- **ELI speaking back:** "say good morning", or words in quotes after "speak" (*speak "dinner is ready"*).
+  "Speak slower", "speak in full" or "say that again" are about how ELI talks, not words to say aloud.
 - **A more human voice:** ELI's voice is Kokoro on every machine. On a computer with an NVIDIA GPU that
   has room for it beside the model, ELI sets up **Qwen3-TTS** by itself (the installer, the first-run
   setup, or ELI in the background: a runtime of its own and 2.5 to 4.5 GB of weights, fetched once).
