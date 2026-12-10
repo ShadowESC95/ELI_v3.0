@@ -39,6 +39,17 @@ def test_a_written_note_is_listed_and_found(tmp_path, monkeypatch):
     assert _run("SEARCH_NOTES", {"query": "boiler service"})["hits"] == [Path(wrote["path"]).name]
 
 
+def test_the_reply_pointed_at_is_the_note_under_one_entry(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELI_NOTES_DIR", str(tmp_path))
+    monkeypatch.setattr("eli.runtime.session_continuity.elis_last_reply",
+                        lambda mem=None: "Pack a torch.\nCheck the tide times.")
+    wrote = _run("WRITE_NOTE", {"referent": "last_reply"})
+    assert wrote["ok"] is True
+    assert Path(wrote["path"]).read_text(encoding="utf-8").endswith("] Pack a torch.\n  Check the tide times.\n")
+    monkeypatch.setattr("eli.runtime.session_continuity.elis_last_reply", lambda mem=None: "")
+    assert _run("WRITE_NOTE", {"referent": "last_reply"})["ok"] is False
+
+
 def test_a_second_note_of_the_same_name_keeps_the_first(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_NOTES_DIR", str(tmp_path))
     _run("NEW_NOTE", {"title": "shopping", "content": "oat milk"})

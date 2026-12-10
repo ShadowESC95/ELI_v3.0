@@ -1749,7 +1749,7 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
 
     # Asking ELI to explain something it said is not a runtime-diagnostics request
     # (command_parser.asks_what_eli_meant).
-    from eli.execution.routing.command_parser import asks_what_eli_meant
+    from eli.execution.routing.command_parser import asks_what_eli_meant, saves_a_thing
     _explain_prior_claim = asks_what_eli_meant(low)
 
     # Primary-contract diagnostics: proof / latency / inference. They need grounded runtime/file
@@ -2818,12 +2818,13 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("MEMORY_STORE", {"text": text_to_store, "tags": ["user_memory", "remembered"]}, 1.0,
                    matched_by="memory.store_in_memory_phrase", entities={"text": text_to_store})
 
-    # Explicit remember/store (keep this later than some command parses)
+    # Explicit remember/store (keep this later than some command parses). "save the page", "save the file as
+    # report.md" name a thing to save: they were kept as memories reading "the page"
     m = re.match(
         r"^(?:remember|store|save|note)\s+(?:that\s+)?(.+)$",
         raw,
         re.I)
-    if m:
+    if m and not saves_a_thing(raw):
         text_to_store = m.group(1).strip()
         return _mk(
             "MEMORY_STORE",
@@ -3186,11 +3187,13 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                 r"(?:,?\s*(?:then|and\s+(?:then\s+)?read|and\s+read\s+it\s+back)\b|[.!?]?\s*$)",
                 raw, re.IGNORECASE)
             _cf_content = (_cf_content_m.group(1).strip() if _cf_content_m else "")
-            _cf_args = {"path": _cf_path, "content": _cf_content}
-            # an existing file is replaced only when the request says so
-            if re.search(r"\b(?:overwrite|overwriting|replace|replacing)\b", low):
-                _cf_args["overwrite"] = True
-            return _mk("CREATE_FILE", _cf_args, 0.96, matched_by="fs.create_file")
+            # "save the file as report.md" names a file to save and gives nothing to put in it: it made an empty one
+            if _cf_content or not saves_a_thing(raw):
+                _cf_args = {"path": _cf_path, "content": _cf_content}
+                # an existing file is replaced only when the request says so
+                if re.search(r"\b(?:overwrite|overwriting|replace|replacing)\b", low):
+                    _cf_args["overwrite"] = True
+                return _mk("CREATE_FILE", _cf_args, 0.96, matched_by="fs.create_file")
 
     # "What date is it, and how many days ago was 09-09-2026?" asks for arithmetic as well; DATE
     # answered only the date. Chat answers both, with the days worked out for it (date facts).

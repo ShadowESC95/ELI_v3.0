@@ -175,7 +175,7 @@ _add("Files & notes", "FILE_AUDIT", "Audit files for issues", "“audit my files
      runs={w: {} for w in ("file audit",)})
 _add("Files & notes", "SUMMARIZE_FILE", "Summarise a document/file", "“summarise report.docx”", shown="quick")
 _add("Files & notes", "CONVERT_DOCUMENT", "Convert between document formats", "“convert report.md to pdf”", shown="quick")
-_add("Files & notes", "WRITE_NOTE", "Write a quick note", "“write a note saying buy milk”", shown="quick", direct=True)
+_add("Files & notes", "WRITE_NOTE", "Write a quick note", "“write a note saying buy milk”", "“save that to my notes”", shown="quick", direct=True)
 _add("Files & notes", "NEW_NOTE", "Create a new note", "“new note”", shown="quick")
 _add("Files & notes", "LIST_NOTES", "List saved notes", "“list my notes”", shown="quick")
 _add("Files & notes", "SEARCH_NOTES", "Search notes", "“search notes for budget”", shown="quick",

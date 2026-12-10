@@ -83,9 +83,14 @@ def _h_list_notes(a, args):
 def _h_write_note(a, args):
     """WRITE_NOTE ("write a note saying ..."): a line in today's notes file, in the same folder as every
     other note, so LIST_NOTES and SEARCH_NOTES find it. It wrote to a folder named relative to
-    wherever ELI was started, shared with ELI v2, which nothing ever read back."""
+    wherever ELI was started, shared with ELI v2, which nothing ever read back. "save that to my notes" gives
+    `referent: last_reply`: ELI's last reply is the note, its lines kept under the one entry."""
     from datetime import datetime
-    txt = str((args or {}).get("text") or "").rstrip()
+    args = args or {}
+    txt = str(args.get("text") or "").rstrip()
+    if not txt and args.get("referent") == "last_reply":
+        from eli.runtime.session_continuity import elis_last_reply
+        txt = "\n  ".join(elis_last_reply().strip().splitlines())
     if not txt:
         return {"ok": False, "action": "WRITE_NOTE", "content": "Missing note text."}
     folder = notes_folder()

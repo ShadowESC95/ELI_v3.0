@@ -317,8 +317,10 @@ FRAMES: Tuple[Frame, ...] = (
     # a picture named by its file is an atom: describe it, or read the text in it
     Frame("describe_image", "describe", "ANALYZE_IMAGE", "image", (), strict=True, confidence=0.93),
     Frame("ocr_image", "ocr", "OCR_IMAGE", "image", (), strict=True, confidence=0.93),
-    # what ELI just wrote, saved as a document: "save that as a document", "put your answer in a file"
+    # what ELI just wrote, saved as a document or in the notes: "save that as a document", "put your answer in a
+    # file", "save it as report.md", "save that to my notes"
     Frame("save_reply", "save", "DOC_GENERATE", "reply", ("as", "into", "in", "to"), strict=True, confidence=0.93),
+    Frame("save_reply_note", "save", "WRITE_NOTE", "reply", ("as", "into", "in", "to"), strict=True, confidence=0.93),
     # the volume's own words are atoms: these run before the rules (see also volume_said)
     Frame("volume_up", "turn up", "VOLUME", "volume", (), strict=True, confidence=0.9),
     Frame("volume_down", "turn down", "VOLUME", "volume", (), strict=True, confidence=0.9),
@@ -551,10 +553,36 @@ def _by_the_rules(frame: Frame, cmd: Command, obj: str, entities: Dict[str, Any]
     return {**hit, "meta": meta}
 
 
-# ELI's own reply pointed at, and a document as where it goes
+# ELI's own reply pointed at, and where it goes: a document, a file by its name, or the notes
 _POINTS_AT_A_REPLY = re.compile(r"^(?:that|this|it|that\s+one|(?:(?:your|last|latest)\s+)*(?:answer|reply|response|message)"
                                 r"|what\s+you\s+(?:just\s+)?(?:wrote|said|gave\s+me))$", re.I)
 _A_DOCUMENT = re.compile(r"^(?:(?:a|an|the|new)\s+)*(?:(?:text|word|markdown)\s+)?(?:document|doc|file)$", re.I)
+_A_FILE_NAME = re.compile(r"^(?P<stem>[\w-][\w.-]*)\.(?P<ext>[A-Za-z][A-Za-z0-9]{0,4})$")
+_THE_NOTES = re.compile(r"^(?:(?:a|the|my|your|new)\s+)*notes?$", re.I)
+# What "save" keeps as a memory is a statement: a clause ("save that my car is blue") or a value given for
+# something ("save my locker code as 4521", "save my sister's birthday is in May").
+_A_THAT_CLAUSE = re.compile(r"^that\s+(?!(?:as|to|into|in|on|onto|for)\b)\S", re.I)
+_GIVEN_A_VALUE = re.compile(r"^(?P<what>.+?)(?:\s*:\s*|\s+(?:as|is|are|was|were)\s+)(?P<value>\S.*)$", re.I)
+
+
+def _where_a_reply_goes(where: str) -> bool:
+    return bool(_A_DOCUMENT.match(where) or _A_FILE_NAME.match(where) or _THE_NOTES.match(where))
+
+
+def saves_a_thing(text: str) -> bool:
+    """Whether a "save …" names a thing to save, or somewhere to save it, and no statement to keep: "save the
+    page", "save my progress", "save the file as report.md". The memory rule keeps the rest."""
+    cmd = read(text)
+    if cmd is None or cmd.said != "save":
+        return False
+    obj = cmd.text[len(cmd.said):].strip()
+    if _A_THAT_CLAUSE.match(obj):
+        return False
+    given = _GIVEN_A_VALUE.match(obj)
+    if not given:
+        return True
+    pointed = _POINTS_AT_A_REPLY.match(given.group("what")) or _A_DOCUMENT.match(given.group("what"))
+    return bool(pointed and _where_a_reply_goes(given.group("value")))
 # a picture by its file name ("cat.jpg", "~/Pictures/scan.png")
 _IMAGE_FILE = re.compile(r"\.(?:png|jpe?g|gif|bmp|webp|tiff?|heic)[\"'”]?$", re.I)
 _BARE_TRANSPORT = frozenset(("next", "skip", "previous", "pause", "stop"))
@@ -639,10 +667,16 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
             args = {}
         return _mk(frame.action, args, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
     if frame.kind == "reply":
-        if not _POINTS_AT_A_REPLY.match(obj) or not any(_A_DOCUMENT.match(v) for v in mods.values()):
+        where = next(iter(mods.values()), "")
+        if not _POINTS_AT_A_REPLY.match(obj) or not _where_a_reply_goes(where):
             return None
-        return _mk(frame.action, {"referent": "last_reply"}, frame.confidence, matched_by=f"parser.{frame.name}",
-                   entities=entities)
+        if bool(_THE_NOTES.match(where)) != (frame.action == "WRITE_NOTE"):
+            return None
+        args: Dict[str, Any] = {"referent": "last_reply"}
+        named = _A_FILE_NAME.match(where)
+        if named:
+            args.update(title=named.group("stem"), format=named.group("ext").lower())
+        return _mk(frame.action, args, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
     if frame.kind == "image":
         if not _IMAGE_FILE.search(obj):
             return None

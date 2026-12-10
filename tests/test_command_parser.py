@@ -668,3 +668,38 @@ def test_elis_reply_pointed_at_is_saved_as_a_document(said):
 @pytest.mark.parametrize("said", ["save a note: buy milk", "put on some jazz", "remember that my sister likes tea"])
 def test_saving_reads_only_a_reply_pointed_at_into_a_document(said):
     assert route(said)["action"] != "DOC_GENERATE"
+
+
+@pytest.mark.parametrize("said, title, fmt", [("save that as report.md", "report", "md"),
+                                              ("save your reply as summary.txt", "summary", "txt")])
+def test_a_reply_saved_under_a_file_name_keeps_the_name(said, title, fmt):
+    got = route(said)
+    assert (got["action"], got["args"]) == ("DOC_GENERATE", {"referent": "last_reply", "title": title, "format": fmt})
+
+
+@pytest.mark.parametrize("said", ["save that to my notes", "save that as a note", "save your answer in my notes"])
+def test_a_reply_saved_to_the_notes_is_a_note(said):
+    """"save that to my notes" was stored as a memory reading "to my notes"."""
+    got = route(said)
+    assert (got["action"], got["args"]) == ("WRITE_NOTE", {"referent": "last_reply"}), got
+
+
+@pytest.mark.parametrize("said", ["save the page", "save my progress", "save the game", "save this conversation",
+                                  "save the file as report.md", "save the document as draft.md"])
+def test_a_thing_named_to_be_saved_is_no_memory_and_no_empty_file(said):
+    """They were stored as memories reading "the page"; with that gone, "save the file as report.md" made an empty file."""
+    assert route(said)["action"] not in ("MEMORY_STORE", "CREATE_FILE")
+
+
+@pytest.mark.parametrize("said, kept", [("save that my car is blue", "my car is blue"),
+                                        ("save my locker code as 4521", "my locker code as 4521"),
+                                        ("save this: the spare key is under the mat", "this: the spare key is under the mat")])
+def test_a_statement_said_after_save_is_still_kept(said, kept):
+    got = route(said)
+    assert (got["action"], got["args"]["text"]) == ("MEMORY_STORE", kept)
+
+
+def test_a_file_saved_with_its_contents_is_made():
+    """It was stored as a memory: the memory rule read every "save" before the file rule."""
+    got = route("save a file called notes.txt containing hello")
+    assert (got["action"], got["args"]["path"], got["args"]["content"]) == ("CREATE_FILE", "notes.txt", "hello")
