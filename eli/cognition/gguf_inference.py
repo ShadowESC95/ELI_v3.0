@@ -27,8 +27,7 @@ def _eli_normalize_prompt(prompt=None, messages=None, system=None, **kwargs):
         return (system or ""), str(fallback)
 
     sys_text = system or ""
-    parts = []
-
+    turns = []
     for m in messages:
         if not isinstance(m, dict):
             continue
@@ -36,18 +35,23 @@ def _eli_normalize_prompt(prompt=None, messages=None, system=None, **kwargs):
         content = str(m.get("content", "")).strip()
         if not content:
             continue
-        if role == "system" and not sys_text:
-            sys_text = content
-        elif role == "user":
-            parts.append(content)
-        elif role == "assistant":
-            parts.append(f"ELI said previously: {content}")
-
-    prompt_text = "\n".join(parts).strip()
-    if not prompt_text:
-        prompt_text = str(fallback)
-
-    return sys_text, prompt_text
+        if role == "system":
+            sys_text = sys_text or content
+        elif role in ("user", "assistant"):
+            turns.append({"role": role, "content": content})
+    # The message to answer is the user's last; what came before it is the conversation so far, laid out as ELI's own
+    # chat path lays it out (session_continuity). Every turn joined into one message had a small model answer the first.
+    last = next((i for i in range(len(turns) - 1, -1, -1) if turns[i]["role"] == "user"), None)
+    if last is None:
+        return sys_text, "\n".join(t["content"] for t in turns) or str(fallback)
+    asked = turns[last]["content"]
+    try:
+        from eli.runtime.session_continuity import build_inline_exchange_block
+        block = build_inline_exchange_block(turns[:last + 1], user_input=asked) if last else ""
+    except Exception:
+        log.debug("earlier turns not laid out", exc_info=True)
+        block = ""
+    return sys_text, (block + "\n\nYou: " + asked) if block else asked
 
 
 import itertools
@@ -544,7 +548,7 @@ def _clean_eli_output(text: str) -> str:
     t = re.sub(r'\s*\(Note:.*$', '', t, flags=re.I | re.DOTALL).strip()
 
     if not t.strip():
-        log.debug(f"[GGUF][CLEAN] Empty after cleaning, returning raw fallback")
+        log.debug("[GGUF][CLEAN] Empty after cleaning, returning raw fallback")
         # Strip think and meta-commentary from the fallback too: never surface raw chain-of-thought.
         from eli.cognition.model_output_tokens import (
             contains_hard_cut_marker,
@@ -1258,7 +1262,7 @@ def _let_go_of_model(*, count_as_unload: bool) -> None:
 
 def _load_model_now(request=None):
     """A new model, not yet handed to anyone."""
-    global _llm, _ELI_EFFECTIVE_RUNTIME_REPORT
+    global _ELI_EFFECTIVE_RUNTIME_REPORT
 
     import time as _time
     from pathlib import Path as _Path
@@ -3094,7 +3098,6 @@ is_available = lambda: load_model() is not None
 
 
 def is_loaded() -> bool:
-    global _llm
     return _llm is not None
 
 

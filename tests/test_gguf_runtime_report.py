@@ -169,3 +169,21 @@ def test_the_check_prints_one_json_line_per_model(tmp_path, monkeypatch, capsys)
     assert grr._main([str(tmp_path), "--only", "talk"]) == 0
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [r["model"] for r in rows] == ["talk.gguf"] and rows[0]["opens"]
+
+
+def test_a_conversation_given_as_messages_asks_its_last_message_with_the_rest_laid_out_before_it():
+    """The model check talks through a list of messages, as an API caller does. Every turn was joined into one message,
+    ELI's own replies marked "ELI said previously", and a small model answered the first line, not the question
+    asked. The last user message is the one to answer; the earlier turns are laid out as ELI's chat path lays them."""
+    from eli.cognition.gguf_inference import _eli_normalize_prompt
+    system, prompt = _eli_normalize_prompt(messages=[
+        {"role": "system", "content": "Be brief."},
+        {"role": "user", "content": "What is 17 plus 25?"},
+        {"role": "assistant", "content": "42"},
+        {"role": "user", "content": "And that number doubled?"},
+    ])
+    assert system == "Be brief."
+    head, _, asked = prompt.rpartition("\n\nYou: ")
+    assert asked == "And that number doubled?"
+    assert head.startswith("[Recent conversation") and "You: What is 17 plus 25?" in head and "ELI: 42" in head
+    assert _eli_normalize_prompt(messages=[{"role": "user", "content": "Hello there"}]) == ("", "Hello there")
