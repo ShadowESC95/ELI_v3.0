@@ -550,10 +550,10 @@ The **AppImage** is the easiest path: it bundles its own **Python 3.12**, so Arc
 Python is irrelevant, and as of **v2.1.21** it
 bundles every Qt xcb library too. Download and run:
 ```bash
-U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.188
-wget "$U/ELI_v3-3.0.188-x86_64.AppImage"
-chmod +x ELI_v3-3.0.188-x86_64.AppImage
-./ELI_v3-3.0.188-x86_64.AppImage
+U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.189
+wget "$U/ELI_v3-3.0.189-x86_64.AppImage"
+chmod +x ELI_v3-3.0.189-x86_64.AppImage
+./ELI_v3-3.0.189-x86_64.AppImage
 ```
 **Run it directly** (as above) so it FUSE-mounts in place — `--appimage-extract-and-run`
 unpacks ~4 GB into `/tmp`, which fails with `libz.so.1: file too short` when `/tmp` is a small
@@ -1508,3 +1508,14 @@ answered, not redone.
 when a message was typed.
 **Fix (3.0.189):** the server keeps what its own speech-to-text last heard from each caller; a message that is that
 text was spoken, and any other message was typed.
+
+## Replies were written slowly while ELI was busy with something else
+
+**Symptom:** with a model's experts kept in RAM, a reply could come a word every half second or so while something
+else in ELI was working (the window, a background job, the profile being updated).
+**Cause:** llama.cpp calls ELI's stop check at every step it computes on the processor, 112 times a reply token for
+a 35B model with its experts in RAM, and each call waits for Python's interpreter lock. While another thread held
+it, 65 tokens took 41.5 s; with nothing else running they take 3.2 s.
+**Fix (3.0.189):** that check is made while a prompt is read, which nothing else can interrupt; while the reply is
+written the stopping check at every token stops it instead. With another thread busy the 65 tokens take 6.2 s,
+and Stop still stops a reply at the next token.
