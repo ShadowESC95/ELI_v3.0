@@ -327,7 +327,14 @@ def test_a_setting_or_table_eli_does_not_have_is_not_served(turn):
              "I have scanned the raw action logs (`action_logs`) for 2026-10-02.\n"
              "Option A: Enable `verbose_media_logging` in your config.\n"
              "The ledger table is `runtime_events`.")
-    out = sc.drop_invented_self_claims(reply)
+    # the tables are read from the databases, which an earlier test may or may not have made
+    from eli.runtime import evidence_ledger
+    evidence_ledger._connect().close()
+    sc.known_identifiers.cache_clear()
+    try:
+        out = sc.drop_invented_self_claims(reply)
+    finally:
+        sc.known_identifiers.cache_clear()
     assert "verbose_media_logging" not in out and "action_logs" not in out
     assert "There is one entry" in out and "`runtime_events`" in out  # a real table stays
 
