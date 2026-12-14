@@ -28,6 +28,7 @@ OFFICIAL_BUNDLES: dict[str, str] = {
     "healthcare": "ELI Healthcare",
     "finance": "ELI Finance",
     "creation": "ELI Creation Station",
+    "cax": "ELI CAx",
 }
 
 _LEADING_INT = re.compile(r"\s*v?(\d+)")

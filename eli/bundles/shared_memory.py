@@ -1,10 +1,10 @@
 """What ELI's other applications share with ELI: one database for each, beside ELI's own memory.
 
 ELI VR shares by being ELI's body (eli/world/embodiment): where the person is and what happened
-there. The other bundles are applications of their own (ELI Creation Station, ELI Legal, the ones
-to come). Each runs without ELI v3; when ELI v3 is on the machine, a bundle may give ELI what ELI
-should know of the work done in it, so ELI knows it on every surface ("what did I make
-yesterday?", "what is Northwind's brand voice?"). Nothing here is needed for a bundle to work.
+there. The other bundles are applications of their own (ELI Creation Station, ELI Legal, ELI
+CAx, the ones to come). Each runs without ELI v3; when ELI v3 is on the machine, a bundle may give
+ELI what ELI should know of the work done in it, so ELI knows it on every surface ("what did I
+make yesterday?", "what is Northwind's brand voice?"). Nothing here is needed for a bundle to work.
 
     <ELI data>/bundles/<bundle id>/shared.sqlite3      one database for each bundle
 
@@ -23,6 +23,9 @@ What each bundle may share is fixed here, by category, each with how long it is 
   EU AI Act's Annex III 8(a) logs and ISO/IEC 42001's records stay with the system they record).
   A legal preference carries no paths and no references, and only the ones ELI Legal itself
   offers, with the person's consent.
+- **ELI CAx**: ``work`` only: a study solved, with its headline results (pressure drop, flow,
+  whether it converged) and the project and run it came from: two years. Never the model, its
+  files or their paths.
 - Any other bundle: nothing, until it is named here.
 
 The person can forget any record, or all of a bundle's (forget), at any time.
@@ -47,11 +50,12 @@ TEXT_MAX = 2000
 POLICY: Dict[str, tuple] = {
     "creation": ("ELI Creation Station", {"work": 730, "preferences": None}),
     "legal": ("ELI Legal", {"preferences": None}),
+    "cax": ("ELI CAx", {"work": 730}),
 }
 # Bundles that may attach references (paths of what was made, ids of projects) to a record.
-REFERENCES = {"creation"}
+REFERENCES = {"creation", "cax"}
 # A conversation held from inside a bundle: its session id starts with this (eli/world/surfaces).
-SESSIONS = {"creation-station-": "creation"}
+SESSIONS = {"creation-station-": "creation", "eli-cax-": "cax"}
 
 _lock = threading.Lock()
 

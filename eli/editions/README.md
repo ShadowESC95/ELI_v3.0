@@ -16,6 +16,7 @@ eli/
     coding/                   # repo-scale coding agent, test-gen, IDE
     content/                  # copywriting, social, brand voice, image-gen
     vr/                       # ELI's rooms in a headset; ELI VR is the application
+    cax/                      # engineering flow studies; ELI CAx is the application
     enterprise/               # all editions + RBAC / audit / fleet admin
 ```
 

@@ -113,3 +113,30 @@ def test_the_database_is_the_owners_alone(_own_folder):
     con = sqlite3.connect(str(_own_folder / "creation" / "shared.sqlite3"))
     assert con.execute("SELECT COUNT(*) FROM records").fetchone()[0] == 1
     con.close()
+
+
+def test_eli_cax_shares_the_studies_it_solved_and_nothing_else():
+    """ELI CAx tells ELI a study was solved: its headline results and the project and run it came
+    from, kept two years. Nothing else: no preferences, no model."""
+    assert sm.allowed("cax") == {"work": 730}
+    sm.share("cax", "work", "Solved duct (converged)", "duct: done, converged; pressure drop 2.55 Pa",
+             refs={"project": "duct", "run": "run-001"})
+    assert [(r["bundle_name"], r["refs"]) for r in sm.records("cax")] == [
+        ("ELI CAx", {"project": "duct", "run": "run-001"})]
+    with pytest.raises(sm.Refused):
+        sm.share("cax", "preferences", "Mesh settings", "cell size 0.2 m")
+
+
+def test_a_turn_from_eli_caxs_panel_is_said_to_be_there_and_brings_its_studies():
+    from eli.memory.unified_retrieval import format_period_log
+    from eli.world.surfaces import where
+
+    assert where("eli-cax-duct") == "in ELI CAx" and where("eli-vr-1765700000") == "in VR"
+    assert sm.bundle_of_session("eli-cax-duct") == "cax"
+    now = time.time()
+    sm.share("cax", "work", "Solved duct (converged)", "pressure drop 2.55 Pa", at=now - 3600)
+    assert "Solved duct (converged)" in sm.context_block("what did it give?", "eli-cax-duct")
+    assert "Solved duct (converged)" in sm.context_block("what did I solve in CAx?", "web-1")
+    assert sm.context_block("what's the weather?", "web-1") == ""
+    tr = SimpleNamespace(window_stats={"since": now - 86400, "until": now}, conv_hits=[], presence=[], actions=[])
+    assert "In ELI CAx: Solved duct (converged) (pressure drop 2.55 Pa)" in format_period_log(tr, "what did I do today?")

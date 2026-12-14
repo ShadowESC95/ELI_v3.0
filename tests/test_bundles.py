@@ -407,6 +407,24 @@ def test_eli_vr_on_the_desktop_is_found_without_being_registered(isolated, monke
     assert "server" in found["vr"].extra["needs"]
 
 
+def test_eli_cax_set_up_on_the_desktop_is_found_and_offered_as_an_official_bundle(isolated, monkeypatch):
+    """ELI CAx is a Python application: a copy set up in its own folder (its .venv with the
+    eli-cax-gui program) is found like an AppImage left there, and opens with ELI's server."""
+    from eli.licensing.products import bundle_product
+
+    desktop = isolated / "Desktop"
+    program = desktop / "ELI_CAx" / ".venv" / "bin" / "eli-cax-gui"
+    program.parent.mkdir(parents=True)
+    program.write_text("")
+    assert bundle_product("cax", "cax") == "cax"
+    assert {o.id: o for o in bundles.offers()}["cax"].state == "not_installed"
+    monkeypatch.setattr(bundles, "_search_folders", lambda: [desktop])
+    found = bundles.discover()
+    assert found["cax"].command == (str(program),) and "server" in found["cax"].extra["needs"]
+    assert found["cax"].title == "ELI CAx"
+    monkeypatch.setattr(bundles, "entitled", lambda b: (False, "no ELI CAx licence on this machine"))
+    assert {o.id: o for o in bundles.offers()}["cax"].state == "needs_key"
+
 def test_a_copy_pointed_to_by_hand_is_put_on_the_list(isolated):
     program = isolated / "ELI-VR.x86_64"
     program.write_text("")
