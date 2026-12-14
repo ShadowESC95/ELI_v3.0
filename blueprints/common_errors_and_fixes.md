@@ -1519,3 +1519,27 @@ it, 65 tokens took 41.5 s; with nothing else running they take 3.2 s.
 **Fix (3.0.189):** that check is made while a prompt is read, which nothing else can interrupt; while the reply is
 written the stopping check at every token stops it instead. With another thread busy the 65 tokens take 6.2 s,
 and Stop still stops a reply at the next token.
+
+## A screenshot the desktop's portal saved late was missed
+
+**Symptom:** when the desktop's screenshot portal (GNOME, KDE, wlroots desktops) saved the picture but did not
+answer in time, the capture could still be reported as failed with the picture left in Pictures: one in a few
+hundred on an ext4 home folder, more often on a FAT or network folder. A portal-named picture already in Pictures
+but dated ahead of the clock could be taken as the new one.
+**Cause:** the picture saved since the request was told by its date against the clock read before the request,
+and a file system dates a new file by its own clock: Linux to its last clock tick, FAT to two seconds, a network
+share by the server's. A picture saved just after the request was dated just before it.
+**Fix (3.0.190):** ELI notes the portal-named pictures in Pictures (each one's inode, size and date) before it
+asks, and the picture the portal saved is the one that is new or has changed since then, whatever its date.
+
+## A full test run could die in its last tenth
+
+**Symptom:** about one full run of the tests in several stopped with a segmentation fault when a test pumped Qt's
+events (the start-up dialog's test, at about 90%).
+**Cause:** Python's cycle collector runs on whichever thread is allocating when it falls due. A QTextDocument a
+test had laid out on the main thread was kept in a reference cycle by its frame, and a later test's worker thread
+collected it. Qt stops a timer from another thread without a word, so the document's layout timer stayed on the
+main thread's event loop, and the next processEvents fired it at freed memory.
+**Fix (3.0.190):** what a collection on another thread finds is kept and freed on the main thread when the test
+ends (tests/conftest.py). ELI's window is not affected: its chat and task text belong to their widgets, and a PDF
+is written on the turn's or the background job's thread, where Qt starts no timer on the window's thread.

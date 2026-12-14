@@ -557,9 +557,13 @@ the listener's armed window). While on:
 ## OS control (`os_controller.py`)
 
 **Platform-aware** (Linux/Windows/macOS) screenshot, volume, keyboard, clipboard.
-`take_screenshot(region)` picks the right tool per platform
-(`gnome-screenshot`, PIL `ImageGrab`, platform CLIs); fails gracefully where a
-capability isn't available (e.g. area screenshots on some Windows installs).
+`take_screenshot(region)` tries each way the OS and desktop offer: on Wayland the desktop's
+screenshot portal, then grim, spectacle and gnome-screenshot; on X11 Pillow, then scrot, maim,
+import, spectacle, gnome-screenshot and the portal; Pillow on Windows; screencapture on macOS.
+A record per desktop puts the way that worked first and sets each way's time limit from its own
+measured times. A portal that saves its picture without answering in time still gives the capture:
+the picture is the portal-named one in Pictures that is new or changed since the request, told by
+inode, size and date (`_portal_pictures`), never by comparing its date with ELI's clock.
 `screen_locator.py` finds UI targets for click/automation.
 
 ## File analysers
