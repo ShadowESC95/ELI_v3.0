@@ -6,6 +6,7 @@ volume, keyboard and clipboard paths on Windows and macOS.
 
 import os
 import re
+import stat
 import threading
 import time
 from datetime import datetime
@@ -105,25 +106,18 @@ Screenshot.png, Screenshot-1.png, ...). ELI's own captures and the desktop's own
 other names, so a picture the user took is never mistaken for the portal's."""
 
 
-def latest_screenshot(since: Optional[float] = None, folders: Optional[list] = None,
-                      name: Optional["re.Pattern"] = None) -> Optional[str]:
-    """The newest screenshot-named picture (png or jpg) in `folders` (default: where screenshots land
-    on this machine), or None. `since`: only one written at or after that time, which is how a
-    picture the desktop's portal saved for a request is told from older ones. `name`: only files
-    whose name matches it."""
+def latest_screenshot() -> Optional[str]:
+    """The newest screenshot-named picture (png or jpg) where screenshots land on this machine, or None."""
     import glob
     candidates = set()
-    for folder in (folders if folders is not None else _screenshot_folders()):
+    for folder in _screenshot_folders():
         for pattern in ("*creenshot*.png", "*creenshot*.jpg"):
-            candidates.update(c for c in glob.glob(os.path.join(str(folder), pattern))
-                              if name is None or name.match(os.path.basename(c)))
+            candidates.update(glob.glob(os.path.join(str(folder), pattern)))
     best, best_time = None, None
     for candidate in candidates:
         try:
             written = os.path.getmtime(candidate)
         except OSError:
-            continue
-        if since is not None and written < since:
             continue
         if best_time is None or written > best_time:
             best, best_time = candidate, written
@@ -408,7 +402,7 @@ def _capture_with_portal(path: str, *, interactive: bool, limit: float) -> Dict[
     time, the desktop may ask the user whether ELI may take screenshots. The picture it saves is
     moved to `path`."""
     way = "the desktop's screenshot portal"
-    asked_at = time.time()
+    before = _portal_pictures()
     try:
         from dbus_fast import Variant
     except ImportError:
@@ -428,7 +422,7 @@ def _capture_with_portal(path: str, *, interactive: bool, limit: float) -> Dict[
         if code == 1:
             return _outcome(way, "cancelled", seconds, "the screenshot was cancelled on the desktop")
         return _outcome(way, "failed", seconds, f"the portal ended the request (response {code})")
-    late = _portal_picture_since(asked_at)
+    late = _portal_picture_since(before)
     if late and _take_portal_file(late, path):          # it saved the picture after all
         return _outcome(way, "ok", seconds, "the picture was found in the Pictures folder")
     status = {"timeout": "timeout", "refused": "refused", "unavailable": "unavailable"}.get(out["status"], "failed")
@@ -449,20 +443,45 @@ def _portal_folders() -> list:
     return found
 
 
-def _portal_picture_since(asked_at: float) -> Optional[str]:
-    """A picture the portal saved in the Pictures folder at or after `asked_at`."""
-    return latest_screenshot(since=asked_at, folders=_portal_folders(), name=PORTAL_PICTURE_NAME)
+def _portal_pictures() -> Dict[str, tuple]:
+    """The pictures in the Pictures folder named as the portal names its own, each with what tells that
+    copy from another: inode, size and the time the folder's file system gave it."""
+    found: Dict[str, tuple] = {}
+    for folder in _portal_folders():
+        try:
+            with os.scandir(folder) as entries:
+                named = [entry for entry in entries if PORTAL_PICTURE_NAME.match(entry.name)]
+        except OSError:
+            continue
+        for entry in named:
+            try:
+                info = entry.stat()
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode):
+                found[entry.path] = (info.st_ino, info.st_size, info.st_mtime_ns)
+    return found
+
+
+def _portal_picture_since(before: Dict[str, tuple]) -> Optional[str]:
+    """The picture the portal saved since `before` (_portal_pictures() just before the request): one that
+    was not there then or has changed, the newest if there are several. Told by what the folder holds,
+    not by date: a file system dates a new file by its own clock (FAT to two seconds, a network share by
+    the server's, Linux to its last clock tick), so a picture saved just after the request could be
+    dated before it and missed, and one already there but dated ahead of ELI's clock was taken."""
+    fresh = [(sig[2], path) for path, sig in _portal_pictures().items() if before.get(path) != sig]
+    return max(fresh)[1] if fresh else None
 
 
 def _capture_with_portal_gdbus(path: str, *, interactive: bool, limit: float) -> Dict[str, Any]:
     """Without a D-Bus library: ask through `gdbus call`. Its answer goes to the gdbus process, which
-    has left by then, so the picture is taken from where the portal saves it: the newest screenshot
-    in the Pictures folder written after the request."""
+    has left by then, so the picture is taken from where the portal saves it: the one it saved in the
+    Pictures folder after the request."""
     way = "the desktop's screenshot portal"
     gdbus = shutil.which("gdbus")
     if not gdbus:
         return _outcome(way, "unavailable", 0.0, "no D-Bus library in this Python and no gdbus program")
-    started, asked_at = time.monotonic(), time.time()
+    started, before = time.monotonic(), _portal_pictures()
     token = f"eli_{os.getpid()}_{next(_PORTAL_TOKENS)}"
     options = f"{{'handle_token': <'{token}'>, 'interactive': <{'true' if interactive else 'false'}>}}"
     try:
@@ -479,7 +498,7 @@ def _capture_with_portal_gdbus(path: str, *, interactive: bool, limit: float) ->
         return _outcome(way, status, time.monotonic() - started, said or f"gdbus exited with {call.returncode}")
     deadline = started + limit
     while time.monotonic() < deadline:
-        late = _portal_picture_since(asked_at)
+        late = _portal_picture_since(before)
         if late and _take_portal_file(late, path):
             return _outcome(way, "ok", time.monotonic() - started)
         time.sleep(PORTAL_POLL_S)
@@ -664,7 +683,7 @@ def take_screenshot(region: str = "full", *, keep: bool = True) -> Dict[str, Any
     deadline = time.monotonic() + FIRST_TRY_CEILING_S
     attempts: list = []
     installed: list = []
-    portal_asked_at = None
+    portal_before = None
     for name, needs, run in ways:
         if needs and not _check_tool(needs):
             attempts.append(_outcome(name, "unavailable", 0.0, f"{needs} is not installed"))
@@ -676,12 +695,12 @@ def take_screenshot(region: str = "full", *, keep: bool = True) -> Dict[str, Any
             attempts.append(_outcome(name, "skipped", 0.0, "the capture's time was used up"))
             continue
         if name == "the desktop's screenshot portal":
-            portal_asked_at = time.time()
+            portal_before = _portal_pictures()
         outcome = run(min(_limit_for(record.get(name) or {}), left))
         attempts.append(outcome)
         _note_outcome(kind, outcome)
         if outcome["status"] == "ok":
-            _collect_late_portal_picture(portal_asked_at, path, keep_as=None)
+            _collect_late_portal_picture(portal_before, path, keep_as=None)
             if MACOS and _macos_screen_recording_allowed() is False:
                 return _without_windows(path, name, attempts, keep=keep)
             result = _saved(path)
@@ -689,7 +708,7 @@ def take_screenshot(region: str = "full", *, keep: bool = True) -> Dict[str, Any
             result["attempts"] = attempts
             return result
 
-    if _collect_late_portal_picture(portal_asked_at, path, keep_as=path):
+    if _collect_late_portal_picture(portal_before, path, keep_as=path):
         attempts.append(_outcome("the desktop's screenshot portal", "ok", 0.0,
                                  "its picture arrived after the wait and was found in the Pictures folder"))
         result = _saved(path)
@@ -705,14 +724,14 @@ def take_screenshot(region: str = "full", *, keep: bool = True) -> Dict[str, Any
             "content": "Screenshot failed", "response": "Screenshot failed"}
 
 
-def _collect_late_portal_picture(asked_at: Optional[float], path: str, *, keep_as: Optional[str]) -> bool:
+def _collect_late_portal_picture(before: Optional[Dict[str, tuple]], path: str, *, keep_as: Optional[str]) -> bool:
     """A portal that did not answer in time may still save its picture in the Pictures folder. That
     full-screen picture of whatever was on screen is not left there unannounced: it becomes the
     capture (`keep_as`), or, when another way already gave one, it goes into ELI's own captures
     folder, which is cleared on the next run. True when it became the capture."""
-    if asked_at is None:
+    if before is None:
         return False
-    late = _portal_picture_since(asked_at)
+    late = _portal_picture_since(before)
     if not late or os.path.abspath(late) == os.path.abspath(path):
         return False
     if keep_as:

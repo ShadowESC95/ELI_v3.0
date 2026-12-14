@@ -36,8 +36,10 @@ class _Portal:
 
     unique_name = ":1.42"
 
-    def __init__(self, *, picture: Path | None, answer: bool = True, has_screenshot: bool = True):
+    def __init__(self, *, picture: Path | None, answer: bool = True, has_screenshot: bool = True,
+                 dated_back: float = 0.0):
         self.picture, self.answer, self.has_screenshot = picture, answer, has_screenshot
+        self.dated_back = dated_back          # seconds the folder's clock dates the picture before now
         self.handlers, self.rules, self.asked = [], [], []
         self.disconnected = False
 
@@ -62,6 +64,8 @@ class _Portal:
         handle = f"/org/freedesktop/portal/desktop/request/1_42/{token}"
         if self.picture is not None:
             _png(self.picture)
+            if self.dated_back:
+                os.utime(self.picture, (time.time() - self.dated_back,) * 2)
         if self.answer:
             signal = SimpleNamespace(message_type=MessageType.SIGNAL, interface="org.freedesktop.portal.Request",
                                      member="Response", path=handle,
@@ -129,8 +133,32 @@ def test_a_picture_the_portal_saves_after_the_wait_is_collected(desktop, monkeyp
     _bus(monkeypatch, _Portal(picture=desktop.pictures / "Screenshot-1.png", answer=False))
     monkeypatch.setattr(osc, "FIRST_TRY_CEILING_S", 0.3)
     out = osc.take_screenshot("full", keep=False)
-    assert out["ok"] is True and Path(out["path"]).parent == desktop.screens
+    assert out["ok"] is True and Path(out["path"]).parent == desktop.screens, out
     assert list(desktop.pictures.iterdir()) == [], "a full-screen picture was left in Pictures"
+
+
+def test_a_picture_its_folder_dates_before_the_request_is_still_the_portals(desktop, monkeypatch):
+    """A folder dates a new file by its own clock: FAT to two seconds, a network share by the server's,
+    Linux to its last clock tick. The portal's picture was looked for by its date against ELI's clock,
+    so one saved just after the request could be dated before it: no screenshot, and a full-screen
+    picture left in Pictures (one capture in a few hundred on an ext4 home folder)."""
+    _bus(monkeypatch, _Portal(picture=desktop.pictures / "Screenshot-1.png", answer=False, dated_back=2.0))
+    monkeypatch.setattr(osc, "FIRST_TRY_CEILING_S", 0.3)
+    out = osc.take_screenshot("full", keep=False)
+    assert out["ok"] is True and Path(out["path"]).parent == desktop.screens, out
+    assert list(desktop.pictures.iterdir()) == [], "a full-screen picture was left in Pictures"
+
+
+def test_a_portal_named_picture_already_there_is_not_taken(desktop, monkeypatch):
+    """One the portal saved for an earlier request (or for another program) is the user's, whatever
+    date the folder gives it."""
+    earlier = desktop.pictures / "Screenshot.png"
+    _png(earlier)
+    os.utime(earlier, (time.time() + 5, time.time() + 5))
+    _bus(monkeypatch, _Portal(picture=None, answer=False))
+    monkeypatch.setattr(osc, "FIRST_TRY_CEILING_S", 0.3)
+    assert osc.take_screenshot("full", keep=False)["ok"] is False
+    assert earlier.exists()
 
 
 def test_a_screenshot_the_user_took_themselves_is_not_taken(desktop, monkeypatch):
