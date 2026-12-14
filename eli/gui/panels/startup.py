@@ -1215,7 +1215,7 @@ class StartupModelSelectionDialog(QDialog):
             "as_if_unloaded": True,
         }
         if int(self.target_batch_spin.value()) != int(getattr(self, "initial_batch", 0) or 0):
-            overrides["batch_typed"] = True           # changed here: the user's batch, kept as set
+            overrides["batch_typed"] = True           # changed here: the user's batch, never raised
         self._plan_generation += 1
         self.plan_preview_label.setText("Working out how the model will load…")
         generation = self._plan_generation

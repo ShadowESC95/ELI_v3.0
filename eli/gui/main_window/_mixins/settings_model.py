@@ -601,7 +601,8 @@ class SettingsModelMixin:
         self.batch_size_input.setValue(int(_setting_defaults["batch_size"]))   # the setting's own default
         self.batch_size_input.setSingleStep(64)
         self.batch_size_input.setToolTip("Prompt processing batch size — larger is faster but uses more VRAM. "
-                                         "One you type is kept as set; otherwise the planner chooses it")
+                                         "One you type is never raised, only cut when the GPUs cannot hold it; "
+                                         "otherwise the planner chooses it")
         self.batch_size_input.valueChanged.connect(self._note_batch_typed)
         form.addRow(self._field_label("Batch size"), self.batch_size_input)
 

@@ -197,7 +197,7 @@ class Request:
     cpu_only: bool = False               # compute mode CPU: no GPU at all, not even for compute
     # planned as the cards will be once the loaded model is closed (a switch closes it first)
     as_if_unloaded: bool = False
-    batch_typed: bool = False            # the user set the batch (Settings, ELI_GGUF_N_BATCH): kept as set
+    batch_typed: bool = False            # the user set the batch (Settings, ELI_GGUF_N_BATCH): never raised
 
 
 def experts_in_ram_words(n: int, of: int = 0) -> str:
@@ -1383,7 +1383,7 @@ def _plan(req: Request) -> Optional[Plan]:
                 f"batch {int(chosen['batch'])} rather than {grown_from}: {experts_in_ram_words(kept, s.expert_blocks)} stay in RAM "
                 f"and are copied to the cards once for each batch of a prompt ({sum(s.weights.expert_bytes[:kept]) / 2 ** 30:.1f} GB "
                 f"each), and replies here have taken {seconds[0]:.0f} s to read their prompt and {seconds[1]:.0f} s "
-                f"to write, so fewer copies make the shorter turn. A batch set in Settings is kept as set")
+                f"to write, so fewer copies make the shorter turn. A batch set in Settings is never raised")
     if s.unreadable:
         # no setting changes it; why, from a build of the model that reads no weights
         from eli.cognition.model_load_diagnostics import cannot_run
