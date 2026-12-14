@@ -100,6 +100,9 @@ def machine(monkeypatch, tmp_path):
     monkeypatch.setattr(hp, "detect_hardware", lambda *a, **k: hp.HardwareProfile(ram_gb=32.0, available_ram_gb=24.0))
     monkeypatch.setattr(hp, "recommend_cpu_threads", lambda *a, **k: 6)
     monkeypatch.delenv("ELI_MOE_EXPERT_OFFLOAD", raising=False)
+    # nothing recorded on this machine: the run's own turn record holds turns earlier tests timed, and a
+    # batch grown from them put every expert in RAM at batch 2048 (_fewer_expert_copies)
+    monkeypatch.setattr(load_plan, "_turn_seconds", lambda: None)
     return state
 
 
@@ -232,7 +235,6 @@ def test_a_batch_nobody_set_is_the_one_that_makes_the_shortest_turn_here(machine
     machine recorded. Nothing recorded yet, or a batch the user set, and the batch stays as asked."""
     machine["weights"] = _weights(experts_mb=300.0)
     machine["free"] = [1700.0, 1700.0]
-    monkeypatch.setattr(load_plan, "_turn_seconds", lambda: None)
     asked = load_plan.plan(_req(n_batch=256))
     assert asked.n_batch == 256 and asked.n_ubatch is None and asked.experts_in_ram, "nothing measured yet"
 
