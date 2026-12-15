@@ -241,7 +241,10 @@ playing. Three pieces of form now decide, none of them a list of phrases:
   sentence has to be an instruction, and beyond the command's own words it has to say little
   (a rule that passes the whole message along as its argument is held to the first test only;
   the repeat and transcribe rules match at the start of a sentence, so "repeat exactly" in a
-  request for text and a sentence about a transcript start nothing).
+  request for text and a sentence about a transcript start nothing). A message whose every
+  instruction asks to be told something (`command_splitter.asks_to_be_told`: "tell me a story",
+  not "tell me to …" or "tell me when …") asks for the reply, and no action that changes
+  something fits it.
   The router asks it of the word-matching stages; the engine asks it of whatever the intent
   model resolves. A candidate that does not fit is passed over and recorded
   (`router.not_an_instruction`), and that turn is not sent to the intent model.

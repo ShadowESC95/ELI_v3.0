@@ -1543,3 +1543,14 @@ main thread's event loop, and the next processEvents fired it at freed memory.
 **Fix (3.0.190):** what a collection on another thread finds is kept and freed on the main thread when the test
 ends (tests/conftest.py). ELI's window is not affected: its chat and task text belong to their widgets, and a PDF
 is written on the turn's or the background job's thread, where Qt starts no timer on the window's thread.
+
+## "Tell me a story" wrote a document
+
+**Symptom:** with some models (KorshAI every time), "tell me a story" was carried out as GENERATE_DOCUMENT: a
+document was written instead of a story told.
+**Cause:** no rule reads "tell me a story", so the intent model chose an action, and the check that a message
+tells ELI to do what was chosen passed it: the instruction's words ("tell", "story") were all in the model's own
+arguments.
+**Fix (3.0.191):** a message whose every instruction asks to be told something ("tell me a story", "tell us about
+the tides") asks for the reply, and no action that changes something fits it; a reading action still does ("tell me
+the time"). "Tell me to …" and "tell me when …" ask for something later and are read as before.

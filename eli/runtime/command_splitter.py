@@ -307,6 +307,18 @@ def tells_by_form(sentence: str) -> bool:
     return bool(words) and all(w in vocab or len(w) > 2 and any(c.startswith(w) for c in vocab) for w in words)
 
 
+# After "tell me", what asks to be told later, when something happens: a watch or a reminder, not a reply.
+_TOLD_LATER = frozenset(("to", "when", "whenever", "once", "if", "as"))
+
+
+def asks_to_be_told(instruction_said: str) -> bool:
+    """Whether an instruction asks ELI to tell the person something ("tell me a story", "tell us about the
+    tides"): the reply is the answer. "tell me to stretch at five" and "tell me when it is done" ask for
+    something later."""
+    words = re.findall(r"[a-z']+", _LEAD.sub("", str(instruction_said or "").strip(), count=1).lower())
+    return len(words) >= 3 and words[0] == "tell" and words[1] in ("me", "us") and words[2] not in _TOLD_LATER
+
+
 def _asks_rather_than_tells(sentence: str) -> bool:
     """A question that is not a request: "who is that by the way?" asks, and a rule matching its words
     is no instruction to carry out. "can you open it?" asks for an act; "play some jazz?" starts with it."""
@@ -417,5 +429,6 @@ def holds_more_than_one(value: str) -> bool:
 
 
 __all__ = ["split_commands", "sentences", "instruction", "read_message", "tells_by_form", "tells_eli_to_do", "holds_more_than_one",
+           "asks_to_be_told",
            "correction", "without_correction_lead", "misspelt_commands",
            "starts_with_command", "after_lead", "is_request", "COMMAND_VERBS"]

@@ -112,6 +112,22 @@ def test_a_sentence_fits_its_action_when_it_tells_eli_to_do_it():
                 {"action": "RUNTIME_STATUS", "args": {}}), "a reading action changes nothing"
 
 
+def test_a_message_that_asks_to_be_told_something_asks_for_the_reply():
+    """"tell me a story" was resolved to GENERATE_DOCUMENT by one model, and a document was written instead of a story
+    told. Being told something is the reply: no action that changes something fits it, a reading one still does."""
+    from eli.execution.route_contracts import fits
+
+    document = {"action": "GENERATE_DOCUMENT", "args": {"topic": "a story"}}
+    for said in ("tell me a story", "can you tell me a story about a lighthouse keeper", "tell us a joke"):
+        assert not fits(said, document), said
+    assert not fits("tell me how to open the music player", {"action": "OPEN_APP", "args": {"app": "music player"}})
+    assert fits("tell me the time", {"action": "GET_TIME", "args": {}})
+    assert fits("write a story about a lighthouse keeper", document)
+    # told later, when something happens, is a watch or a reminder; beside another instruction it is a part
+    assert fits("tell me to stretch at five", {"action": "SET_REMINDER", "args": {"text": "stretch", "time": "17:00"}})
+    assert fits("write a story about a lighthouse keeper. tell me when it is done", document)
+
+
 def test_a_profile_or_an_understanding_of_something_else_is_not_the_users_own():
     """"explain dynamic memory allocation in c" and "the aerodynamic profile of a wing" got the user's own
     profile, explained from memory."""

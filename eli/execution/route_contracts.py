@@ -209,9 +209,11 @@ def fits(text: Any, intent: Any) -> bool:
     (command_splitter.instruction), and beyond the command's own words (its verb, its action, what it
     captured) the message says little. A rule that passes the whole message as an argument is held to
     the first test only. A reading action only has to be asked for. An action asked for in a remark by
-    nature (meta "spoken_as_remark": "I give up", "let's play") is tested by its own vocabulary alone."""
-    from eli.runtime.command_splitter import (instruction, says_rather_than_asks, sentences, starts_with_command,
-                                              tells_by_form)
+    nature (meta "spoken_as_remark": "I give up", "let's play") is tested by its own vocabulary alone. A
+    message whose every instruction asks to be told something ("tell me a story") asks for the reply: no
+    action that changes something fits it (the model chose a document for that)."""
+    from eli.runtime.command_splitter import (asks_to_be_told, instruction, says_rather_than_asks, sentences,
+                                              starts_with_command, tells_by_form)
     if not isinstance(intent, dict):
         return True
     if (intent.get("meta") or {}).get("spoken_as_remark"):
@@ -220,7 +222,7 @@ def fits(text: Any, intent: Any) -> bool:
         return not (str(intent.get("action") or "") not in ("", "CHAT") and says_rather_than_asks(str(text or "")))
     own = set(_words(intent.get("args"))) | set(_words((intent.get("meta") or {}).get("entities")))
     own |= set(str(intent.get("action") or "").lower().split("_"))
-    said, told_something = [], False
+    said, instructions = [], []
     every = sentences(str(text or ""))
     named = set(str(intent.get("action") or "").lower().split("_"))
     for sentence in every:
@@ -231,10 +233,10 @@ def fits(text: Any, intent: Any) -> bool:
                                              or words[:1] and any(_same_word(words[0], n) for n in named)):
             told = ""
         if told and (words or starts_with_command(told)):   # "well done." tells nothing; "do it" does
-            told_something = True
+            instructions.append(told)
             own.update(words[:1])                  # the verb the instruction starts with
         said += words
-    if not told_something:
+    if not instructions or all(asks_to_be_told(told) for told in instructions):
         return False
     spare = [w for w in said if w not in own and not any(_same_word(w, o) for o in own)]
     return len(spare) < 6 or len(spare) <= len(said) - len(spare)
