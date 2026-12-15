@@ -1,20 +1,13 @@
 """The server's door to what ELI's applications share (/v1/bundles/{id}/shared): kept, read back,
-refused where the application may not share it, and forgotten. Runs on the clean lane, as
-tests/test_api_server.py does:
-
-    .venv/bin/python -m pytest tests/test_api_bundle_shared.py --noconftest
-"""
+refused where the application may not share it, and forgotten."""
 from __future__ import annotations
 
 import pytest
 
-try:
-    from fastapi.testclient import TestClient
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
 
-    from api.server import app
-except Exception as _e:  # the full suite's mocked pydantic
-    pytest.skip(f"web server not importable in-process ({type(_e).__name__}); run with --noconftest",
-                allow_module_level=True)
+from api.server import app  # noqa: E402
 
 
 @pytest.fixture

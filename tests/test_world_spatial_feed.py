@@ -1,13 +1,7 @@
 """The world feed for spatial clients (eli/world/spatial_feed.py).
 
-Two halves. The conversion from world state to the small spatial message is a
-pure function and runs in the normal suite. The routes need real fastapi and
-pydantic, which the suite conftest mocks, so those tests skip there and run on
-the clean lane, the same way tests/test_api_server.py does:
-
-    .venv/bin/python -m pytest tests/test_world_spatial_feed.py --noconftest
-
-The routes are mounted on a bare app with the world stubbed, so nothing here
+Two halves: the conversion from world state to the small spatial message, a pure
+function, and the routes that serve it. The routes are mounted on a bare app with the world stubbed, so nothing here
 reads or writes the real world state.
 """
 from __future__ import annotations
@@ -29,7 +23,7 @@ EXAMPLE = Path(__file__).parent / "fixtures" / "world_feed_v2_example.json"
 def _books_and_evidence_only_where_asked(monkeypatch):
     """ELI's books and the Evidence Wall's figures read ELI's stores; a test that wants them puts every
     store in its own folder first (tests/_world_records.py) and asks for them, so no test here reads the
-    machine's records on the --noconftest lane."""
+    machine's records."""
     monkeypatch.setattr(shown, "books", lambda room, now=None: [])
     monkeypatch.setattr(shown, "evidence", lambda now=None: {})
 
@@ -324,18 +318,16 @@ def test_version_two_adds_how_things_look_his_own_room_and_what_he_did(monkeypat
                               "why": "ELI chose to.", "allowed": True}], "ELI's walking about is left out"
 
 
-# ── the routes (clean lane only) ─────────────────────────────────────────────
+# ── the routes ───────────────────────────────────────────────────────────────
 
 def _client(monkeypatch, *, ws_allowed=True, world=None, chat=None, remember=None):
-    try:
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-        app = FastAPI()
-        app.include_router(spatial_feed.build_router(lambda: None, lambda: "the owner",
-                                                     lambda ws: ws_allowed, chat=chat, remember=remember))
-        client = TestClient(app)
-    except Exception as e:  # mocked pydantic under the suite conftest
-        pytest.skip(f"fastapi not usable in-process ({type(e).__name__}); run with --noconftest")
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    app.include_router(spatial_feed.build_router(lambda: None, lambda: "the owner",
+                                                 lambda ws: ws_allowed, chat=chat, remember=remember))
+    client = TestClient(app)
     box = {"world": world or WORLD}
     from eli.world import shown
     monkeypatch.setattr(shown, "items", lambda now=None: [])     # the routes are tested on the world alone
@@ -347,11 +339,9 @@ def _client(monkeypatch, *, ws_allowed=True, world=None, chat=None, remember=Non
 def test_the_thoughts_route_gives_each_caller_their_own_thoughts(monkeypatch, tmp_path):
     """GET /v1/world/thoughts read as whatever user the request's context held, none for an API call, so
     a member asking read the owner's recalled memories and claims; and one cache served every caller."""
-    try:
-        from fastapi import FastAPI, Header
-        from fastapi.testclient import TestClient
-    except Exception as e:  # mocked pydantic under the suite conftest
-        pytest.skip(f"fastapi not usable in-process ({type(e).__name__}); run with --noconftest")
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI, Header
+    from fastapi.testclient import TestClient
     from eli.cognition import thoughts as th
     from eli.memory import policy
     from eli.world import shown
@@ -366,14 +356,6 @@ def test_the_thoughts_route_gives_each_caller_their_own_thoughts(monkeypatch, tm
     def who(x_who: str = Header(default="")):
         return x_who
 
-    try:
-        from pydantic import BaseModel
-
-        class _Probe(BaseModel):
-            text: str = ""
-        _Probe(text="x")
-    except Exception as e:  # noqa: BLE001 - mocked pydantic under the suite conftest
-        pytest.skip(f"pydantic not usable in-process ({type(e).__name__}); run with --noconftest")
     app = FastAPI()
     app.include_router(spatial_feed.build_router(who, who, lambda ws: True, reader=lambda p: p or None))
     client = TestClient(app)
@@ -390,16 +372,9 @@ def test_the_world_message_gives_each_caller_their_own_thoughts(monkeypatch, tmp
     owner's thoughts to every caller, though /v1/world/thoughts gave each their own: a member's VR body
     was handed the owner's recalled memories and claims. Each caller now gets their own and ELI's
     shared ones, over HTTP and over the socket."""
-    try:
-        from fastapi import FastAPI, Header
-        from fastapi.testclient import TestClient
-        from pydantic import BaseModel
-
-        class _Probe(BaseModel):
-            text: str = ""
-        _Probe(text="x")
-    except Exception as e:  # noqa: BLE001 - mocked pydantic under the suite conftest
-        pytest.skip(f"fastapi/pydantic not usable in-process ({type(e).__name__}); run with --noconftest")
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI, Header
+    from fastapi.testclient import TestClient
     from types import SimpleNamespace
     from eli.cognition import thoughts as th
     from eli.memory import policy
@@ -1275,12 +1250,11 @@ def test_a_book_is_read_whole_over_http_and_anything_else_is_not_found(monkeypat
         assert client.get(f"/v1/world/book/{other}").status_code == 404, other
 
 
-# ── every store in this module's own folder, with or without the suite conftest ─────────────────
-# On the --noconftest lane (CI's API lane) nothing set the stores aside, so these tests read and
-# wrote this machine's own records: the thoughts, the agenda, the world state and the model list,
-# on a developer's machine the owner's live data, and brought the owner's ~/.eli_user_id along. The
-# module puts every store in a folder of its own, the way the conftest does for the suite
-# (tests/_state_env.py), and the last test checks nothing was opened anywhere else.
+# ── every store in this module's own folder ───────────────────────────────────────────────────────
+# Run without the suite conftest, these tests once read and wrote this machine's own records: the
+# thoughts, the agenda, the world state and the model list, on a developer's machine the owner's live
+# data, and brought the owner's ~/.eli_user_id along. The module puts every store in a folder of its
+# own (tests/_state_env.py), and the last test checks nothing was opened anywhere else.
 from tests import _state_env
 
 

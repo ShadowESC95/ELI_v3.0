@@ -3,6 +3,8 @@
 > **Historical record.** Line counts, test counts and file names below are as of when this was written. For current figures see `project_overview.md` and `architecture.md`.
 >
 > **Gone since (noted 2026-11-20, at v3.0.167).** The `gui_eli_original.py` and `labs_tab.py` shims under `eli/gui/` were removed in v3.0.167; the window is `eli/gui/main_window/`, the Labs tabs `eli/gui/labs/`.
+>
+> **Changed since (noted 2026-12-14).** The suite no longer mocks pydantic, llama_cpp, torch, faiss or PySide6: it loads the real libraries inside a sandbox, so the web-server, live-engine and offscreen GUI tests run in it rather than skipping, and every coverage lane runs with the conftest, not `--noconftest` (`docs/COVERAGE.md` §2).
 
 Complete record of everything run and produced this session. Numbers are measured
 on the real interpreter (`.venv/bin/python`); coverage is reproducible via

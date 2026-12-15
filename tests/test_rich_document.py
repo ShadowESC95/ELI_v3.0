@@ -2,15 +2,14 @@
 
 The folder summary arrived as raw "$\\phi$" and "$$ S = \\int ... $$", and a document needed pandoc and LuaLaTeX,
 which few machines have."""
+import importlib.util
 import struct
 
 import pytest
 
 from eli.runtime import rich_document as rd
 
-# matplotlib writes PNGs through Pillow, which the main test setup mocks; these run with --noconftest
-needs_png = pytest.mark.skipif(not rd.formula_png("x", size_pt=10, dpi=96, color="#000000"),
-                               reason="Pillow is mocked here; run with --noconftest")
+needs_png = pytest.mark.skipif(importlib.util.find_spec("matplotlib") is None, reason="matplotlib is not installed")
 
 ACTION = r"S = \int d^4x\sqrt{-g} \left[ \frac{1}{2}R - \frac{1}{2}\partial_\mu\phi\,\partial^\mu\phi - V(\phi) \right]"
 

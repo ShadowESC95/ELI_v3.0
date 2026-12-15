@@ -1,7 +1,7 @@
 """ELI's records for the world's tests (the books, the stories, the Evidence Wall), every store in the
 test's own folder: the memory, the evidence ledger and thoughts, the lessons, the world folder (journal,
 stories, shelves), the goal store and the insight cache. Nothing of the machine's or the owner's is read,
-even on the --noconftest lane. All names and words are invented."""
+with the suite conftest or without it. All names and words are invented."""
 from __future__ import annotations
 
 import sqlite3

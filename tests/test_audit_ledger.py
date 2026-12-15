@@ -7,9 +7,8 @@ previous row's chain_sig. verify_chain() must:
 - detect a deleted/reordered row (broken link),
 and recent_events(user_id=...) must isolate one user's events.
 
-Uses sqlite3 + hashlib only (no FastAPI/pydantic), so it runs in-process under the
-suite's conftest mocks. Every call passes an explicit db_path to a throwaway file —
-the real ledger is never touched.
+Uses sqlite3 + hashlib only. Every call passes an explicit db_path to a throwaway
+file — the real ledger is never touched.
 """
 import os
 import sqlite3

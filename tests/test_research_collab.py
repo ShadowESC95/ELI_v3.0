@@ -5,10 +5,9 @@ contribution records who/when, documents() / members() / corpora() expose it, qu
 attribution feeds the activity log, and remove_document() supports collaborative edit
 (rebuilding the FAISS index from the remaining vectors).
 
-Runs in a clean subprocess with the REAL faiss + a deterministic fake embedder,
-because the suite conftest mocks faiss/pydantic (it targets the cognition engine).
-Everything is isolated to throwaway dirs + a throwaway audit DB — the real corpora
-and ledger are never touched.
+Runs in a process of its own with the real faiss and a deterministic fake embedder,
+so the storage and ledger it points at throwaway folders end with it. The real
+corpora and ledger are never touched.
 """
 import subprocess
 import sys

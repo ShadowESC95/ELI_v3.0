@@ -6,13 +6,8 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["ELI_OFFLINE"] = "1"
 
-# Real widgets only: the full suite mocks PySide6, so this runs in the offscreen lane (--noconftest).
-try:
-    from PySide6.QtWidgets import QApplication
-    if type(QApplication).__name__ == "MagicMock":
-        raise RuntimeError("PySide6 mocked")
-except Exception as _e:  # pragma: no cover
-    pytest.skip(f"needs real PySide6 ({_e}); run with --noconftest", allow_module_level=True)
+pytest.importorskip("PySide6.QtWidgets")
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from eli.gui.panels.startup import StartupModelSelectionDialog as StartupModelDialog  # noqa: E402
 

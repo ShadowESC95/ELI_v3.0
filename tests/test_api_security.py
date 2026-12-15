@@ -14,11 +14,10 @@ Two independent server-side guarantees that must never regress:
    home dir all rejected); and a directory walk is bounded by file-count /
    total-byte caps.
 
-The auth checks run the real FastAPI/pydantic stack in a clean subprocess, because
-the test-suite conftest mocks pydantic/fastapi/faiss (it targets the cognition
-engine, not the web server) — so `import api.server` can't load in-process here.
-The research-confinement checks run in-process: every assertion returns before any
-real FAISS use, so the mocked faiss is irrelevant.
+The auth checks import the server in a fresh process with no token setting, as
+`uvicorn api.server:app` does, untouched by anything else in the run. The
+research-confinement checks run in-process: every assertion returns before any
+FAISS use.
 """
 import os
 import subprocess

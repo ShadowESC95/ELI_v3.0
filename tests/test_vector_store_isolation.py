@@ -123,7 +123,7 @@ def test_a_redirected_store_starts_empty_while_the_checkout_has_an_index(tmp_pat
 
 def test_asking_where_the_index_is_makes_nothing_and_copies_nothing(tmp_path, monkeypatch):
     """A status report, and the suite's check of where every store resolves, asked the index's path,
-    and asking made the folder (the --noconftest lane left an empty artifacts/vectors in the checkout)
+    and asking made the folder (a run without the suite conftest left an empty artifacts/vectors in the checkout)
     and could carry the old index over."""
     import eli.memory.vector_store as vs
     root = _checkout_with_an_index(tmp_path)
@@ -268,8 +268,8 @@ def test_whatever_a_test_writes_anywhere_in_the_checkout_is_named_with_the_test(
 
 
 def test_a_module_run_without_the_conftest_notes_a_folder_made_in_the_machines_own_state(tmp_path):
-    """The --noconftest lane's guard noted files and databases opened under this machine's state, not
-    folders made there, so asking where something is could make its folder unseen."""
+    """A module's own-folder guard (`own_state`) noted files and databases opened under this machine's
+    state, not folders made there, so asking where something is could make its folder unseen."""
     from tests import _state_env
     machine = (tmp_path / "machine").resolve()
     machine.mkdir()

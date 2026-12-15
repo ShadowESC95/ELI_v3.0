@@ -9,8 +9,9 @@
   identity is what gets recorded in the audit trail.
 - The last admin cannot be removed.
 
-Runs the real FastAPI stack in a clean subprocess (the suite conftest mocks
-pydantic/fastapi). Token store + audit DB are isolated to throwaway files.
+Runs the real FastAPI stack in a process of its own, so the users file, the tokenless
+setting and the stand-in engine it sets end with it. Token store + audit DB are isolated
+to throwaway files.
 """
 import subprocess
 import sys

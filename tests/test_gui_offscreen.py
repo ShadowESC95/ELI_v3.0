@@ -6,11 +6,6 @@ its UI. (The whole window is built offscreen by tests/_gui_runtime_checks.py.)
 
 Discipline: assertions are STRUCTURAL — the widget constructs, is a QWidget, and
 built child widgets. We don't drive user interactions that would fire real actions.
-
-Run on the clean lane:
-
-    QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest tests/test_gui_offscreen.py \
-        --noconftest --cov=eli.gui --cov-report=term
 """
 from __future__ import annotations
 
@@ -18,23 +13,15 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # Constructing a widget must never reach the network. FirstBootWizard kicks off a
-# real asset prefetch (the voice + the embedder) from its constructor, which in
-# this lane downloaded and copied files mid-test and ABORTED the pytest process —
-# taking every test after it with it. This lane is usually run with --noconftest,
-# so it cannot rely on the root conftest for the offline default: set it here, the
-# same way the offscreen Qt platform is set, so the file is hermetic on its own.
+# real asset prefetch (the voice + the embedder) from its constructor, which here
+# downloaded and copied files mid-test and ABORTED the pytest process, taking every
+# test after it with it.
 os.environ["ELI_OFFLINE"] = "1"
 
 import pytest
 
-# Skip under the mocked full suite (PySide6 is a MagicMock — no real widgets).
-try:
-    from PySide6.QtWidgets import QApplication, QWidget, QPushButton
-    if type(QApplication).__name__ == "MagicMock":
-        raise RuntimeError("PySide6 mocked")
-except Exception as _e:  # pragma: no cover
-    pytest.skip(f"offscreen GUI lane needs real PySide6 ({_e}); run with --noconftest",
-                allow_module_level=True)
+pytest.importorskip("PySide6.QtWidgets")
+from PySide6.QtWidgets import QApplication, QWidget, QPushButton  # noqa: E402
 
 
 @pytest.fixture(scope="module")

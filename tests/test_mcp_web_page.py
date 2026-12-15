@@ -1,26 +1,12 @@
-"""The dedicated MCP page on ELI's own web server.
-
-Follows the same clean-lane convention as tests/test_api_server.py: the suite conftest
-mocks `pydantic` session-wide, which makes the real FastAPI app un-importable in-process,
-so this module skips under the mocked full-suite run and does the real work when invoked
-with `--noconftest`:
-
-    .venv/bin/python -m pytest tests/test_mcp_web_page.py --noconftest
-"""
+"""The dedicated MCP page on ELI's own web server."""
 from __future__ import annotations
 
 import pytest
 
-try:
-    from fastapi.testclient import TestClient
-    import api.server as srv
-    _WEB_OK = True
-except Exception as _e:  # mocked-pydantic conflict inside the full suite
-    pytest.skip(
-        f"web server not importable in-process ({type(_e).__name__}: {_e}); "
-        f"run this file with `--noconftest` for real deps",
-        allow_module_level=True,
-    )
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+import api.server as srv  # noqa: E402
 
 
 def _client():

@@ -1,9 +1,8 @@
 """Ollama model selector — worker-thread → GUI-thread marshalling.
 
-Split out of test_gui_offscreen.py deliberately: that lane aborts partway through
-(an unrelated widget test spawns a real Piper voice-asset download), so anything
-sharing the file never gets to run. These need a real PySide6 + event loop, so
-they run on the same offscreen discipline but stand alone.
+Split out of test_gui_offscreen.py, where an unrelated widget test once started a real
+Piper voice download and stopped the file partway. These need a real PySide6 and event
+loop, offscreen.
 """
 from __future__ import annotations
 
@@ -13,14 +12,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
-# Skip under the mocked full suite (PySide6 is a MagicMock — no real widgets).
-try:
-    from PySide6.QtWidgets import QApplication
-    if type(QApplication).__name__ == "MagicMock":
-        raise RuntimeError("PySide6 mocked")
-except Exception as _e:  # pragma: no cover
-    pytest.skip(f"offscreen GUI lane needs real PySide6 ({_e})",
-                allow_module_level=True)
+pytest.importorskip("PySide6.QtWidgets")
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 
 @pytest.fixture(scope="module")

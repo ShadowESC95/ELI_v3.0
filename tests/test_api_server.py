@@ -18,44 +18,16 @@ from pathlib import Path
 
 import pytest
 
-# The suite conftest mocks `pydantic` session-wide (to keep the cognition-engine
-# tests light). That single mock makes the real FastAPI web server impossible to
-# import in-process — which is exactly why api/server.py measured 0% coverage. This
-# module therefore runs on its own CLEAN lane (real deps, coverage-visible):
-#
-#     .venv/bin/python -m pytest tests/test_api_server.py --noconftest \
-#         --cov=api.server --cov-report=term-missing
-#
-# Under the normal (mocked) full-suite run it detects the un-importable server and
-# SKIPS — so it can never break the main suite. The assertions below are the real
-# thing; they just need real fastapi/pydantic to execute.
-try:
-    from fastapi.testclient import TestClient
-    import api.server as srv
-    from api.server import app
-    _WEB_OK = True
-except Exception as _e:  # metaclass/mocked-pydantic conflict inside the full suite
-    pytest.skip(
-        f"web server not importable in-process ({type(_e).__name__}: {_e}); "
-        f"run this file with `--noconftest` for real deps + coverage",
-        allow_module_level=True,
-    )
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+import api.server as srv  # noqa: E402
+from api.server import app  # noqa: E402
 
 
 # --------------------------------------------------------------------------- #
 # Fixtures
 # --------------------------------------------------------------------------- #
-@pytest.fixture(autouse=True)
-def _licence_off_in_code(monkeypatch):
-    """This file runs on the clean lane (--noconftest), where the suite's own setting
-    (tests/conftest.py) does not reach it, and some tests start the server through main(), which
-    is behind the licence gate. The check is switched off here, in code, as only the tests can: no
-    copy of ELI reads it from the environment any more."""
-    from eli.licensing import activation
-
-    monkeypatch.setitem(activation._OVERRIDES, "ELI_LICENSE_BYPASS", "1")
-
-
 @pytest.fixture(autouse=True)
 def _single_operator(monkeypatch):
     """Force single-operator (RBAC off) so token/tokenless auth is deterministic."""
@@ -995,11 +967,12 @@ def test_the_packaged_windows_apps_firewall_hint_names_its_programs(monkeypatch,
     assert "localport=18081" in hint["commands"][0]
 
 
-# ── every store in this module's own folder, with or without the suite conftest ─────────────────
-# On the --noconftest lane (CI's API lane, where these tests run with real fastapi) nothing set the
-# stores aside: they wrote the checkout's databases, world, settings and licence activation, took
-# up the key every ELI product shares from ~/.config/eli-keys and wrote it back there, and read the
-# owner's ~/.eli_user_id. The module keeps every store in a folder of its own (tests/_state_env.py).
+# ── every store in this module's own folder ───────────────────────────────────────────────────────
+# The server reaches every store ELI keeps. Run without the suite conftest, these tests once wrote the
+# checkout's databases, world, settings and licence activation, took up the key every ELI product
+# shares from ~/.config/eli-keys and wrote it back there, and read the owner's ~/.eli_user_id. The
+# module keeps every store in a folder of its own (tests/_state_env.py) and notes anything opened
+# under this machine's own state meanwhile.
 from tests import _state_env
 
 

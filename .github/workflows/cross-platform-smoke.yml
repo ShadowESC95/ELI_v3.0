@@ -45,8 +45,7 @@ jobs:
   smoke:
     name: ${{ matrix.os }} · py${{ matrix.python }}
     # The code under test is a git checkout, which needs a licence like every copy
-    # (eli/licensing/activation.py). The suite switches the check off in code (tests/conftest.py);
-    # the files run with --noconftest switch it off themselves (tests/test_api_server.py).
+    # (eli/licensing/activation.py). The suite switches the check off in code (tests/conftest.py).
     strategy:
       fail-fast: false
       matrix:
@@ -152,16 +151,17 @@ jobs:
           PY
 
       - name: Real server-endpoint suite (mesh, home-mesh, config-merge, RBAC — the full API smoke)
-        # test_api_server.py drives the real FastAPI app end-to-end (78 cases). It needs
-        # --noconftest because the repo conftest mocks pydantic/PySide6 for the fast unit
-        # suite, which makes the server un-importable. This is where the home-mesh config
-        # merge fix and the orchestration/mesh contracts are actually enforced.
-        # The start-up window's own tests need the real Qt too: under the conftest's stand-in they skip, and a name
-        # the window used without importing it broke it while every run passed.
+        # test_api_server.py drives the real FastAPI app end-to-end. These run with the suite's
+        # conftest, which loads the real libraries and keeps every store in a sandbox: without it
+        # (--noconftest, needed while the conftest mocked pydantic and PySide6) the endpoints wrote
+        # the checkout's databases and settings. This is where the home-mesh config merge fix and the
+        # orchestration/mesh contracts are enforced on every OS, and the start-up window's own tests
+        # run on each OS's Qt: a name the window used without importing it once broke it while every
+        # run passed.
         env:
           QT_QPA_PLATFORM: offscreen
         run: >
-          python -m pytest -q -p no:cacheprovider --noconftest tests/test_api_server.py tests/test_world_spatial_feed.py
+          python -m pytest -q -p no:cacheprovider tests/test_api_server.py tests/test_world_spatial_feed.py
           tests/test_startup_dialog_model_and_path_agree.py
 
       - name: First-run DB autobuild (cross-platform paths)

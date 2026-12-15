@@ -1,10 +1,10 @@
 """Every place ELI keeps state, for a test run: one folder holds all of it.
 
-The suite conftest puts it in its throwaway sandbox (artifacts/_pytest). A module that runs without
-the conftest (the --noconftest lane, tests/test_world_spatial_feed.py) puts it in a folder of its own
-the same way, and both check it with `stores()`. The list was the conftest's alone, so a module run
-without it read and wrote this machine's records: the owner's thoughts, agenda, world and models
-on a developer's machine.
+The suite conftest puts it in its throwaway sandbox (artifacts/_pytest). A module that reaches every
+store (tests/test_api_server.py, tests/test_world_spatial_feed.py) also puts it in a folder of its own
+with `own_state`, which notes anything opened under this machine's state meanwhile, and both check it
+with `stores()`. The list was the conftest's alone, so a module run without the conftest read and wrote
+this machine's records: the owner's thoughts, agenda, world and models on a developer's machine.
 """
 from __future__ import annotations
 
@@ -105,7 +105,7 @@ def outside(root: Path) -> Dict[str, Path]:
     return {name: p for name, p in stores().items() if p != safe and safe not in p.parents}
 
 
-# ── a module of its own, without the conftest ────────────────────────────────────────────────────
+# ── a module's own folder ────────────────────────────────────────────────────────────────────────
 
 class OwnState:
     """What `own_state` holds: the folder, and every file or database opened, and every folder made,
@@ -161,10 +161,9 @@ def _forget_resolved_paths() -> None:
 
 @contextmanager
 def own_state(root: Path) -> Iterator[OwnState]:
-    """Every store under `root`, and test mode on (ELI_TEST_MODE), for as long as it is held, for a
-    module that runs without the suite conftest (the --noconftest lane); what it opens under the
-    machine's own state meanwhile, and any folder made there, is noted (`opened_elsewhere`). Put back
-    as it was afterwards."""
+    """Every store under `root`, and test mode on (ELI_TEST_MODE), for as long as it is held, with the
+    suite conftest or without it; what is opened under the machine's own state meanwhile, and any
+    folder made there, is noted (`opened_elsewhere`). Put back as it was afterwards."""
     import pytest
     from eli.core.paths import data_dir, test_mode
     root = Path(root)
