@@ -2341,7 +2341,7 @@ def _maybe_background_file_analysis(action, args):
 # The actions the executor answers itself, then every action an effector registers, read live from the action registry.
 from eli.execution.effectors.registry import SupportedActions as _SupportedActions
 SUPPORTED_ACTIONS = _SupportedActions([
-    'SET_COMMUNICATION_STYLE', 'SCHEDULE_TASK', 'CHAT', 'EXECUTE_GOAL', 'EXPLAIN_LAST_RESPONSE',
+    'SET_COMMUNICATION_STYLE', 'SCHEDULE_TASK', 'CHAT', 'EXPLAIN_LAST_RESPONSE',
     'HELP', 'LIST_CAPABILITIES', 'NAME_SOURCE_AUDIT', 'OPEN_APP', 'OPEN_IDE',
     'PERSONAL_MEMORY_DEEP_EXPLAIN', 'PERSONAL_MEMORY_SUMMARY', 'GET_PROPOSALS',
     'REASONING_MODE_STATUS', 'SELF_REPAIR_PLAYBOOK', 'MULTI_COMMAND', 'SELF_UPDATE', 'SEQUENCE',
@@ -4009,21 +4009,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             "response": msg,
         }
 
-
-    if a == 'EXECUTE_GOAL':
-        goal = (args or {}).get('goal', '')
-        try:
-            from eli.runtime.pipeline_models import RouteDecision as _RD
-            from eli.execution.execution_planner import build_execution_plan as _build_plan
-            _plan = _build_plan(_RD(user_input=str(goal or ''), action='EXECUTE_GOAL'))
-            _steps = [f"{i + 1}. {s.name} ({s.kind})" for i, s in enumerate(_plan.steps)]
-            _content = (
-                "Execution plan for goal:\n" + "\n".join(_steps)
-                if _steps else "No plan steps produced for goal."
-            )
-            return {'ok': True, 'action': a, 'content': _content, 'response': _content, 'plan': _plan.to_dict()}
-        except Exception as _exc:
-            return {'ok': False, 'action': a, 'error': str(_exc), 'content': str(_exc), 'response': str(_exc)}
 
     # LIST_VOICES: installed voices + what's downloadable.
     if a == "LIST_VOICES":

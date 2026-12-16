@@ -8,6 +8,9 @@ from eli.planning.goal_store import due_goals, mark_goal_tick
 
 
 def _goal_to_proposal(goal) -> Dict[str, Any]:
+    from eli.planning.work_loop import step_waiting
+    step = step_waiting(goal)
+    given = ", ".join(f"{k}: {v}" for k, v in (step.get("args") or {}).items())
     return {
         "title": f"Goal tick: {goal.title}",
         "summary": goal.objective or goal.title,
@@ -31,7 +34,7 @@ def _goal_to_proposal(goal) -> Dict[str, Any]:
             "type": "goal_tick",
             "goal_id": goal.goal_id,
             "title": goal.title,
-            "objective": goal.objective,
+            "objective": goal.objective + (f" (next step: {step['action']}{' ' + given if given else ''})" if step else ""),
         },
     }
 
@@ -50,7 +53,7 @@ def _action_class(goal) -> str:
     return classify_action(planned)
 
 
-def _awaiting(goal_id: str) -> bool:
+def awaiting(goal_id: str) -> bool:
     """Whether a proposal for this goal already waits for the user: one question per goal."""
     try:
         from eli.planning import proposal_queue as pq
@@ -89,12 +92,23 @@ def _emit_governed_proposal(proposal: Dict[str, Any]) -> Dict[str, Any]:
         return {"ok": False, "error": str(exc), "proposal": proposal}
 
 
+def _is_for_the_user(goal, mode: str) -> bool:
+    """Whether the next move on this goal is the user's: ELI may not work on it by itself, or its last step
+    needs a yes."""
+    from eli.planning.work_loop import may_work_on, step_waiting
+    return not may_work_on(goal, mode) or bool(step_waiting(goal))
+
+
 def governed_goal_tick(limit: int = 3, now: float | None = None) -> Dict[str, Any]:
+    """Ask the user about the due goals whose next move is theirs. The ones ELI may work on by itself are the
+    work loop's: they were asked about all the same."""
+    from eli.execution.operator_policy import load_policy
     now = time.time() if now is None else float(now)
-    goals = due_goals(now=now, limit=limit)
+    mode = str(load_policy().get("mode") or "proposal_only")
+    goals = [g for g in due_goals(now=now, limit=limit) if _is_for_the_user(g, mode)]
     emitted: List[Dict[str, Any]] = []
     for goal in goals:
-        if _awaiting(goal.goal_id):
+        if awaiting(goal.goal_id):
             emitted.append({"goal_id": goal.goal_id, "title": goal.title,
                             "emit": {"ok": True, "skipped": "a proposal for it already waits for the user"}})
             mark_goal_tick(goal.goal_id, when=now)
@@ -131,21 +145,23 @@ def pending_goal_proposals() -> List[Dict[str, Any]]:
 
 
 def confirm_goal_proposal(proposal_id: str, *, dry_run: bool = False) -> Dict[str, Any]:
-    """The user said yes to a goal's proposal: it leaves the queue and the goal is worked on once,
-    through goal_execution with the yes given (the approval engine still decides what it allows).
-    Returns goal_execution's trace, or why nothing ran."""
+    """The user said yes to a goal's proposal: it leaves the queue, ELI takes the goal's next step with the yes
+    given (the approval engine still decides what it allows), and goes on with the goal from then on
+    (work_loop.may_work_on). Returns the step's trace, or why nothing ran."""
     from eli.planning import proposal_queue as pq
-    from eli.planning.goal_execution import execute_goal
-    from eli.planning.goal_store import load_goals
+    from eli.planning.goal_store import load_goals, update_goal
+    from eli.planning.work_loop import advance_goal
     rec = next((r for r in pq.read_records() if r.proposal_id == proposal_id), None)
     if rec is None or rec.approval_state != pq.AWAITING_THE_USER:
         return {"ok": False, "outcome": "not_found", "detail": "no goal proposal by that id is waiting"}
     goal_id = (rec.payload.get("metadata") or {}).get("goal_id")
     goal = next((g for g in load_goals() if g.goal_id == goal_id), None)
+    if goal is not None and not dry_run:
+        goal = update_goal(goal_id, lambda g: setattr(g, "autonomy_mode", "goal_driven"))
     if goal is None:
         pq.take_record(proposal_id)
         return {"ok": False, "outcome": "not_found", "detail": "the goal it was for is no longer kept"}
-    trace = execute_goal(goal, dry_run=dry_run, user_confirmed=True)
+    trace = advance_goal(goal, dry_run=dry_run, user_confirmed=True)
     pq.take_record(proposal_id)
     trace["ok"] = trace.get("outcome") in ("done", "dry_run")
     return trace

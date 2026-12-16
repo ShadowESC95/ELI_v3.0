@@ -15,7 +15,8 @@ ACTION_CLASSES = {
 
 EMITTER_POLICY: Dict[str, List[str]] = {
     "awareness": ["observe-only", "memory-write", "local-file-write"],
-    "proactive": ["observe-only", "memory-write", "local-file-write", "shell-exec"],
+    "proactive": ["observe-only", "memory-write", "local-file-write", "shell-exec", "self-modification",
+                  "external-network"],
     "reflection": ["observe-only", "memory-write", "local-file-write", "self-modification"],
     "self_improvement": ["observe-only", "memory-write", "local-file-write", "self-modification"],
     "autonomy_controller": ["observe-only", "memory-write"],
@@ -96,6 +97,16 @@ def evaluate_record(record: ProposalRecord, user_confirmed: bool = False, approv
         record.approved_by = "policy:auto"
         record.policy_reason = f"auto-approved: {record.action_class}"
         return record
+
+    # Looking something up on the web is settled by the owner's net toggle: on, it is not asked about again.
+    if record.action_class == "external-network":
+        from eli.core.config import network_allowed
+        if network_allowed():
+            record.approval_state = "approved"
+            record.requires_confirmation = False
+            record.approved_by = "policy:net_toggle"
+            record.policy_reason = "approved: the net toggle is on"
+            return record
 
     # Every class not auto-approved needs the user's yes (MANUAL_APPROVE is the rest of ACTION_CLASSES).
     if user_confirmed:

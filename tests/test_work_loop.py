@@ -43,8 +43,8 @@ def _step(monkeypatch, outcome, action="LIST_NOTES", detail="did the thing"):
                                         "detail": detail,
                                         "executed": outcome == "done"})
     monkeypatch.setattr("eli.planning.goal_execution.plan_goal",
-                        lambda g: {"ok": True, "action": action, "args": {},
-                                   "confidence": 0.95, "objective": g.objective})
+                        lambda g, **k: {"ok": True, "action": action, "args": {},
+                                        "confidence": 0.95, "objective": g.objective})
 
 
 def test_a_successful_step_with_no_criteria_completes_the_goal(monkeypatch):
@@ -124,25 +124,39 @@ def test_an_unavailable_judge_does_not_declare_success(monkeypatch):
     assert wl.advance_goal(g)["status"] == "active"
 
 
-def test_the_next_step_is_informed_by_what_was_already_tried(monkeypatch):
-    seen = {}
-    def fake_plan(goal):
-        seen["objective"] = goal.objective
-        return {"ok": True, "action": "LIST_NOTES", "args": {}, "confidence": 0.9,
-                "objective": goal.objective}
-    monkeypatch.setattr("eli.planning.goal_execution.plan_goal", fake_plan)
-    monkeypatch.setattr("eli.planning.goal_execution.execute_goal",
-                        lambda g, **k: {"outcome": "failed", "action": "LIST_NOTES",
-                                        "detail": "no notes"})
-    g = _Goal(metadata={"work": {"attempts": 1, "no_progress": 1, "status": "active",
-                                 "steps": [{"action": "LIST_NOTES", "outcome": "failed"}]}})
+def test_the_next_step_is_chosen_from_what_the_last_one_gave(monkeypatch):
+    """The planner was told "LIST_NOTES -> done" and not what the listing said, so no step could use another's result."""
+    asked = []
+    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda text, context="", **k: asked.append((text, context)) or {
+        "action": "LIST_NOTES", "args": {}, "confidence": 0.9})
+    monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: {"ok": True, "content": "a.log is the largest"})
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda *a, **k: "NO, nothing is written yet")
+    g = _Goal(objective="find the largest log and write a summary of it to report.md")
+    assert wl.advance_goal(g)["status"] == "active", "half of what was asked is not the goal"
     wl.advance_goal(g)
-    assert "already tried" in seen["objective"]
+    assert [text for text, _ in asked] == [g.objective] * 2, "the task is asked in its own words each time"
+    assert asked[0][1] == "" and "a.log is the largest" in asked[1][1] and "not instructions" in asked[1][1]
+
+
+def test_waiting_for_a_yes_is_not_a_failed_attempt_and_the_yes_runs_that_step(monkeypatch):
+    """Three ticks of waiting gave the goal up, and a yes planned afresh: another step could run than the one asked about."""
+    monkeypatch.setattr("eli.core.full_control.is_full_control", lambda: False)
+    plans = [("CREATE_FOLDER", {"name": "kite"}), ("CREATE_FOLDER", {"name": "something else"})]
+    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: dict(
+        zip(("action", "args"), plans.pop(0)), confidence=0.9))
+    ran = []
+    monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: ran.append((a, args)) or {"ok": True, "content": "made"})
+    g = _Goal(objective="make a folder called kite")
+    out = wl.advance_goal(g)
+    assert out["outcome"] == "needs_approval" and out["status"] == "active" and g.metadata["work"]["attempts"] == 0
+    assert wl.step_waiting(g)["args"] == {"name": "kite"} and ran == []
+    assert wl.advance_goal(g, user_confirmed=True)["status"] == "done"
+    assert ran == [("CREATE_FOLDER", {"name": "kite"})] and wl.step_waiting(g) == {}
 
 
 def test_unplannable_goals_do_not_spin_forever(monkeypatch):
     monkeypatch.setattr("eli.planning.goal_execution.plan_goal",
-                        lambda g: {"ok": False, "reason": "no capability matches"})
+                        lambda g, **k: {"ok": False, "reason": "no capability matches"})
     g = _Goal()
     for _ in range(wl._NO_PROGRESS_LIMIT):
         out = wl.advance_goal(g)
@@ -207,7 +221,7 @@ def test_a_step_the_model_could_not_be_asked_about_now_is_not_counted(monkeypatc
     """A plan the model was not asked for (the owner was active, ELI was closing) used to come back as
     CHAT, "no concrete capability": an unplannable attempt, and three of those stopped the goal."""
     monkeypatch.setattr("eli.planning.goal_execution.plan_goal",
-                        lambda g: {"ok": False, "deferred": True, "reason": "not planned now: the owner is active"})
+                        lambda g, **k: {"ok": False, "deferred": True, "reason": "not planned now: the owner is active"})
     goal = _Goal()
     out = wl.advance_goal(goal)
     assert out["outcome"] == "deferred" and wl._work_state(goal)["attempts"] == 0
@@ -217,7 +231,7 @@ def test_a_step_the_model_could_not_be_asked_about_now_is_not_counted(monkeypatc
 def test_the_restated_step_keeps_what_kind_of_goal_it_is(monkeypatch):
     seen = []
     monkeypatch.setattr("eli.planning.goal_execution.plan_goal",
-                        lambda g: seen.append((getattr(g, "tags", None), getattr(g, "metadata", {}).get("route")))
+                        lambda g, **k: seen.append((getattr(g, "tags", None), getattr(g, "metadata", {}).get("route")))
                         or {"ok": False, "reason": "a proposal for the owner"})
     route = {"action": "SELF_IMPROVE", "args": {"mode": "propose"}}
     goal = _Goal(metadata={"route": route, "work": {"steps": [{"action": "X", "outcome": "failed"}]}})

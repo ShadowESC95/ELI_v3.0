@@ -55,24 +55,12 @@ def _execute_impl(*a, **k):
 _TERMINAL_CODES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\\\))")
 
 
-def _what_the_chat_can_carry(text: str) -> str:
-    """`text`, or its start and its end when it is more than a reply's share of the model's context: the whole of a
-    long log would push the conversation out of it."""
-    from eli.cognition.context_budget import chars_per_token, output_reserve_tokens
-    from eli.cognition.gguf_inference import context_window
-    window = context_window()
-    half = int(output_reserve_tokens(0, window) * chars_per_token()) // 2 if window else len(text)
-    if len(text) <= 2 * half:
-        return text
-    head, tail = text[:half].rsplit("\n", 1)[0], text[-half:].split("\n", 1)[-1]
-    return f"{head}\n… {len(text) - len(head) - len(tail):,} characters left out …\n{tail}"
-
-
 def shown_output(cmd: str, status: Optional[int], out: str, folder: str = "", stopped: str = "") -> str:
     """What a command did, as the chat shows it: the command, where it ran when that is not the home folder, how
     it ended when that was not well, and its output as it was printed, in a block so nothing in it is read as
     formatting. A command that printed nothing says so."""
-    text = _what_the_chat_can_carry(_TERMINAL_CODES.sub("", str(out or "")).strip("\n"))
+    from eli.cognition.context_budget import head_and_tail
+    text = head_and_tail(_TERMINAL_CODES.sub("", str(out or "")).strip("\n"))
     at = f" in {folder}" if folder else ""
     how = stopped or (f"ended with exit status {status}" if status else "")
     if not text.strip():

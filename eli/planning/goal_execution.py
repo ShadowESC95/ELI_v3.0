@@ -24,94 +24,42 @@ log = get_logger(__name__)
 # Below this the resolver is guessing, which is no mandate to act unattended.
 _MIN_CONFIDENCE = 0.75
 
-# Ceiling per tick, so a misbehaving goal cannot monopolise the machine between ticks.
-_MAX_ACTIONS_PER_TICK = 3
-
-# Classification is prefix/suffix anchored, never a substring test, and write verbs are checked first.
-
-# Verb prefixes that change something. Checked first; longest match wins.
-_WRITE_PREFIXES: List[tuple[str, str]] = [
-    ("COMPUTER_USE", "shell-exec"),
-    ("SHELL", "shell-exec"),
-    ("RUN_", "shell-exec"),
-    ("EXECUTE", "shell-exec"),
-    ("KEYBOARD", "shell-exec"),
-    ("MOUSE", "shell-exec"),
-    ("GAZE_CLICK", "shell-exec"),
-    ("SMART_HOME", "shell-exec"),
-    ("INSTALL", "shell-exec"),
-    ("UNINSTALL", "shell-exec"),
-    ("MCP_CALL", "shell-exec"),
-    ("RESTORE_", "shell-exec"),
-    ("OPEN_", "shell-exec"),
-    ("CLOSE_", "shell-exec"),
-    ("PLAY_", "shell-exec"),
-    ("SKIP_", "shell-exec"),
-    ("SELF_IMPROVE", "self-modification"),
-    ("SELF_UPGRADE", "self-modification"),
-    ("SELF_PATCH", "self-modification"),
-    ("SELF_MODIFY", "self-modification"),
-    ("CODE_", "self-modification"),
-    ("APPLY_", "self-modification"),
-    ("UPGRADE", "self-modification"),
-    ("PATCH", "self-modification"),
-    ("DELETE_", "local-file-write"),
-    ("REMOVE_", "local-file-write"),
-    ("WRITE", "local-file-write"),
-    ("SAVE", "local-file-write"),
-    ("EXPORT", "local-file-write"),
-    ("CREATE_", "local-file-write"),
-    ("DOC_GENERATE", "local-file-write"),
-    ("GENERATE_", "local-file-write"),
-    ("WEB_", "external-network"),
-    ("SEARCH", "external-network"),
-    ("NEWS", "external-network"),
-    ("GET_WEATHER", "external-network"),
-    ("FETCH", "external-network"),
-    ("SEND_", "external-network"),
-    ("DOWNLOAD", "external-network"),
-    ("REMEMBER", "memory-write"),
-    ("FORGET", "memory-write"),
-    ("STORE_", "memory-write"),
-    ("SET_USER", "memory-write"),
-]
-
-# Read-only shapes, only consulted once every write prefix has been ruled out.
-_READ_PREFIXES = ("LIST_", "EXPLAIN_", "SHOW_", "GET_STATUS", "SCREEN_READ")
-_READ_SUFFIXES = ("_STATUS", "_REPORT", "_AUDIT", "_CAPABILITIES")
-_READ_EXACT = {
-    "DATE", "TIME", "GET_DATE", "GET_TIME", "SCREENSHOT", "MEMORY_RECALL",
-    "USER_INFO_REPORT", "MESSAGE_TIME_QUERY", "RESOLVE_RUNTIME_PATHS",
-    "MORNING_REPORT", "SELF_REPORT",
-}
-
-# The catch-all manual-approval tier for unclassified actions (not a claim that it runs a shell).
+# Reading actions whose answer comes from the web.
+_FROM_THE_WEB = ("WEB_", "NEWS", "GET_WEATHER", "PLUGIN_SEARCH")
+# What carrying out a changing action of each catalogue category does; of any other, the manual-approval tier
+# (not a claim that it runs a shell).
+_CLASS_OF_CATEGORY = {"Files & notes": "local-file-write", "Generation (docs/code)": "local-file-write",
+                      "Memory & profile": "memory-write", "Self-maintenance": "self-modification"}
 _UNKNOWN_CLASS = "shell-exec"
 
 
-def classify_action(action: str) -> str:
-    """Map an ELI action to an approval_engine action class, conservatively.
+def classify_action(action: str, args: Optional[Dict[str, Any]] = None) -> str:
+    """The approval_engine class of an action ELI would carry out by itself.
 
-    Write verbs are tested before read shapes, so a mutating action can never be
-    mistaken for a query on the strength of a word buried inside its name.
-    """
+    Whether it changes anything is route_contracts' to say and what it is about is the catalogue's. A shell
+    command is judged by its line, as in the chat. An action nobody described, and one only the owner's own
+    words may ask for, is approved by hand."""
     name = (action or "").strip().upper()
     if not name:
         return _UNKNOWN_CLASS
-
-    best: Optional[tuple[str, str]] = None
-    for prefix, klass in _WRITE_PREFIXES:
-        if name.startswith(prefix) and (best is None or len(prefix) > len(best[0])):
-            best = (prefix, klass)
-    if best is not None:
-        return best[1]
-
-    if (name in _READ_EXACT
-            or name.startswith(_READ_PREFIXES)
-            or name.endswith(_READ_SUFFIXES)):
+    from eli.runtime.action_outcomes import SHELL_ACTIONS
+    if name in SHELL_ACTIONS:
+        from eli.execution.shell_gate import UNDOABLE, classify, runs_unasked
+        line = str((args or {}).get("cmd") or (args or {}).get("command") or "")
+        if line and runs_unasked(line):
+            return "observe-only"
+        return "local-file-write" if line and classify(line)[0] == UNDOABLE else _UNKNOWN_CLASS
+    if name.startswith(_FROM_THE_WEB):
+        return "external-network"
+    from eli.execution.route_contracts import changes_something
+    if not changes_something(name):
         return "observe-only"
-
-    return _UNKNOWN_CLASS
+    from eli.execution.effectors.registry import facets_of
+    about = facets_of(name)
+    category = str((about.get("about") or [""])[0])
+    if about.get("explicit") and category != "Self-maintenance":
+        return _UNKNOWN_CLASS
+    return _CLASS_OF_CATEGORY.get(category, _UNKNOWN_CLASS)
 
 
 # ELI's own goals are routed by their kind and the route written on them, never by the user-intent resolver.
@@ -130,8 +78,8 @@ def own_goal_kind(goal) -> str:
     return next((t for t in _OWN_GOAL_TAGS if t in tags), "")
 
 
-def plan_goal(goal) -> Dict[str, Any]:
-    """Resolve a goal's objective to a concrete action.
+def plan_goal(goal, so_far: str = "") -> Dict[str, Any]:
+    """Resolve a goal's objective to a concrete action: its next one, when `so_far` tells what its steps gave.
 
     The owner's goals go through the grammar-constrained intent resolver, so the planned action is
     always a capability that exists — a goal cannot talk ELI into inventing one. ELI's own goals are
@@ -152,7 +100,7 @@ def plan_goal(goal) -> Dict[str, Any]:
                 "objective": objective, "own_kind": kind}
     try:
         from eli.cognition.llm_intent import DEFERRED, parse_with_llm
-        parsed = parse_with_llm(objective) or {}
+        parsed = parse_with_llm(objective, context=so_far) or {}
     except Exception as e:
         log.debug("goal_execution: planning failed", exc_info=True)
         return {"ok": False, "reason": f"could not plan this goal ({e})"}
@@ -174,13 +122,14 @@ def plan_goal(goal) -> Dict[str, Any]:
             "confidence": confidence, "objective": objective}
 
 
-def _approve(action: str, goal_id: str, user_confirmed: bool = False) -> Dict[str, Any]:
+def _approve(action: str, goal_id: str, user_confirmed: bool = False,
+             args: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Ask the one authority gate as ELI's own unattended work (eli/runtime/authority_gate, which applies the
     approval engine). This module never decides safety itself; a gate that cannot decide refuses."""
     try:
         from eli.runtime import authority_gate as gate
         with gate.acting_for(gate.GOAL, goal_id, confirmed=user_confirmed):
-            decision = gate.check(action)
+            decision = gate.check(action, args)
     except Exception as e:
         log.debug("goal_execution: the authority gate failed", exc_info=True)
         decision = {"allowed": False, "needs_confirmation": False, "reason": f"approval engine unavailable ({e})"}
@@ -195,16 +144,17 @@ def _approve(action: str, goal_id: str, user_confirmed: bool = False) -> Dict[st
             "requires_confirmation": bool(decision.get("needs_confirmation"))}
 
 
-def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -> Dict[str, Any]:
-    """Plan, gate and (if permitted) run one goal. Returns an honest trace. `user_confirmed`: the
-    user said yes to this goal's proposal (eli/planning/goal_tick.confirm_goal_proposal); the
-    approval engine still decides what that yes may allow."""
+def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False,
+                 plan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Plan (unless `plan` is the step already planned), gate and, if permitted, run one step of a goal.
+    Returns an honest trace. `user_confirmed`: the user said yes to this goal's proposal
+    (eli/planning/goal_tick.confirm_goal_proposal); the approval engine still decides what that yes may allow."""
     goal_id = str(getattr(goal, "goal_id", "") or "")
     title = str(getattr(goal, "title", "") or goal_id)
     trace: Dict[str, Any] = {"goal_id": goal_id, "title": title, "at": time.time(),
                              "executed": False}
 
-    plan = plan_goal(goal)
+    plan = plan or plan_goal(goal)
     trace["plan"] = plan
     if not plan.get("ok"):
         trace["outcome"] = "deferred" if plan.get("deferred") else "unplannable"
@@ -218,9 +168,9 @@ def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -
                            f"below the {_MIN_CONFIDENCE} bar for acting unattended")
         return trace
 
-    action_class = classify_action(action)
+    action_class = classify_action(action, plan["args"])
     trace["action_class"] = action_class
-    verdict = _approve(action, goal_id, user_confirmed=user_confirmed)
+    verdict = _approve(action, goal_id, user_confirmed=user_confirmed, args=plan["args"])
     trace["approval"] = verdict
     if verdict["state"] != "approved":
         trace["outcome"] = "needs_approval" if verdict["state"] != "blocked" else "blocked"
@@ -244,41 +194,12 @@ def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -
         trace["detail"] = f"{action} raised: {e}"
         return trace
 
-    ok = bool(result.get("ok", True))
+    from eli.cognition.context_budget import head_and_tail
+    from eli.runtime.evidence_ledger import execution_outcome
     trace["executed"] = True
-    trace["outcome"] = "done" if ok else "failed"
-    trace["detail"] = str(result.get("content") or result.get("response")
-                          or result.get("error") or "").strip()[:600]
+    # Done is what the step really did: a song that did not play and a question back to the user are not it.
+    trace["outcome"] = {"ok": "done", "started": "done"}.get(execution_outcome(result), "failed")
+    trace["result"] = head_and_tail(str(result.get("content") or result.get("response") or result.get("error") or "").strip())
+    trace["detail"] = trace["result"][:600]
     trace["action"] = action
     return trace
-
-
-def run_due_goals(limit: int = _MAX_ACTIONS_PER_TICK, *, now: float | None = None,
-                  dry_run: bool = False) -> Dict[str, Any]:
-    """Execute up to ``limit`` due goals. Callers must have checked the policy mode."""
-    limit = max(0, min(int(limit), _MAX_ACTIONS_PER_TICK))
-    out: Dict[str, Any] = {"ok": True, "kind": "goal_execution", "count": 0, "items": []}
-    if limit == 0:
-        return out
-    try:
-        from eli.planning.goal_store import due_goals, mark_goal_tick
-    except Exception as e:
-        return {"ok": False, "kind": "goal_execution", "count": 0, "items": [],
-                "error": f"goal store unavailable ({e})"}
-
-    try:
-        goals = due_goals(now=now, limit=limit) or []
-    except Exception as e:
-        return {"ok": False, "kind": "goal_execution", "count": 0, "items": [],
-                "error": f"could not read due goals ({e})"}
-
-    for goal in goals[:limit]:
-        trace = execute_goal(goal, dry_run=dry_run)
-        out["items"].append(trace)
-        if trace.get("executed"):
-            out["count"] += 1
-            try:
-                mark_goal_tick(trace["goal_id"], when=now)
-            except Exception:
-                log.debug("goal_execution: mark_goal_tick failed", exc_info=True)
-    return out

@@ -63,18 +63,43 @@ def test_a_goal_whose_work_planned_a_read_is_classed_by_that_action(tmp_path, mo
     assert goal_tick._action_class(goal) == classify_action("LIST_NOTES")
 
 
-def test_a_yes_runs_the_goal_once_through_the_gate_with_the_yes_given(tmp_path, monkeypatch):
-    from eli.planning import goal_execution, proposal_queue
-    _queue_and_goals(tmp_path, monkeypatch)
+def test_a_yes_takes_the_goals_step_and_eli_goes_on_with_it(tmp_path, monkeypatch):
+    """A yes ran one action and the goal was never taken further."""
+    from eli.planning import proposal_queue, work_loop
+    goal_store = _queue_and_goals(tmp_path, monkeypatch)
     goal_tick.governed_goal_tick(now=10_000.0)
     (rec,) = proposal_queue.read_records()
     ran = []
-    monkeypatch.setattr(goal_execution, "execute_goal",
-                        lambda goal, **kw: ran.append((goal.goal_id, kw)) or {"outcome": "done", "executed": True})
+    monkeypatch.setattr(work_loop, "advance_goal", lambda goal, **kw: ran.append((goal.goal_id, kw)) or {"outcome": "done"})
     out = goal_tick.confirm_goal_proposal(rec.proposal_id)
     assert out["ok"] and ran == [("g1", {"dry_run": False, "user_confirmed": True})]
     assert proposal_queue.read_records() == []
-    assert goal_tick.confirm_goal_proposal(rec.proposal_id)["outcome"] == "not_found", "a yes runs it once"
+    assert goal_tick.confirm_goal_proposal(rec.proposal_id)["outcome"] == "not_found", "a yes is used once"
+    assert work_loop.may_work_on(goal_store.load_goals()[0], "proposal_only")
+    goal_tick.governed_goal_tick(now=20_000.0)
+    assert proposal_queue.read_records() == [], "an approved goal is not asked about again"
+
+
+def test_a_proposal_names_the_step_that_waits(tmp_path, monkeypatch):
+    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    goal_store.update_goal("g1", lambda g: g.metadata.update(work={"steps": [
+        {"action": "DELETE_FILE", "outcome": "needs_approval", "plan": {"action": "SHELL_EXEC", "args": {"cmd": "rm old.txt"}}}]}))
+    goal_tick.governed_goal_tick(now=10_000.0)
+    assert goal_tick.pending_goal_proposals()[0]["objective"] == "move old notes (next step: SHELL_EXEC cmd: rm old.txt)"
+
+
+def test_execute_goal_carries_a_goal_out(tmp_path, monkeypatch):
+    """"execute goal ..." printed the names of ELI's own pipeline stages as a plan, and did nothing."""
+    from eli.execution import executor_enhanced as ex
+    from eli.execution.router_enhanced import route
+    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    sent = route("execute goal: Tidy the Notes folder")
+    assert (sent["action"], sent["args"]["goal"]) == ("EXECUTE_GOAL", "Tidy the Notes folder")
+    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: {"action": "LIST_NOTES", "args": {}, "confidence": 0.9})
+    out = ex.execute("EXECUTE_GOAL", sent["args"])
+    (goal,) = goal_store.load_goals()
+    assert out["ok"] and goal.goal_id == "g1" and goal.status == "done", out
+    assert ex.execute("EXECUTE_GOAL", {"goal": ""})["needs_input"]
 
 
 def test_a_scheduler_tick_that_proposes_a_goal_completes(tmp_path, monkeypatch):

@@ -4468,8 +4468,8 @@ def _eli_self_improvement_phrase_guard(text):
     if re.search(r"\b(stop|kill|disable|turn\s+off|shut\s+down)\s+(the\s+)?proactive(\s+(mode|daemon))?\b", low):
         return _mk("PROACTIVE_STOP", {}, 0.96, matched_by="proactive.stop.guard")
     if re.search(r"\b(execute|run)\s+(the\s+)?goal\b", low):
-        _g = re.sub(r"\b(execute|run)\s+(the\s+)?goal\b", "", low).strip()
-        return _mk("EXECUTE_GOAL", {"goal": _g or raw}, 0.95, matched_by="goal.execute.guard")
+        _g = re.sub(r"\b(execute|run)\s+(the\s+)?goal\b:?", "", raw, flags=re.I).strip()
+        return _mk("EXECUTE_GOAL", {"goal": _g}, 0.95, matched_by="goal.execute.guard")
 
     if re.search(r"\b(self[- ]?improvement|improvement)\s+log\b", low) or (
         re.search(r"\bexact\s+error\s+message\b", low)

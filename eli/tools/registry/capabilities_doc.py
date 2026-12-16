@@ -343,7 +343,7 @@ _add("Tasks, time & planning", "HABIT_STATUS", "Show learned habits", "“show m
      reports={"my habits": {}, "your habits": {}, "your habits table": {}})
 _add("Tasks, time & planning", "CONFIRM_HABIT", "Approve a proposed habit", "“yes” (to a habit offer)", shown="always", direct=True, offered=False)
 _add("Tasks, time & planning", "DECLINE_HABIT", "Decline a proposed habit", "“no” (to a habit offer)", shown="always", direct=True, offered=False)
-_add("Tasks, time & planning", "EXECUTE_GOAL", "Execute a stored goal", "“execute goal X”")
+_add("Tasks, time & planning", "EXECUTE_GOAL", "Carry out a stored goal, or a new one in your words: its first step now, the rest by itself", "“execute goal X”")
 _add("Tasks, time & planning", "RESUME_TASK", "Recover a saved task record and state its real staleness", "“continue the ORBIT project”", "“resume the migration task”", shown="quick")
 
 _add("Proactive", "PROACTIVE_START", "Start the proactive daemon", "“start proactive mode”", shown="quick", explicit=True)

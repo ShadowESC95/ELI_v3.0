@@ -123,12 +123,12 @@ def mcp_may(action: str) -> Tuple[bool, str]:
 
 # ── the decision ──────────────────────────────────────────────────────────────
 
-def _goal_may(action: str, confirmed: bool, who: str) -> Dict[str, Any]:
+def _goal_may(action: str, confirmed: bool, who: str, args: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from eli.planning.goal_execution import classify_action
     from eli.planning.proposal_models import ProposalRecord
     from eli.runtime.approval_engine import evaluate_record
     rec = evaluate_record(ProposalRecord(kind="goal_execution", payload={"action": action, "goal_id": who},
-                                         source="autonomy_scheduler", action_class=classify_action(action),
+                                         source="autonomy_scheduler", action_class=classify_action(action, args),
                                          emitter="proactive", requested_by="goal_driven"),
                           user_confirmed=confirmed)
     return {"allowed": rec.approval_state == "approved",
@@ -148,7 +148,7 @@ def authorize(action: str, args: Optional[Dict[str, Any]] = None, *, record: boo
             allowed, why = mcp_may(name)
             out.update(allowed=allowed, reason=why)
         elif kind == GOAL:
-            out.update(_goal_may(name, confirmed, who))
+            out.update(_goal_may(name, confirmed, who, args))
         else:
             out.update(allowed=False, reason=f"'{kind}' is not a caller ELI knows, so nothing runs for it")
     except Exception as exc:
