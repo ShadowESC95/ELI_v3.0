@@ -1454,7 +1454,9 @@ def _plan(req: Request) -> Optional[Plan]:
             f"free: the rest is read from the disk again for every reply, so replies will be very slow. A "
             f"smaller quantisation of the model fits in memory" + (
                 "; so does a shorter context, which leaves the GPUs room for more of the experts"
-                if p.experts_in_ram and ctx_typed else ""))
+                if p.experts_in_ram and ctx_typed else "") + (
+                "; the layers are split between the GPUs by hand, and Auto split fills each card to its free memory"
+                if s.fixed else ""))
     if s.measure:
         # what the plan left spare on each card, for _still_planned: the room the search measured, less use
         costs = s.costs(p.n_ctx, p.n_batch, chosen["kv"], p.experts_in_ram)

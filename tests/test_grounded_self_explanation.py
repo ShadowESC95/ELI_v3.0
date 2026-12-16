@@ -1838,3 +1838,89 @@ def test_a_question_about_its_speed_is_never_web_searched(monkeypatch):
     for text in ("how could that response possibly take 2 minutes?", "how many active parameters does your model have?"):
         assert ge.escalate(SimpleNamespace(), text, {"action": "CHAT"}, bus, reasoning_mode="quick") is None
     assert ran == []
+
+
+# ── true sentences the check used to cut ─────────────────────────────────────────────────────────
+
+_LOAD_LINES = ("Loaded with: context 50,176 tokens, batch 512, 6 threads. The model has 41 layers and the output head. The expert "
+               "weights of the first 23 layers stay in RAM and run on the CPU. What the load plan noted: experts of 23 of 40 layers in "
+               "RAM; at 24255 tokens, experts of 22 of 40 layers; the GPUs' memory was full.")
+
+
+def test_an_answer_written_from_the_load_report_may_say_what_the_report_says(pipeline_turn):
+    pipeline_turn("why did you take so long to respond?", {"action": "CHAT", "asked": "hello"})
+    sc.note_evidence(_LOAD_LINES)
+    check = sc._Check()
+    check._rt = sc.RuntimeFacts(layers={41.0, 42.0, 23.0, 40.0, 22.0}, experts={256.0, 8.0}, ctx={50176.0, 24255.0},
+                                text=_LOAD_LINES.lower())
+    for said in ("The expert weights of the first 23 layers stay in RAM, because the GPUs' memory was full.",
+                 "Each token goes through 8 of 256 experts per layer.",
+                 "At a context of 24,255 tokens it would be the experts of 22 of 40 layers.",
+                 "The fix would be more GPU memory or fewer context tokens, so fewer expert layers stay in RAM."):
+        assert check.why(said) == "", said
+    assert check.why("The model has 12 transformer layers on the GPU.")
+    assert check.why("The fix is re-indexing the last 48 hours with stricter temporal weighting.")
+
+
+def test_the_counts_the_load_plan_wrote_down_are_this_loads_counts(monkeypatch):
+    monkeypatch.setattr("eli.runtime.truth_report.load_record_lines", lambda snap, **k: [_LOAD_LINES])
+    facts = sc.runtime_facts("", {"model_path": "", "n_ctx": 50176})
+    assert {23.0, 40.0, 22.0} <= facts.layers and 24255.0 in facts.ctx
+
+
+def test_a_time_worked_out_from_the_speed_is_arithmetic():
+    facts = sc.RuntimeFacts(timing={"generation_rate": [20.5], "prompt_rate": [], "generation": [125.3]})
+    assert sc.runtime_claim_fault("At 20 tokens/s, every 1,000 tokens I write costs you 50 s.",
+                                  sc.RuntimeFacts(timing={"generation_rate": [20.0], "generation": [125.3]})) is None
+    assert sc.runtime_claim_fault("The last generation took 12 s.", facts)
+
+
+def test_nothing_kept_of_something_else_is_not_the_period_denied(pipeline_turn):
+    pipeline_turn("why didn't you say so?", _period_found=True, _period_lines=["Fri 21:40 you: the room was dark"])
+    check = sc._Check()
+    assert check.why("There was nothing stored for me to tell you from, because I never measured it.") == ""
+    assert check.why("Nothing was recorded that day.") and check.why("Nothing was logged.")
+
+
+def test_a_reply_that_told_the_period_is_not_written_again(pipeline_turn):
+    pipeline_turn("what did i do on friday?", _period_found=True, _period_lines=["Fri 21:40 you: the cellar lamp flickered twice"])
+    reply = "There are no events recorded for Friday. The cellar lamp flickered twice."
+    out = "".join(sc.gate_stream([reply], rewrite=lambda *a: pytest.fail("a second writing pass for a reply that stands")))
+    assert "flickered twice" in out and "What I have for that period" not in out
+
+
+@pytest.mark.parametrize("said,acts", [
+    ("What I'm looking for in the result is whether the file changed.", False),
+    ("My shell path is running at roughly two thirds success.", False),
+    ("Running it, you'd see the branch name first.", False),
+    ("Firing it — same request, but from the right folder.", True),
+    ("Running them now.", True),
+])
+def test_a_want_and_a_rate_are_not_acts_and_firing_it_is(said, acts):
+    assert sc._says_it_acted(said) is acts
+
+
+def test_a_sentence_does_not_end_inside_quoted_code():
+    assert sc._next_unit("Use `sed s/a. b/c/` first. Then stop.")[0] == "Use `sed s/a. b/c/` first. "
+    assert sc._next_unit("One `tick. Two.\nThree.")[0] == "One `tick. Two.\n"
+
+
+def test_a_name_a_command_printed_in_this_conversation_may_be_spoken_of(pipeline_turn, monkeypatch):
+    monkeypatch.setattr("eli.runtime.shell_followup.printed_in_talk", lambda: "+def lamp_is_lit(text):")
+    pipeline_turn("why did your last change break it?", {"action": "SHELL_EXEC", "asked": "run git show"})
+    assert "lamp_is_lit" in sc.drop_invented_self_claims("My change added `lamp_is_lit` to the room.")
+    monkeypatch.setattr("eli.runtime.shell_followup.printed_in_talk", lambda: "")
+    pipeline_turn("why did your last change break it?", {"action": "SHELL_EXEC", "asked": "run git show"})
+    assert "lamp_is_lit" not in sc.drop_invented_self_claims("My change added `lamp_is_lit` to the room. It is quiet there.")
+
+
+def test_a_wording_of_known_facts_is_not_reasoned_over(monkeypatch):
+    from types import SimpleNamespace
+    from eli.cognition import gguf_inference as g
+    from eli.kernel.engine import CognitiveEngine
+    seen = []
+    monkeypatch.setattr(g, "is_loaded", lambda: True)
+    monkeypatch.setenv("ELI_MODEL_THINK", "1")
+    me = SimpleNamespace(_get_chat_response=lambda *a, **k: seen.append(getattr(g._NO_THINK_TLS, "force", False)) or "Nothing ran.")
+    CognitiveEngine._say_in_own_words(me, "did it run?", "Nothing ran.")
+    assert seen == [True] and not getattr(g._NO_THINK_TLS, "force", False)

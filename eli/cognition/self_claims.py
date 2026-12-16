@@ -187,7 +187,7 @@ def timing_words(t: Dict[str, Any]) -> str:
         words = (f"prompt of {total:,} tokens and {written:,} tokens written in {float(t['total_s']):.1f} s in all "
                  f"(reading and writing not told apart)")
     else:
-        saved = f" ({total - read:,} of them already in the model's state)" if by == "llama.cpp" and 0 <= read < total else ""
+        saved = f" ({total - read:,} of them already in the model's cached state)" if by == "llama.cpp" and 0 <= read < total else ""
         ps, gs = float(t.get("prompt_s") or 0.0), float(t.get("generation_s") or 0.0)
         words = (f"prompt of {total:,} tokens{saved}, {read:,} tokens read in {ps:.1f} s "
                  f"({_per_second(read, ps)} tokens/s), {written:,} tokens written in {gs:.1f} s "
@@ -595,7 +595,15 @@ def _reports_a_thing_done(sentence: str) -> bool:
 
 # What ELI runs on is where it is, not something it did: "the language model I'm running on was trained
 # by its publisher" was dropped as a claim to have acted.
-_HOSTED_ON = re.compile(r"\bi(?:'m|’m| am)\s+(?:\w+ly\s+)?running\s+(?:on|locally|inside|from)\b", re.I)
+# Also what is said of a rate ("my shell path is running at two thirds") and of a want ("what I'm looking for").
+_HOSTED_ON = re.compile(
+    r"\bi(?:'m|’m| am)\s+(?:\w+ly\s+)?running\s+(?:on|locally|inside|from)\b"
+    r"|\b(?:is|are|['’]s)\s+running\s+at\b|\bwhat\s+i(?:['’]m|\s+am)\s+\w+ing\s+for\b", re.I)
+# "Firing it, same request but from the right folder": the act with nothing named but "it". Not "Running it, you'd see ...".
+_ACTING_ON_IT = re.compile(
+    r"^[\s*_>(\[-]*(?:(?:ok(?:ay)?|right|sure|fine|now)[\s,.!-]+)*(?:re-?)?(?:firing|running|executing|launching|sending|"
+    r"opening|starting|trying|kicking)\s+(?:it|them|that|this|those|these|both)(?:\s+(?:off|up|now|again|myself))*"
+    r"\s*(?:$|[.;:!…—–])", re.I)
 
 
 # Someone doing it now: "I'm reading", "I've checked", "I will now read", "while I scan", "it's
@@ -647,8 +655,8 @@ def _says_it_acted(sentence: str) -> bool:
     sentence = _HOSTED_ON.sub(" ", sentence)
     if _SAYS_NOTHING_IS.match(sentence):
         return False
-    return (bool(_REPORTS_ACTING.search(sentence)) or _names_an_act_under_way(sentence) or _reports_a_thing_done(sentence)
-            or _acts_on_the_machine(sentence))
+    return (bool(_REPORTS_ACTING.search(sentence)) or bool(_ACTING_ON_IT.match(sentence))
+            or _names_an_act_under_way(sentence) or _reports_a_thing_done(sentence) or _acts_on_the_machine(sentence))
 
 
 def _names_an_act_under_way(sentence: str) -> bool:
@@ -678,10 +686,26 @@ _DENIES_THE_RECORD = re.compile(
     # recorded denied in any words, not only by the five nouns above
     r"|\b(?:no|not\s+any|none\s+of\s+the)\s+(?:[\w`'’,-]+\s+){0,8}?(?:records?|logs?|entries|events?|activity|history|"
     r"transcripts?|mentions?|traces?)\s+(?:were\s+|was\s+|are\s+|is\s+)?(?:recorded|logged|stored|kept|saved|found|"
-    r"of|from|for|about|on)\b"
-    r"|\b(?:nothing|none)\s+(?:is\s+|was\s+|has\s+been\s+|got\s+)?(?:recorded|logged|stored|saved|kept)\b"
-    r"|\b(?:isn['’]t|wasn['’]t|aren['’]t|weren['’]t)\s+(?:any(?:thing)?\s+)?(?:recorded|logged|stored)\b",
-    re.I)
+    r"of|from|for|about|on)\b", re.I)
+# "nothing was logged that day", "it wasn't recorded": of the period only when the sentence is about a time, or says
+# no more than that. "There was nothing stored for me to tell you from, because I never measured it" denies a
+# measurement; taken for a denial of the period, it had a whole reply written again.
+_DENIES_ANYTHING_KEPT = re.compile(
+    r"\b(?:nothing|none)\s+(?:is\s+|was\s+|has\s+been\s+|got\s+)?(?:recorded|logged|stored|saved|kept)\b"
+    r"|\b(?:isn['’]t|wasn['’]t|aren['’]t|weren['’]t)\s+(?:any(?:thing)?\s+)?(?:recorded|logged|stored)\b", re.I)
+_OF_A_TIME = re.compile(
+    r"\b(?:days?|dates?|nights?|mornings?|afternoons?|evenings?|weeks?|weekends?|months?|periods?|sessions?|yesterday|today|"
+    r"then|(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|"
+    r"october|november|december|\d{1,2}(?:st|nd|rd|th)|\d{1,2}:\d{2})\b", re.I)
+
+
+def _denies_the_record(sentence: str) -> bool:
+    if _DENIES_THE_RECORD.search(sentence):
+        return True
+    bare = _DENIES_ANYTHING_KEPT.search(sentence)
+    return bool(bare) and (bool(_OF_A_TIME.search(sentence)) or not re.search(r"\w", sentence[bare.end():]))
+
+
 _DENIES_A_READ = re.compile(
     r"\bi\s+(?:do\s+not|don['’]t|can\s*not|can['’]t|have\s+no)\b[^.!?\n]{0,40}"
     r"\b(?:(?:live\s+)?feed\s+of|live\s+feed|your\s+screen|file\s*system|your\s+files|"
@@ -969,9 +993,12 @@ def _supported(sentence: str, record_stems: set) -> float:
 
 
 def _unrecorded_internal(sentence: str, record_low: str) -> Optional[str]:
+    """The first part of the machinery the sentence names that the record does not, in whatever form: "caching"
+    is the record's "cached"."""
     for m in _INTERNALS.finditer(sentence):
         term = m.group(0).lower()
-        if term[:5] not in record_low:
+        if not re.search(r"\b" + re.escape(re.sub(r"(?<=\w{4})(?:ing|ed|es|s)$", "", re.sub(r"^re-?(?=index)", "", term))),
+                         record_low):
             return term
     return None
 
@@ -1323,6 +1350,19 @@ def note_evidence(evidence: str) -> None:
     facts = _turn_context()
     if facts:
         _turn_evidence(facts, evidence)
+        # its causes and figures are held to it too, not only its names
+        facts["_written_from"] = f"{facts.get('_written_from') or ''}\n{evidence}".strip()
+
+
+def _printed_by_commands(facts: Dict[str, Any]) -> str:
+    """What the shell commands run in this conversation printed, from the ledger: shown to the person, so ELI may
+    speak of what is in it. ELI's own words about it are not evidence (without_own_prose); this is not its words."""
+    if not facts.get("request_id"):
+        return ""
+    if "_printed" not in facts:
+        from eli.runtime.shell_followup import printed_in_talk
+        facts["_printed"] = printed_in_talk().lower()
+    return str(facts["_printed"])
 
 
 def _agreed_done() -> Optional[Dict[str, Any]]:
@@ -1418,13 +1458,16 @@ _SCALE = {"t": 1e12, "trillion": 1e12, "b": 1e9, "bn": 1e9, "billion": 1e9, "m":
 _PARAMS_SAID = re.compile(r"(?<![\w.\-])" + _FIG + r"\s*(trillion|billion|million|bn|[tbm])\b", re.I)
 _PARAM_TALK = re.compile(r"\bparam\w*|\bactive\b|\bmodel\b|\bweights?\b", re.I)
 _LAYERS_SAID = re.compile(r"(?<![\w.,/])(?:(\d+)\s*(?:/|of|out\s+of)\s*(?:my|its|the|all|your)?\s*)?"
-                          + _COUNT + r"\+?\s+(?:[\w-]+\s+){0,2}?(?:layers?|blocks?)\b", re.I)
+                          # not "8 of 256 experts per layer", which counts experts
+                          + _COUNT + r"\+?\s+(?:(?!(?:per|each|every|in|of|for|on|and|or|experts?)\b)[\w-]+\s+){0,2}?"
+                          r"(?:layers?|blocks?)\b", re.I)
 _EXPERTS_SAID = re.compile(r"(?<![\w.,/])(?:(\d+)\s*(?:/|of|out\s+of)\s*(?:my|its|the|all|your)?\s*)?"
                            + _COUNT + r"\s+(?:active\s+|routed\s+)?experts?\b", re.I)
 _CTX_SAID = re.compile(
     r"\b(?:ctx|n_ctx|context(?:\s+(?:window|length|size))?)(?:\s*(?:of|=|is|was|at|to|:|set|limit|now|currently|"
     r"only|just|about|around|roughly))*\s*" + _FIG + r"\s*(k)?\b"
     r"|" + _FIG + r"\s*(k)?[\s-]*(?:tokens?\s+(?:of\s+)?|token\s+)(?:context|ctx)\b", re.I)
+_TOKENS_SAID = re.compile(_FIG + r"\s+tokens?\b", re.I)
 _BATCH_SAID = re.compile(r"\bbatch(?:\s+size)?\s*(?:of|=|is|was|at|to|:)?\s*" + _FIG + r"\b", re.I)
 # A sentence about the load, not about layers of memory, a batch of PDFs or the context of a conversation:
 # the counts of layers, experts, the context and the batch are checked only in one.
@@ -1589,6 +1632,10 @@ def runtime_facts(record: str = "", snapshot: Optional[Dict[str, Any]] = None) -
             facts.sizes_mb |= {float(d.get(k) or 0) for k in ("free_mb", "total_mb", "planned_mb") if d.get(k)}
     if w is not None and kept:
         facts.sizes_mb.add(sum(w.expert_bytes[:int(kept)]) / 2 ** 20)
+    # and every count those lines give: "at 24255 tokens, experts of 22 of 40 layers" is the plan's own note
+    said = "\n".join(lines)
+    for pattern, known in ((_LAYERS_SAID, facts.layers), (_EXPERTS_SAID, facts.experts), (_TOKENS_SAID, facts.ctx)):
+        known |= {v for m in pattern.finditer(said) for v in (_count_of(g) for g in m.groups() if g) if v is not None}
     return facts
 
 
@@ -1726,6 +1773,11 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
             raw, at_least = m.group(1), bool(m.group(2))
             if _in_words(raw, said_by_user) and _QUOTED_FIGURE.search(s[max(0, m.start() - 1):m.end() + 1]):
                 continue                      # the user's own figure, said back in quotes ("the "12 minutes" you felt")
+            # "at 20 tokens a second, every 1,000 tokens I write costs about 50 s": arithmetic, not a time measured
+            speeds = timing.get("generation_rate", []) + timing.get("prompt_rate", []) + [
+                v for r in _RATE_SAID.finditer(s) for v in (_count_of(g) for g in r.groups() if g) if v]
+            if _holds(raw, [_count_of(t.group(1)) / v for t in _TOKENS_SAID.finditer(s) for v in speeds if v], scale):
+                continue
             measured = [p for p in named if p != "turn"] or (["turn"] if "turn" in named else [])
             if _WHOLE_AFTER.match(s[m.end():]) or _WHOLE_BEFORE.search(s[:m.start()]):
                 measured = ["turn"]           # "took 191 s total": the whole turn, whatever else the clause names
@@ -1876,7 +1928,11 @@ class _Check:
             self.asked_to_act = True
         # What the pipeline recorded, plus the user's own words. Not ELI's. On a turn about ELI the
         # record is read here when nothing put it in front of the model (the cause checks need it).
-        self._raw_evidence = without_own_prose(evidence)
+        # With it, what this turn's answer is written from (note_evidence) and what commands printed in this
+        # conversation: a name, figure or cause that is in them was given to it.
+        self._given = f"{facts.get('_written_from') or ''}\n{_printed_by_commands(facts)}".lower().strip()
+        self._given_stems = _stems(self._given)
+        self._raw_evidence = f"{without_own_prose(evidence)}\n{self._given}"
         self._record = str(facts.get("_record") or "").lower()
         if self.about_self and not self._record:
             self._load_record()
@@ -1896,6 +1952,8 @@ class _Check:
             f"{without_own_prose(evidence)}\n{self._record}\n{' '.join(facts.get('executed_actions') or [])}".lower())
         self._record_and_asked = f"{self._record}\n{asked.lower()}"
         self._record_stems = _stems(self._record_and_asked) if self._record else set()
+        # The record and that output are in the prompt to be spoken of: saying them is not reading the prompt back.
+        self._instruction_runs = self._instruction_runs - _word_runs(f"{self._record}\n{self._given}")
         self._locating = False         # under a lead that says where things are ("lives in two places:")
         self._source = None            # the file of ELI's code the reply last named, for code it quotes from it
         self._heading: Optional[str] = None
@@ -1908,6 +1966,8 @@ class _Check:
         self._live = _live_facts()
         self.unrecorded_days: List[str] = []
         self.denied_record = False     # a sentence denied the record of a period that is in hand
+        self._told_the_period = False  # and a sentence that was kept told it all the same
+        self._period_stems = _stems("\n".join(str(x) for x in (facts.get("_period_lines") or []))) - _stems(asked)
         self._line_open = False  # served text since the last newline
         self.dropped: List[str] = []
         self.kept_words = 0
@@ -2089,7 +2149,9 @@ class _Check:
         if named is not None:
             path, as_named, ours = named
             self._source = path if ours else None
-            if ours and path is None:
+            if ours and path is None and as_named.lower() in self._given:
+                self._source = None            # a command printed it: a file of another copy or project
+            elif ours and path is None:
                 self._source = as_named        # its lines are quoted from a file that is not there either
                 return f"names {as_named}, which is not in ELI's code"
         if self._source is not None and _LINE_REF.search(s):
@@ -2145,7 +2207,8 @@ class _Check:
             return "reads its own instructions back"
         if self._instruction_lines and _reads_a_prompt_line(said, self._instruction_lines, self._instructions):
             return "reads its own instructions back"
-        if _mostly_from(said, self._instruction_runs):
+        # a command or a path quoted is the same words wherever it is said
+        if _mostly_from(re.sub(r"`[^`]*`", " ", said), self._instruction_runs):
             return "reads its own instructions back"
         narrated = self._narrates(s)
         if narrated:
@@ -2154,7 +2217,7 @@ class _Check:
             able = self._denies_what_it_can(s)
             if able:
                 return f"says it cannot do what it can ({able})"
-        if self._facts.get("_period_found") and _DENIES_THE_RECORD.search(s):
+        if self._facts.get("_period_found") and _denies_the_record(s):
             self.denied_record = True
             return "says it has no record of that period, and the record of it is in hand"
         if self._period_window:
@@ -2230,7 +2293,8 @@ class _Check:
         if path:
             return f"names {path}, which does not exist"
         if not ran and _INVENTED_FIX.search(s) and not any(
-                w.lower() in known_identifiers() for w in re.findall(r"\b[A-Z][A-Z_]{3,}\b", s)):
+                w.lower() in known_identifiers() for w in re.findall(r"\b[A-Z][A-Z_]{3,}\b", s)) and not (
+                self._given and _supported(s, self._record_stems | self._given_stems) >= _SUPPORT_NEEDED):
             return "proposes a fix ELI has no action for"
         # A question or an offer says nothing is so: on 2026-12-01 "want me to strip this down instead of dumping
         # the whole config next time?" was cut as a cause the record did not carry. One that points back at a
@@ -2246,7 +2310,7 @@ class _Check:
             if self._record:
                 # what this turn's own pipeline said happened (a reply held back) is part of the record
                 own = str((self._facts or {}).get("held_back") or "").lower()
-                term = _unrecorded_internal(s, f"{self._record_and_asked}\n{own}")
+                term = _unrecorded_internal(s, f"{self._record_and_asked}\n{own}\n{self._given}")
                 if term:
                     return f"gives '{term}' as a cause, which the record does not show"
                 # Held to the record's words: a cause, unless it is ELI's account of the conversation itself
@@ -2254,7 +2318,7 @@ class _Check:
                 # internal state to answer your question" was cut the same day; the reply read as a list).
                 talk = _ABOUT_THE_TALK.search(s) and not _NAMES_A_PART.search(s)
                 if _EXPLAINS.search(s) and not talk:
-                    share = _supported(s, self._record_stems | _stems(own))
+                    share = _supported(s, self._record_stems | _stems(own) | self._given_stems)
                     if share < _SUPPORT_NEEDED:
                         return f"explains a cause the record does not carry ({share:.0%} of it is there)"
         if self._last_dropped and len(s.split()) <= 30 and _FOLLOWS.search(s):
@@ -2367,6 +2431,8 @@ class _Check:
             # markup or a marker with nothing said before it ("<br>", "</thought>"): not a reply's start
             return []
         self.kept_words += len(words_of(unit))
+        self._told_the_period = self._told_the_period or (
+            len(_stems(unit) & self._period_stems) >= 2 and _supported(unit, self._period_stems) >= _SUPPORT_NEEDED)
         self._promised = self._promised or (self._followed_through and _promises_work(unit))
         out = [unit] if self._heading is None else [self._heading, unit]
         self._heading = None
@@ -2403,15 +2469,15 @@ class _Check:
         model says it again from what is true (with the period's lines, which are on the turn), and
         the record's own lines are only for when it cannot."""
         return bool(self.dropped) and not self.unrecorded_days and (
-            self.kept_words < _TOO_FEW_WORDS or (self._claimed_to_act() and self.asked_to_act) or self.denied_record
-            or self._lost_its_answer())
+            self.kept_words < _TOO_FEW_WORDS or (self._claimed_to_act() and self.asked_to_act)
+            or (self.denied_record and not self._told_the_period) or self._lost_its_answer())
 
     def afterword(self) -> str:
         """What follows a reply that lost sentences: the record when little or nothing true was
         left, a line saying causes were left out when several were, otherwise nothing."""
         if not self.dropped:
             return ""
-        if self.denied_record:
+        if self.denied_record and not self._told_the_period:
             # the record it denied, served in its place: the period log's own lines
             lines = self._facts.get("_period_lines") or []
             if lines:
@@ -2459,8 +2525,10 @@ def _next_unit(buf: str, final: bool = False):
         m = _BOUNDARY.search(buf, at)
         if m is None:
             return (buf, "") if (final and buf) else (None, buf)
-        # "1." and "- " open a list item; they are not a sentence of their own.
-        if m.group(0) != "\n" and _LIST_MARK.match(buf[:m.end()]):
+        # "1." and "- " open a list item; they are not a sentence of their own. Nor does one end inside
+        # `quoted code`, where a "." or "?" is the code's.
+        if m.group(0) != "\n" and (_LIST_MARK.match(buf[:m.end()]) or (
+                "\n" not in m.group(0) and buf[buf.rfind("\n", 0, m.start()) + 1:m.start()].count("`") % 2)):
             at = m.end()
             continue
         return buf[:m.end()], buf[m.end():]

@@ -1143,6 +1143,17 @@ class GenerationMixin:
         overrides["max_tokens"] = min(2200, max(768, base_max))
         return overrides
 
+    def _made_whole(self, user_input: str, response: str, reasoning_mode: Optional[str] = None) -> str:
+        """A checked reply that lost what it said, with that said again from what actually happened."""
+        facts = _request_context.turn_facts_var.get()
+        short = facts.pop("reply_fell_short", None) if isinstance(facts, dict) else None
+        if not short:
+            return response
+        from eli.cognition.self_claims import not_said_yet
+        again = not_said_yet(self._say_in_own_words(user_input, self._what_actually_happened(), not_this=" ".join(short["dropped"]),
+                                                    already_said=short["served"], reasoning_mode=reasoning_mode) or "", short["served"])
+        return f"{short['served'].strip()}\n\n{again}".strip() if again else response
+
     def _finalize_chat_result(self, user_input: str, response: str, trace: Dict[str, Any], score: Optional[float] = None, threshold: Optional[
                               float] = None, clarified: bool = False, evidence_used: bool = False, reasoning_mode: Optional[str] = None) -> Dict[str, Any]:
         # Recent turns let the governor drop an intent question already answered (a failure here leaves the reply as it was).
@@ -1154,17 +1165,7 @@ class GenerationMixin:
             log.debug("[GOVERNOR] recent-turn lookup skipped", exc_info=True)
         response = govern_output(response, is_grounded=evidence_used, history=_gov_hist,
                                  memory_diag=getattr(self, "_memory_diag", None))
-        response = str(response or "").strip()
-        _facts_now = _request_context.turn_facts_var.get()
-        _short = _facts_now.pop("reply_fell_short", None) if isinstance(_facts_now, dict) else None
-        if _short:
-            _again = self._say_in_own_words(user_input, self._what_actually_happened(),
-                                            not_this=" ".join(_short["dropped"]), already_said=_short["served"],
-                                            reasoning_mode=reasoning_mode)
-            from eli.cognition.self_claims import not_said_yet
-            _again = not_said_yet(_again or "", _short["served"])
-            if _again:
-                response = f"{_short['served'].strip()}\n\n{_again}".strip()
+        response = self._made_whole(user_input, str(response or "").strip(), reasoning_mode)
         # Anti-echo: never serve ELI's previous reply back; regenerate once with a do-not-repeat instruction, else keep the original.
         try:
             _prev_replies = []
@@ -1516,8 +1517,9 @@ class GenerationMixin:
             room = max(1, int(4 * len(f"{what_to_say} {not_this}") / max(1.0, float(chars_per_token()))))
         except Exception:
             room = None
-        reply = str(self._get_chat_response(prompt, "", reasoning_mode=reasoning_mode,
-                                            gen_overrides={"max_tokens": room} if room else None) or "").strip()
+        with _ggi.force_no_think():
+            reply = str(self._get_chat_response(prompt, "", reasoning_mode=reasoning_mode,
+                                                gen_overrides={"max_tokens": room} if room else None) or "").strip()
         # A wording brings no new facts: what adds a figure, name or path is left out (self_claims.only_what_it_was_given).
         try:
             from eli.cognition.self_claims import only_what_it_was_given, not_said_yet
@@ -1880,6 +1882,24 @@ class GenerationMixin:
             self._store_assistant_turn(main_reply)
         self._store_assistant_turn(extra)
 
+    def _run_what_the_reply_gives(self, user_input: str, reply: str) -> str:
+        """What came of the shell commands in a reply: the ones that only read are run, the rest wait for the
+        user's word. The reply is stored first, so what else it left open stays open beside them."""
+        from eli.cognition.self_claims import settle
+        from eli.runtime.shell_followup import after_reply
+        try:
+            facts = _request_context.turn_facts_var.get() or {}
+            self._ensure_user_turn_stored(facts)
+            if not facts.get("assistant_stored"):
+                self._store_assistant_turn(reply)
+            came = after_reply(reply, user_input)
+        except Exception:
+            log.debug("the commands in the reply were not carried out", exc_info=True)
+            return ""
+        if came:
+            settle(came)
+        return came
+
     def _agenda_offer(self, user_input: str, reply: str) -> str:
         """The sentence offering to add an event the user just mentioned, with the offer stored
         so a plain "yes" adds it. "" when there is nothing to offer."""
@@ -1927,6 +1947,13 @@ class GenerationMixin:
         from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL
         yield MAIN_REPLY_DONE_SENTINEL
         if not full or getattr(self, "_in_followthrough", False):
+            return
+        # The commands the reply gives are ELI's to run, not the user's to copy (eli.runtime.shell_followup).
+        from eli.runtime.shell_followup import gives_commands
+        _came_of_them = self._run_what_the_reply_gives(user_input, full) if gives_commands(full) else ""
+        if _came_of_them:
+            yield "\n\n" + _came_of_them
+            self._store_assistant_turn(_came_of_them)
             return
         try:
             from eli.runtime.action_commitment import detect_action_commitment as _dc

@@ -4098,6 +4098,12 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             except Exception as e:
                 log.debug("agreed commands failed", exc_info=True)
                 shown.append(f"That did not run: {e}")
+        if "shell" in agreed:
+            from eli.cognition.self_claims import settle
+            from eli.runtime.shell_followup import run as _run_given
+            shown.append(_run_given(agreed["shell"], said))
+            ran_actions.append("SHELL_EXEC")
+            settle(shown[-1])                # a command's own output is not a claim of ELI's to be checked
         own_words = _pp.own_words_line([c for c in (agreed.get("explicit") or []) if str(c or "").strip()])
         if own_words:
             shown.append(own_words)
@@ -5922,7 +5928,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                 except Exception:
                                     log.debug("synthesis validation failed", exc_info=True)
                             if _compact_synth and _compact_synth.strip():
-                                _final_text = _compact_synth.strip()
+                                # Checked before it is shown: only the stored copy was, so the screen kept what the check cut.
+                                _final_text = self._made_whole(
+                                    user_input, self._govern_visible_response(user_input, _compact_synth, is_grounded=True),
+                                    _direct_mode)
                                 try:
                                     self._store_assistant_turn(_final_text)
                                 except Exception:

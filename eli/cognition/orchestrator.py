@@ -1050,7 +1050,10 @@ class AgentOrchestrator:
         try:
             from eli.kernel.request_context import note_turn_fact as _note
             _wsn = getattr(getattr(self.memory_agent, "_last_turn_retrieval", None), "window_stats", None) or {}
-            _note("retrieval", f"keyword {len(keyword_hits)}, semantic {len(semantic_hits)}, "
+            # a search the mode leaves out is not one that found nothing: "semantic 0" was read as a broken index
+            _semantic_note = (len(semantic_hits) if semantic_hits or retrieval_plan.get("need_semantic")
+                              else "not searched in this mode")
+            _note("retrieval", f"keyword {len(keyword_hits)}, semantic {_semantic_note}, "
                                f"documents {len(rag_hits)}, graph {len(kg_hits)}"
                   + (f"; period {time.strftime('%d %b', time.localtime(_wsn['since']))}-"
                      f"{time.strftime('%d %b', time.localtime(_wsn['until']))}: {_wsn.get('turns', 0)} turns, "
