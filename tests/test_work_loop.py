@@ -2,9 +2,8 @@
 
 goal_execution runs a goal once; that is a tick, not work. This loop accumulates
 progress in the goal's own durable metadata so a multi-step goal actually finishes and
-survives a restart. Stopping matters as much as starting: these tests pin the attempt
-budget, the no-progress detector, and the rule that completion is judged on what
-actually happened rather than on having tried.
+survives a restart. Stopping matters as much as starting: these tests pin that a goal getting
+nowhere ends, and that completion is judged on what actually happened rather than on having tried.
 """
 from __future__ import annotations
 
@@ -56,32 +55,41 @@ def test_a_successful_step_with_no_criteria_completes_the_goal(monkeypatch):
 
 
 def test_progress_persists_on_the_goal_so_it_survives_a_restart(monkeypatch):
-    _step(monkeypatch, "failed")
     g = _Goal()
+    _step(monkeypatch, "failed", detail="the folder is missing")
     wl.advance_goal(g)
     assert g.metadata["work"]["attempts"] == 1
     # a fresh object carrying the same metadata resumes where it left off
     g2 = _Goal(metadata=dict(g.metadata))
+    _step(monkeypatch, "failed", detail="the disk is full")
     wl.advance_goal(g2)
     assert g2.metadata["work"]["attempts"] == 2, "attempts must accumulate across objects"
 
 
-def test_the_attempt_budget_is_enforced(monkeypatch):
-    _step(monkeypatch, "failed")
-    g = _Goal(metadata={"work": {"attempts": wl._MAX_ATTEMPTS, "steps": [],
-                                 "status": "active", "no_progress": 0}})
-    out = wl.advance_goal(g)
-    assert out["status"] == "stopped"
-    assert "budget" in out["detail"]
+def _worked_until_it_ends(monkeypatch, goal, outcomes):
+    """Steps that each say something new, so only how many failed can end the goal."""
+    monkeypatch.setattr(wl, "_criteria_met", lambda g, w: (False, ""))
+    for n, outcome in enumerate(outcomes, 1):
+        _step(monkeypatch, outcome, detail=f"result {n}")
+        if wl.advance_goal(goal)["status"] != "active":
+            return n
+    return None
 
 
-def test_consecutive_nothing_steps_stop_the_goal(monkeypatch):
+def test_how_many_failures_end_a_goal_comes_from_what_it_asks_for_and_has_achieved(monkeypatch):
+    """Eight attempts ended every goal alike: one with nine things to do could not be finished."""
+    one = _worked_until_it_ends(monkeypatch, _Goal(), ["failed"] * 50)
+    three = _worked_until_it_ends(monkeypatch, _Goal(success_criteria=["a", "b", "c"]), ["failed"] * 50)
+    achieving = _worked_until_it_ends(monkeypatch, _Goal(), ["done"] * 9 + ["failed"] * 50)
+    assert one < three < achieving, (one, three, achieving)
+    assert _worked_until_it_ends(monkeypatch, _Goal(), ["done", "failed"] * 20) is None, "a goal that gets on is kept"
+
+
+def test_a_step_that_gives_nothing_new_stops_the_goal(monkeypatch):
     _step(monkeypatch, "failed")
     g = _Goal()
-    for _ in range(wl._NO_PROGRESS_LIMIT):
-        wl.advance_goal(g)
-    assert g.metadata["work"]["status"] == "stopped"
-    assert "achieved nothing" in g.metadata["work"]["stop_reason"]
+    assert [wl.advance_goal(g)["status"] for _ in range(2)] == ["active", "stopped"]
+    assert "nothing an earlier one had not" in g.metadata["work"]["stop_reason"]
 
 
 def test_a_finished_goal_is_not_worked_again(monkeypatch):
@@ -89,8 +97,7 @@ def test_a_finished_goal_is_not_worked_again(monkeypatch):
     ran = []
     monkeypatch.setattr("eli.planning.goal_execution.execute_goal",
                         lambda g, **k: ran.append(g) or {"outcome": "done"})
-    g = _Goal(metadata={"work": {"status": "done", "attempts": 1, "steps": [],
-                                 "no_progress": 0}})
+    g = _Goal(metadata={"work": {"status": "done", "attempts": 1, "steps": []}})
     out = wl.advance_goal(g)
     assert out["outcome"] == "done" and ran == []
 
@@ -158,9 +165,7 @@ def test_unplannable_goals_do_not_spin_forever(monkeypatch):
     monkeypatch.setattr("eli.planning.goal_execution.plan_goal",
                         lambda g, **k: {"ok": False, "reason": "no capability matches"})
     g = _Goal()
-    for _ in range(wl._NO_PROGRESS_LIMIT):
-        out = wl.advance_goal(g)
-    assert out["status"] == "stopped"
+    assert [wl.advance_goal(g)["status"] for _ in range(2)] == ["active", "stopped"]
 
 
 def test_dry_run_is_passed_through(monkeypatch):
@@ -174,33 +179,35 @@ def test_dry_run_is_passed_through(monkeypatch):
     assert seen.get("dry_run") is True
 
 
-def test_work_tick_is_bounded_and_prioritised(monkeypatch):
+def test_work_tick_takes_every_goal_the_most_important_first(monkeypatch):
     _step(monkeypatch, "done")
     goals = [_Goal(goal_id=f"g{i}", priority=i / 10.0) for i in range(6)]
     monkeypatch.setattr("eli.planning.goal_store.list_active_goals", lambda: goals)
-    out = wl.work_tick(limit=99)
-    assert len(out["items"]) <= 3
-    assert out["items"][0]["goal_id"] == "g5", "highest priority first"
+    assert [i["goal_id"] for i in wl.work_tick()["items"]] == ["g5", "g4", "g3", "g2", "g1", "g0"]
+    # the model is needed elsewhere: the rest are taken up later, not planned one after another for nothing
+    monkeypatch.setattr("eli.planning.goal_execution.plan_goal", lambda g, **k: {"ok": False, "deferred": True})
+    for g in goals:
+        g.metadata = {}
+    assert [i["goal_id"] for i in wl.work_tick()["items"]] == ["g5"]
 
 
 def test_work_tick_skips_finished_goals(monkeypatch):
     _step(monkeypatch, "done")
     finished = _Goal(goal_id="fin", metadata={"work": {"status": "done", "attempts": 1,
-                                                       "steps": [], "no_progress": 0}})
+                                                       "steps": []}})
     active = _Goal(goal_id="act")
     monkeypatch.setattr("eli.planning.goal_store.list_active_goals",
                         lambda: [finished, active])
-    out = wl.work_tick(limit=3)
+    out = wl.work_tick()
     assert [i["goal_id"] for i in out["items"]] == ["act"]
 
 
 def test_progress_report_reflects_the_persisted_record(monkeypatch):
     monkeypatch.setattr("eli.planning.goal_store.load_goals", lambda: [
         _Goal(goal_id="a", metadata={"work": {"status": "done", "attempts": 2,
-                                              "steps": [{"outcome": "done"}],
-                                              "no_progress": 0}}),
+                                              "steps": [{"outcome": "done"}]}}),
         _Goal(goal_id="b", metadata={"work": {"status": "stopped", "attempts": 8,
-                                              "steps": [], "no_progress": 3,
+                                              "steps": [],
                                               "stop_reason": "gave up"}}),
         _Goal(goal_id="c"),
     ])

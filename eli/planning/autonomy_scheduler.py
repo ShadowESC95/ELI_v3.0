@@ -213,7 +213,7 @@ def scheduler_tick(limit: int = 3, now: float | None = None, cooldown_sec: int =
     # restarts. The approval engine still decides per action.
     try:
         from eli.planning.work_loop import work_tick
-        out["work"] = work_tick(limit=limit, mode=mode)
+        out["work"] = work_tick(mode=mode)
     except Exception as exc:
         out["work"] = {"ok": False, "advanced": 0, "items": [], "error": str(exc)}
     for item in out["work"].get("items", []):
@@ -224,7 +224,7 @@ def scheduler_tick(limit: int = 3, now: float | None = None, cooldown_sec: int =
                 state="done" if item.get("outcome") == "done" else "failed",
                 severity="medium" if item.get("outcome") == "done" else "high",
                 source="autonomy_scheduler",
-                metadata=item,
+                metadata={k: item.get(k) for k in ("goal_id", "action", "outcome", "status")},
                 suppression_key=f"goal_exec:{item.get('goal_id')}",
                 suppression_window_sec=120,
             )

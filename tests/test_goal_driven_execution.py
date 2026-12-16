@@ -49,8 +49,20 @@ def test_reads_are_classified_as_observe_only():
 
 
 def test_network_actions_are_classified_as_external_network():
-    for action in ("WEB_SEARCH", "GET_WEATHER", "NEWS_BRIEFING"):
+    for action in ("WEB_SEARCH", "GET_WEATHER", "NEWS_FETCH"):
         assert ge.classify_action(action) == "external-network", action
+
+
+def test_what_an_action_does_is_said_by_the_action_itself():
+    """Each is declared once, in the catalogue, with a class the approval engine knows."""
+    from eli.execution.effectors.registry import facet_values
+    from eli.runtime.approval_engine import ACTION_CLASSES
+    said = facet_values("effect")
+    assert said and set(said.values()) <= ACTION_CLASSES, said
+    assert {a: ge.classify_action(a) for a in said} == said
+    for action, klass in {"WRITE_NOTE": "local-file-write", "CREATE_FILE": "local-file-write",
+                          "SELF_PATCH": "self-modification", "AUTOPILOT_DEBUG": "self-modification"}.items():
+        assert said[action] == klass, action
 
 
 def test_substring_lookalikes_are_not_mistaken_for_reads():

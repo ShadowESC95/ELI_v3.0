@@ -167,31 +167,31 @@ _add("Conversation & persona", "SET_TONE", "Shade ELI's expressed tone/emotion (
 _add("Conversation & persona", "CLEAR_TONE", "Drop a pinned tone — back to autonomous, situation-adaptive delivery", "“go back to normal”", "“be yourself”", "“drop the tone”", shown="quick", explicit=True)
 _add("Voice", "LISTEN_FOR_COMMAND", "Start listening for a voice command", "“listen” / the wake word “computer”", shown="quick")
 
-_add("Files & notes", "CREATE_FILE", "Create a file", "“create a file notes.txt”", shown="quick")
-_add("Files & notes", "CREATE_FOLDER", "Create a folder", "“make a folder called projects”", shown="quick", direct=True)
+_add("Files & notes", "CREATE_FILE", "Create a file", "“create a file notes.txt”", shown="quick", effect="local-file-write")
+_add("Files & notes", "CREATE_FOLDER", "Create a folder", "“make a folder called projects”", shown="quick", direct=True, effect="local-file-write")
 _add("Files & notes", "READ_FILE", "Read a file's contents", "“read notes.txt”", shown="quick", direct=True)
 _add("Files & notes", "LIST_DIR", "List a directory", "“list the files in ~/Documents”", shown="quick", direct=True)
 _add("Files & notes", "FILE_AUDIT", "Audit files for issues", "“audit my files”", shown="quick",
      runs={w: {} for w in ("file audit",)})
 _add("Files & notes", "SUMMARIZE_FILE", "Summarise a document/file", "“summarise report.docx”", shown="quick")
-_add("Files & notes", "CONVERT_DOCUMENT", "Convert between document formats", "“convert report.md to pdf”", shown="quick")
-_add("Files & notes", "WRITE_NOTE", "Write a quick note", "“write a note saying buy milk”", "“save that to my notes”", shown="quick", direct=True)
-_add("Files & notes", "NEW_NOTE", "Create a new note", "“new note”", shown="quick")
+_add("Files & notes", "CONVERT_DOCUMENT", "Convert between document formats", "“convert report.md to pdf”", shown="quick", effect="local-file-write")
+_add("Files & notes", "WRITE_NOTE", "Write a quick note", "“write a note saying buy milk”", "“save that to my notes”", shown="quick", direct=True, effect="local-file-write")
+_add("Files & notes", "NEW_NOTE", "Create a new note", "“new note”", shown="quick", effect="local-file-write")
 _add("Files & notes", "LIST_NOTES", "List saved notes", "“list my notes”", shown="quick")
 _add("Files & notes", "SEARCH_NOTES", "Search notes", "“search notes for budget”", shown="quick",
      searches=("notes", "my notes", "the notes"))
 _add("Files & notes", "GET_CLIPBOARD", "Read the clipboard", "“what's in my clipboard”", shown="quick", direct=True)
 _add("Files & notes", "SET_CLIPBOARD", "Write to the clipboard", "“copy this to the clipboard”", shown="quick", direct=True)
 
-_add("Generation (docs/code)", "GENERATE_DOCUMENT", "Grounded document via the multi-stage pipeline (evidence → plan/outline → sections → review→revise)", "“generate a document about X”", "“write a report on Y”", shown="quick")
+_add("Generation (docs/code)", "GENERATE_DOCUMENT", "Grounded document via the multi-stage pipeline (evidence → plan/outline → sections → review→revise)", "“generate a document about X”", "“write a report on Y”", shown="quick", effect="local-file-write")
 # The same drafting under a second name: the intent resolver reads each "NAME: description" here, and a change to the
 # list moved its answers on unrelated sentences (the model gate), so the names it has always been offered stay.
-_add("Generation (docs/code)", "CREATE_DOCUMENT", "Multi-stage grounded document (plan→draft→review); single-pass fallback", "“create a document on X”", shown="quick")
-_add("Generation (docs/code)", "DATA_FABRICATOR", "Generate synthetic/test data", "“fabricate a test dataset for X”", shown="quick")
-_add("Generation (docs/code)", "GENERATE_SCRIPT", "Generate a runnable script via the coding agent", "“write a bash script to monitor the GPU”")
-_add("Generation (docs/code)", "GENERATE_PROJECT", "Scaffold a multi-file project", "“generate a project that does X”", shown="quick")
-_add("Generation (docs/code)", "CODE_SOLVE", "Solve a coding task (plan→DAG→verify→repair)", "“solve this: …”", "“implement function X”")
-_add("Generation (docs/code)", "FIX_FILE", "Find and fix bugs in a file", "“fix the bugs in foo.py”")
+_add("Generation (docs/code)", "CREATE_DOCUMENT", "Multi-stage grounded document (plan→draft→review); single-pass fallback", "“create a document on X”", shown="quick", effect="local-file-write")
+_add("Generation (docs/code)", "DATA_FABRICATOR", "Generate synthetic/test data", "“fabricate a test dataset for X”", shown="quick", effect="local-file-write")
+_add("Generation (docs/code)", "GENERATE_SCRIPT", "Generate a runnable script via the coding agent", "“write a bash script to monitor the GPU”", effect="local-file-write")
+_add("Generation (docs/code)", "GENERATE_PROJECT", "Scaffold a multi-file project", "“generate a project that does X”", shown="quick", effect="local-file-write")
+_add("Generation (docs/code)", "CODE_SOLVE", "Solve a coding task (plan→DAG→verify→repair)", "“solve this: …”", "“implement function X”", effect="local-file-write")
+_add("Generation (docs/code)", "FIX_FILE", "Find and fix bugs in a file", "“fix the bugs in foo.py”", effect="local-file-write")
 _add("Generation (docs/code)", "EXAMINE_CODE", "Tiered error scan of named files/codebase", "“examine eli/memory/memory.py for errors”", "“review the codebase for bugs”", shown="always", direct=True)
 _add("Generation (docs/code)", "CONFIRM_CODE_FIX", "Apply the offered code fixes (pending-confirm)", "“yes, fix it”", "“fix the logic ones too”", shown="always", direct=True, offered=False)
 _add("Generation (docs/code)", "CANCEL_CODE_FIX", "Decline the offered code fixes", "“no, leave it”", shown="always", direct=True, offered=False)
@@ -211,16 +211,16 @@ _add("System status & info", "TIME", "Current time", "“what time is it”", sh
 _add("System status & info", "GET_TIME", "Current time (alt)", "“tell me the time”", shown="quick", direct=True, open=True)
 _add("System status & info", "DATE", "Current date", "“what's the date”", "“what day is it”", shown="quick", direct=True, open=True)
 _add("System status & info", "GET_DATE", "Current date (alt)", "“get the date”", shown="quick", direct=True, open=True)
-_add("System status & info", "GET_WEATHER", "Weather for a place", "“weather in Paris”", shown="quick", direct=True)
+_add("System status & info", "GET_WEATHER", "Weather for a place", "“weather in Paris”", shown="quick", direct=True, effect="external-network")
 _add("System status & info", "NEWS_FETCH", "Synthesised news digest of the latest stories and headlines; topic-scoped re-fetch of a story after a briefing when you go deeper", "“what's the news”", "“catch me up”", "“go deeper into Hubble”", "“more on the transformer story”", shown="always", direct=True,
-     whole=("catch me up",))
-_add("System status & info", "WEB_SEARCH", "Web search (Net-gated)", "“search the web for X”", direct=True)
+     whole=("catch me up",), effect="external-network")
+_add("System status & info", "WEB_SEARCH", "Web search (Net-gated)", "“search the web for X”", direct=True, effect="external-network")
 _add("System status & info", "VERSION_CHANGES", "Which version ELI is, when it was first seen here and the versions before it; no invented diffs", "“notice any updates to your code?”", "“what version are you”", "“check the diff pre and post install”", shown="quick", direct=True, open=True)
 _add("ELI's world", "IMPORT_MODEL", "Bring a 3D model file on this computer (.gltf/.glb) into ELI's rooms", "“import the model at ~/things/lamp.glb”", shown="quick", direct=True)
 _add("ELI's world", "FETCH_MODEL", "Fetch a CC0 model of a thing from Poly Haven for ELI's rooms (Net-gated)", "“fetch a model of a pine tree”", "“get a rocking chair model”", shown="quick", direct=True)
 _add("ELI's world", "PLAY_GAME", "Make up a small game to play in ELI VR (targets, catch, sort, order, hide) where you stand, from the room, ELI's memories and how you did last time; the score is journalled and remembered", "“let's play a game in VR”", "“set up a catch game”", "“challenge me”", shown="quick", direct=True)
 _add("ELI's world", "STOP_GAME", "Stop the game ELI set", "“stop the game”", "“I give up”", shown="quick", direct=True)
-_add("System status & info", "WEB_FETCH", "Read a linked web page and answer about it (Net-gated)", "“https://example.com/post what do you think?”", "“summarise this https://example.com/article”", direct=True)
+_add("System status & info", "WEB_FETCH", "Read a linked web page and answer about it (Net-gated)", "“https://example.com/post what do you think?”", "“summarise this https://example.com/article”", direct=True, effect="external-network")
 _add("System status & info", "MESSAGE_TIME_QUERY", "Time-of-a-message query", "“when did I say that”", shown="quick")
 _add("System status & info", "CHECK_CHRONAL_ALIGNMENT", "Playful date/time sanity check", "“check chronal alignment”", offered=False,
      whole=("check chronal alignment", "check the chronal alignment", "what is the chronal alignment", "what is chronal alignment"))
@@ -269,7 +269,7 @@ _add("Grounded introspection", "EXPLAIN_ALL_REASONING_MODES", "Describe all 5 re
 # The documented phrase must reach SELF_REPORT (the claims suite checks it).
 _add("Grounded introspection", "SELF_REPORT", "What ELI has recently done/worked on (code, commits, runtime)", "“what updates have you made recently”", shown="quick", direct=True)
 
-_add("Memory & profile", "MEMORY_STORE", "Store a durable fact", "“remember that my sister's name is Anna”", shown="quick")
+_add("Memory & profile", "MEMORY_STORE", "Store a durable fact", "“remember that my sister's name is Anna”", shown="quick", effect="memory-write")
 _add("Memory & profile", "MEMORY_RECALL", "Recall stored facts", "“what do you remember about my car”", shown="quick",
      searches=("your memory", "your memories", "memory", "your records", "our conversations"))
 _add("Memory & profile", "MEMORY_FORGET", "Delete matching memories and everything derived from them, after confirmation", "“forget that my locker is 212”", shown="always", explicit=True)
@@ -277,23 +277,23 @@ _add("Memory & profile", "PERSONAL_MEMORY_SUMMARY", "Summary of what ELI knows a
 _add("Memory & profile", "PERSONAL_MEMORY_DEEP_EXPLAIN", "Deep, sourced profile explanation", "“explain everything you know about me and where it's stored”", shown="quick", direct=True)
 _add("Memory & profile", "USER_IDENTITY_SUMMARY", "Who the user is", "“who am I”", "“what's my nickname”", shown="quick", direct=True,
      reports={"my name": {}, "my nickname": {}, "my preferred name": {}})
-_add("Memory & profile", "REFRESH_USER_INFO", "Re-extract the user profile", "“refresh my user info”", shown="quick")
+_add("Memory & profile", "REFRESH_USER_INFO", "Re-extract the user profile", "“refresh my user info”", shown="quick", effect="memory-write")
 _add("Memory & profile", "SET_USER_NAME", "Set/correct the user's name", "“my name is Alex”", "“call me Alex”", shown="quick", explicit=True)
 
 _add("Self-maintenance", "SELF_ANALYZE", "Analyse own failures/metrics", "“analyse your failures”", shown="always", direct=True)
-_add("Self-maintenance", "SELF_IMPROVE", "Run a self-improvement patch cycle", "“improve yourself”", shown="always", direct=True)
-_add("Self-maintenance", "SELF_PATCH", "Propose fixes to ELI's own code, applied only on your yes", "“patch yourself”", shown="always", direct=True, explicit=True)
+_add("Self-maintenance", "SELF_IMPROVE", "Run a self-improvement patch cycle", "“improve yourself”", shown="always", direct=True, effect="self-modification")
+_add("Self-maintenance", "SELF_PATCH", "Propose fixes to ELI's own code, applied only on your yes", "“patch yourself”", shown="always", direct=True, explicit=True, effect="self-modification")
 _add("Self-maintenance", "APPROVE_CANDIDATE", "Approve or decline a proposed fix to ELI's own code", "“approve candidate 3”",
-     "“decline candidate 3”", shown="always", direct=True, offered=False)
+     "“decline candidate 3”", shown="always", direct=True, offered=False, effect="self-modification")
 _add("Self-maintenance", "SELF_REPAIR_PLAYBOOK", "Grounded repair decision guide (self help)", "“self help”", "“repair playbook”", "“maintenance playbook”", shown="quick", direct=True)
-_add("Self-maintenance", "AUTOPILOT_DEBUG", "Turn a failure into a plan: root cause, affected files from git history, rollback, patch and validation", "“debug this error: ValueError x in eli/core/paths.py”", "“autopilot debug this traceback”", shown="quick")
+_add("Self-maintenance", "AUTOPILOT_DEBUG", "Turn a failure into a plan: root cause, affected files from git history, rollback, patch and validation", "“debug this error: ValueError x in eli/core/paths.py”", "“autopilot debug this traceback”", shown="quick", effect="self-modification")
 _add("Self-maintenance", "CODEBASE_GRAPH", "Import graph of ELI's own source: what depends on what", "“show the codebase graph”", shown="quick")
 _add("Self-maintenance", "TIMESTAMP_DIAG", "Run real clock and timestamp diagnostics instead of guessing", "“check the timestamps”", "“investigate the timestamp problem”", shown="quick")
 _add("Voice", "DESIGN_VOICE", "Build a custom style voice from a base voice with pitch, speed and effects", "“design a voice called Nova, deep and slow”", "“make a custom voice named Nova”", shown="quick")
 _add("Conversation & persona", "SET_AI_MODE", "Set the reasoning mode (Quick, Normal, Advanced, Research, Expert); reached through the intent resolver or the mode selector", "(no dedicated phrase)", explicit=True)
 _add("Memory & profile", "USER_INFO_REPORT", "Full report of the living user profile; reached through the intent resolver", "(no dedicated phrase)")
 _add("Vision & screen", "IMAGE_STATUS", "Status of the latest image job", "“what is the latest image status”")
-_add("Generation (docs/code)", "DOC_GENERATE", "Alias of GENERATE_DOCUMENT", "“generate a document about tides”", "“save this as a document: …”", shown="quick")
+_add("Generation (docs/code)", "DOC_GENERATE", "Alias of GENERATE_DOCUMENT", "“generate a document about tides”", "“save this as a document: …”", shown="quick", effect="local-file-write")
 _add("Plugins", "PLUGIN_STATUS", "Status of one plugin; reached through the intent resolver (“list plugins” lists them all)", "(no dedicated phrase)", shown="quick")
 _add("Plugins", "MCP_LIST", "List configured MCP servers", "“list mcp servers”", shown="quick")
 _add("Plugins", "MCP_STATUS", "Status of MCP servers and their tools", "“mcp status”", shown="quick")
@@ -304,19 +304,19 @@ _add("Plugins", "MCP_REMOVE", "Remove an MCP server", "“remove the mcp server 
 _add("Plugins", "MCP_DOCTOR", "Check MCP servers: launch preflight and handshake", "“mcp doctor”", "“check my mcp servers”", shown="quick",
      runs={w: {} for w in ("mcp doctor", "mcp check")})
 _add("Self-maintenance", "SELF_IMPROVEMENT_LOG", "Show the self-improvement log", "“show your self-improvement log”", shown="always", direct=True)
-_add("Self-maintenance", "SELF_UPGRADE", "git pull → deps → rebuild indexes", "“upgrade yourself”", shown="always", direct=True, explicit=True)
-_add("Self-maintenance", "SELF_UPDATE", "Self-update (control-contract)", "“update yourself”", shown="always", direct=True, explicit=True)
+_add("Self-maintenance", "SELF_UPGRADE", "git pull → deps → rebuild indexes", "“upgrade yourself”", shown="always", direct=True, explicit=True, effect="self-modification")
+_add("Self-maintenance", "SELF_UPDATE", "Self-update (control-contract)", "“update yourself”", shown="always", direct=True, explicit=True, effect="self-modification")
 _add("Self-maintenance", "SELF_TEST", "Run internal self-tests", "“run a self test”", shown="always", direct=True,
      runs={w: {} for w in ("self test", "self-test", "self tests", "self-tests")})
 _add("Self-maintenance", "RUN_TESTS", "Run the pytest suite and summarise the results document", "“run the test suite”", "“generate a test report”",
-     runs={w: {} for w in ("tests", "test suite", "unit tests", "pytest")})
-_add("Self-maintenance", "GENERATE_TESTS", "ELI writes + sandbox-verifies behavioural tests for its own functions (Phase 4)", "“generate tests for your code”", "“grow your test coverage”", shown="quick")
+     runs={w: {} for w in ("tests", "test suite", "unit tests", "pytest")}, effect="self-modification")
+_add("Self-maintenance", "GENERATE_TESTS", "ELI writes + sandbox-verifies behavioural tests for its own functions (Phase 4)", "“generate tests for your code”", "“grow your test coverage”", shown="quick", effect="self-modification")
 _add("Self-maintenance", "LORA_STATUS", "Report LoRA fine-tune readiness (preflight: modules, base model, reviewed data)", "“lora status”", "“is lora ready”", shown="quick", open=True)
 _add("Self-maintenance", "LORA_TRAIN", "Run the LoRA training pipeline DAG (preflight→build→train→eval); dry-run from chat, real training via the overnight task", "“train a lora”", "“fine-tune yourself”", shown="quick", explicit=True,
-     runs={w: {} for w in ("training", "lora training", "fine-tune", "fine-tuning", "fine tuning", "lora")})
+     runs={w: {} for w in ("training", "lora training", "fine-tune", "fine-tuning", "fine tuning", "lora")}, effect="self-modification")
 _add("Self-maintenance", "ORCHESTRATION_STATUS", "Explain the agent DAG orchestrator: execution layers, dependencies, critical path, and last run", "“orchestration status”", "“show your agent dag”", shown="quick", open=True)
 _add("Self-maintenance", "TEST_REVIEW", "Run the suite, back up the report + write an errors file, summarise results, and offer result-driven fix options", "“test review”", "“run the tests and tell me what to fix”", shown="quick",
-     whole=("run the tests and tell me what to fix", "run the tests and tell me what failed"))
+     whole=("run the tests and tell me what to fix", "run the tests and tell me what failed"), effect="self-modification")
 _add("Voice", "WAKE_SET", "Set your own wake word (any phrase); ELI persists it and trains the detector on it", "“change the wake word to athena”", "“set my wake word to atlas”", shown="quick", explicit=True)
 _add("Voice", "WAKE_TRAIN", "Train the local, self-supervised wake-word model (ELI's own voices + noise/music augmentation; robust over background music)", "“train the wake word”", shown="quick", explicit=True,
      runs={w: {} for w in ("wake word training", "wake-word training")})
@@ -354,7 +354,7 @@ _add("Proactive", "MORNING_REPORT", "Daily briefing (news/weather/agenda)", "“
 
 _add("Plugins", "PLUGIN_LIST", "List installed plugins", "“list plugins”", shown="quick", open=True)
 _add("Plugins", "PLUGIN_SEARCH", "Search for plugins", "“search plugins for weather”", shown="quick",
-     searches=("plugins", "the plugins", "plugin store", "the plugin store", "marketplace", "the marketplace"))
+     searches=("plugins", "the plugins", "plugin store", "the plugin store", "marketplace", "the marketplace"), effect="external-network")
 _add("Plugins", "PLUGIN_INSTALL", "Install a plugin", "“install the X plugin”", shown="quick", explicit=True)
 _add("Plugins", "PLUGIN_UNINSTALL", "Uninstall a plugin", "“uninstall the X plugin”", shown="quick", explicit=True)
 _add("Plugins", "PLUGIN_ENABLE", "Enable a plugin", "“enable the X plugin”", shown="quick", explicit=True)

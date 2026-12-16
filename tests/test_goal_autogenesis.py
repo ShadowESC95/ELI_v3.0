@@ -132,7 +132,7 @@ def test_a_goal_the_work_finished_no_longer_holds_a_place(monkeypatch, tmp_path)
     ga.propose_goals_from_signals(patterns, max_new=ga.MAX_AUTO_GOALS)
     goal = gs.load_goals()[0]
     from eli.planning import work_loop
-    work_loop._persist(goal, {"status": "done", "steps": [], "attempts": 1, "no_progress": 0})
+    work_loop._persist(goal, {"status": "done", "steps": [], "attempts": 1})
     assert {g.goal_id: g.status for g in gs.load_goals()}[goal.goal_id] == "done"
     assert len(ga.propose_goals_from_signals(patterns + _errors("a new failure", count=40))) == 1
 

@@ -35,6 +35,9 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
             their words are not the action's own (the parser's literals)
   searches  ("plugins", "notes", ...): what this action searches, as the object of a search verb ("search
             plugins for weather" is the plugin search, not the web)
+  effect    what carrying it out by itself does, for the approval engine (runtime/approval_engine.ACTION_CLASSES),
+            where its reading name does not say it: "external-network" asks the web, "memory-write" adds to
+            ELI's own memory, "self-modification" changes ELI (planning/goal_execution.classify_action)
 
 Every list of actions sharing one of these is read from here (`Declared`).
 """
@@ -48,7 +51,7 @@ Handler = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 
 _HANDLERS: Dict[str, Handler] = {}
 
-FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs", "whole", "searches")
+FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs", "whole", "searches", "effect")
 _SHOWN = (None, "always", "quick")
 # action -> {facet: value}; set once per facet (a second, different value is refused)
 _DECLARED: Dict[str, Dict[str, Any]] = {}

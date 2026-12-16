@@ -7,8 +7,8 @@ Progress lives in the goal's own ``metadata["work"]``, written through ``goal_st
               ──► execute (gated exactly as goal_execution gates)
               ──► record ──► judge done / continue / stop
 
-A goal stops when its success criteria are met, when it exhausts its attempt budget, or when
-consecutive steps stop achieving anything.
+A goal stops when its success criteria are met, when a step gives nothing an earlier one did not, or when more of
+its steps have failed than there are things it asks for and things it has achieved.
 """
 from __future__ import annotations
 
@@ -19,10 +19,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-_MAX_ATTEMPTS = 8          # per goal, across all sessions
-_NO_PROGRESS_LIMIT = 3     # consecutive steps that achieve nothing
-_MAX_HISTORY = 20          # keep the goal record bounded
-
 
 def _work_state(goal) -> Dict[str, Any]:
     meta = dict(getattr(goal, "metadata", {}) or {})
@@ -30,7 +26,6 @@ def _work_state(goal) -> Dict[str, Any]:
     work.setdefault("attempts", 0)
     work.setdefault("steps", [])
     work.setdefault("status", "active")
-    work.setdefault("no_progress", 0)
     return work
 
 
@@ -39,7 +34,6 @@ def _persist(goal, work: Dict[str, Any]) -> bool:
     itself, so fields another writer changed meanwhile (its last tick, a pause) are kept. A goal the
     work finished or gave up on is finished as a goal too: its status said "active" for good, so
     every reader (the due list, the proposals, the rooms) kept it as one ELI still holds."""
-    work["steps"] = list(work.get("steps", []))[-_MAX_HISTORY:]
     work["updated_at"] = time.time()
     try:
         meta = dict(getattr(goal, "metadata", {}) or {})
@@ -69,16 +63,33 @@ def _persist(goal, work: Dict[str, Any]) -> bool:
 _FINISHED = {"done": "done", "stopped": "stopped"}     # the work's end -> the goal's status
 
 
+def _asked_for(goal) -> List[str]:
+    """What has to be true for this goal to be met: the criteria it was given, else the things its objective asks
+    for when that is more than one."""
+    from eli.runtime.command_splitter import split_commands
+    return ([c for c in (getattr(goal, "success_criteria", None) or []) if str(c).strip()]
+            or split_commands(str(getattr(goal, "objective", "") or "")) or [])
+
+
+def _no_way_on(goal, steps: List[Dict[str, Any]]) -> str:
+    """Why the last step shows this goal is getting nowhere, '' while it may still be met."""
+    *earlier, last = steps
+    if any(all(s.get(k) == last.get(k) for k in ("action", "args", "outcome", "detail")) for s in earlier):
+        return "the last step gave nothing an earlier one had not"
+    achieved = sum(s.get("outcome") == "done" for s in steps)
+    if len(steps) - achieved > achieved + max(1, len(_asked_for(goal))):
+        return "more of its steps failed than it has things to do"
+    return ""
+
+
 def _criteria_met(goal, work: Dict[str, Any]) -> tuple[bool, str]:
     """Has this goal achieved what it set out to do?
 
-    Its criteria are the ones it was given, else the things its objective asks for when that is more than
-    one; the model judges them, shown only what actually happened. An objective that asks for one thing is
-    met by one step that genuinely succeeded: inventing further work would be inventing the goal.
+    The model judges what was asked for (`_asked_for`), shown only what actually happened. An objective that
+    asks for one thing is met by one step that genuinely succeeded: inventing further work would be inventing
+    the goal.
     """
-    from eli.runtime.command_splitter import split_commands
-    criteria = ([c for c in (getattr(goal, "success_criteria", None) or []) if str(c).strip()]
-                or split_commands(str(getattr(goal, "objective", "") or "")) or [])
+    criteria = _asked_for(goal)
     successes = [s for s in work.get("steps", []) if s.get("outcome") == "done"]
     if not successes:
         return False, ""
@@ -115,7 +126,7 @@ def _what_happened(work: Dict[str, Any]) -> str:
     from eli.cognition.context_budget import head_and_tail, reply_share
     left, lines = reply_share(), []
     for s in reversed(work.get("steps", [])):
-        gave = str(s.get("result") or s.get("detail") or "").strip()
+        gave = str(s.get("detail") or "").strip()
         if left:
             gave = head_and_tail(gave, left // 2)
             left -= len(gave)
@@ -165,13 +176,6 @@ def advance_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -
         out["detail"] = "already finished"
         return out
 
-    if work["attempts"] >= _MAX_ATTEMPTS:
-        work["status"] = "stopped"
-        out.update(outcome="stopped", status="stopped",
-                   detail=f"used its {_MAX_ATTEMPTS}-attempt budget without finishing")
-        _persist(goal, work)
-        return out
-
     # A yes is for the step that was asked about: that one runs, not one planned afresh after it.
     waiting = work["steps"].pop() if user_confirmed and step_waiting(goal) else None
     plan = waiting["plan"] if waiting else _plan_next(goal, work)
@@ -181,8 +185,8 @@ def advance_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -
         return out
 
     trace = execute_goal(goal, dry_run=dry_run, user_confirmed=user_confirmed, plan=plan)
-    step = {"at": time.time(), "action": trace.get("action") or plan.get("action"), "outcome": trace.get("outcome"),
-            "detail": trace.get("detail", ""), "result": trace.get("result", "")}
+    step = {"at": time.time(), "action": trace.get("action") or plan.get("action"), "args": plan.get("args") or {},
+            "outcome": trace.get("outcome"), "detail": trace.get("detail", "")}
     work["steps"].append(step)
     out.update(outcome=trace.get("outcome"), detail=trace.get("detail", ""), action=step["action"])
     if trace.get("outcome") == "needs_approval":
@@ -194,34 +198,25 @@ def advance_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -
     work["attempts"] += 1
     done, why = (False, "")
     if trace.get("outcome") == "done":
-        work["no_progress"] = 0
         done, why = _criteria_met(goal, work)
-    else:
-        work["no_progress"] += 1
     if done:
         work["status"] = "done"
         work["completed_at"] = time.time()
         work["completion_reason"] = why
         out["completion_reason"] = why
-    elif work["no_progress"] >= _NO_PROGRESS_LIMIT:
+    elif stuck := _no_way_on(goal, work["steps"]):
         work["status"] = "stopped"
-        work["stop_reason"] = "consecutive steps achieved nothing"
-    elif work["attempts"] >= _MAX_ATTEMPTS:
-        work["status"] = "stopped"
-        work["stop_reason"] = f"used its {_MAX_ATTEMPTS}-attempt budget"
+        work["stop_reason"] = stuck
 
     _persist(goal, work)
     out.update(status=work["status"], attempts=work["attempts"])
     return out
 
 
-def work_tick(limit: int = 1, *, mode: str = "goal_driven", dry_run: bool = False) -> Dict[str, Any]:
-    """Advance up to ``limit`` unfinished goals ELI may work on (`may_work_on`) by one step each. One whose next
-    step waits for the owner's yes is left until they give it."""
-    limit = max(0, min(int(limit), 3))
+def work_tick(*, mode: str = "goal_driven", dry_run: bool = False) -> Dict[str, Any]:
+    """Advance the unfinished goals ELI may work on (`may_work_on`) by one step each, the most important first,
+    until the model is needed elsewhere. One whose next step waits for the owner's yes is left until they give it."""
     out: Dict[str, Any] = {"ok": True, "kind": "work_tick", "advanced": 0, "items": []}
-    if limit == 0:
-        return out
     try:
         from eli.planning.goal_store import list_active_goals
         from eli.planning.goal_tick import awaiting
@@ -241,13 +236,12 @@ def work_tick(limit: int = 1, *, mode: str = "goal_driven", dry_run: bool = Fals
 
     unfinished.sort(key=_priority, reverse=True)
 
-    for goal in unfinished[:limit]:
+    for goal in unfinished:
         item = advance_goal(goal, dry_run=dry_run)
         out["items"].append(item)
-        if item.get("outcome") == "done" or item.get("status") == "done":
-            out["advanced"] += 1
-        elif item.get("outcome") not in ("stopped", "unplannable", "deferred", "needs_approval"):
-            out["advanced"] += 1
+        if item.get("outcome") == "deferred":
+            break
+        out["advanced"] += item.get("outcome") not in ("stopped", "unplannable", "needs_approval")
     return out
 
 

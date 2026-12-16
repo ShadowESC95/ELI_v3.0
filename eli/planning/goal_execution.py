@@ -9,8 +9,8 @@
 * **approve**: the existing ``approval_engine`` decides.
 * **execute / verify / record**: what actually happened, failures included, is written back.
 
-Nothing here runs unless the operator selected ``goal_driven``; every other mode
-proposes and waits.
+Which goals are worked without asking is planning/work_loop's to say (`may_work_on`): the ones the owner
+approved, and in ``goal_driven`` every goal the owner set.
 """
 from __future__ import annotations
 
@@ -24,21 +24,16 @@ log = get_logger(__name__)
 # Below this the resolver is guessing, which is no mandate to act unattended.
 _MIN_CONFIDENCE = 0.75
 
-# Reading actions whose answer comes from the web.
-_FROM_THE_WEB = ("WEB_", "NEWS", "GET_WEATHER", "PLUGIN_SEARCH")
-# What carrying out a changing action of each catalogue category does; of any other, the manual-approval tier
-# (not a claim that it runs a shell).
-_CLASS_OF_CATEGORY = {"Files & notes": "local-file-write", "Generation (docs/code)": "local-file-write",
-                      "Memory & profile": "memory-write", "Self-maintenance": "self-modification"}
+# An action nobody described: approved by hand (not a claim that it runs a shell).
 _UNKNOWN_CLASS = "shell-exec"
 
 
 def classify_action(action: str, args: Optional[Dict[str, Any]] = None) -> str:
     """The approval_engine class of an action ELI would carry out by itself.
 
-    Whether it changes anything is route_contracts' to say and what it is about is the catalogue's. A shell
-    command is judged by its line, as in the chat. An action nobody described, and one only the owner's own
-    words may ask for, is approved by hand."""
+    The action says it itself (the registry's `effect`), else whether it changes anything is route_contracts'
+    to say. A shell command is judged by its line, as in the chat. An action nobody described, and one only
+    the owner's own words may ask for, is approved by hand."""
     name = (action or "").strip().upper()
     if not name:
         return _UNKNOWN_CLASS
@@ -49,17 +44,10 @@ def classify_action(action: str, args: Optional[Dict[str, Any]] = None) -> str:
         if line and runs_unasked(line):
             return "observe-only"
         return "local-file-write" if line and classify(line)[0] == UNDOABLE else _UNKNOWN_CLASS
-    if name.startswith(_FROM_THE_WEB):
-        return "external-network"
-    from eli.execution.route_contracts import changes_something
-    if not changes_something(name):
-        return "observe-only"
     from eli.execution.effectors.registry import facets_of
-    about = facets_of(name)
-    category = str((about.get("about") or [""])[0])
-    if about.get("explicit") and category != "Self-maintenance":
-        return _UNKNOWN_CLASS
-    return _CLASS_OF_CATEGORY.get(category, _UNKNOWN_CLASS)
+    from eli.execution.route_contracts import changes_something
+    declared = facets_of(name).get("effect")
+    return declared or (_UNKNOWN_CLASS if changes_something(name) else "observe-only")
 
 
 # ELI's own goals are routed by their kind and the route written on them, never by the user-intent resolver.
@@ -199,7 +187,6 @@ def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False,
     trace["executed"] = True
     # Done is what the step really did: a song that did not play and a question back to the user are not it.
     trace["outcome"] = {"ok": "done", "started": "done"}.get(execution_outcome(result), "failed")
-    trace["result"] = head_and_tail(str(result.get("content") or result.get("response") or result.get("error") or "").strip())
-    trace["detail"] = trace["result"][:600]
+    trace["detail"] = head_and_tail(str(result.get("content") or result.get("response") or result.get("error") or "").strip())
     trace["action"] = action
     return trace
