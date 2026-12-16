@@ -169,6 +169,8 @@ _add("Voice", "LISTEN_FOR_COMMAND", "Start listening for a voice command", "“l
 
 _add("Files & notes", "CREATE_FILE", "Create a file", "“create a file notes.txt”", shown="quick", effect="local-file-write")
 _add("Files & notes", "CREATE_FOLDER", "Create a folder", "“make a folder called projects”", shown="quick", direct=True, effect="local-file-write")
+_add("Files & notes", "UNDO", "Put back what ELI last changed on disk: a file it wrote, moved or deleted, or all that one of its goals did", "“undo that”", "“put it back the way it was”", "“undo everything you did for the goal tidy my notes”", shown="quick", direct=True, effect="local-file-write",
+     whole=("undo", "undo it", "undo this", "undo that", "undo the last change", "put it back", "put that back", "put it back the way it was", "take that back", "revert that", "revert it", "roll that back"))
 _add("Files & notes", "READ_FILE", "Read a file's contents", "“read notes.txt”", shown="quick", direct=True)
 _add("Files & notes", "LIST_DIR", "List a directory", "“list the files in ~/Documents”", shown="quick", direct=True)
 _add("Files & notes", "FILE_AUDIT", "Audit files for issues", "“audit my files”", shown="quick",

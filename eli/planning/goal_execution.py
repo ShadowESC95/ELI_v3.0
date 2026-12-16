@@ -40,7 +40,7 @@ def classify_action(action: str, args: Optional[Dict[str, Any]] = None) -> str:
     from eli.runtime.action_outcomes import SHELL_ACTIONS
     if name in SHELL_ACTIONS:
         from eli.execution.shell_gate import UNDOABLE, classify, runs_unasked
-        line = str((args or {}).get("cmd") or (args or {}).get("command") or "")
+        line = _shell_line(name, args)
         if line and runs_unasked(line):
             return "observe-only"
         return "local-file-write" if line and classify(line)[0] == UNDOABLE else _UNKNOWN_CLASS
@@ -48,6 +48,11 @@ def classify_action(action: str, args: Optional[Dict[str, Any]] = None) -> str:
     from eli.execution.route_contracts import changes_something
     declared = facets_of(name).get("effect")
     return declared or (_UNKNOWN_CLASS if changes_something(name) else "observe-only")
+
+
+def _shell_line(action: str, args: Optional[Dict[str, Any]]) -> str:
+    from eli.runtime.action_outcomes import SHELL_ACTIONS
+    return str((args or {}).get("cmd") or (args or {}).get("command") or "") if action in SHELL_ACTIONS else ""
 
 
 # ELI's own goals are routed by their kind and the route written on them, never by the user-intent resolver.
@@ -172,9 +177,11 @@ def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False,
 
     try:
         from eli.execution.executor_enhanced import execute
+        from eli.execution.shell_gate import consent
         from eli.runtime import authority_gate as gate
-        # Run as the goal: the gate asks again of the action and of every step it takes.
-        with gate.acting_for(gate.GOAL, goal_id, confirmed=user_confirmed):
+        # Run as the goal: the gate asks again of the action and of every step it takes. A shell line runs on the
+        # approval just given, for that line alone.
+        with gate.acting_for(gate.GOAL, goal_id, confirmed=user_confirmed), consent(_shell_line(action, plan["args"])):
             result = execute(action, plan["args"]) or {}
     except Exception as e:
         log.debug("goal_execution: %s failed", action, exc_info=True)

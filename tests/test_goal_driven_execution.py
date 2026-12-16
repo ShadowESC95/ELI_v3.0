@@ -76,7 +76,7 @@ def test_substring_lookalikes_are_not_mistaken_for_reads():
 
 def test_every_supported_action_gets_a_valid_class():
     """Sweep the real action surface: every action classifies, and of those that change something only
-    ELI's own memory is written without a yes."""
+    ELI's own memory and what can be put back are written without a yes."""
     from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
     from eli.execution.route_contracts import changes_something
     from eli.runtime.approval_engine import AUTO_APPROVE, ACTION_CLASSES
@@ -84,7 +84,7 @@ def test_every_supported_action_gets_a_valid_class():
         klass = ge.classify_action(action)
         assert klass in ACTION_CLASSES, f"{action} -> unknown class {klass}"
         if changes_something(action):
-            assert klass not in AUTO_APPROVE or klass == "memory-write", f"{action} auto-approves ({klass})"
+            assert klass not in AUTO_APPROVE - {"memory-write", "local-file-write"}, f"{action} auto-approves ({klass})"
     for action in ("MEMORY_FORGET", "SET_USER_NAME"):           # only from the owner's own words
         assert ge.classify_action(action) not in AUTO_APPROVE, action
 
@@ -93,7 +93,7 @@ def test_reading_a_file_needs_no_yes_and_a_shell_line_is_judged_as_in_the_chat()
     """READ_FILE, SUMMARIZE_FILE and `git status` all waited for the owner, so a task stopped at nearly every step."""
     for action in ("READ_FILE", "SUMMARIZE_FILE", "SEARCH_NOTES", "GOAL_PROGRESS"):
         assert ge.classify_action(action) == "observe-only", action
-    said = {"git status": "observe-only", "mkdir notes": "local-file-write", "rm -r notes": "shell-exec",
+    said = {"git status": "observe-only", "mkdir notes": "local-file-write", "rm -r notes": "local-file-write", "git push": "shell-exec", "rm $FOUND": "shell-exec",
             "cat ~/.ssh/id_rsa": "shell-exec", "": "shell-exec"}
     for line, klass in said.items():
         assert ge.classify_action("SHELL_EXEC", {"cmd": line}) == klass, line

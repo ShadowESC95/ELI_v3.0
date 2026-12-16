@@ -98,11 +98,12 @@ def _h_run_cmd(a, args):
             _cmd_str = str(cmd)
 
         # Security gate: eli/execution/shell_gate.py (protected) checks every command in the line.
-        from eli.execution.shell_gate import check_command as _shell_gate_check, consented
-        agreed = bool(_cmd_str) and consented() == _cmd_str
-        _gate = _shell_gate_check(cmd, approved=consented())
+        from eli.execution.shell_gate import UNDOABLE, changes, check_command as _shell_gate_check, classify, consented
+        from eli.runtime.shell_followup import ask_first, may_approve
+        # What the owner asks for and can have back runs at once; anything else that is no read waits for their yes.
+        agreed = bool(_cmd_str) and (consented() == _cmd_str or (classify(_cmd_str)[0] == UNDOABLE and may_approve()))
+        _gate = _shell_gate_check(cmd, approved=_cmd_str if agreed else None)
         if _gate is not None:
-            from eli.runtime.shell_followup import ask_first
             asked = "" if agreed else ask_first(_cmd_str)
             if asked:
                 _gate.update(content=asked, response=asked, needs_input=True)
@@ -139,6 +140,7 @@ def _h_run_cmd(a, args):
             if not argv:
                 return {"ok": False, "action": a, "error": "empty_cmd", "content": "", "response": ""}
         stopped = ""
+        kept = changes(cmd, cwd or os.getcwd())
         if agreed:
             ended = _run_to_the_end(argv, cwd)
             out, status, stopped = ended["out"], ended["status"], ended["stopped"]
@@ -151,7 +153,8 @@ def _h_run_cmd(a, args):
                 out, status, stopped = "".join(so_far), None, f"was stopped after {timeout} s, still running"
         # `ran`: the command was carried out, and its exit status is its own answer (grep's 1 is "no match")
         return {"ok": status == 0 and not stopped, "action": a, "code": status, "ran": True, "cwd": cwd or "",
-                "content": out, "response": shown_output(_cmd_str.strip(), status, out, cwd or "", stopped)}
+                "content": out, "response": shown_output(_cmd_str.strip(), status, out, cwd or "", stopped)
+                + ("\n\nSay \"undo that\" to have it as it was." if kept and status == 0 else "")}
     except Exception as e:
         return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 

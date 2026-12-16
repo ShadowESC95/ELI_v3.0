@@ -148,17 +148,17 @@ def test_the_next_step_is_chosen_from_what_the_last_one_gave(monkeypatch):
 def test_waiting_for_a_yes_is_not_a_failed_attempt_and_the_yes_runs_that_step(monkeypatch):
     """Three ticks of waiting gave the goal up, and a yes planned afresh: another step could run than the one asked about."""
     monkeypatch.setattr("eli.core.full_control.is_full_control", lambda: False)
-    plans = [("CREATE_FOLDER", {"name": "kite"}), ("CREATE_FOLDER", {"name": "something else"})]
+    plans = [("OPEN_APP", {"name": "kite"}), ("OPEN_APP", {"name": "something else"})]
     monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: dict(
         zip(("action", "args"), plans.pop(0)), confidence=0.9))
     ran = []
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: ran.append((a, args)) or {"ok": True, "content": "made"})
-    g = _Goal(objective="make a folder called kite")
+    g = _Goal(objective="open kite")
     out = wl.advance_goal(g)
     assert out["outcome"] == "needs_approval" and out["status"] == "active" and g.metadata["work"]["attempts"] == 0
     assert wl.step_waiting(g)["args"] == {"name": "kite"} and ran == []
     assert wl.advance_goal(g, user_confirmed=True)["status"] == "done"
-    assert ran == [("CREATE_FOLDER", {"name": "kite"})] and wl.step_waiting(g) == {}
+    assert ran == [("OPEN_APP", {"name": "kite"})] and wl.step_waiting(g) == {}
 
 
 def test_unplannable_goals_do_not_spin_forever(monkeypatch):

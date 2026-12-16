@@ -4627,7 +4627,9 @@ def execute(action: str, args: Optional[Dict[str, Any]] = None, **kwargs) -> Dic
         if isinstance(args, dict):
             merged.update(args)
         merged.update(kwargs or {})
-        res = _execute_impl(action=str(a), args=merged)
+        from eli.runtime.undo import recording
+        with recording(a, merged) as kept:
+            res = kept.result = _execute_impl(action=str(a), args=merged)
     finally:
         _PRE_AUTHORIZED.reset(token)
     __eli_ret = _normalize_result(res)

@@ -255,6 +255,7 @@ SAID_FOR: Dict[str, Tuple[str, ...]] = {
     "turn down": ("turn down", "lower", "decrease", "turn the volume down"),
     "describe": ("describe", "describe the picture", "describe the image", "describe the photo"),
     "save": ("save", "export", "put"),
+    "undo": ("undo", "revert", "roll back", "take back", "reverse"),
     "say": ("say", "speak", "read aloud", "tts"),
     "ocr": ("ocr", "read the text in", "read the text from", "read the text on", "read the words in",
             "extract the text from", "get the text from", "pull the text out of", "pull the text from"),
@@ -288,7 +289,7 @@ class Frame:
     name: str                       # names the route: matched_by "parser.<name>"
     verb: str                       # key of SAID_FOR
     action: str
-    kind: str                       # what the object is: url | place | app | text | words | media | duration | clock | screen | volume | image | reply
+    kind: str                       # what the object is: url | place | app | text | words | media | duration | clock | screen | volume | image | reply | goal
     modifiers: Tuple[str, ...] = () # prepositions read as modifiers
     strict: bool = False            # a frame whose object is an atom: run before the rules
     confidence: float = 0.9
@@ -322,6 +323,8 @@ FRAMES: Tuple[Frame, ...] = (
     # file", "save it as report.md", "save that to my notes"
     Frame("save_reply", "save", "DOC_GENERATE", "reply", ("as", "into", "in", "to"), strict=True, confidence=0.93),
     Frame("save_reply_note", "save", "WRITE_NOTE", "reply", ("as", "into", "in", "to"), strict=True, confidence=0.93),
+    # all that one of ELI's goals changed, put back ("undo everything you did for the goal ..."); "undo that" is a saying
+    Frame("undo_goal", "undo", "UNDO", "goal", (), strict=True, confidence=0.95),
     # words to say aloud: "say good morning", 'speak "dinner is ready"' (_words_to_say)
     Frame("say", "say", "SPEAK", "words", (), strict=True, confidence=0.95),
     # the volume's own words are atoms: these run before the rules (see also volume_said)
@@ -739,6 +742,10 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
             return None
         return _mk(frame.action, {"time": when}, frame.confidence, matched_by=f"parser.{frame.name}",
                    entities={**entities, "time": when})
+    if frame.kind == "goal":
+        named = re.search(r"\bgoal\b(?:\s+(?:called|named))?:?\s+(.+)$", obj, re.I)
+        return _mk(frame.action, {"goal": named.group(1).strip(" \"'“”.!")}, frame.confidence,
+                   matched_by=f"parser.{frame.name}", entities=entities) if named else None
     if frame.kind == "screen":
         said_screenshot = cmd.said == "screenshot"
         if said_screenshot and obj and not _SCREEN_OF.match(obj):

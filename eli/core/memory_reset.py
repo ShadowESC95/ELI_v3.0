@@ -362,6 +362,8 @@ def run_reset(keep_profile: bool = False, keep_conversations: bool = False,
             log.warning("[MEMORY_RESET] backup failed, nothing wiped: %s", e)
             return summary
 
+    from eli.runtime.undo import forget_on_other_disks
+    forget_on_other_disks()
     # A running store would write its old index back over the wiped one.
     try:
         from eli.memory.vector_store import reset_vector_store

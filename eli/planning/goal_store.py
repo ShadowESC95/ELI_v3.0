@@ -291,6 +291,13 @@ def task_brief(limit: int = 2, now: float | None = None) -> str:
     return "\n".join(task_brief_for(g) for g in tasks)
 
 
+def goal_named(words: str, goals: Optional[List[GoalSpec]] = None) -> Optional[GoalSpec]:
+    """The goal (the newest of `goals`, every stored one when not given) whose title, objective or id is these words."""
+    said = " ".join(str(words or "").casefold().split())
+    return next((g for g in reversed(load_goals() if goals is None else goals) if said and said in (
+        " ".join(str(t).casefold().split()) for t in (g.goal_id, g.title, g.objective))), None)
+
+
 def find_task(query: str, *, include_idle: bool = True) -> Optional[GoalSpec]:
     """Look up a task by title/objective match, bypassing the idle-freshness gate by default."""
     from eli.cognition.scoring import term_overlap

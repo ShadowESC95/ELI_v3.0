@@ -26,8 +26,9 @@ EMITTER_POLICY: Dict[str, List[str]] = {
     "unknown": ["observe-only"],
 }
 
-AUTO_APPROVE = {"observe-only", "memory-write"}
-MANUAL_APPROVE = {"local-file-write", "shell-exec", "self-modification", "external-network"}
+# What ELI writes on disk is kept first and can be put back (eli/runtime/undo.py), so it is not asked about.
+AUTO_APPROVE = {"observe-only", "memory-write", "local-file-write"}
+MANUAL_APPROVE = {"shell-exec", "self-modification", "external-network"}
 # A class ELI cannot name: it cannot say what the action would do, so only the user's yes runs it.
 UNKNOWN_CLASS = "unknown"
 

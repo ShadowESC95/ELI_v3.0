@@ -45,6 +45,8 @@ def _h_convert_document(a, args):
             return {"ok": False, "action": a, "error": f"Source file not found: {src_path}",
                     "content": f"Source not found: {src_path}", "response": f"Source not found: {src_path}"}
         out_path = src_path.with_suffix(f".{fmt if fmt != 'markdown' else 'md'}")
+        from eli.runtime.undo import keep
+        keep(out_path)
         # Try pandoc first
         if shutil.which("pandoc"):
             cmd = ["pandoc", str(src_path), "-o", str(out_path)]
@@ -286,9 +288,31 @@ def _h_summarize_file(a, args):
         return {"ok": False, "action": a, "error": str(_se), "content": str(_se), "response": str(_se)}
 
 
+def _h_undo(a, args):
+    """Put back what ELI last changed on disk, or all that the goal named in `goal` did (eli/runtime/undo.py)."""
+    from eli.cognition.context_budget import head_and_tail
+    from eli.planning.goal_store import goal_named
+    from eli.runtime.undo import undo
+    words = str((args or {}).get("goal") or "").strip()
+    goal = goal_named(words)
+    if words and goal is None:
+        msg = f"I have no goal called \"{words}\", so nothing was put back."
+        return {"ok": False, "action": a, "error": "no such goal", "content": msg, "response": msg}
+    done = undo(goal.goal_id if goal else "")
+
+    def listed(intro, paths):
+        return [f"{intro}\n" + "\n".join(f"- {p}" for p in dict.fromkeys(paths))] if paths else []
+    said = [*listed(f"Put back as before {' and '.join(dict.fromkeys(done['of']))}:", done["back"]),
+            *listed("These had been changed again since. Undo this, and they are as they were a moment ago:", done["since"]),
+            *listed("These could not be put back, and are still kept:", [f"{p} ({why})" for p, why in done["failed"]])]
+    msg = head_and_tail("\n\n".join(said)) or "There is nothing I changed on disk left to put back."
+    return {"ok": bool(done["back"]) and not done["failed"], "action": a, "content": msg, "response": msg}
+
+
 from eli.execution.effectors.registry import register as _register
 
 for _action, _fn in {
+    "UNDO": _h_undo,
     "CONVERT_DOCUMENT": _h_convert_document,
     "LIST_DIR": _h_list_dir,
     "CREATE_FILE": _h_create_file,

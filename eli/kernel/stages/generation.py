@@ -409,10 +409,8 @@ class GenerationMixin:
                 _fn = re.search(r'"filename"\s*:\s*"([^"]+)"', _ff_txt)
                 _pm = re.search(r'"path"\s*:\s*"([^"]+)"', _ff_txt)
                 _name = _fn.group(1) if _fn else (_pm.group(1) if _pm else "the file")
-                _has_bak = bool(re.search(r'"backup"\s*:\s*"[^"]+"', _ff_txt))
-                return (f"✅ Fixed `{_name}`"
-                        + (" — a timestamped backup was saved" if _has_bak else "")
-                        + ". The corrected file is open in the editor.")
+                return (f"✅ Fixed `{_name}`. The corrected file is open in the editor; say “undo that” to have "
+                        "the old one back.")
 
         if _eli_test_mode():
             gen_overrides = dict(gen_overrides or {})

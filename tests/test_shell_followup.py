@@ -49,7 +49,9 @@ def _agreed(text):
 @pytest.mark.parametrize("line,kind", [
     ("git status", READS), ("git log --oneline | grep -i fix", READS), ("df -h", READS),
     ("ruff check eli", UNDOABLE), ("mkdir notes", UNDOABLE), ("git add notes.txt", UNDOABLE), ("git commit -m one", UNDOABLE),
-    ("ruff check --fix eli", CONFIRM), ("rm notes.txt", CONFIRM), ("git push", CONFIRM), ("pkill editor", CONFIRM),
+    ("rm notes.txt", UNDOABLE), ("mv a b", UNDOABLE), ("cd kite && rm -r drafts", UNDOABLE),
+    ("rm $FOUND", CONFIRM), ("rm $(ls)", CONFIRM), ("shred notes.txt", CONFIRM), ("git rm notes.txt", CONFIRM),
+    ("ruff check --fix eli", CONFIRM), ("git push", CONFIRM), ("pkill editor", CONFIRM),
     ("rm -rf /srv/x", REFUSED), ("python -c 'print(1)'", REFUSED), ("echo hi > notes.txt", REFUSED),
 ])
 def test_a_command_is_classed_by_what_it_can_do(line, kind, monkeypatch):
@@ -93,7 +95,7 @@ def test_the_ones_that_read_are_run_and_the_rest_wait(turn):
     project = turn("what is the state of it?")
     came = sf.after_reply(REPLY, "what is the state of it?")
     assert "?? notes.txt" in came and str(project) in came, "run, in the folder named in the conversation"
-    assert "Not run yet" in came and "nothing puts that back" in came
+    assert "Not run yet" in came and "can be put back" in came
     assert [c["command"] for c in sf.waiting()] == ["git add notes.txt", "rm notes.txt"]
     assert (project / "notes.txt").exists()
 
@@ -131,7 +133,7 @@ def test_with_none_waiting_it_says_so(turn, monkeypatch):
 
 def test_run_it_runs_what_can_be_put_back_and_the_rest_wait_for_the_word(turn):
     project = turn("run it")
-    items = sf.as_offers(sf.proposed("```bash\ngit add notes.txt\nrm -f notes.txt\n```"))
+    items = sf.as_offers(sf.proposed("```bash\ngit add notes.txt\ngit rm -f notes.txt\n```"))
     came = sf.run(items, "run it")
     assert "`git add notes.txt` ran" in came and "Not run yet" in came and (project / "notes.txt").exists()
     assert sf.run(sf.waiting(), "Confirmed, run the commands") and not (project / "notes.txt").exists()
@@ -173,13 +175,17 @@ def test_only_the_owner_or_an_administrator_can_say_yes(turn, monkeypatch):
 
 # ── a command the owner typed ─────────────────────────────────────────────────────────────────────
 
-def test_one_they_typed_that_changes_something_is_put_to_them(turn):
+def test_one_they_typed_runs_at_once_when_it_can_be_put_back_and_is_put_to_them_when_not(turn):
     from eli.execution.executor_enhanced import execute
-    project = turn("run mkdir drafts")
-    asked = execute("SHELL_EXEC", {"cmd": "mkdir drafts"})
-    assert asked["needs_input"] and not asked["ok"] and "run it" in asked["response"] and not (project / "drafts").exists()
-    sf.run(_agreed("run it")["shell"], "run it")
-    assert (project / "drafts").is_dir()
+    project = turn("run rm notes.txt")
+    ran = execute("SHELL_EXEC", {"cmd": "rm notes.txt"})
+    assert ran["ok"] and "undo that" in ran["response"] and not (project / "notes.txt").exists()
+    assert execute("UNDO", {})["ok"] and (project / "notes.txt").read_text() == "one\ntwo\n"
+    subprocess.run(["git", "add", "notes.txt"], cwd=project, check=True)
+    asked = execute("SHELL_EXEC", {"cmd": "git rm -f notes.txt"})
+    assert asked["needs_input"] and not asked["ok"] and "confirm" in asked["response"] and (project / "notes.txt").exists()
+    sf.run(_agreed("confirm, run it")["shell"], "confirm, run it")
+    assert not (project / "notes.txt").exists()
 
 
 def test_a_command_s_own_exit_status_is_its_answer_and_not_a_failure_of_the_shell(turn):
@@ -221,16 +227,16 @@ def test_the_bar_lists_what_waits_and_runs_only_what_it_shows(monkeypatch):
         offer("mkdir drafts")
         bar.refresh()
         assert not bar.isHidden() and "mkdir drafts" in bar.text.text()
-        offer("rm -r drafts")
+        offer("git rm -r drafts")
         bar._run()
-        assert said == [] and "rm -r drafts" in bar.text.text(), "changed since it was drawn: shown, not run"
+        assert said == [] and "git rm -r drafts" in bar.text.text(), "changed since it was drawn: shown, not run"
         monkeypatch.setattr(bar, "_confirmed", lambda commands: False)
         bar._run()
         assert said == []
         monkeypatch.setattr(bar, "_confirmed", lambda commands: True)
         bar._run()
         assert len(said) == 1 and sf.confirms(said[0])
-        assert [c["command"] for c in sf.on_the_desktop(lambda: _agreed(said[0]))["shell"]] == ["rm -r drafts"]
+        assert [c["command"] for c in sf.on_the_desktop(lambda: _agreed(said[0]))["shell"]] == ["git rm -r drafts"]
         bar.refresh()
         bar._dismiss()
         assert bar.isHidden() and sf.on_the_desktop(sf.waiting) == []

@@ -137,17 +137,14 @@ def _h_execute_goal(a, args):
     """Carry out a goal on the owner's word: the stored one it names, else a new one in their words. The first
     step is taken now; ELI goes on with the rest by itself (planning/work_loop)."""
     from eli.planning.goal_models import GoalSpec
-    from eli.planning.goal_store import list_active_goals, upsert_goal
+    from eli.planning.goal_store import goal_named, list_active_goals, upsert_goal
     from eli.planning.work_loop import advance_goal
     words = str((args or {}).get("goal") or "").strip()
     if not words:
         msg = "Which goal?"
         return {"ok": True, "action": a, "needs_input": True, "content": msg, "response": msg,
                 "awaiting": {"command": "execute the goal {answer}", "action": a, "needs": "goal"}}
-    said = " ".join(words.casefold().split())
-    goal = next((g for g in list_active_goals() if said in (" ".join(str(t).casefold().split()) for t in
-                                                           (g.goal_id, g.title, g.objective))), None)
-    goal = goal or GoalSpec(title=words, objective=words)
+    goal = goal_named(words, list_active_goals()) or GoalSpec(title=words, objective=words)
     goal.autonomy_mode = "goal_driven"
     out = advance_goal(upsert_goal(goal), user_confirmed=True)
     gave = str(out.get("detail") or "").strip()
