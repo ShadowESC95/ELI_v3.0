@@ -76,6 +76,10 @@ def test_whether_to_work_on_a_goal_is_always_asked(tmp_path, monkeypatch, full_c
     assert [p["goal_id"] for p in goal_tick.pending_goal_proposals()] == ["g1"]
 
 
+def _judged_done(monkeypatch):
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda *a, **k: '{"shown_by": "step 1", "confidence": 0.9}')
+
+
 def _waiting_on(goal_store, action, args):
     """The goal, with a step the gate has asked the owner about."""
     from eli.planning import work_loop
@@ -112,6 +116,7 @@ def test_a_step_waiting_for_the_net_goes_ahead_when_it_is_on_and_is_not_planned_
     ran, net = [], [False]
     monkeypatch.setattr("eli.core.config.network_allowed", lambda *a, **k: net[0])
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: ran.append(a) or {"ok": True, "content": "found"})
+    _judged_done(monkeypatch)
     _waiting_on(goal_store, "WEB_SEARCH", {"query": "kites"})
     assert work_loop.work_tick()["items"][0]["outcome"] == "needs_approval" and ran == []
     net[0] = True
@@ -228,6 +233,7 @@ def test_execute_goal_carries_a_goal_out(tmp_path, monkeypatch):
     sent = route("execute goal: Tidy the Notes folder")
     assert (sent["action"], sent["args"]["goal"]) == ("EXECUTE_GOAL", "Tidy the Notes folder")
     monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: {"action": "LIST_NOTES", "args": {}, "confidence": 0.9})
+    _judged_done(monkeypatch)
     out = ex.execute("EXECUTE_GOAL", sent["args"])
     (goal,) = goal_store.load_goals()
     assert out["ok"] and goal.goal_id == "g1" and goal.status == "done", out

@@ -46,8 +46,24 @@ def _step(monkeypatch, outcome, action="LIST_NOTES", detail="did the thing"):
                                         "confidence": 0.95, "objective": g.objective})
 
 
-def test_a_successful_step_with_no_criteria_completes_the_goal(monkeypatch):
+def _judge(monkeypatch, shown):
+    """`shown(thing, steps)` -> the number of the step that shows it, or None; what the model was asked is returned."""
+    import json
+    import re
+    asked = []
+
+    def judge(prompt, **kw):
+        asked.append(prompt)
+        thing = re.search(r"THE THING ASKED FOR: (.*)", prompt).group(1)
+        n = shown(thing, re.findall(r"^step \d+\. .*", prompt, re.M))
+        return json.dumps({"shown_by": f"step {n}" if n else "no step", "confidence": 0.9})
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", judge)
+    return asked
+
+
+def test_a_step_that_gives_what_was_asked_for_completes_the_goal(monkeypatch):
     _step(monkeypatch, "done")
+    _judge(monkeypatch, lambda thing, steps: 1 if thing == "list my notes" else None)
     g = _Goal()
     out = wl.advance_goal(g)
     assert out["outcome"] == "done" and out["status"] == "done"
@@ -68,7 +84,7 @@ def test_progress_persists_on_the_goal_so_it_survives_a_restart(monkeypatch):
 
 def _worked_until_it_ends(monkeypatch, goal, outcomes):
     """Steps that each say something new, so only how many failed can end the goal."""
-    monkeypatch.setattr(wl, "_criteria_met", lambda g, w: (False, ""))
+    _judge(monkeypatch, lambda thing, steps: None)
     for n, outcome in enumerate(outcomes, 1):
         _step(monkeypatch, outcome, detail=f"result {n}")
         if wl.advance_goal(goal)["status"] != "active":
@@ -105,30 +121,96 @@ def test_a_finished_goal_is_not_worked_again(monkeypatch):
 def test_criteria_are_judged_on_what_actually_happened(monkeypatch):
     """A goal with criteria is not complete merely because a step succeeded."""
     _step(monkeypatch, "done")
-    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion",
-                        lambda *a, **k: "NO — the notes were listed but not tidied")
+    _judge(monkeypatch, lambda thing, steps: None)
     g = _Goal(success_criteria=["the desk is tidy"])
     out = wl.advance_goal(g)
     assert out["status"] == "active", "must keep working until the criteria are met"
 
 
-def test_criteria_met_completes_the_goal(monkeypatch):
+def test_each_thing_asked_for_is_shown_by_a_step_of_its_own(monkeypatch):
+    """One YES for the whole goal could pass over the one thing that was not done."""
+    g = _Goal(success_criteria=["the notes are listed", "the list is saved"])
+    asked = _judge(monkeypatch, lambda thing, steps: next((n for n, s in enumerate(steps, 1) if {
+        "the notes are listed": "LIST_NOTES", "the list is saved": "CREATE_FILE"}[thing] in s), None))
     _step(monkeypatch, "done")
-    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion",
-                        lambda *a, **k: "YES — everything asked for is present")
-    g = _Goal(success_criteria=["the notes are listed"])
+    assert wl.advance_goal(g)["status"] == "active" and g.metadata["work"]["met"] == {"the notes are listed": 1}
+    planned = []
+    _step(monkeypatch, "done", action="CREATE_FILE")
+    plan = wl._plan_next
+    monkeypatch.setattr(wl, "_plan_next", lambda goal, work: planned.append(wl._left(goal, work)) or plan(goal, work))
     out = wl.advance_goal(g)
-    assert out["status"] == "done"
-    assert "YES" in out.get("completion_reason", "")
+    assert out["status"] == "done" and "the list is saved: CREATE_FILE" in out["completion_reason"]
+    assert planned == [["the list is saved"]] and len(asked) == 3, "what is shown already is neither planned nor judged again"
 
 
-def test_an_unavailable_judge_does_not_declare_success(monkeypatch):
+def test_a_step_that_failed_cannot_show_anything(monkeypatch):
+    g = _Goal()
+    _step(monkeypatch, "failed")
+    wl.advance_goal(g)
+    _step(monkeypatch, "done", detail="half of them")
+    _judge(monkeypatch, lambda thing, steps: 1)
+    assert wl.advance_goal(g)["status"] == "active" and g.metadata["work"]["met"] == {}
+
+
+def test_a_step_that_could_not_be_judged_is_judged_before_anything_else_is_done(monkeypatch):
     _step(monkeypatch, "done")
-    def boom(*a, **k):
+    def down(*a, **k):
         raise RuntimeError("model down")
-    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", boom)
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", down)
     g = _Goal(success_criteria=["something specific"])
     assert wl.advance_goal(g)["status"] == "active"
+    monkeypatch.setattr("eli.planning.goal_execution.execute_goal", lambda *a, **k: pytest.fail("it was done already"))
+    assert wl.advance_goal(g)["outcome"] == "deferred"
+    _judge(monkeypatch, lambda thing, steps: 1)
+    assert wl.advance_goal(g)["status"] == "done"
+
+
+def test_a_step_that_starts_a_job_ends_as_the_job_does(monkeypatch):
+    """A job that had only been started was a step done, and the goal went on, or ended, without its result."""
+    from eli.runtime import background_tasks
+    jobs = {7: {"status": "running"}, 8: {"status": "interrupted"}}
+    monkeypatch.setattr(background_tasks, "get_background_tasks", lambda: type("B", (), {"get": staticmethod(jobs.get)}))
+    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: {"action": "RESEARCH", "args": {}, "confidence": 0.9})
+    monkeypatch.setattr("eli.planning.goal_execution._approve", lambda *a, **k: {"state": "approved", "reason": ""})
+    monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda *a: {"ok": True, "background": True, "job_id": 7, "content": "started"})
+    _judge(monkeypatch, lambda thing, steps: 1)
+    g = _Goal()
+    assert [wl.advance_goal(g)["outcome"] for _ in range(2)] == ["started", "started"] and g.metadata["work"]["attempts"] == 1
+    jobs[7] = {"status": "done", "result": {"ok": True, "content": "kites were first flown long ago"}}
+    assert wl.advance_goal(g)["status"] == "done"
+    assert g.metadata["work"]["steps"][0]["detail"] == "kites were first flown long ago"
+    step = {"action": "RESEARCH", "args": {}, "outcome": "started", "detail": "started", "job": 8}
+    assert wl._settled(step) and step["outcome"] == "failed" and "interrupted" in step["detail"]
+
+
+def test_a_step_cut_off_when_eli_closed_is_known_to_have_been(monkeypatch):
+    g = _Goal()
+    def closed(*a, **k):
+        assert g.metadata["work"]["steps"][-1]["outcome"] == "running", "the step is on record before it is taken"
+        raise KeyboardInterrupt
+    _step(monkeypatch, "done")
+    monkeypatch.setattr("eli.planning.goal_execution.execute_goal", closed)
+    with pytest.raises(KeyboardInterrupt):
+        wl.advance_goal(g)
+    told = []
+    monkeypatch.setattr("eli.planning.goal_execution.plan_goal", lambda goal, so_far="": told.append(so_far) or {"ok": False, "deferred": True})
+    wl.advance_goal(g)
+    assert "may have been done in part" in told[0]
+
+
+def test_two_steps_of_one_goal_are_never_taken_at_once(monkeypatch):
+    g, inner = _Goal(), []
+    _step(monkeypatch, "done")
+    _judge(monkeypatch, lambda thing, steps: 1)
+    taken = lambda goal, **k: inner.append(wl.advance_goal(g)["outcome"]) or {"outcome": "done", "detail": "x"}
+    monkeypatch.setattr("eli.planning.goal_execution.execute_goal", taken)
+    assert wl.advance_goal(g)["status"] == "done" and inner == ["busy"]
+
+
+def test_a_goal_that_gathers_more_than_the_model_can_read_stops(monkeypatch):
+    """Steps that each succeed and give something new, and never what was asked for, had no end."""
+    monkeypatch.setattr("eli.cognition.context_budget.reply_share", lambda: 2000)
+    assert _worked_until_it_ends(monkeypatch, _Goal(), ["done"] * 500) is not None
 
 
 def test_the_next_step_is_chosen_from_what_the_last_one_gave(monkeypatch):
@@ -137,7 +219,7 @@ def test_the_next_step_is_chosen_from_what_the_last_one_gave(monkeypatch):
     monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda text, context="", **k: asked.append((text, context)) or {
         "action": "LIST_NOTES", "args": {}, "confidence": 0.9})
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: {"ok": True, "content": "a.log is the largest"})
-    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda *a, **k: "NO, nothing is written yet")
+    _judge(monkeypatch, lambda thing, steps: None)
     g = _Goal(objective="find the largest log and write a summary of it to report.md")
     assert wl.advance_goal(g)["status"] == "active", "half of what was asked is not the goal"
     wl.advance_goal(g)
@@ -153,6 +235,7 @@ def test_waiting_for_a_yes_is_not_a_failed_attempt_and_the_yes_runs_that_step(mo
         zip(("action", "args"), plans.pop(0)), confidence=0.9))
     ran = []
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: ran.append((a, args)) or {"ok": True, "content": "made"})
+    _judge(monkeypatch, lambda thing, steps: 1)
     g = _Goal(objective="open kite")
     out = wl.advance_goal(g)
     assert out["outcome"] == "needs_approval" and out["status"] == "active" and g.metadata["work"]["attempts"] == 0

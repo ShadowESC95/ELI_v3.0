@@ -203,11 +203,12 @@ def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False,
     from eli.runtime.evidence_ledger import execution_outcome
     trace["executed"] = True
     # Done is what the step really did: a song that did not play and a question back to the user are not it.
-    trace["outcome"] = {"ok": "done", "started": "done"}.get(execution_outcome(result), "failed")
+    trace["outcome"] = {"ok": "done", "started": "started"}.get(execution_outcome(result), "failed")
+    trace["job"] = result.get("job_id")
     trace["detail"] = head_and_tail(str(result.get("content") or result.get("response") or result.get("error") or "").strip())
     trace["action"] = action
     from eli.execution.route_contracts import changes_something
-    if trace["outcome"] == "done" and changes_something(action):
+    if trace["outcome"] != "failed" and changes_something(action):
         # Whether it stands or is put back is how ELI learns what it may go on doing unasked (authority_gate.doubted).
         from eli.cognition.epistemics import ACT, assess
         for kind in gate.kinds_of(action, plan["args"])[1]:
