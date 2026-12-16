@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 # Destructive / dangerous command patterns: blocked outright
 _BLOCKED_PATTERNS = [
@@ -78,8 +80,7 @@ _DENIED_EXECUTABLES = {
 }
 
 # ── Commands that only read ──
-# The one table of what runs without Full Control or the owner's allowlist (shell_followup and the
-# router's "run that command" take theirs from here). A command not named here changes something,
+# The one table of what runs without Full Control or the owner's allowlist. A command not named here changes something,
 # or might. Each entry says how the command is read (``_rule``):
 #   acting   options that make it change something (``-x`` / ``--long`` / ``--long=value``)
 #   operands "any", or "none": an operand makes it act (``hostname box``, ``git branch new``)
@@ -258,13 +259,24 @@ _READ_ONLY_COMMANDS: Dict[str, Dict[str, Any]] = {
         "cat", "head", "tail", "grep", "wc", "ls", "pwd", "stat", "echo", "uname", "uptime",
         "whoami", "id", "df", "du", "free", "diff", "which", "file", "nproc", "lscpu", "lsblk",
         "ps", "basename", "dirname", "realpath", "readlink", "test", "[", "true", "false", "printf",
-        "dpkg-query",
+        "dpkg-query", "cut", "tr", "nl", "tac", "rev", "fold", "paste", "column", "comm", "cmp", "join", "seq", "od",
+        "hexdump", "strings", "jq", "zcat", "md5sum", "sha1sum", "sha256sum", "sha512sum", "cksum", "shasum", "groups",
+        "who", "w", "vmstat", "iostat", "lsusb", "arch", "sw_vers", "vm_stat",
         # Windows' own read-only commands
         "dir", "type", "where", "findstr", "ver", "systeminfo", "tasklist",
     )
 }
 _READ_ONLY_COMMANDS.update({
     "date": _rule(acting={"-s", "--set"}, takes="dfIr"),
+    # -o writes a file, and a compress program is any program at all
+    "sort": _rule(acting={"-o", "--output", "--compress-program"}, takes="kStT"),
+    "uniq": _rule(operands="none", options={"-f", "-s", "-w"}),      # its second file is written
+    "tree": _rule(acting={"-o", "--output", "-R"}, options={"-L", "-P", "-I"}),
+    "rg": _rule(acting={"--pre", "--hostname-bin"}),
+    "fd": _rule(acting={"-x", "--exec", "-X", "--exec-batch"}, takes="edtEcjS"),
+    "lspci": _rule(acting={"-q", "-Q"}),                              # they ask a server by DNS
+    "ifconfig": _rule(operands="none"),
+    "netstat": _LEAF,
     "find": _rule(acting={"-delete", "-exec", "-execdir", "-ok", "-okdir",
                           "-fprint", "-fprint0", "-fprintf", "-fls"}, long1=True),
     # ``hostname box`` renames the machine
@@ -293,6 +305,57 @@ _READ_ONLY_COMMANDS.update({
     "ip": _IP,
 })
 
+# ── Commands whose change can be put back ──
+# The second table, read by the same rules (``_rule``): what each of these does is undone by an ordinary
+# command, and ``acting`` names the options that make it overwrite or discard something. ELI shows one and
+# runs it on the owner's yes. A command in neither table destroys something, reaches another machine, or is
+# one ELI cannot read ahead of time: it is confirmed by name (``classify``).
+_UNDOABLE_COMMANDS: Dict[str, Dict[str, Any]] = {
+    "mkdir": _LEAF, "md": _LEAF, "touch": _LEAF,
+    "ln": _rule(acting={"-f", "--force"}),
+    "cp": _rule(acting={"-f", "--force"}, needs={"-n", "--no-clobber"}),
+    "mv": _rule(acting={"-f", "--force"}, needs={"-n", "--no-clobber"}),
+    "git": _rule(
+        acting=_GIT["acting"], options=_GIT["options"], bare=False,
+        sub={
+            "add": _rule(acting={"-f", "--force"}),
+            "commit": _rule(acting={"--amend"}),
+            "fetch": _rule(acting={"-f", "--force", "-p", "--prune", "-P", "--prune-tags", "--upload-pack"}),
+            "init": _LEAF,
+            "mv": _rule(acting={"-f", "--force"}),
+            "branch": _rule(acting={"-d", "-D", "--delete", "-m", "-M", "--move", "-C", "-f", "--force"}),
+            "tag": _rule(acting={"-d", "--delete", "-f", "--force"}),
+            "switch": _rule(acting={"-C", "--force-create", "-f", "--force", "--discard-changes"}),
+            "checkout": _rule(acting={"-B", "-f", "--force", "--"}, needs={"-b"}),
+            "restore": _rule(acting={"-W", "--worktree"}, needs={"-S", "--staged"}),
+            "stash": _rule(sub={"push": _LEAF, "save": _LEAF, "apply": _LEAF}),
+        }),
+    # the project's own checks: they run its code, and change none of it
+    "pytest": _LEAF, "mypy": _LEAF, "flake8": _LEAF,
+    "ruff": _rule(sub={"check": _rule(acting={"--fix", "--unsafe-fixes", "--fix-only"})}, bare=False),
+    "cargo": _rule(sub={n: _LEAF for n in ("build", "check", "clippy", "test")}, bare=False),
+    "go": _rule(sub={n: _LEAF for n in ("build", "test", "vet")}, bare=False),
+}
+
+# Why a command in neither table asks to be confirmed, by what it is.
+_DELETES = "it deletes, and nothing puts that back"
+_STOPS = "it stops something that is running"
+_REACHES_OUT = "it sends to or fetches from another machine"
+_AS_ADMIN = "it runs with administrator rights"
+_RUNS_CODE = "it runs a program ELI can't read ahead of time"
+_SETS_WHAT_RUNS = "it sets a variable that can change what the command runs"
+_NO_UNDO = "ELI knows no way to undo it"
+_WHY_IT_ASKS: Dict[str, str] = {
+    **dict.fromkeys(("rm", "rmdir", "rd", "del", "erase", "shred", "wipe", "truncate", "unlink", "trash"), _DELETES),
+    **dict.fromkeys(("kill", "pkill", "killall", "taskkill", "xkill"), _STOPS),
+    **dict.fromkeys(("curl", "wget", "ssh", "scp", "sftp", "rsync", "ftp", "telnet"), _REACHES_OUT),
+    **dict.fromkeys(("sudo", "doas", "su", "pkexec", "runas"), _AS_ADMIN),
+    **dict.fromkeys(("bash", "sh", "zsh", "ksh", "fish", "dash", "python", "python3", "perl", "ruby", "node",
+                     "make", "cmd", "powershell", "pwsh"), _RUNS_CODE),
+    **dict.fromkeys(("awk", "gawk", "mawk", "sed", "xargs", "parallel"), _RUNS_CODE),
+    **dict.fromkeys(("export", "set", "setx", "env"), _SETS_WHAT_RUNS),
+}
+
 # Words that run the rest of their command as a command of its own (``env rm ...``, ``sudo rm ...``).
 _RUNS_ANOTHER = frozenset({
     "env", "sudo", "doas", "su", "runuser", "pkexec", "nohup", "nice", "ionice", "time", "timeout",
@@ -312,7 +375,10 @@ _DISCARD_TARGETS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "nul"})
 # Stands in for what a substitution or expansion produces: no command is named by it.
 _UNKNOWN = "\x00"
 
-_ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
+_ASSIGNMENT_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\+?=")
+# Variables that change only how a command's output is written, and a line's own (lower case). Any other can
+# change what runs: "GIT_EXTERNAL_DIFF=x git diff" runs x, "PATH=/x; ls" runs the ls in /x.
+_HARMLESS_VARIABLE = re.compile(r"LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|COLUMNS|LINES|NO_COLOR|CLICOLOR|[a-z_][a-z0-9_]*")
 
 
 def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[List[str]], List[str]]]:
@@ -320,8 +386,9 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
 
     Commands joined by ``;`` ``&`` ``&&`` ``||`` ``|`` or a newline, inside ``( )`` and inside
     ``$( )``, backticks, ``<( )`` and ``>( )``, each come out as a command of their own; a
-    substitution inside a word leaves ``_UNKNOWN`` in its place. Leading ``NAME=value``
-    assignments and compound-command keywords are not the command. None when the line cannot
+    substitution inside a word leaves ``_UNKNOWN`` in its place. Compound-command keywords are not
+    the command, nor is a leading ``NAME=value``, which comes out as a command of its own (``export
+    NAME=value``) when the variable can change what runs. None when the line cannot
     be read: an open quote or an unclosed bracket.
 
     ``posix`` is the shell's own quoting (default: this OS's). cmd.exe has no single quotes, its
@@ -359,7 +426,9 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
             if argv and argv[0] in _SHELL_HEADERS:
                 return
             while argv and _ASSIGNMENT_RE.match(argv[0]):
-                argv.pop(0)
+                assigned = argv.pop(0)
+                if not _HARMLESS_VARIABLE.fullmatch(_ASSIGNMENT_RE.match(assigned).group(1)):
+                    commands.append(["export", assigned])
             if argv:
                 commands.append(argv)
 
@@ -503,7 +572,11 @@ def _command_name(word: str) -> str:
 
 def _acts(rule: Dict[str, Any], word: str) -> bool:
     """Whether this option, as written, is one that makes the command change something."""
-    if any(word == flag or word.startswith(flag + "=") for flag in rule["acting"]):
+    name = word.split("=", 1)[0]
+    if name in rule["acting"]:
+        return True
+    # programs take a long option cut short: "sort --compress-prog=sh" is --compress-program
+    if name.startswith("--") and len(name) > 2 and any(flag.startswith(name) for flag in rule["acting"]):
         return True
     if not rule["long1"] and word.startswith("-") and not word.startswith("--") and len(word) > 2:
         for letter in word[1:]:            # a cluster of short options: -tK, -us
@@ -562,6 +635,93 @@ def only_reads(argv: Sequence[str]) -> bool:
     if rule is None or _UNKNOWN in argv[0]:
         return False
     return _reads(rule, [str(w) for w in argv[1:]])
+
+
+# What a line is, for whoever proposes it (``classify``).
+READS = "reads"          # only reads: ELI runs it
+UNDOABLE = "undoable"    # changes something an ordinary command puts back: shown, and run on a yes
+CONFIRM = "confirm"      # destroys, reaches out, or can't be read ahead: run only when confirmed by that word
+REFUSED = "refused"      # not run even on a yes, while Full Control is off
+
+
+def _undoable(argv: Sequence[str]) -> bool:
+    words = [str(w) for w in argv]
+    if len(words) > 2 and re.fullmatch(r"python[\d.]*|py", _command_name(words[0])) and words[1] == "-m":
+        words = words[2:]          # "python3 -m pytest" is pytest
+    rule = _UNDOABLE_COMMANDS.get(_command_name(words[0])) if _UNKNOWN not in words[0] else None
+    return rule is not None and _reads(rule, words[1:])
+
+
+def _why_it_asks(argv: Sequence[str]) -> str:
+    name = _command_name(argv[0])
+    if name == "git" and any(w in ("push", "pull", "clone") for w in argv[1:]):
+        return _REACHES_OUT
+    if name == "systemctl" and any(w in ("stop", "restart", "kill", "disable", "mask") for w in argv[1:]):
+        return _STOPS
+    return _WHY_IT_ASKS.get(name, _NO_UNDO)
+
+
+def classify(line: str) -> Tuple[str, str]:
+    """(class, why) of a command line: the class of its most serious command, and for one that is not
+    read-only what makes it so, in words the owner reads before saying yes."""
+    read = read_line(line)
+    if read is None or not read[0]:
+        return REFUSED, str((check_command(line) or {}).get("response") or "there is no command in it")
+    commands, writes = read
+    refused = check_command(line, approved=str(line))
+    if refused is not None:
+        return REFUSED, str(refused.get("response") or "")
+    into = [w for w in writes if w.strip().lower() not in _DISCARD_TARGETS]
+    if into:                                   # Full Control: the gate let the write through
+        return CONFIRM, f"it writes over {into[0]}"
+    asks = [argv for argv in commands if not only_reads(argv)]
+    if not asks:
+        return READS, ""
+    serious = next((argv for argv in asks if not _undoable(argv)), None)
+    if serious is None:
+        return UNDOABLE, "it changes something that can be put back"
+    return CONFIRM, _why_it_asks(serious)
+
+
+# Commands that only read and still ask another machine.
+_ASKS_ELSEWHERE = re.compile(
+    r"^(?:git\s+(?:.*\s)?(?:ls-remote|remote\s+show)|npm\s+(?:view|v|info|show|outdated|search|find|s|se|audit)"
+    r"|pip3?\s+index|(?:docker|podman)\s+search|snap\s+(?:find|search|info)|flatpak\s+(?:search|remote-))\b")
+
+
+def runs_unasked(line: str) -> bool:
+    """Whether ELI may run a line of its own accord, in answer to the owner: it only reads, every word of it
+    is known before it runs (no variable or substitution), it asks no other machine, and it names no file that
+    holds a secret. A line the owner typed or said yes to is held to the gate alone."""
+    if classify(line)[0] != READS:
+        return False
+    from eli.memory.document_index import private_path
+    for argv in (read_line(line) or ([], []))[0]:
+        words = [str(w) for w in argv]
+        if _ASKS_ELSEWHERE.match(" ".join([_command_name(words[0]), *words[1:]])):
+            return False
+        if any(_UNKNOWN in w or "://" in w or private_path(w) for w in words):
+            return False
+    return True
+
+
+# The line the owner's yes is for, while it runs (``consent``). Never read from an action's arguments: those
+# can come from a model, a page or another app.
+_CONSENT: ContextVar[Optional[str]] = ContextVar("eli_shell_consent", default=None)
+
+
+@contextmanager
+def consent(line: str) -> Iterator[None]:
+    """Inside, the owner has said yes to this one line; any other line is held to the gate as before."""
+    token = _CONSENT.set(str(line))
+    try:
+        yield
+    finally:
+        _CONSENT.reset(token)
+
+
+def consented() -> Optional[str]:
+    return _CONSENT.get()
 
 
 def written_for_the_shell(line: str) -> bool:

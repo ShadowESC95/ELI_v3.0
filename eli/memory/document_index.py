@@ -70,6 +70,18 @@ _NOT_HANDED_OVER = (".ssh", ".gnupg", ".aws", ".kube")
 _FOLDER_FILES = 2000
 
 
+# What else a command is not to print unasked: a shell's history, a process's environment, a file called a key.
+_PRIVATE_TO_PRINT = re.compile(r"(?i)(?:_history$|^environ$|^g?shadow$|(?:^|[_-])keys?(?:\.\w+)?$)")
+
+
+def private_path(text: Any) -> bool:
+    """Whether a word names a file that holds a secret: a key, a password store, an environment file, or
+    anything in the folders where those are kept."""
+    parts = [p for p in re.split(r"[\\/=]", str(text or "")) if p]
+    return any(p in _NOT_HANDED_OVER for p in parts) or bool(
+        parts and (_PRIVATE_NAME.search(parts[-1]) or _PRIVATE_TO_PRINT.search(parts[-1])))
+
+
 def named_paths(text: Any) -> List[Path]:
     """Files and folders on this machine that the message names by path, in the order named.
 

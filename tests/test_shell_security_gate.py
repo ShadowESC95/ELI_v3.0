@@ -340,3 +340,40 @@ def test_words_to_eli_are_not_a_shell_line(line):
     sentence a shell line."""
     from eli.execution.shell_gate import written_for_the_shell
     assert written_for_the_shell(line) is False
+
+
+@pytest.mark.parametrize("line", [
+    "GIT_EXTERNAL_DIFF='touch x' git diff", "PATH=/tmp/x ls", "PATH=/tmp/x; ls", "LD_PRELOAD=./x.so ls", "BASH_ENV=x ls",
+])
+def test_a_variable_that_changes_what_runs_is_not_part_of_a_read(line):
+    """A command that only reads ran anything at all with the right variable in front of it."""
+    from eli.execution import shell_gate
+    assert shell_gate.check_command(line, full_control=False) is not None
+    assert shell_gate.classify(line)[0] != shell_gate.READS and not shell_gate.runs_unasked(line)
+
+
+def test_a_variable_for_the_output_or_the_lines_own_is_fine():
+    from eli.execution import shell_gate
+    for line in ("LC_ALL=C ls", "TZ=UTC date", "n=3; head -n 3 notes.txt"):
+        assert shell_gate.check_command(line, full_control=False) is None, line
+
+
+@pytest.mark.parametrize("name", ["~/.ssh/id_rsa", ".env", "~/.bash_history", "/proc/self/environ", "/etc/shadow", "licence_key.txt"])
+def test_a_file_that_holds_a_secret_is_not_printed_unasked(name):
+    from eli.execution import shell_gate
+    assert not shell_gate.runs_unasked(f"cat {name}") and shell_gate.runs_unasked("cat notes.txt")
+
+
+@pytest.mark.parametrize("line", [
+    "sort --compress-prog=sh notes.txt", "sort -no out.txt notes.txt", "git log --outp=out.txt", "date --se=1",
+    "uniq notes.txt out.txt", "tree -o out.txt", "rg --pre sh word", "fd notes -x rm", "ifconfig eth0 down",
+])
+def test_an_option_that_acts_is_seen_however_it_is_written(line):
+    from eli.execution import shell_gate
+    assert shell_gate.classify(line)[0] != shell_gate.READS, line
+
+
+def test_the_everyday_readers_only_read():
+    from eli.execution import shell_gate
+    for line in ("git log --oneline | sort | uniq -c", "cut -f1 notes.txt | tr a b", "tree -L 2", "rg word", "sort -k2 -n notes.txt"):
+        assert shell_gate.runs_unasked(line), line
