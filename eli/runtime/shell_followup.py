@@ -3,7 +3,7 @@
 A command ELI writes in a reply is one ELI can run: it is never handed back to be copied into a terminal.
 What happens to it goes by its class (eli.execution.shell_gate.classify):
 
-    reads       ELI runs it after the reply, when the owner asked for what it tells (runs_by_itself)
+    reads       ELI runs it after the reply, unless the owner asked how it is done (shell_gate.runs_unasked)
     undoable    shown, and run on "run it", "yes" or the chat's Run button
     confirm     shown with what makes it serious, and run only on the word "confirm" or the button's own question
     refused     never offered; why is said
