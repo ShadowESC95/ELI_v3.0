@@ -61,6 +61,7 @@ def _persist(goal, work: Dict[str, Any]) -> bool:
 
 
 _FINISHED = {"done": "done", "stopped": "stopped"}     # the work's end -> the goal's status
+_REFUSED = "refused"                                   # a step the owner said no to
 
 
 def _asked_for(goal) -> List[str]:
@@ -130,7 +131,8 @@ def _what_happened(work: Dict[str, Any]) -> str:
         if left:
             gave = head_and_tail(gave, left // 2)
             left -= len(gave)
-        lines.append(f"- {s.get('action') or 'no action'}: {s.get('outcome')}" + (f"\n{gave}" if gave else ""))
+        asked = ", ".join(f"{k}: {v}" for k, v in (s.get("args") or {}).items())
+        lines.append(f"- {s.get('action') or 'no action'}{f' ({asked})' if asked else ''}: {s.get('outcome')}" + (f"\n{gave}" if gave else ""))
     return "\n".join(reversed(lines))
 
 
@@ -162,9 +164,25 @@ def step_waiting(goal) -> Dict[str, Any]:
     return dict(steps[-1].get("plan") or {}) if steps and steps[-1].get("outcome") == "needs_approval" else {}
 
 
-def advance_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -> Dict[str, Any]:
-    """Take one bounded step on a goal and record what happened. `user_confirmed`: the owner's yes is for this step."""
-    from eli.planning.goal_execution import execute_goal
+def answer(goal, yes: bool) -> None:
+    """Keep the owner's answer on the goal. Yes: ELI goes on with it, and the yes is for its next step, the one that
+    waits when one does. No: the step that waits is not taken and another way is looked for; a goal of which no step
+    waits is put away."""
+    work, plan = _work_state(goal), step_waiting(goal)
+    if yes:
+        goal.autonomy_mode = "goal_driven"
+        work["agreed"] = True
+    elif plan:
+        work["steps"][-1].update(outcome=_REFUSED, detail="the owner said no to this")
+        work["steps"][-1].pop("plan")
+    else:
+        goal.enabled, goal.status = False, "paused"
+    goal.metadata = {**dict(goal.metadata or {}), "work": work}
+
+
+def advance_goal(goal, *, dry_run: bool = False) -> Dict[str, Any]:
+    """Take one bounded step on a goal and record what happened."""
+    from eli.planning.goal_execution import execute_goal, likely_misread, may_run
 
     goal_id = str(getattr(goal, "goal_id", "") or "")
     work = _work_state(goal)
@@ -177,14 +195,29 @@ def advance_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -
         return out
 
     # A yes is for the step that was asked about: that one runs, not one planned afresh after it.
-    waiting = work["steps"].pop() if user_confirmed and step_waiting(goal) else None
-    plan = waiting["plan"] if waiting else _plan_next(goal, work)
+    plan, agreed = step_waiting(goal), bool(work.pop("agreed", False))
+    if plan and not (agreed or may_run(plan, goal_id)):
+        out.update(outcome="needs_approval", action=plan["action"], detail=work["steps"][-1].get("detail", ""))
+        return out
+    if plan:
+        from eli.planning.goal_tick import settle
+        settle(goal_id)
+        work["steps"].pop()
+    else:
+        plan = _plan_next(goal, work)
+        agreed = agreed and not likely_misread(plan)
     if plan.get("deferred"):
         # The model was not asked now: no step is taken or counted, and the goal is taken up later.
         out.update(outcome="deferred", detail=plan.get("reason", ""))
         return out
 
-    trace = execute_goal(goal, dry_run=dry_run, user_confirmed=user_confirmed, plan=plan)
+    if any(s["outcome"] == _REFUSED and (s["action"], s["args"]) == (plan.get("action"), plan.get("args")) for s in work["steps"]):
+        work.update(status="stopped", stop_reason="the only way on it finds is one the owner said no to")
+        _persist(goal, work)
+        out.update(outcome="stopped", status="stopped", detail=work["stop_reason"])
+        return out
+
+    trace = execute_goal(goal, dry_run=dry_run, user_confirmed=agreed, plan=plan)
     step = {"at": time.time(), "action": trace.get("action") or plan.get("action"), "args": plan.get("args") or {},
             "outcome": trace.get("outcome"), "detail": trace.get("detail", "")}
     work["steps"].append(step)
@@ -215,18 +248,18 @@ def advance_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -
 
 def work_tick(*, mode: str = "goal_driven", dry_run: bool = False) -> Dict[str, Any]:
     """Advance the unfinished goals ELI may work on (`may_work_on`) by one step each, the most important first,
-    until the model is needed elsewhere. One whose next step waits for the owner's yes is left until they give it."""
+    until the model is needed elsewhere. One whose next step waits for the owner is left until it may go ahead."""
+    from eli.world.urges import settle_stood
     out: Dict[str, Any] = {"ok": True, "kind": "work_tick", "advanced": 0, "items": []}
+    settle_stood()
     try:
         from eli.planning.goal_store import list_active_goals
-        from eli.planning.goal_tick import awaiting
         goals = list_active_goals() or []
     except Exception as e:
         return {"ok": False, "kind": "work_tick", "advanced": 0, "items": [],
                 "error": f"goal store unavailable ({e})"}
 
-    unfinished = [g for g in goals if _work_state(g).get("status") == "active" and may_work_on(g, mode)
-                  and not awaiting(str(getattr(g, "goal_id", "")))]
+    unfinished = [g for g in goals if _work_state(g).get("status") == "active" and may_work_on(g, mode)]
     def _priority(g) -> float:
         raw = getattr(g, "priority", None)
         try:

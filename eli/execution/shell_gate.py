@@ -707,6 +707,10 @@ def changes(line: Union[str, Sequence[str]], folder: str) -> List[Tuple[str, boo
     return found + [(where(w), False) for w in writes if w.strip().lower() not in _DISCARD_TARGETS]
 
 
+def changes_nothing(argv: Sequence[str]) -> bool:
+    return only_reads(argv) or _command_name(argv[0]) in ("cd", "chdir")
+
+
 def _why_it_asks(argv: Sequence[str]) -> str:
     name = _command_name(argv[0])
     if name == "git" and any(w in ("push", "pull", "clone") for w in argv[1:]):

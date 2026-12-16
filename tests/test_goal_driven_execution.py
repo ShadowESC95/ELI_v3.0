@@ -186,14 +186,29 @@ def _plan(monkeypatch, action, confidence=0.95):
                         lambda *a, **k: {"action": action, "args": {}, "confidence": confidence})
 
 
-def test_low_confidence_never_acts(monkeypatch):
+def test_a_step_more_likely_misread_than_not_is_asked_about(monkeypatch):
     _plan(monkeypatch, "DATE", confidence=0.4)
     ran = []
     monkeypatch.setattr("eli.execution.executor_enhanced.execute",
                         lambda *a, **k: ran.append(a))
     trace = ge.execute_goal(_Goal())
-    assert trace["outcome"] == "low_confidence"
+    assert trace["outcome"] == "needs_approval" and "not sure" in trace["detail"]
     assert trace["executed"] is False and ran == []
+
+
+def test_how_sure_it_is_of_a_step_is_learned_from_how_such_readings_turned_out(tmp_path, monkeypatch):
+    """A fixed 0.75 stood between a plan and the machine, whatever such plans had turned out to be."""
+    from eli.cognition import epistemics
+    from eli.runtime import evidence_ledger
+    monkeypatch.setattr(evidence_ledger, "_default_db_path", lambda: tmp_path / "ledger.sqlite3")
+    epistemics.forget_fits()
+    _plan(monkeypatch, "DATE", confidence=0.7)
+    assert not ge.likely_misread(ge.plan_goal(_Goal()))
+    for n in range(12):
+        epistemics.assess(epistemics.ROUTE, 0.7, request_id=f"route:r{n}", class_="llm_intent", features={"stage_rank": 3})
+        epistemics.settle(f"route:r{n}", False, kind=epistemics.ROUTE)
+    assert ge.likely_misread(ge.plan_goal(_Goal()))
+    epistemics.forget_fits()
 
 
 def test_an_action_needing_approval_is_not_executed(monkeypatch):

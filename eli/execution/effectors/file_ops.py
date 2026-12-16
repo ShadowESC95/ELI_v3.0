@@ -289,21 +289,30 @@ def _h_summarize_file(a, args):
 
 
 def _h_undo(a, args):
-    """Put back what ELI last changed on disk, or all that the goal named in `goal` did (eli/runtime/undo.py)."""
+    """Put back what ELI last changed on disk, or all that the goal named in `goal` did (eli/runtime/undo.py).
+    It counts against ELI doing that kind of thing unasked. A goal may only take back its own."""
     from eli.cognition.context_budget import head_and_tail
     from eli.planning.goal_store import goal_named
+    from eli.runtime.authority_gate import GOAL, caller, doubted
     from eli.runtime.undo import undo
+    kind, who, _yes = caller()
     words = str((args or {}).get("goal") or "").strip()
     goal = goal_named(words)
     if words and goal is None:
         msg = f"I have no goal called \"{words}\", so nothing was put back."
         return {"ok": False, "action": a, "error": "no such goal", "content": msg, "response": msg}
-    done = undo(goal.goal_id if goal else "")
+    done = undo(who if kind == GOAL else goal.goal_id if goal else "")
+    asks = []
+    if done["by_itself"] and kind != GOAL:
+        from eli.world.urges import undone
+        undone([f"{turn}:{k}" for turn, k in done["by_itself"]])
+        asks = doubted(sorted({k for _turn, k in done["by_itself"]}))
 
     def listed(intro, paths):
         return [f"{intro}\n" + "\n".join(f"- {p}" for p in dict.fromkeys(paths))] if paths else []
     said = [*listed(f"Put back as before {' and '.join(dict.fromkeys(done['of']))}:", done["back"]),
             *listed("These had been changed again since. Undo this, and they are as they were a moment ago:", done["since"]),
+            *listed("I had done this by myself, so from now on I ask before:", asks),
             *listed("These could not be put back, and are still kept:", [f"{p} ({why})" for p, why in done["failed"]])]
     msg = head_and_tail("\n\n".join(said)) or "There is nothing I changed on disk left to put back."
     return {"ok": bool(done["back"]) and not done["failed"], "action": a, "content": msg, "response": msg}

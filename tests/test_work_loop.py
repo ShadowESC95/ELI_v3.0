@@ -157,8 +157,25 @@ def test_waiting_for_a_yes_is_not_a_failed_attempt_and_the_yes_runs_that_step(mo
     out = wl.advance_goal(g)
     assert out["outcome"] == "needs_approval" and out["status"] == "active" and g.metadata["work"]["attempts"] == 0
     assert wl.step_waiting(g)["args"] == {"name": "kite"} and ran == []
-    assert wl.advance_goal(g, user_confirmed=True)["status"] == "done"
+    wl.answer(g, True)
+    assert wl.advance_goal(g)["status"] == "done"
     assert ran == [("OPEN_APP", {"name": "kite"})] and wl.step_waiting(g) == {}
+    assert "agreed" not in g.metadata["work"], "a yes is for one step"
+
+
+def test_a_no_is_kept_and_the_same_step_is_not_asked_about_again(monkeypatch):
+    monkeypatch.setattr("eli.core.full_control.is_full_control", lambda: False)
+    asked = []
+    plans = [{"name": "kite"}, {"name": "other"}, {"name": "kite"}]
+    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda text, context="", **k: asked.append(context) or {
+        "action": "OPEN_APP", "args": plans.pop(0), "confidence": 0.9})
+    monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda *a: pytest.fail("it was turned down"))
+    g = _Goal(objective="open kite")
+    for _ in range(2):
+        assert wl.advance_goal(g)["outcome"] == "needs_approval"
+        wl.answer(g, False)
+    assert "kite" in asked[1] and "the owner said no" in asked[1]
+    assert wl.advance_goal(g)["status"] == "stopped" and "said no" in g.metadata["work"]["stop_reason"]
 
 
 def test_unplannable_goals_do_not_spin_forever(monkeypatch):

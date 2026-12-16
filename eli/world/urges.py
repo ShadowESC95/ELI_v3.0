@@ -147,7 +147,7 @@ def act(scene: Optional[Dict[str, Any]] = None, *,
     pending = waiting()
     if not pending:
         return None
-    _settle_stood()
+    settle_stood()
     urge = _first_by_interest(pending)
     # Act only if acts of this kind stood as often as acts as a whole (eli/cognition/epistemics, kind act).
     stood = _stands(urge)
@@ -226,7 +226,7 @@ def _thought_of(urge: Dict[str, Any], made: List[str], stood: Dict[str, Any], *,
         log.debug("act thought not kept", exc_info=True)
 
 
-def _settle_stood(now: Optional[float] = None) -> int:
+def settle_stood(now: Optional[float] = None) -> int:
     """Acts nobody took back for STOOD_SECONDS stood: their figures and thoughts are settled right."""
     before = (_time.time() if now is None else now) - STOOD_SECONDS
     n = 0
@@ -241,8 +241,8 @@ def _settle_stood(now: Optional[float] = None) -> int:
 
 
 def undone(refs: List[Any]) -> int:
-    """The user took back what ELI made of these moments: the figure and the thought of each are
-    settled wrong (eli/world/building.py calls this from an undo). How many were."""
+    """The user took back what ELI made of these moments, or did for a goal: the figure and the thought of each are
+    settled wrong (eli/world/building.py and file_ops._h_undo call this from an undo). How many were."""
     n = 0
     try:
         from eli.cognition import thoughts

@@ -3731,8 +3731,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
                 log.debug("waiting goal proposals unread", exc_info=True)
             for w in waiting:
                 _obj = str(w.get("objective") or "").strip()
-                lines.append(f"• [waiting for your yes] {w.get('title') or '(goal)'}" + (f" — {_obj}" if _obj else "")
-                             + (f" ({w['action_class']})" if w.get("action_class") else ""))
+                lines.append(f"• [waiting for your yes] {w.get('title') or '(goal)'}" + (f" — {_obj}" if _obj else ""))
             _asked = {str(w.get("goal_id") or "") for w in waiting} - {""}
             try:
                 from eli.planning.goal_store import load_goals
@@ -3762,10 +3761,12 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
                 log.debug("suppressed exception", exc_info=True)
             if lines:
                 msg = "Proposals I've formed from what I've observed:\n" + "\n".join(lines)
+                if waiting:
+                    msg += "\n\nSay \"yes\" to one, \"always\" to let me take that same step by myself from now on, or \"no\"."
             else:
                 msg = ("No active proposals right now — I form them from your recurring "
                        "behaviour, recurring errors, and my own code health as signals build up.")
-            # Goals waiting for a yes stay open, so a yes confirms them (pending_proposal.goals_agreed).
+            # Goals waiting for a yes stay open, so a yes confirms them (pending_proposal.goals_answered).
             if waiting:
                 try:
                     from eli.runtime.pending_proposal import offer_goal_proposals

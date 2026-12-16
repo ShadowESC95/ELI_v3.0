@@ -167,6 +167,14 @@ def test_things_that_are_not_agreement(text):
     assert not pp.is_consent(text)
 
 
+@pytest.mark.parametrize("text, good", [("yes, always", True), ("always", True), ("go ahead, and don't ask me again", True),
+                                        ("yes please do it from now on", True), ("yes", False), ("go ahead", False),
+                                        ("you always say that", False), ("why do you always ask?", False)])
+def test_a_yes_for_good_is_told_from_a_yes_for_once(text, good):
+    assert pp.says_always(text) is good
+    assert pp.is_consent(text) or not good
+
+
 def test_yes_to_a_writing_offer_is_carried_out_as_that_task(proposals):
     from eli.execution.router_enhanced import route
     _leave_open(WRITING)

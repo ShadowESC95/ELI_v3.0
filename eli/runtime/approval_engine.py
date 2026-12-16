@@ -59,6 +59,13 @@ def evaluate_record(record: ProposalRecord, user_confirmed: bool = False, approv
     record.action_class = normalize_action_class(record.action_class)
     record.emitter = normalize_emitter(record.emitter)
 
+    # Whether ELI works on a goal at all is asked, whatever the goal's steps would do.
+    if record.kind == "mission_goal" and not user_confirmed:
+        record.approval_state = "pending_confirmation"
+        record.requires_confirmation = True
+        record.policy_reason = "whether ELI works on this goal is the user's to say"
+        return record
+
     # Unclassified: the user's yes, whatever else is on (Full Control lifts the barriers for classes ELI knows).
     if record.action_class == UNKNOWN_CLASS:
         named = f" '{given}'" if given else ""

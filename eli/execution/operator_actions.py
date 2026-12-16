@@ -56,6 +56,10 @@ def set_proposal_state(
         pid = str(rec.get("proposal_id") or rec.get("id") or "")
         if pid != proposal_id:
             continue
+        if rec.get("kind") == "mission_goal" and new_state in ("approved", "rejected"):
+            from eli.planning.goal_tick import answer_goal_proposal
+            return {"proposal_id": proposal_id, "state": new_state,
+                    **answer_goal_proposal(proposal_id, new_state == "approved")}
 
         rec["approval_state"] = new_state
         rec["updated_at"] = now

@@ -1067,7 +1067,7 @@ def test_what_eli_makes_of_a_moment_is_a_figure_settled_when_taken_back_or_stood
     local_world_bridge._get_engine().ingest_event(
         WorldEvent("reflection", "insight_synthesis", "A second thought with words enough in it."))
     assert urges.act(None, generate=model)["results"][0]["ok"]
-    assert urges._settle_stood(now=_time.time() + urges.STOOD_SECONDS + 1) == 1, "nobody took it back for a day: it stood"
+    assert urges.settle_stood(now=_time.time() + urges.STOOD_SECONDS + 1) == 1, "nobody took it back for a day: it stood"
     assert sorted(y for _s, y, _f in ep.outcomes(ep.ACT)) == [0.0, 1.0]
     assert th.recent(5, kinds=["act"])[0]["outcome"] == "stood"
 

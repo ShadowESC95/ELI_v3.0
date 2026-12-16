@@ -15,14 +15,12 @@ approved, and in ``goal_driven`` every goal the owner set.
 from __future__ import annotations
 
 import time
+import uuid
 from typing import Any, Dict, List, Optional
 
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
-
-# Below this the resolver is guessing, which is no mandate to act unattended.
-_MIN_CONFIDENCE = 0.75
 
 # An action nobody described: approved by hand (not a claim that it runs a shell).
 _UNKNOWN_CLASS = "shell-exec"
@@ -46,8 +44,9 @@ def classify_action(action: str, args: Optional[Dict[str, Any]] = None) -> str:
         return "local-file-write" if line and classify(line)[0] == UNDOABLE else _UNKNOWN_CLASS
     from eli.execution.effectors.registry import facets_of
     from eli.execution.route_contracts import changes_something
-    declared = facets_of(name).get("effect")
-    return declared or (_UNKNOWN_CLASS if changes_something(name) else "observe-only")
+    held = facets_of(name)
+    effect = held.get("effect") or (_UNKNOWN_CLASS if changes_something(name) else "observe-only")
+    return _UNKNOWN_CLASS if held.get("explicit") and effect != "self-modification" else effect
 
 
 def _shell_line(action: str, args: Optional[Dict[str, Any]]) -> str:
@@ -89,7 +88,7 @@ def plan_goal(goal, so_far: str = "") -> Dict[str, Any]:
             return {"ok": False, "action": "", "own_kind": kind,
                     "reason": f"ELI's own {kind.replace('_', ' ')} goal: a proposal for the owner, with nothing "
                               f"for ELI to run on its own"}
-        return {"ok": True, "action": action, "args": dict(route.get("args") or {}), "confidence": 1.0,
+        return {"ok": True, "action": action, "args": dict(route.get("args") or {}),
                 "objective": objective, "own_kind": kind}
     try:
         from eli.cognition.llm_intent import DEFERRED, parse_with_llm
@@ -107,16 +106,24 @@ def plan_goal(goal, so_far: str = "") -> Dict[str, Any]:
         # CHAT: no capability matches, and acting anyway would invent work.
         return {"ok": False, "reason": "no concrete capability matches this objective",
                 "action": action or "CHAT"}
-    try:
-        confidence = float(parsed.get("confidence") or 0.0)
-    except Exception:
-        confidence = 0.0
-    return {"ok": True, "action": action, "args": parsed.get("args") or {},
-            "confidence": confidence, "objective": objective}
+    from eli.cognition.epistemics import ROUTE, calibrate
+    return {"ok": True, "action": action, "args": parsed.get("args") or {}, "objective": objective,
+            "chance": calibrate(ROUTE, float(parsed.get("confidence") or 0.0), class_="llm_intent").p}
+
+
+def likely_misread(plan: Dict[str, Any]) -> bool:
+    """More likely than not this step is not what the goal meant, going by how the resolver's readings turned out."""
+    return plan.get("chance", 1.0) < 0.5
+
+
+def may_run(plan: Dict[str, Any], goal_id: str) -> bool:
+    """Whether a step that waits for the owner may go ahead by now: the net toggle came on, or they said "always"."""
+    return (not likely_misread(plan)
+            and _approve(plan["action"], goal_id, args=plan.get("args"), record=False)["state"] == "approved")
 
 
 def _approve(action: str, goal_id: str, user_confirmed: bool = False,
-             args: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+             args: Optional[Dict[str, Any]] = None, record: bool = True) -> Dict[str, Any]:
     """Ask the one authority gate as ELI's own unattended work (eli/runtime/authority_gate, which applies the
     approval engine). This module never decides safety itself; a gate that cannot decide refuses."""
     try:
@@ -128,7 +135,7 @@ def _approve(action: str, goal_id: str, user_confirmed: bool = False,
         decision = {"allowed": False, "needs_confirmation": False, "reason": f"approval engine unavailable ({e})"}
     state = ("approved" if decision.get("allowed") else
              "pending_confirmation" if decision.get("needs_confirmation") else "blocked")
-    if state != "approved":
+    if state != "approved" and record:
         try:
             gate.record(gate.GOAL, action, state, str(decision.get("reason") or ""), subject=goal_id)
         except Exception:
@@ -155,15 +162,12 @@ def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False,
         return trace
 
     action = plan["action"]
-    if plan["confidence"] < _MIN_CONFIDENCE:
-        trace["outcome"] = "low_confidence"
-        trace["detail"] = (f"resolved to {action} at {plan['confidence']:.2f}, "
-                           f"below the {_MIN_CONFIDENCE} bar for acting unattended")
-        return trace
-
     action_class = classify_action(action, plan["args"])
     trace["action_class"] = action_class
     verdict = _approve(action, goal_id, user_confirmed=user_confirmed, args=plan["args"])
+    if verdict["state"] == "approved" and not user_confirmed and likely_misread(plan):
+        verdict = {"state": "pending_confirmation", "requires_confirmation": True,
+                   "reason": f"ELI is not sure this is what was meant (a {plan['chance']:.0%} chance)"}
     trace["approval"] = verdict
     if verdict["state"] != "approved":
         trace["outcome"] = "needs_approval" if verdict["state"] != "blocked" else "blocked"
@@ -178,11 +182,17 @@ def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False,
     try:
         from eli.execution.executor_enhanced import execute
         from eli.execution.shell_gate import consent
+        from eli.kernel.request_context import request_id_var
         from eli.runtime import authority_gate as gate
+        turn = f"goal-{uuid.uuid4().hex}"
+        outer = request_id_var.set(turn)                   # its own turn, so the undo record and the act name each other
         # Run as the goal: the gate asks again of the action and of every step it takes. A shell line runs on the
         # approval just given, for that line alone.
-        with gate.acting_for(gate.GOAL, goal_id, confirmed=user_confirmed), consent(_shell_line(action, plan["args"])):
-            result = execute(action, plan["args"]) or {}
+        try:
+            with gate.acting_for(gate.GOAL, goal_id, confirmed=user_confirmed), consent(_shell_line(action, plan["args"])):
+                result = execute(action, plan["args"]) or {}
+        finally:
+            request_id_var.reset(outer)
     except Exception as e:
         log.debug("goal_execution: %s failed", action, exc_info=True)
         trace["outcome"] = "error"
@@ -196,4 +206,10 @@ def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False,
     trace["outcome"] = {"ok": "done", "started": "done"}.get(execution_outcome(result), "failed")
     trace["detail"] = head_and_tail(str(result.get("content") or result.get("response") or result.get("error") or "").strip())
     trace["action"] = action
+    from eli.execution.route_contracts import changes_something
+    if trace["outcome"] == "done" and changes_something(action):
+        # Whether it stands or is put back is how ELI learns what it may go on doing unasked (authority_gate.doubted).
+        from eli.cognition.epistemics import ACT, assess
+        for kind in gate.kinds_of(action, plan["args"])[1]:
+            assess(ACT, plan.get("chance", 1.0), request_id=f"act:{turn}:{kind}", class_=kind)
     return trace

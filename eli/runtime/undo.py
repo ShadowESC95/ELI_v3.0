@@ -241,11 +241,12 @@ class _Recording:
             _forget({"id": self.id, "stores": self.stores})
             return
         from eli.kernel.request_context import request_id_var, user_scope
-        from eli.runtime.authority_gate import GOAL, caller
+        from eli.runtime.authority_gate import GOAL, caller, kinds_of
         kind, who, _yes = caller()
         _make_room(0, str(_home().parent))
         entry = {"id": self.id, "action": self.action, "ended": time.time_ns(), "user": user_scope() or "",
-                 "turn": request_id_var.get() or "", "goal": who if kind == GOAL else "", "bytes": self.bytes,
+                 "turn": request_id_var.get() or "", "goal": who if kind == GOAL else "",
+                 "kinds": kinds_of(self.action, self.args)[1], "bytes": self.bytes,
                  "stores": self.stores, "changes": kept}
         folder = _home() / self.id
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -318,13 +319,15 @@ def keep(path: Any) -> None:
 
 def undo(goal: str = "") -> Dict[str, Any]:
     """Put back what the last turn that changed something did, or all that `goal` did: {"of": the actions, "back":
-    [paths], "since": [those that had been changed again after it], "failed": [(path, why)]}."""
+    [paths], "since": [those that had been changed again after it], "failed": [(path, why)], "by_itself": [(turn,
+    kind) of each that was a goal's step (authority_gate.kinds_of)]}."""
     from eli.kernel.request_context import user_scope
     mine = [e for e in entries() if e["user"] == (user_scope() or "")]
     last = mine[-1] if mine else {}
     chosen = [e for e in mine if (e["goal"] == goal if goal else e["id"] == last["id"] or
                                   (last["turn"] and e["turn"] == last["turn"]))]
-    out: Dict[str, Any] = {"of": [e["action"] for e in chosen], "back": [], "failed": [], "since": [
+    out: Dict[str, Any] = {"of": [e["action"] for e in chosen],
+                           "by_itself": sorted({(e["turn"], k) for e in chosen if e["goal"] for k in e["kinds"]}), "back": [], "failed": [], "since": [
         c["path"] for e in chosen for c in e["changes"] if (_there(c["path"]) is not None) != c["left"]
         or any(_there(f).st_mtime_ns > e["ended"] for f in _files(c["path"]) if _there(f))]}
     for entry in reversed(chosen):

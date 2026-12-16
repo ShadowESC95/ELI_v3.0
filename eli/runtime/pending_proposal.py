@@ -28,7 +28,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from eli.utils.log import get_logger
 
@@ -694,11 +694,20 @@ _PICK_FILLER = _re.compile(
     r"sixth|and|just|only|go|with|for|me|let'?s|i'?ll|take|pick|choose|have|do|please|then|that|this)\b", _re.I)
 
 
+_ALWAYS = _re.compile(r"\b(?:always|from now on|every time|(?:and )?do(?:n'?t| not) ask(?: me)?(?: about (?:it|that|this))?"
+                      r" (?:again|any ?more)|without asking)\b", _re.I)
+
+
+def says_always(text: str) -> bool:
+    """A yes for good: "yes, always", "go on, and don't ask me again"."""
+    return bool(_ALWAYS.search(str(text or "").replace("’", "'"))) and is_consent(text)
+
+
 def is_consent(text: str) -> bool:
     """The message agrees to what was offered and asks for nothing new: "yes please", "I said
     yes already", "YES! DO 1-3", "do it then", "sounds good", "go ahead with all of them"."""
     low = _re.sub(r"\s+", " ", str(text or "").strip().lower())
-    low = _re.sub(r"\bwhy not\b", "yes", low)
+    low = _re.sub(r"\bwhy not\b", "yes", _ALWAYS.sub("yes", low.replace("’", "'")))
     if not low or len(low.split()) > 12:
         return False
     if not _CONSENT_CUE.search(low):
@@ -801,7 +810,7 @@ def _pick(items: List[Dict[str, Any]], reply: str, *, least: int = 2) -> List[Di
 
 def offer_goal_proposals(proposals: List[Dict[str, Any]]) -> None:
     """Keep open the goal proposals ELI has just asked the user about (planning.goal_tick's
-    pending_goal_proposals rows), so a yes to them is their confirmation (goals_agreed)."""
+    pending_goal_proposals rows), so a yes or a no to them is their answer (goals_answered)."""
     items = [{"n": n, "command": str(p.get("title") or p.get("objective") or "the goal"), "kind": "goal",
               "action": "CONFIRM_GOAL_PROPOSAL", "proposal_id": str(p.get("proposal_id") or "")}
              for n, p in enumerate(proposals or [], 1) if p.get("proposal_id")]
@@ -809,13 +818,14 @@ def offer_goal_proposals(proposals: List[Dict[str, Any]]) -> None:
         set_pending_proposal("", "a goal waiting for the user's yes", items=items)
 
 
-def goals_agreed(reply: str) -> List[Dict[str, Any]]:
-    """The goal proposals a reply says yes to (is_consent, picking by number or name as any offer
-    is picked), or [] when it says yes to none."""
+def goals_answered(reply: str) -> Tuple[bool, List[Dict[str, Any]]]:
+    """(whether the reply says yes, the goal proposals it answers): those a yes picks, by number or name as any
+    offer is picked, and all of them for a no; [] when it answers none."""
     prop = get_follow_up() or {}
-    if not any(i.get("kind") == "goal" for i in (prop.get("items") or [])) or not is_consent(reply):
-        return []
-    return [i for i in chosen_items(prop, reply) if i.get("kind") == "goal" and i.get("proposal_id")]
+    yes = is_consent(reply)
+    if not any(i.get("kind") == "goal" for i in (prop.get("items") or [])) or not (yes or declines(reply)):
+        return yes, []
+    return yes, [i for i in (chosen_items(prop, reply) if yes else _offered(prop)) if i.get("kind") == "goal" and i.get("proposal_id")]
 
 
 def selection(prop: Dict[str, Any], reply: str) -> List[Dict[str, Any]]:

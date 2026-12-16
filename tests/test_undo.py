@@ -13,6 +13,13 @@ from eli.runtime import authority_gate as gate
 from eli.runtime import undo
 
 
+@pytest.fixture(autouse=True)
+def _no_rule_of_the_owners_is_left():
+    yield
+    for this in gate.own_work():
+        gate.allow_own_work(this, False)
+
+
 @pytest.fixture
 def place(tmp_path, monkeypatch):
     monkeypatch.setattr("eli.execution.shell_gate._full_control", lambda: False)
