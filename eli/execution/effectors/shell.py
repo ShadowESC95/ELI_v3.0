@@ -1,8 +1,11 @@
 """Shell effector — RUN_CMD, SHELL_EXEC (security-gated via shell_gate)."""
 from __future__ import annotations
 
+import os
+import re
 import subprocess
 import shutil
+from typing import Any, Dict, List, Optional
 
 from eli.utils.log import get_logger
 
@@ -48,6 +51,54 @@ def _execute_impl(*a, **k):
     return _f(*a, **k)
 
 
+# What a terminal would colour or move the cursor with
+_TERMINAL_CODES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\\\))")
+
+
+def _what_the_chat_can_carry(text: str) -> str:
+    """`text`, or its start and its end when it is more than a reply's share of the model's context: the whole of a
+    long log would push the conversation out of it."""
+    from eli.cognition.context_budget import chars_per_token, output_reserve_tokens
+    from eli.cognition.gguf_inference import context_window
+    window = context_window()
+    half = int(output_reserve_tokens(0, window) * chars_per_token()) // 2 if window else len(text)
+    if len(text) <= 2 * half:
+        return text
+    head, tail = text[:half].rsplit("\n", 1)[0], text[-half:].split("\n", 1)[-1]
+    return f"{head}\n… {len(text) - len(head) - len(tail):,} characters left out …\n{tail}"
+
+
+def shown_output(cmd: str, status: Optional[int], out: str, folder: str = "", stopped: str = "") -> str:
+    """What a command did, as the chat shows it: the command, where it ran when that is not the home folder, how
+    it ended when that was not well, and its output as it was printed, in a block so nothing in it is read as
+    formatting. A command that printed nothing says so."""
+    text = _what_the_chat_can_carry(_TERMINAL_CODES.sub("", str(out or "")).strip("\n"))
+    at = f" in {folder}" if folder else ""
+    how = stopped or (f"ended with exit status {status}" if status else "")
+    if not text.strip():
+        return f"`{cmd}` {how or 'ran'}{at} and printed nothing."
+    fence = "`" * max(3, 1 + max((len(m) for m in re.findall(r"`{3,}", text)), default=0))
+    return f"`{cmd}`{at}{' ' + how if how else ''}:\n\n{fence}text\n{text}\n{fence}"
+
+
+def _run_to_the_end(argv: List[str], cwd: Optional[str]) -> Dict[str, Any]:
+    """A command the owner said yes to, run until it ends or the owner presses Stop: how long a test run or a
+    build takes is not ELI's to guess."""
+    from eli.cognition.gguf_inference import is_cancel_requested
+    from eli.plugins.subprocess_sandbox import terminate_tree
+    proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, errors="replace", start_new_session=(os.name == "posix"))
+    while True:
+        try:
+            out, _ = proc.communicate(timeout=0.2)
+            return {"out": out or "", "status": proc.returncode, "stopped": ""}
+        except subprocess.TimeoutExpired:
+            if is_cancel_requested():
+                terminate_tree(proc)
+                out, _ = proc.communicate()
+                return {"out": out or "", "status": proc.returncode, "stopped": "was stopped"}
+
+
 def _h_run_cmd(a, args):
     try:
         cmd = args.get("cmd") or args.get("command") or ""
@@ -57,18 +108,21 @@ def _h_run_cmd(a, args):
             _cmd_str = " ".join(str(x) for x in cmd)
         else:
             _cmd_str = str(cmd)
-        _cmd_low = _cmd_str.lower().strip()
 
         # Security gate: eli/execution/shell_gate.py (protected) checks every command in the line.
-        from eli.execution.shell_gate import check_command as _shell_gate_check
-        _gate = _shell_gate_check(cmd)
+        from eli.execution.shell_gate import check_command as _shell_gate_check, consented
+        agreed = bool(_cmd_str) and consented() == _cmd_str
+        _gate = _shell_gate_check(cmd, approved=consented())
         if _gate is not None:
+            from eli.runtime.shell_followup import ask_first
+            asked = "" if agreed else ask_first(_cmd_str)
+            if asked:
+                _gate.update(content=asked, response=asked, needs_input=True)
             _gate["action"] = a
             return _gate
 
-        # Warn on sudo — allow but flag
-        _needs_sudo = "sudo " in _cmd_low
-        cwd = args.get("cwd") or None
+        from eli.runtime.shell_followup import folder_in_talk
+        cwd = os.path.expanduser(str(args.get("cwd") or folder_in_talk() or "")) or None
         timeout = int(args.get("timeout", 30))
         shell = bool(args.get("shell", False))
 
@@ -77,14 +131,7 @@ def _h_run_cmd(a, args):
             cmd_list = [str(x) for x in cmd if str(x).strip() != ""]
             if not cmd_list:
                 return {"ok": False, "action": a, "error": "empty_cmd", "content": "", "response": ""}
-            p = subprocess.run(
-                cmd_list,
-                cwd=cwd,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                shell=False,
-            )
+            argv = cmd_list
         else:
             cmd_str = str(cmd).strip()
             if not cmd_str:
@@ -103,24 +150,28 @@ def _h_run_cmd(a, args):
                     argv = ["cmd.exe", "/d", "/s", "/c", subprocess.list2cmdline(argv)]
             if not argv:
                 return {"ok": False, "action": a, "error": "empty_cmd", "content": "", "response": ""}
-            p = subprocess.run(
-                argv,
-                cwd=cwd,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                shell=False,
-            )
-
-        out = (p.stdout or "") + (p.stderr or "")
-        return {"ok": p.returncode == 0, "action": a, "code": p.returncode, "content": out, "response": out}
+        stopped = ""
+        if agreed:
+            ended = _run_to_the_end(argv, cwd)
+            out, status, stopped = ended["out"], ended["status"], ended["stopped"]
+        else:
+            try:
+                p = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout, shell=False)
+                out, status = (p.stdout or "") + (p.stderr or ""), p.returncode
+            except subprocess.TimeoutExpired as late:
+                so_far = [x.decode(errors="replace") if isinstance(x, bytes) else str(x or "") for x in (late.stdout, late.stderr)]
+                out, status, stopped = "".join(so_far), None, f"was stopped after {timeout} s, still running"
+        # `ran`: the command was carried out, and its exit status is its own answer (grep's 1 is "no match")
+        return {"ok": status == 0 and not stopped, "action": a, "code": status, "ran": True, "cwd": cwd or "",
+                "content": out, "response": shown_output(_cmd_str.strip(), status, out, cwd or "", stopped)}
     except Exception as e:
         return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
 
 def _h_shell_exec(a, args):
     cmd = args.get("cmd") or args.get("command") or ""
-    return _execute_impl("RUN_CMD", {"cmd": cmd, "shell": True})
+    return _execute_impl("RUN_CMD", {"cmd": cmd, "shell": True,
+                                     **{k: args[k] for k in ("cwd", "timeout") if args.get(k)}})
 
 
 from eli.execution.effectors.registry import register as _register

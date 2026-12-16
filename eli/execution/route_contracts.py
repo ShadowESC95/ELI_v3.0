@@ -196,10 +196,11 @@ _NAMES_A_TIME = re.compile(
 
 
 def has_what_it_needs(text: Any, intent: Any) -> bool:
-    """Whether the model's choice of action has anything to act on. Chosen for "clock off", an alarm
-    had no time, and the person was told "No duration or time specified" for something never asked."""
+    """Whether the model's choice of action has anything to act on, and can act on what it has (cannot_take).
+    Chosen for "clock off", an alarm had no time, and the person was told "No duration or time specified" for
+    something never asked."""
     action = str((intent or {}).get("action") or "") if isinstance(intent, dict) else ""
-    return action not in _NEEDS_A_TIME or bool(_NAMES_A_TIME.search(str(text or "")))
+    return (action not in _NEEDS_A_TIME or bool(_NAMES_A_TIME.search(str(text or "")))) and not cannot_take(text, intent)
 
 
 def fits(text: Any, intent: Any) -> bool:
@@ -240,6 +241,76 @@ def fits(text: Any, intent: Any) -> bool:
         return False
     spare = [w for w in said if w not in own and not any(_same_word(w, o) for o in own)]
     return len(spare) < 6 or len(spare) <= len(said) - len(spare)
+
+
+# ── what an action can take ──────────────────────────────────────────────────────────────────────
+# A rule reads a verb and takes the rest of the sentence as what the verb acts on. Whether that is a thing the
+# action can act on is asked here, once, for every rule and for the model's own choice: the folder in "search
+# ~/projects/kite" went to a web search, and the line in "run git log | grep fix" to the file opener.
+_WEB_SAID = re.compile(r"\b(?:web|internet|online|google|bing|duckduckgo|wikipedia|youtube|browser|web\s?sites?)\b", re.I)
+_ON_THIS_MACHINE = re.compile(
+    r"(?<![\w:/])(?:~[/\\]|/home/|/Users/|[A-Za-z]:[\\/])"
+    # "search my files for the tax return", not "search for my laptop charger"
+    r"|(?:^|\b(?:in|on|through|inside|within|across)\s+)my\s+(?:\w+\s+)?(?:files?|folders?|director(?:y|ies)|documents?|"
+    r"desktop|downloads|computer|pc|laptop|disks?|drives?|machine|repo(?:sitory)?)(?=\s*(?:$|[,.?!]|for\b|about\b))", re.I)
+
+
+def on_this_machine(text: Any) -> bool:
+    """Whether words name a place on this machine: a path that is here or could only be here, or the
+    user's own files."""
+    import os
+    said = str(text or "")
+    if _ON_THIS_MACHINE.search(said):
+        return True
+    # a path mistyped under a folder that is here ("/mnt/projcts/kite") is still no one else's business
+    if any(os.path.isdir(root) for root in re.findall(r"(?<![\w:/.])(/[\w.-]+)/[\w.-]", said)):
+        return True
+    from eli.memory.document_index import named_paths
+    return bool(named_paths(said))
+
+
+def cannot_take(text: Any, intent: Any) -> str:
+    """Why the action chosen for a message cannot act on what it was given, or "" when it can. By the
+    argument's own kind, so it holds for every action that has one: an app is a name, a path is a place and not
+    a line for the shell, and what is looked up on the web is words, never a place on this machine (which would
+    also send the user's folder names to a search engine) unless the message says the web."""
+    if not isinstance(intent, dict):
+        return ""
+    action = str(intent.get("action") or "").upper()
+    args = intent.get("args") if isinstance(intent.get("args"), dict) else {}
+    if action in ("", "CHAT", "SHELL_EXEC", "RUN_CMD"):
+        return ""
+    given = {k: args[k].strip() for k in TARGET_ARGS if isinstance(args.get(k), str) and args[k].strip()}
+    from eli.execution.shell_gate import written_for_the_shell
+    for key in ("name", "app", "target", "path"):
+        value = given.get(key, "")
+        # a path alone is written the shell's way too ("./backup.sh"): only a line of more than one word is a command
+        if value and " " in value and written_for_the_shell(value) and not _is_here(value):
+            return f"{value!r} is a line for the shell, not a {'place' if key == 'path' else 'name'}"
+    if action.endswith("_APP") and _is_folder(given.get("name", "")):
+        return f"{given['name']!r} is a folder, not an app"
+    query = given.get("query", "")
+    if query and _looks_online(action) and on_this_machine(query) and not _WEB_SAID.search(str(text or "")):
+        return f"{query!r} is on this machine, not on the web"
+    return ""
+
+
+def _looks_online(action: str) -> bool:
+    return action in ("OPEN_BROWSER", "WEB_FETCH", "NEWS_FETCH") or action.startswith("WEB_")
+
+
+def _is_here(value: str) -> bool:
+    import os
+    try:
+        return os.path.exists(os.path.expanduser(value))
+    except (OSError, ValueError):
+        return False
+
+
+def _is_folder(value: str) -> bool:
+    import os
+    return value.startswith(("/", "~", "./", "../")) and os.path.isdir(os.path.expanduser(value)) \
+        and not value.rstrip("/").endswith(".app")       # a macOS app is a folder
 
 
 # A rule for a report on ELI that matches a common word ("router", "failure") also asks `names_eli`.
@@ -382,6 +453,7 @@ def identity_question(text: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
-__all__ += ["TARGET_ARGS", "is_command", "changes_something", "has_what_it_needs", "fits",
+__all__ += ["TARGET_ARGS", "is_command", "changes_something", "has_what_it_needs", "fits", "cannot_take",
+            "on_this_machine",
             "does_work", "names_eli", "asks_about_eli", "asks_what_was_done", "asks_where_the_name_comes_from",
             "identity_question", "identity_scope"]

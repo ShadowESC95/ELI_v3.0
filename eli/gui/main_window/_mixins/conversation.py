@@ -962,6 +962,9 @@ class ConversationMixin:
         if getattr(self, "_streaming", False):     # a turn that ended with its reply still open
             self._append_chat_response("__STREAM_END__")
         self._write_cut_off()                       # before the turn that cut it off is sent
+        bar = getattr(self, "command_bar", None)
+        if bar is not None:
+            bar.refresh()
         self._drain_waiting()
 
     def _run_now(self, text: str, *, spoken: bool, shown: bool = False) -> bool:

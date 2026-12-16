@@ -3,11 +3,13 @@ eli/runtime/pending_proposal.py
 ================================
 What ELI's last reply left open, so the user's next message can be read against it.
 
-Four things can be open:
+Five things can be open:
 
 - steps ELI offered ("Want me to set a reminder?", a numbered list followed by "shall I go
   ahead with these?"). Each is either an action the router has a rule for, or a task ELI does
   by writing (explain, draft, compare, plan). "yes", "do 1-3", "the second one" run them.
+- a shell command the reply gave (eli.runtime.shell_followup): "yes", "run it" or the chat's Run button runs
+  it, and one that can't be put back waits for "confirm".
 - a question ELI asked. A short reply is its answer; the engine tells the model so.
 - a detail an action asked for ("When is it?"). The reply completes the original request.
 - what an action's result listed (headlines, search results, notes, files), with how to go
@@ -113,7 +115,7 @@ def set_pending_proposal(command: str, summary: str = "", *, items: Optional[Lis
     command = (command or "").strip()
     items = [dict(i) for i in (items or []) if isinstance(i, dict) and i.get("command")]
     if not command:
-        first = next((i for i in items if i.get("kind") not in ("task", "goal")), None)
+        first = next((i for i in items if i.get("kind") not in ("task", "goal", "shell")), None)
         command = str(first["command"]).strip() if first else ""
     question = " ".join(str(question or "").split())[:400]
     awaiting = dict(awaiting) if isinstance(awaiting, dict) and awaiting.get("command") else None
@@ -354,6 +356,7 @@ def extract_proposal(response_text: str) -> str:
 
 # Every step a reply offers
 
+_FENCED = _re.compile(r"```[^\n`]*\n(.*?)```", _re.S)
 _LIST_MARK = _re.compile(r"^(?P<indent>\s*)(?:(?P<n>\d{1,2})[.)]|[-*•])\s+")
 _BOLD_LEAD = _re.compile(r"^\*\*([^*\n]{1,80})\*\*\s*(.*)$")
 _PLAIN_LABEL = _re.compile(r"^[A-Z][\w '&/-]{1,40}:\s+(?=[A-Z])")
@@ -515,6 +518,8 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
     action to do it. A list of facts followed by an unrelated offer is not a set of tasks.
     kind "explicit": ELI offered something that changes ELI or the system. A "yes" never runs
     those and never has the model pretend to; the user is told the words to say.
+    kind "shell": a command the reply gave (shell_followup.proposed). What is inside a code block is
+    never a step of its own.
 
     `offers_only` is for the result of an action: "I'll remind you at 19:00" there reports what
     was done, so only a question counts as an offer.
@@ -526,7 +531,8 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
     last_sentence = ""
     offer_q = 0          # the offers the reply asks about, counted: a "yes" answers the last
     # Stored replies have their blank lines closed up, so list items are split back out; patterns use the plain apostrophe.
-    laid_out = _re.sub(r"(?<=[:.!?])[ \t]+(?=\d{1,2}[.)][ \t]+\S)", "\n", str(response_text or "").replace("’", "'"))
+    laid_out = _re.sub(r"(?<=[:.!?])[ \t]+(?=\d{1,2}[.)][ \t]+\S)", "\n",
+                       _FENCED.sub("\n", str(response_text or "")).replace("’", "'"))
     for line in laid_out.splitlines():
         if not line.strip():
             continue
@@ -594,7 +600,8 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
             c["points_back"] = True
             points_back = True
 
-    items: List[Dict[str, Any]] = []
+    from eli.runtime import shell_followup as _shell
+    items: List[Dict[str, Any]] = _shell.as_offers(_shell.proposed(response_text, labelled=offers_only))
     seen = set()
 
     def _task(c: Dict[str, Any]) -> None:
@@ -638,6 +645,11 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
                 _task(c)
             elif c["src"] in ("list", "label") and points_back and not offers_only:
                 _task(c)
+        elif asked and act in ("SHELL_EXEC", "RUN_CMD"):
+            # "Want me to run `git status`?": that command, as if it had been given in a block
+            line = str((route.get("args") or {}).get("cmd") or "").strip(" `")
+            items += [i for i in _shell.as_offers(_shell.proposed(f"```\n{line}\n```"))
+                      if not any(i["command"] == had["command"] for had in items)]
         elif _explicit_only(act):
             key = (act, "")
             if asked and key not in seen:
@@ -668,11 +680,11 @@ _CONSENT_WORDS = _re.compile(
     r"\b(?:yes|yeah|yep|yup|aye|sure|ok|okay|alright|please|pls|do|did|go|ahead|proceed|carry|on|it|that|them|those|this|"
     r"all|of|the|both|every|one|ones|steps?|items?|options?|numbers?|i|said|already|told|you|just|then|now|so|and|to|"
     r"through|with|for|me|eli|first|second|third|fourth|fifth|last|three|two|four|five|six|thanks|thank|go|run|"
-    r"sounds|good|great|perfect|fine|definitely|absolutely|correct|right|yea|ya|works|would|be|i'd|like|love|"
+    r"sounds|good|great|perfect|fine|definitely|absolutely|correct|right|yea|ya|works|would|be|i'd|like|love|confirm|confirmed|"
     r"brilliant|grand|lovely|agreed|deal|let's|lets|if|could|can|will)\b", _re.I)
 _CONSENT_CUE = _re.compile(
-    r"\b(?:yes|yeah|yep|yup|aye|sure|ok|okay|alright|do|go|proceed|please|definitely|absolutely|agreed|deal|both|"
-    r"sounds (?:good|great|fine|perfect|lovely)|that works|works for me|perfect|brilliant|"
+    r"\b(?:yes|yeah|yep|yup|aye|sure|ok|okay|alright|do|go|proceed|please|definitely|absolutely|agreed|deal|both|confirm|"
+    r"confirmed|sounds (?:good|great|fine|perfect|lovely)|that works|works for me|perfect|brilliant|"
     r"i'?d (?:like|love) that|that would be (?:good|great|lovely|perfect)|let'?s do (?:it|that|them|this))\b", _re.I)
 _ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6}
 _ASKING = _re.compile(
@@ -832,7 +844,9 @@ def agreed(chosen: List[Dict[str, Any]], *, offer: str = "", written: str = "") 
     """The steps a "yes" covers, sorted by how each is carried out. A step that saves what ELI
     wrote is a save: of what the other steps write, or else of the reply that offered it."""
     tasks = [i["command"] for i in chosen if i.get("kind") == "task"]
+    shell = [dict(i) for i in chosen if i.get("kind") == "shell"]
     return {
+        **({"shell": shell} if shell else {}),
         "commands": [i["command"] for i in chosen if i.get("kind", "action") == "action"],
         "tasks": [t for t in tasks if not destination(t)],
         "saves": [destination(t) for t in tasks if destination(t)],
@@ -840,9 +854,6 @@ def agreed(chosen: List[Dict[str, Any]], *, offer: str = "", written: str = "") 
         "explicit": [i["command"] for i in chosen if i.get("kind") == "explicit"],
         "offer": " ".join(str(offer or "").split())[:400],
     }
-
-
-_FENCED = _re.compile(r"```[^\n`]*\n(.*?)```", _re.S)
 
 
 def what_was_written(reply: str) -> str:

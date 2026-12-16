@@ -4,6 +4,7 @@ from eli.gui.main_window._common import *  # noqa: F401,F403
 
 from eli.gui.main_window.adapters import CentralMemoryAdapter, ExecutorBridge
 from eli.gui.main_window.models import LocalModelManager, OllamaModelManager
+from eli.gui.widgets.command_bar import CommandBar
 from eli.gui.main_window.widgets import _CapabilityList, _FlowLayout, _GlobalScrollZoom, _MiniTelemetryGraph, _QABoard, _ZoomableImagePreview, _ZoomableSettingsView  # noqa: F401
 
 
@@ -510,6 +511,9 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.chat_display.setReadOnly(True)
         self.chat_display.setPlaceholderText("Conversation will appear here...")
         layout.addWidget(self.chat_display, stretch=7)
+        self.command_bar = CommandBar()                # commands of ELI's that wait for the owner's yes
+        self.command_bar.run.connect(self._take_message)
+        layout.addWidget(self.command_bar)
         input_group = QGroupBox("Your Message")
         input_layout = QVBoxLayout(input_group)
         self.chat_input = DropAwareTextEdit()

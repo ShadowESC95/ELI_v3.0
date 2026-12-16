@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+
+import pytest
+
 
 def test_hybrid_memory_question_classifies_as_personal_deep_explain():
     from eli.execution.route_contracts import classify_precedence_route
@@ -233,3 +237,60 @@ def test_who_the_user_is_is_decided_in_one_place_with_the_scope_it_asks_for():
                      "memory.user_recall\"", "memory.user_recall.chat_handoff", "_prefer_user_info_report",
                      "router.memory_status_to_chat"):
             assert copy not in source, (module.__name__, copy)
+
+
+# ── what an action can take ───────────────────────────────────────────────────────────────────────
+
+_ONLINE = {"OPEN_BROWSER", "WEB_SEARCH", "WEB_FETCH", "NEWS_FETCH"}
+
+
+@pytest.mark.parametrize("said", [
+    "search {here}", "search {here} for the word licence", "look in {here} for anything about kites", "find every text file in {here}",
+    "search my files for the tax return", "search ~/projcts/kite for the word licence",
+])
+def test_a_place_on_this_machine_is_never_looked_up_on_the_web(said, tmp_path):
+    from eli.execution.router_enhanced import route
+    assert route(said.format(here=tmp_path))["action"] not in _ONLINE
+
+
+def test_the_web_is_searched_when_it_is_the_web_that_is_meant(tmp_path):
+    from eli.execution.router_enhanced import route
+    for said in ("search for my laptop charger", "search for tide times", f"search the web for {tmp_path}"):
+        assert route(said)["action"] in _ONLINE, said
+
+
+def test_a_folder_is_searched_for_words_by_a_command_that_only_reads(tmp_path):
+    import shlex
+    from eli.execution.router_enhanced import route
+    from eli.execution.shell_gate import READS, classify
+    for said in (f"search {tmp_path} for the word licence", f"find licence in {tmp_path}"):
+        r = route(said)
+        assert r["action"] == "SHELL_EXEC" and classify(r["args"]["cmd"])[0] == READS
+        words = shlex.split(r["args"]["cmd"], posix=os.name != "nt")
+        assert any("licence" in w for w in words) and any(str(tmp_path) in w for w in words)
+
+
+@pytest.mark.parametrize("said,line", [
+    ("also run git -C {here} log --oneline | grep -i fix", "git -C {here} log --oneline | grep -i fix"),
+    ("run git -C {here} status", "git -C {here} status"), ("execute df -h", "df -h"), ("please run ls -la", "ls -la"),
+])
+def test_a_line_for_the_shell_is_not_an_app_or_a_folder(said, line, tmp_path):
+    from eli.execution.router_enhanced import route
+    r = route(said.format(here=tmp_path))
+    assert (r["action"], r["args"].get("cmd")) == ("SHELL_EXEC", line.format(here=tmp_path))
+
+
+def test_an_app_a_folder_and_a_task_still_go_where_they_did(tmp_path):
+    from eli.execution.router_enhanced import route
+    for said, action in (("run firefox", "OPEN_APP"), (f"open {tmp_path}", "OPEN_FILE_SYSTEM"), ("run the tests", "RUN_TESTS")):
+        assert route(said)["action"] == action, said
+    assert route(f"close {tmp_path}")["action"] != "CLOSE_APP", "a folder is not an app"
+
+
+def test_the_models_own_choice_is_held_to_the_same(tmp_path):
+    from eli.execution.route_contracts import cannot_take, has_what_it_needs
+    said = f"have a look through {tmp_path}"
+    assert cannot_take(said, {"action": "WEB_SEARCH", "args": {"query": str(tmp_path)}})
+    assert not has_what_it_needs(said, {"action": "WEB_SEARCH", "args": {"query": str(tmp_path)}})
+    assert cannot_take("run git log | grep fix", {"action": "OPEN_FILE_SYSTEM", "args": {"path": "git log | grep fix"}})
+    assert not cannot_take("open the notes", {"action": "OPEN_FILE_SYSTEM", "args": {"path": "notes"}})

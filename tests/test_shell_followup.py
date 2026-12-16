@@ -1,53 +1,248 @@
-"""Deictic shell follow-up and timestamp diagnostic routing."""
+"""The shell commands in ELI's replies: read out of the reply, run or kept waiting by their class, and the owner's
+word on them. And the timestamp diagnostic that is routed beside them."""
 from __future__ import annotations
 
+import subprocess
+
+import pytest
+
 from eli.execution.router_enhanced import route
-from eli.runtime.shell_followup import (
-    extract_shell_from_assistant,
-    is_run_prior_shell_request,
-    resolve_run_prior_shell,
-)
+from eli.execution.shell_gate import CONFIRM, READS, REFUSED, UNDOABLE, classify
+from eli.kernel import request_context as rc
+from eli.runtime import pending_proposal as pp
+from eli.runtime import shell_followup as sf
 
 
-def _action(text: str) -> str:
-    return (route(text) or {}).get("action") or ""
+@pytest.fixture
+def turn(monkeypatch, tmp_path):
+    """A turn of the desktop owner's, in a project folder they named, with nothing left open before it."""
+    project = tmp_path / "kite"
+    project.mkdir()
+    for line in (["init", "-q"], ["config", "user.email", "a@example.com"], ["config", "user.name", "A"]):
+        subprocess.run(["git", *line], cwd=project, check=True)
+    (project / "notes.txt").write_text("one\ntwo\n")
+    tokens = []
+
+    def start(said):
+        tokens.append(rc.turn_facts_var.set({"user_input": said, "request_id": "req-test"}))
+        return project
+    monkeypatch.setattr(sf, "_turns", lambda: [{"role": "user", "content": f"look at {project}"}])
+    monkeypatch.setattr("eli.execution.shell_gate._full_control", lambda: False)
+    start("")
+    pp.clear_pending_proposal()
+    yield start
+    pp.clear_pending_proposal()
+    for token in reversed(tokens):
+        rc.turn_facts_var.reset(token)
 
 
-def _args(text: str) -> dict:
-    return (route(text) or {}).get("args") or {}
+def _commands(reply, **k):
+    return [c["command"] for c in sf.proposed(reply, **k)]
 
 
-def test_run_that_command_is_not_open_app():
-    assert _action("run that command") != "OPEN_APP"
+def _agreed(text):
+    return ((route(text) or {}).get("args") or {}).get("agreed") or {}
 
 
-def test_run_that_command_executes_prior_shell_block(monkeypatch):
-    prior = (
-        "I'll check the clock.\n\n"
-        "```bash\n"
-        "date -Iseconds\n"
-        "echo ---\n"
-        "stat --format='%Y %y' /proc/1/status\n"
-        "```"
-    )
-    monkeypatch.setattr(
-        "eli.runtime.shell_followup._last_assistant_text",
-        lambda: prior,
-    )
-    assert is_run_prior_shell_request("run that command")
-    assert resolve_run_prior_shell("run that command") == "date -Iseconds"
-    r = route("run that command")
-    assert r["action"] == "SHELL_EXEC"
-    assert r["args"]["cmd"] == "date -Iseconds"
+# ── what a command is ─────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("line,kind", [
+    ("git status", READS), ("git log --oneline | grep -i fix", READS), ("df -h", READS),
+    ("ruff check eli", UNDOABLE), ("mkdir notes", UNDOABLE), ("git add notes.txt", UNDOABLE), ("git commit -m one", UNDOABLE),
+    ("ruff check --fix eli", CONFIRM), ("rm notes.txt", CONFIRM), ("git push", CONFIRM), ("pkill editor", CONFIRM),
+    ("rm -rf /srv/x", REFUSED), ("python -c 'print(1)'", REFUSED), ("echo hi > notes.txt", REFUSED),
+])
+def test_a_command_is_classed_by_what_it_can_do(line, kind, monkeypatch):
+    monkeypatch.setattr("eli.execution.shell_gate._full_control", lambda: False)
+    assert classify(line)[0] == kind
+    assert (kind == READS) or classify(line)[1], "one that is not just run says why"
 
 
-def test_extract_shell_prefers_read_only_line():
-    text = "```bash\necho ---\ndate -Iseconds\n```"
-    assert extract_shell_from_assistant(text) == "date -Iseconds"
+# ── reading them out of a reply ───────────────────────────────────────────────────────────────────
 
+def test_every_command_of_a_block_is_read_in_order():
+    assert _commands("Look first.\n\n```bash\n$ git status\n# then\ngit commit -m 'first \\\n  one'\n```") == [
+        "git status", "git commit -m 'first one'"]
+
+
+def test_a_line_with_a_hole_in_it_is_an_example():
+    assert _commands("```bash\ncat <your-file>\ncd /path/to/project\nuptime\n```") == ["uptime"]
+
+
+def test_the_output_of_an_action_gives_no_commands():
+    assert _commands("```text\ndf -h\n```") == []
+    assert _commands("```\ndf -h\n```", labelled=True) == []
+
+
+def test_a_loop_is_one_command_and_is_not_taken_apart():
+    assert len(_commands("```bash\nfor f in *.txt; do\n  cat $f\ndone\n```")) == 1
+
+
+def test_a_command_named_in_a_sentence_waits_and_is_never_run_by_itself(turn):
+    turn("what would show the branch?")
+    assert _commands("That would be `git branch --show-current`.") == ["git branch --show-current"]
+    assert sf.after_reply("That would be `git branch --show-current`.", "what is the branch?") == ""
+
+
+# ── after a reply ─────────────────────────────────────────────────────────────────────────────────
+
+REPLY = "```bash\ngit status --short\ngit add notes.txt\nrm notes.txt\n```"
+
+
+def test_the_ones_that_read_are_run_and_the_rest_wait(turn):
+    project = turn("what is the state of it?")
+    came = sf.after_reply(REPLY, "what is the state of it?")
+    assert "?? notes.txt" in came and str(project) in came, "run, in the folder named in the conversation"
+    assert "Not run yet" in came and "nothing puts that back" in came
+    assert [c["command"] for c in sf.waiting()] == ["git add notes.txt", "rm notes.txt"]
+    assert (project / "notes.txt").exists()
+
+
+def test_asked_how_to_do_something_the_command_is_the_answer(turn):
+    turn("how do i see the state of it?")
+    assert sf.after_reply(REPLY, "how do i see the state of it?") == ""
+
+
+@pytest.mark.parametrize("block", [
+    "cat $(rm -r x)", "cat ~/.ssh/id_rsa", "echo $HOME", "git ls-remote", "uptime; rm -r x", "find . -delete",
+])
+def test_what_is_not_plainly_a_read_here_is_not_run_by_itself(turn, monkeypatch, block):
+    turn("check it")
+    monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda *a, **k: pytest.fail("ran"))
+    sf.after_reply(f"```bash\n{block}\n```", "check it")
+
+
+# ── the owner's word ──────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("said", ["run the commands yourself", "run the damn commands yourself!", "run that command",
+                                  "Eli, run the command please", "run them", "go ahead and run them"])
+def test_telling_eli_to_run_its_commands_is_not_an_app_or_talk(turn, said):
+    turn("")
+    sf._offer(sf.as_offers(sf.proposed("```bash\ngit add notes.txt\n```")))
+    assert [c["command"] for c in _agreed(said).get("shell", [])] == ["git add notes.txt"]
+
+
+def test_with_none_waiting_it_says_so(turn, monkeypatch):
+    turn("")
+    monkeypatch.setattr(sf, "_turns", lambda: [])
+    assert _agreed("run the command please") .get("shell") == []
+    assert "nothing ran" in sf.run([], "run the command please")
+
+
+def test_run_it_runs_what_can_be_put_back_and_the_rest_wait_for_the_word(turn):
+    project = turn("run it")
+    items = sf.as_offers(sf.proposed("```bash\ngit add notes.txt\nrm -f notes.txt\n```"))
+    came = sf.run(items, "run it")
+    assert "`git add notes.txt` ran" in came and "Not run yet" in came and (project / "notes.txt").exists()
+    assert sf.run(sf.waiting(), "Confirmed, run the commands") and not (project / "notes.txt").exists()
+    assert sf.waiting() == []
+
+
+@pytest.mark.parametrize("said,word", [("confirm", True), ("Confirmed, run the commands", True), ("run it", False),
+                                       ("yes", False), ("no, i don't confirm", False)])
+def test_only_the_word_itself_confirms(said, word):
+    assert sf.confirms(said) is word
+
+
+def test_after_a_change_that_failed_the_rest_wait(turn):
+    turn("run it")
+    items = sf.as_offers(sf.proposed("```bash\ngit add missing.txt\ngit commit -m one\n```"))
+    came = sf.run(items, "run it")
+    assert "exit status 128" in came and [c["command"] for c in sf.waiting()] == ["git commit -m one"]
+
+
+def test_one_can_be_picked_by_number_or_by_name():
+    items = sf.as_offers(sf.proposed("```bash\nmkdir notes\ngit add notes.txt\n```"))
+    assert [c["command"] for c in sf.picked(items, "the second one")] == ["git add notes.txt"]
+    assert [c["command"] for c in sf.picked(items, "the mkdir one")] == ["mkdir notes"]
+    assert sf.picked(items, "both") == items
+
+
+def test_only_the_owner_or_an_administrator_can_say_yes(turn, monkeypatch):
+    from eli.runtime import authority_gate as gate
+    turn("run it")
+    assert sf.may_approve()
+    for kind, who, role, may in ((gate.API, "u1", "member", False), (gate.API, "u1", "admin", True),
+                                 (gate.API, "operator", "", True), (gate.MCP, "x", "", False), (gate.GOAL, "", "", False)):
+        monkeypatch.setattr(gate, "caller", lambda k=kind, w=who: (k, w, False))
+        monkeypatch.setattr("eli.runtime.api_users.list_users", lambda r=role: [{"user_id": "u1", "role": r}] if r else [])
+        assert sf.may_approve() is may, (kind, who, role)
+    rc.note_turn_fact("autonomous", True)
+    assert not sf.may_approve()
+
+
+# ── a command the owner typed ─────────────────────────────────────────────────────────────────────
+
+def test_one_they_typed_that_changes_something_is_put_to_them(turn):
+    from eli.execution.executor_enhanced import execute
+    project = turn("run mkdir drafts")
+    asked = execute("SHELL_EXEC", {"cmd": "mkdir drafts"})
+    assert asked["needs_input"] and not asked["ok"] and "run it" in asked["response"] and not (project / "drafts").exists()
+    sf.run(_agreed("run it")["shell"], "run it")
+    assert (project / "drafts").is_dir()
+
+
+def test_a_command_s_own_exit_status_is_its_answer_and_not_a_failure_of_the_shell(turn):
+    from eli.execution.executor_enhanced import execute
+    from eli.runtime.evidence_ledger import execution_outcome
+    turn("run grep")
+    none = execute("SHELL_EXEC", {"cmd": "grep three notes.txt"})
+    assert none["code"] == 1 and not none["ok"] and "exit status 1" in none["response"] and "printed nothing" in none["response"]
+    assert execution_outcome(none) == "ok"
+    quiet = execute("SHELL_EXEC", {"cmd": "git diff"})
+    assert quiet["ok"] and "ran" in quiet["response"] and "printed nothing" in quiet["response"]
+
+
+def test_output_is_shown_as_it_was_printed_and_a_long_one_by_its_ends(monkeypatch):
+    from eli.execution.effectors import shell
+    assert "````" in shell.shown_output("cat x.md", 0, "```\n# not a heading\n```")
+    assert "\x1b" not in shell.shown_output("ls", 0, "\x1b[31mred\x1b[0m")
+    monkeypatch.setattr("eli.cognition.gguf_inference.context_window", lambda: 4096)
+    long = shell.shown_output("cat log", 0, "\n".join(f"line {i}" for i in range(20_000)))
+    assert "line 0\n" in long and "line 19999" in long and "characters left out" in long and len(long) < 10_000
+
+
+# ── the chat window's bar ─────────────────────────────────────────────────────────────────────────
+
+def test_the_bar_lists_what_waits_and_runs_only_what_it_shows(monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    qt = pytest.importorskip("eli.gui.qt_compat")
+    app = qt.QApplication.instance() or qt.QApplication([])
+    assert app is not None
+    from eli.gui.widgets.command_bar import CommandBar
+    monkeypatch.setattr("eli.execution.shell_gate._full_control", lambda: False)
+
+    def offer(*lines):
+        block = "\n".join(lines)
+        sf.on_the_desktop(lambda: sf._offer(sf.as_offers(sf.proposed(f"```bash\n{block}\n```"))))
+    bar, said = CommandBar(), []
+    bar.run.connect(said.append)
+    try:
+        offer("mkdir drafts")
+        bar.refresh()
+        assert not bar.isHidden() and "mkdir drafts" in bar.text.text()
+        offer("rm -r drafts")
+        bar._run()
+        assert said == [] and "rm -r drafts" in bar.text.text(), "changed since it was drawn: shown, not run"
+        monkeypatch.setattr(bar, "_confirmed", lambda commands: False)
+        bar._run()
+        assert said == []
+        monkeypatch.setattr(bar, "_confirmed", lambda commands: True)
+        bar._run()
+        assert len(said) == 1 and sf.confirms(said[0])
+        assert [c["command"] for c in sf.on_the_desktop(lambda: _agreed(said[0]))["shell"]] == ["rm -r drafts"]
+        bar.refresh()
+        bar._dismiss()
+        assert bar.isHidden() and sf.on_the_desktop(sf.waiting) == []
+    finally:
+        sf.on_the_desktop(pp.clear_pending_proposal)
+        bar.deleteLater()
+
+
+# ── routed beside them ────────────────────────────────────────────────────────────────────────────
 
 def test_dig_into_timestamps_routes_to_diag():
-    assert _action("yes please dig into the timestamps") == "TIMESTAMP_DIAG"
+    assert (route("yes please dig into the timestamps") or {}).get("action") == "TIMESTAMP_DIAG"
 
 
 def test_portable_does_not_open_that_command():
@@ -55,36 +250,17 @@ def test_portable_does_not_open_that_command():
     assert try_route("run that command") is None
 
 
-def test_a_chained_line_is_never_the_command_to_run():
-    text = "```bash\nls ~; rm -rf ~/x\n```"
-    assert extract_shell_from_assistant(text) == ""
-
-
-def test_a_block_with_nothing_that_only_reads_gives_nothing_to_run():
-    text = "```bash\nrm -rf ~/old_builds\nmkdir ~/new\n```"
-    assert extract_shell_from_assistant(text) == ""
-
-
-def test_a_substitution_or_a_written_file_is_not_picked():
-    assert extract_shell_from_assistant("```bash\ncat $(rm -rf ~/x)\n```") == ""
-    assert extract_shell_from_assistant("```bash\necho done > ~/.profile\n```") == ""
-    assert extract_shell_from_assistant("```bash\nfind ~ -delete\nuptime\n```") == "uptime"
-
-
 def test_that_command_is_from_this_conversation_not_another(monkeypatch):
-    from eli.kernel import request_context as rc
-    from eli.runtime import shell_followup
-
     other = {"role": "assistant", "content": "```bash\nuptime\n```", "session_id": "elsewhere"}
 
     class _Memory:
         def get_recent_conversation(self, limit=20, session_id=None, user_id=None, **_k):
-            rows = [other]
-            return [r for r in rows if session_id is None or r["session_id"] == session_id]
+            return [r for r in [other] if session_id is None or r["session_id"] == session_id]
 
     monkeypatch.setattr("eli.memory.memory.get_memory", lambda *a, **k: _Memory())
-    token = rc.session_id_var.set("this-one")
-    try:
-        assert shell_followup.resolve_run_prior_shell("run that command") is None
-    finally:
-        rc.session_id_var.reset(token)
+    for session, found in (("this-one", []), ("elsewhere", ["uptime"])):
+        token = rc.session_id_var.set(session)
+        try:
+            assert [c["command"] for c in sf.given()] == found
+        finally:
+            rc.session_id_var.reset(token)

@@ -345,7 +345,7 @@ _NOT_IN_A_NAME = _POINTS_AT_THINGS | frozenset((
     "how", "when", "where", "who", "which", "please", "thanks", "thank", "to", "for", "about", "regarding", "if",
     "whether", "could", "would", "should", "can", "may", "might", "do", "does", "did", "is", "are", "was",
     "were", "the", "on", "in", "into", "onto", "with", "from", "via", "using", "search", "searching", "find",
-    "google", "lookup", "command"))
+    "google", "lookup", "command", "commands", "yourself", "both"))
 # A name never starts with a preposition, a particle or a pronoun: "start over", "open with a short
 # story", "launch into the history of...", "run me through it" open nothing.
 _NOT_A_NAME_FIRST = frozenset((
@@ -454,6 +454,109 @@ def read(text: str) -> Optional[Command]:
                     continue
             return Command(verb=verbs[0], said=form, object=obj, text=said, verbs=verbs)
     return None
+
+
+# ── a command for the shell ──
+# Programs a person asks to have run by name ("run git status", "execute df -h"). An English word that is also a
+# program ("file", "time", "test") is one only in a line written the shell's way (shell_gate.written_for_the_shell).
+_PROGRAMS = frozenset("""ls cd pwd cat head tail grep find wc date df du free top ps kill chmod chown cp mv rm mkdir rmdir
+touch echo which whoami uname uptime hostname ip ifconfig ping curl wget tar zip unzip apt pip pip3 npm git docker podman
+systemctl python python3 bash sh env export source less more htop nano vim vi ssh scp rsync nc netstat ss lsblk lsusb lspci
+dmesg journalctl lsof strace make cmake gcc g++ cargo go java node ruby pytest ruff mypy sudo""".split())
+_RUN_IT = re.compile(r"^(?:run|execute)\b\s*(.*)$", re.I | re.S)
+_ENDS_THE_SENTENCE = re.compile(r"(?<=[\w\"')])[.!,;?]+$")
+
+
+def shell_line(text: str) -> str:
+    """The line a sentence tells ELI to run, or "": "also run git log | grep fix" is `git log | grep fix`. Read
+    before any frame that opens something: the opener took that line for a place, because it held a "/"."""
+    from eli.runtime.command_splitter import instruction
+    told = _RUN_IT.match(instruction(str(text or "")).strip())
+    if not told:
+        return ""
+    said = told.group(1).strip()
+    line = said.strip("`") if said.startswith("`") else _ENDS_THE_SENTENCE.sub("", said)
+    first = line.split()[0] if line.split() else ""
+    if first.lower() in _PROGRAMS:
+        return line
+    from eli.execution.effectors.shell import runnable
+    from eli.execution.shell_gate import written_for_the_shell
+    return line if " " in line and runnable(line) and written_for_the_shell(line) else ""
+
+
+# ── a search of the files in a folder ──
+_PLACE = r"(?P<place>\"[^\"]+\"|'[^']+'|(?:~|/|\.{1,2}/|[A-Za-z]:\\)\S*)"
+_IN_A_PLACE = r"(?:in|inside|within|through|across|under)"
+_FILE_SEARCHES = (
+    re.compile(r"^(?:search|look|scan|grep)\s+(?:" + _IN_A_PLACE + r"\s+)?(?:(?:the|my)\s+(?:\w+\s+)?)?" + _PLACE
+               + r"\s+for\s+(?P<words>.+)$", re.I | re.S),
+    re.compile(r"^(?:search|look|scan|grep|find)\s+(?:for\s+)?(?P<words>.+?)\s+" + _IN_A_PLACE
+               + r"\s+(?:(?:the|my)\s+(?:\w+\s+)?)?" + _PLACE + r"$", re.I | re.S),
+)
+_WORDS_LEAD = re.compile(
+    r"^(?:(?:the\s+)?(?:words?|phrase|text|string|term|name)\s+|(?:any(?:thing)?|all|every|the)?\s*"
+    r"(?:mentions?|references?|uses|occurrences|lines)\s+(?:of|to|with)\s+|anything\s+(?:about|on|with)\s+)", re.I)
+# "every python file": files of a kind, not words in them
+_KINDS_OF_FILE = re.compile(r"\b(?:files?|folders?|director(?:y|ies)|documents?|images?|pictures?)\b", re.I)
+
+
+def searched_here(text: str) -> Optional[Dict[str, Any]]:
+    """The search of a folder on this machine for words in its files ("search ~/projects/kite for the word licence"),
+    as the command that does it. None for a folder that is not here, and for files of a kind."""
+    import os
+    import shlex
+    from eli.runtime.command_splitter import instruction
+    said = _ENDS_THE_SENTENCE.sub("", instruction(str(text or "")).strip())
+    m = next((m for m in (p.match(said) for p in _FILE_SEARCHES) if m), None)
+    if m is None:
+        return None
+    place = os.path.expanduser(m.group("place").strip("\"'"))
+    words = _WORDS_LEAD.sub("", m.group("words").strip()).strip(" \"'`“”")
+    if not words or not os.path.exists(place) or _KINDS_OF_FILE.search(words):
+        return None
+    if os.name == "nt":
+        where = os.path.join(place, "*") if os.path.isdir(place) else place
+        line = 'findstr /s /i /n /l /c:"' + words.replace('"', "") + f'" "{where}"'
+    else:
+        line = shlex.join(["grep", "-rIinF", "--exclude-dir=.?*", "-e", words, "--", place])
+    return _mk("SHELL_EXEC", {"cmd": line}, 0.92, matched_by="parser.search_here", entities={"place": place, "query": words})
+
+
+# The commands ELI gave, as the owner points at them: "run the commands yourself", "run both", "run the git one".
+_COMMAND_NOUN = frozenset(("command", "commands", "cmd", "cmds"))
+_POINTS = frozenset(("it", "that", "this", "them", "these", "those", "both", "all", "everything", "the", "of", "one", "ones",
+                     "first", "second", "third", "fourth", "fifth", "sixth", "last", "each", "every", "your", "1", "2", "3"))
+_AFTER_THEM = frozenset(("you", "that", "which", "above", "from", "in", "yourself", "again", "please", "now", "for", "there",
+                         "then", "instead", "too", "and", "here", "eli", "myself", "just"))
+
+
+# "Confirmed, run the commands": the word that agrees, then the instruction.
+AGREED_FIRST = re.compile(r"^\W*(?:i\s+)?confirm(?:ed)?\b[\s,:;.!–—-]*", re.I)
+
+
+def points_at_commands(text: str) -> Optional[Tuple[str, bool]]:
+    """What a sentence that tells ELI to run the commands ELI itself gave says of them: (the words that pick among
+    them, whether it says "command"). None for anything else: a command written out, an app, a task by name."""
+    from eli.runtime.command_splitter import instruction
+    told = _RUN_IT.match(instruction(AGREED_FIRST.sub("", str(text or ""))).strip())
+    if not told or re.search(r"\b(?:an?|some|any)\s+(?:\w+\s+)?commands?\b", told.group(1), re.I):
+        return None
+    words = re.findall(r"[\w.+-]+", told.group(1).lower().replace("`", " "))
+    words = [w.strip(".") for w in words if w.strip(".")]
+    noun = next((i for i, w in enumerate(words) if w in _COMMAND_NOUN), None)
+    if noun is not None:
+        after = words[noun + 1:]
+        return (" ".join(words[:noun]), True) if not after or after[0] in _AFTER_THEM else None
+    end = next((i for i, w in enumerate(words) if w not in _POINTS), len(words))
+    if not words:
+        return "", False
+    if end == 0:
+        return None
+    if words[end:] and words[end] not in _AFTER_THEM:
+        # "the git one": words that describe, then "one"
+        close = next((i for i, w in enumerate(words) if w in ("one", "ones")), None)
+        return (" ".join(words[:close]), False) if words[0] == "the" and close is not None and close <= 3 else None
+    return " ".join(words[:end]), False
 
 
 def _classify_open(obj: str, article: str = "") -> Tuple[str, Any]:
@@ -1282,6 +1385,12 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
     if shell and shell.group(1).strip():
         return _mk("SHELL_EXEC", {"cmd": shell.group(1).strip()}, 0.95, matched_by="parser.shell_prefix",
                    entities={"cmd": shell.group(1).strip()})
+    line = shell_line(raw)
+    if line:
+        return _mk("SHELL_EXEC", {"cmd": line}, 0.95, matched_by="parser.shell_line", entities={"cmd": line})
+    here = searched_here(raw)
+    if here:
+        return here
     # a saying the catalogue declares for an action, said whole, is that action ("minimise everything")
     declared = _declared_sayings().get(" ".join(str(_instruction(raw) or raw).lower().split()).strip(" .!?"))
     if declared:

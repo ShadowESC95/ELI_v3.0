@@ -273,33 +273,34 @@ def _eli_weather_prepass(user_text: str):
     return None
 
 
-_SHELL_PREPASS_CMDS = {
-    "ls", "cd", "pwd", "cat", "head", "tail", "grep", "find", "wc",
-    "date", "df", "du", "free", "top", "ps", "kill", "chmod", "chown",
-    "cp", "mv", "rm", "mkdir", "rmdir", "touch", "echo", "which", "whoami",
-    "uname", "uptime", "hostname", "ip", "ifconfig", "ping", "curl", "wget",
-    "tar", "zip", "unzip", "apt", "pip", "npm", "git", "docker", "systemctl",
-    "python", "python3", "bash", "sh", "env", "export", "source", "less", "more",
-}
+def _run_the_commands_given(text: str):
+    """"Run the commands yourself", "run it", "run the git one": the commands ELI gave, carried out by the engine
+    (_carry_out_agreed, eli.runtime.shell_followup). Read before any offer or app is: what is said beside it in the
+    message is answered after."""
+    from eli.execution.routing.command_parser import AGREED_FIRST, points_at_commands
+    from eli.runtime.command_splitter import read_message
+    from eli.runtime.shell_followup import given, picked
+    parts = read_message(str(text or ""))
+    for at, part in enumerate(parts):
+        told = part["said"] if AGREED_FIRST.match(part["said"]) else part["tells"]
+        pointed = points_at_commands(told) if told else None
+        if pointed is None:
+            continue
+        commands = given()
+        if not commands and not pointed[1]:
+            return None                        # "run it" with no command of ELI's open points at something else
+        rest = " ".join(p["said"] for i, p in enumerate(parts) if i != at).strip()
+        asks = rest if len(re.findall(r"[A-Za-z0-9']+", rest)) >= 3 and "?" in rest else ""
+        return _mk("CHAT", {"message": text, "agreed": {"shell": picked(commands, pointed[0]), "tasks": [asks] if asks else [],
+                                                       "rest_of_message": bool(asks), "offer": ""}},
+                   0.97, matched_by="shell.commands_given")
+    return None
 
 
 def _eli_shell_prepass(user_text: str):
-    """Early-stage shell command detector — fires before OPEN_APP can steal 'run X'."""
+    """A question about the clock's own timestamps, answered by reading the clock."""
     import re as _re
     text = str(user_text or "").strip()
-    # Deictic follow-up: "run that command" after ELI showed a shell block.
-    try:
-        from eli.runtime.shell_followup import resolve_run_prior_shell
-        _follow = resolve_run_prior_shell(text)
-        if _follow:
-            return {
-                "action": "SHELL_EXEC",
-                "args": {"cmd": _follow},
-                "confidence": 0.97,
-                "meta": {"matched_by": "shell.prior_block_followup"},
-            }
-    except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
     # Timestamp investigation — run real clock diagnostics, never fake bash in CHAT.
     # "check memory, logs, timestamps, etc., summarise everything" was matching this: "timestamp"
     # was just the last item in a list of things to check as part of a broad memory-recall
@@ -322,17 +323,6 @@ def _eli_shell_prepass(user_text: str):
             "confidence": 0.96,
             "meta": {"matched_by": "shell.timestamp_diag"},
         }
-    m = _re.match(r"^\s*(?:run|execute)\s+(\S+(?:\s+.*)?)$", text, _re.I)
-    if m:
-        parts = m.group(1).strip().split()
-        if parts and parts[0].lower() in _SHELL_PREPASS_CMDS:
-            cmd = m.group(1).strip()
-            return {
-                "action": "SHELL_EXEC",
-                "args": {"cmd": cmd},
-                "confidence": 0.95,
-                "meta": {"matched_by": "shell.prepass"},
-            }
     return None
 
 
@@ -6441,10 +6431,10 @@ try:
                 return None
 
             def _stage_timestamp_and_shell_followup(text, *_a, **_k):
-                """Real timestamp diagnostics and deictic shell follow-ups before
+                """Real timestamp diagnostics, and the commands ELI gave, before
                 pending-proposal 'yes' hijacks or OPEN_APP steals 'that command'."""
                 try:
-                    routed = _eli_shell_prepass(str(text or ""))
+                    routed = _run_the_commands_given(str(text or "")) or _eli_shell_prepass(str(text or ""))
                     if isinstance(routed, dict) and routed.get("action"):
                         return routed
                 except Exception:
@@ -6496,7 +6486,7 @@ try:
                         got = _pp.agreed(chosen, offer=prop.get("question") or prop.get("summary") or "",
                                          written=prop.get("written") or "")
                         cmds = got["commands"]
-                        if got["tasks"] or got["explicit"] or got["saves"]:
+                        if got["tasks"] or got["explicit"] or got["saves"] or got.get("shell"):
                             # Some of it ELI does by writing, or may only do on the user's own
                             # words: the engine carries the whole agreement out (_carry_out_agreed).
                             return _mk("CHAT", {"message": text, "agreed": got}, 0.95,
@@ -6597,9 +6587,6 @@ try:
                 ("schedule_prepass", lambda t, *a, **k: _eli_schedule_prepass(t)),
                 ("set_user_name", _stage_set_user_name),
                 ("set_communication_style", _stage_set_communication_style),
-                # shell_prepass BEFORE portable_route so "run that command" and
-                # "run date" are not misread as OPEN_APP ("that command").
-                ("shell_prepass",   lambda t, *a, **k: _eli_shell_prepass(t)),
                 ("portable_route", _stage_portable_route),
                 ("weather_prepass", lambda t, *a, **k: _eli_weather_prepass(t)),
                 ("voice_contract", _stage_voice_contract),
@@ -6654,7 +6641,7 @@ try:
         # The stages whose rules match on words anywhere in the text. What they return is carried
         # out only when the sentence is telling ELI to do it.
         _ELI_WORD_RULE_STAGES = frozenset((
-            "schedule_prepass", "shell_prepass", "portable_route", "voice_contract", "web_lookup", "core_router"))
+            "schedule_prepass", "portable_route", "voice_contract", "web_lookup", "core_router"))
         # The stages that read a reply to something ELI itself left open (a "yes" to its offer, a
         # pick from its list), an explicit tool prefix, or a chained message whose parts are each
         # routed, and held to the tests below, on their own. What they return is carried out as is.
@@ -6681,8 +6668,13 @@ try:
             if stage_name in _ELI_REPLY_STAGES or not isinstance(candidate, dict):
                 return True
             try:
-                from eli.execution.route_contracts import asks_what_was_done, changes_something, does_work
+                from eli.execution.route_contracts import (asks_what_was_done, cannot_take, changes_something,
+                                                           does_work)
                 action = candidate.get("action")
+                mismatch = cannot_take(text, candidate)
+                if mismatch:
+                    _SWLOG.debug("[ROUTER] %s is not for this: %s", action, mismatch)
+                    return False
                 # "did you inspect any of those files?" asks what was done, and the record answers it:
                 # it is not a request to do it. A rule matching "inspect ... files" in it started a
                 # lint of ELI's own core nobody asked for. Reading a state ("did you add it to my

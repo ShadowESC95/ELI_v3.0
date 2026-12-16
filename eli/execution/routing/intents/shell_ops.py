@@ -92,20 +92,6 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
             return _mk("SHELL_EXEC", {
                        "cmd": cmd}, 0.95, matched_by="shell.run_command", entities={"cmd": cmd})
 
-    # Bare "run <unix_command>" — match common CLI tools
-    _UNIX_CMDS = {"ls", "cd", "pwd", "cat", "head", "tail", "grep", "find", "wc",
-                  "date", "df", "du", "free", "top", "ps", "kill", "chmod", "chown",
-                  "cp", "mv", "rm", "mkdir", "rmdir", "touch", "echo", "which", "whoami",
-                  "uname", "uptime", "hostname", "ip", "ifconfig", "ping", "curl", "wget",
-                  "tar", "zip", "unzip", "apt", "pip", "npm", "git", "docker", "systemctl"}
-    m = re.match(r"^(?:run|execute)\s+(\S+(?:\s+.*)?)$", raw, flags=re.I)
-    if m:
-        parts = m.group(1).strip().split()
-        if parts and parts[0].lower() in _UNIX_CMDS:
-            cmd = m.group(1).strip()
-            return _mk("SHELL_EXEC", {
-                       "cmd": cmd}, 0.93, matched_by="shell.run_bare_unix", entities={"cmd": cmd})
-
     m = re.match(r"^(?:list|ls)\s+(.+)$", raw, flags=re.I)
     if m:
         captured = m.group(1).strip()

@@ -213,7 +213,7 @@ def cause_of(result: Any, action: str = "", args: Optional[Dict[str, Any]] = Non
     empty, UNVERIFIED for an effect ELI could not see, "not_a_program" for a program's action handed
     a site; then the taxonomy's category for its error text, which is UNKNOWN_CAUSE when nothing
     explains it. "" for a run that worked."""
-    if not isinstance(result, dict):
+    if not isinstance(result, dict) or result.get("ran"):
         return ""
     if result.get("verified") is False:
         return NOTHING_FOUND if "came back" in str(result.get("verified_how") or "") else UNVERIFIED
@@ -243,6 +243,7 @@ def cause_words(cause: str) -> str:
 # The record, read once
 
 _cache: Dict[str, Any] = {"at": 0.0, "runs": [], "where": ""}
+SHELL_ACTIONS = ("SHELL_EXEC", "RUN_CMD")
 
 
 def _where(db_path) -> str:
@@ -274,6 +275,8 @@ def _runs(*, days: float = DAYS, db_path=None) -> List[Dict[str, Any]]:
         args = payload.get("args") if isinstance(payload.get("args"), dict) else {}
         result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
         outcome = str(row.get("outcome") or "")
+        if row["action"] in SHELL_ACTIONS and isinstance(result.get("code"), int):
+            outcome = "ok"       # it ran: rows from before `execution_outcome` knew that counted its exit status as a failure
         if outcome not in ("ok", "failed", "no_effect"):
             continue
         out.append({**row, "args": args, "result": result, "worked": outcome == "ok",

@@ -191,6 +191,10 @@ DECIDED_OUTCOMES = ("ok", "failed")
 def execution_outcome(result: Any) -> str:
     if not isinstance(result, dict) or "ok" not in result:
         return "unknown"
+    if result.get("ran"):
+        return "ok"              # a shell command that ran: what it answered, its exit status too, is its output's to say
+    if result.get("blocked") and result.get("needs_input"):
+        return "unknown"         # put to the owner, not yet run
     if not result.get("ok") or result.get("played") is False:
         return "failed"
     if result.get("background"):
@@ -835,7 +839,7 @@ def open_assessments(kind: str, *, assessed_type: str, outcome_type: str, subjec
     return [str(r[0]) for r in rows if r[0]]
 
 
-def executor_runs(*, since: float, action: str = "", limit: int = 4000,
+def executor_runs(*, since: float, action: str = "", session_id: Optional[str] = None, limit: int = 4000,
                   db_path: Optional[str | Path] = None) -> List[Dict[str, Any]]:
     """The executions the executor recorded since `since` (its executor_action rows), oldest first,
     each with what it ran, what it was about, how it came out and its payload (the arguments and the
@@ -851,6 +855,9 @@ def executor_runs(*, since: float, action: str = "", limit: int = 4000,
         if action:
             sql += " AND action = ?"
             params.append(str(action).upper())
+        if session_id is not None:                  # "" is the desktop's own
+            sql += " AND COALESCE(session_id, '') = ?"
+            params.append(str(session_id))
         rows = conn.execute(sql + " ORDER BY COALESCE(ts, timestamp, 0) DESC, id DESC LIMIT ?",
                             (*params, int(limit))).fetchall()[::-1]
     except sqlite3.Error:

@@ -4466,7 +4466,7 @@ def _action_post_dispatch(
             from eli.runtime.evidence_ledger import execution_outcome as _outcome_of
             _res = result if isinstance(result, dict) else {}
             _turn.setdefault("action_results", []).append({
-                "action": str(action or "").upper(), "ok": _outcome_of(result) == "ok",
+                "action": str(action or "").upper(), "ok": _outcome_of(result) == "ok" and bool(_res.get("ok")),
                 "said": str(_res.get("response") or _res.get("content") or _res.get("error") or "")})
             # What the run resolved its target to, kept with the last command so "list it" means that place.
             if _outcome_of(result) == "ok":
@@ -4504,8 +4504,9 @@ def _action_post_dispatch(
     try:
         # Grounded-remediation exit-20 is an honest terminal outcome, not a failure.
         if isinstance(result, dict) and not bool(result.get("ok", True)):
-            # Remediation actions are terminal honest outcomes — skip failure logging.
-            if str(action or "").upper() in _remediation_actions:
+            # Remediation actions are terminal honest outcomes — skip failure logging. A command that ran and
+            # ended with a status of its own, and one put to the owner first, are not ELI failing either.
+            if str(action or "").upper() in _remediation_actions or result.get("ran") or result.get("needs_input"):
                 return result
 
             raw_error = result.get("error")
