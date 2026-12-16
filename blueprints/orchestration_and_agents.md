@@ -89,6 +89,7 @@ question is always kept, being the last thing asked:
   would do; a step that says where what ELI writes is to go ("put the code in ~/fixes/x.patch",
   `destination`) is a save. A list of facts followed by an unrelated offer is not a set
   of tasks, and "can I help with anything else?" offers nothing to carry out.
+- the **shell commands** it gave (kind "shell", `runtime/shell_followup.py`): see below.
 - the **question** the reply ended on, if it ended on one.
 - a **detail an action asked for**. A handler that returns `awaiting` ({command, action,
   needs}) or `choices` has it stored by the executor ("When is it?", "Which should go?",
@@ -124,6 +125,32 @@ without routing or resolving ELI's words again, and `_follow_up_line` (`kernel/s
 agreed and what has already been done. An explicit-only step is never run and never handed to
 the model: the reply says which words to use. The outer turn stores what the user typed and
 the reply they saw.
+
+**The commands in a reply** (`runtime/shell_followup.py`). ELI never asks the user to copy a command
+into a terminal. `proposed` reads the commands out of a reply's shell blocks, and
+`shell_gate.classify` puts each in a class:
+
+| Class | What it is | What happens |
+|---|---|---|
+| reads | only reads (`git status`, `df -h`) | run when the reply ends and the output shown, if `runs_unasked`: every word known beforehand, no other machine asked, no file that holds a secret |
+| undoable | an ordinary command puts it back (`mkdir`, `git add`, a test run) | shown; runs on "run it", "yes" or the Run button |
+| confirm | deletes, stops something, reaches another machine, runs code ELI can't read ahead | shown with the reason; runs only on the word "confirm" or the button's own question |
+| refused | the gate's denylist, or a file written by redirection | never offered; the reason is said |
+
+Commands run in the order given, from the first up to one that has to wait; the ones after it wait
+too, having been written to follow it, and so do those after a change that failed. They run in the
+folder the user last named in the conversation, and the result says which. Asked how something is done, the
+command is the answer and nothing runs. The owner's yes goes to the gate through
+`shell_gate.consent`, never through an action's arguments. Only the owner in their own turn, or an
+administrator of the web API, can give it (`may_approve`): not a member, another app, a goal or a turn ELI started.
+A command the owner typed that is not a read is put to them the same way. With Full Control on, an
+undoable one runs unasked and a "confirm" one still asks. "Run the commands yourself", "run both" and
+"run the git one" are read by the parser (`points_at_commands`). In the desktop window the commands that
+wait are listed over the message box with Run and Dismiss (`gui/widgets/command_bar.py`).
+
+A command that ran has run: its exit status is its own answer (`grep` ends with 1 when nothing
+matches), it is shown, and it is not counted against ELI's shell. One the owner agreed to runs until it
+ends or Stop is pressed; one ELI runs by itself has 30 s.
 
 A short reply after a question that is not a pick or a detail goes to the model with the
 question stated (`_follow_up_line` (`kernel/stages/prompt_assembly.py`): "your last message ended by asking ...; their message is the

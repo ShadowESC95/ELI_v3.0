@@ -194,7 +194,7 @@ families are grouped below so the real surface is visible.
 | `SET_TIMER`, `SET_ALARM` | Timers/alarms. *(inferred)* |
 | `CHECK_CHRONAL_ALIGNMENT` | Easter-egg: "Chronal alignment nominal. Local time: …" (a playful time report). |
 | `DATA_FABRICATOR` | Generate a document from a topic (via CREATE_DOCUMENT) **and open it in an editor** (code/gedit/kate/nano). |
-| `RUN_CMD`, `SHELL_EXEC` | Run a shell command — **fail-closed** (blocked unless `ELI_ALLOWED_CMDS` is set or ELI Full Control is on). |
+| `RUN_CMD`, `SHELL_EXEC` | Run a shell command. One that only reads runs; any other waits for the owner's yes, unless `ELI_ALLOWED_CMDS` lists it or ELI Full Control is on. |
 
 ## 16. Plugins (management)
 | Action(s) | What it does |
@@ -568,7 +568,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `self_status.py` | 177 | Real, measured self-status for ELI. |
 | `server_util.py` | 305 | Helpers for detecting an existing ELI web server and firewall guidance. |
 | `session_continuity.py` | 216 | Session continuity — live thread memory injected into every CHAT turn. |
-| `shell_followup.py` | 100 | Resolve deictic shell follow-ups ("run that command") from prior assistant output. |
+| `shell_followup.py` | 357 | The shell commands in ELI's replies: which run, which wait for the owner, and carrying out the owner's word on them. |
 | `site_address.py` | 119 | The address behind a site's name or a reference to one ("nasa website", "that website"): from the conversation, then a web search. Never built from the words. |
 | `state_providers.py` | 80 | State providers — the hook that lets components expose save/restore state to a |
 | `test_generator.py` | 281 | ELI-assisted behavioural test generation (Phase 4). |
@@ -636,9 +636,9 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `operator_actions.py` | 90 | Valid states and helpers for operator (proposal) actions: pending, approved, rejected, blocked, pending_confirmation. |
 | `operator_policy.py` | 60 | The valid operator policy modes: `proposal_only`, `operator_supervised`, `goal_driven`, `observe_only`. Only `observe_only` (silences the autonomy loop) and `goal_driven` (elevated + self-upgrade scheduling) have distinct behavior — `proposal_only`/`operator_supervised` are currently identical code paths. |
 | `portable_intent_contract.py` | 747 | Portable intent rules; hard-blocks document, code and analysis prompts from `PLAY_MEDIA`. The one reading of an "open ..." target that is a website (`web_open_target`) and of the window a command names (`window_target`). |
-| `route_contracts.py` | 385 | Small predicates that classify a request for the router; whether an action changes anything (`changes_something`) and whether a sentence tells ELI to do what was matched in it (`fits`). |
+| `route_contracts.py` | 385 | Small predicates that classify a request for the router; whether an action changes anything (`changes_something`), whether a sentence tells ELI to do what was matched in it (`fits`) and whether the action can act on what it was given (`cannot_take`). |
 | `router_enhanced.py` | 7174 | The router: `route(text)` priority pipeline of prepasses, the command parser's strict pass, the word-pattern rules, the parser's lenient pass and the chat fallback, with the engine's grammar-held intent model beyond it (see `architecture.md` §4). |
-| `shell_gate.py` | 705 | Centralised shell-command safety gate. |
+| `shell_gate.py` | 852 | Centralised shell-command safety gate, and the class of a command: reads, undoable, confirm, refused. |
 | `effectors/ai_mode.py` | 39 | `SET_AI_MODE` (reasoning-mode selection). |
 | `effectors/apps_windows.py` | 200 | Opening a URL or a named site, the mail app and the browser. |
 | `effectors/coding.py` | 1263 | Code solve/generate/examine/fix and the pending-fix confirm/cancel. |
@@ -834,6 +834,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `tabs/experimental_tab.py` | 170 | Read-only workbench over the `experimental/` folder: lists prototype kits and opens their folders or READMEs. |
 | `tabs/tasks_tab.py` | 301 | ELI v3.0 — Tasks tab. |
 | `tabs/training_tab.py` | 841 | ELI v3.0 — Labs ▸ Training. The GUI half of the LoRA pipeline. |
+| `widgets/command_bar.py` | 67 | The commands waiting for the owner, over the message box, with Run and Dismiss. |
 | `widgets/eli_face.py` | 230 | ELI's animated face — a procedural 2D face that shows the tone_adaptor's emotion. |
 | `widgets/ollama_model_selector.py` | 509 | Ollama model selector widget for ELI GUI. |
 | `widgets/voice_downloader.py` | 283 | Voice library browser — ELI's Kokoro voices, by accent, gender and grade. |

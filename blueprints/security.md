@@ -31,6 +31,19 @@ registry.
 > lifts four barriers together: network gating, self-code patching, autonomy
 > approval, and this command gate.
 
+### What ELI may run, and on whose word (`execution/shell_gate.py`)
+
+With Full Control off, a command line is read the way the shell reads it: every command in it, after
+`;`, `&&`, `|` and inside `$( )` and backticks, and the files it writes. One that only reads runs. A variable set in
+front of a command is a command of its own when it can change what runs (`GIT_EXTERNAL_DIFF`, `PATH`,
+`LD_PRELOAD`): until 3.0.192 such a line passed as a read. Any other command needs the owner's yes
+(`classify`: undoable on a yes, the rest on the word "confirm"), given in the owner's own turn and passed by
+`consent` for that one line; a yes never lifts the denylist of destructive patterns or a write by redirection.
+
+ELI runs a command of its own accord only when it reads, names no file that holds a secret, holds no variable or
+substitution, and asks no other machine (`runs_unasked`). What this does not cover: `git` run in a repository
+someone else prepared obeys that repository's own settings, which can name programs.
+
 ## 2. Filesystem & app gates (`SecurityManager`)
 
 - `is_path_allowed(path)` — must resolve within allow-roots

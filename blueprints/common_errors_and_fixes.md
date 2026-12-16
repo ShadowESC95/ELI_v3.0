@@ -1554,3 +1554,56 @@ arguments.
 **Fix (3.0.191):** a message whose every instruction asks to be told something ("tell me a story", "tell us about
 the tides") asks for the reply, and no action that changes something fits it; a reading action still does ("tell me
 the time"). "Tell me to …" and "tell me when …" ask for something later and are read as before.
+
+## ELI gave commands and left the user to run them
+
+**Symptom:** ELI answered with a block of commands to paste into a terminal. "Run the commands yourself" opened an
+app search, "run the command please" was answered with "Firing it" and nothing ran, and "also run git log | grep
+fix" went to the file opener.
+**Cause:** nothing read a reply for the commands in it; only "run that command" was recognised, and the rules that
+open apps and places took the rest, because nothing asked whether an action could act on what it was given.
+**Fix (3.0.192):** the commands in a reply are ELI's to run: reads run, changes wait for a yes, what can't be undone
+waits for "confirm" (`runtime/shell_followup.py`, `shell_gate.classify`). The parser reads a line for the shell and
+the ways of pointing at ELI's commands, and every route is held to what its action can take
+(`route_contracts.cannot_take`).
+
+## A folder on this machine was searched for on the web
+
+**Symptom:** "search ~/projects/kite" opened a web search with the folder's name in it.
+**Cause:** the rule for "search" took whatever followed the verb as words for a search engine.
+**Fix (3.0.192):** a place on this machine is not sent to the web unless the message says the web; with words to look
+for, the folder's files are searched.
+
+## A line that only reads could run anything
+
+**Symptom:** with Full Control off, `GIT_EXTERNAL_DIFF=... git diff` ran the program the variable named, and
+`git log --outp=x` wrote a file.
+**Cause:** the gate read past a variable set in front of a command, and knew an option only by its full name, while
+programs take a long option cut short.
+**Fix (3.0.192; the variable also in v2.5.52):** a variable that can change what runs is judged as a command of its own,
+and an option that begins one that acts counts as that one.
+
+## A command that printed nothing, or ended with a status, looked like a failure
+
+**Symptom:** "No user-visible response was produced for action SHELL_EXEC" after a command that worked, and a shell ELI
+said "worked 5 of 14 times" because `grep` had found nothing.
+**Cause:** the output was the whole answer, and any exit status but 0 was recorded as ELI failing.
+**Fix (3.0.192):** a command that ran says so, with its folder and its status, and counts as having run.
+
+## ELI thought for minutes to say again what it had just said
+
+**Symptom:** one answer took 407 s, 175 s of them after it looked finished, and ended with a list headed "What I have
+for that period".
+**Cause:** a true sentence ("there was nothing stored ... because I never measured it") was taken for a denial of the
+period's record, so the whole reply was asked for again, with reasoning on.
+**Fix (3.0.192):** "nothing stored" denies a period only when it speaks of a time; a reply that told the period
+stands; and saying known facts again is done without reasoning first.
+
+## True sentences were cut from ELI's answers, or cut only from its memory of them
+
+**Symptom:** asked why it was slow, ELI's own figures from the load plan were dropped as invented ("8 of 256 experts per
+layer" read as 8 layers), and for some reports the screen kept sentences its memory of the reply had lost.
+**Cause:** the check did not know the load plan's notes, the report the answer was written from, or what commands had
+printed; and for reports told in words it ran only on the stored copy.
+**Fix (3.0.192):** all three are evidence, a time worked out from a speed is arithmetic, and the check runs before the
+reply is shown.

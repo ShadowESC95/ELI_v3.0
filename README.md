@@ -127,7 +127,7 @@ Asking *"what can you do?"* lists the full surface.
 | **Plugins** | install / enable / disable tools at runtime |
 | **Tasks, time & planning** | alarms, timers, calendar, pomodoro, overnight and scheduled background jobs |
 | **Proactive** | morning briefing, habits it offers to automate, its own proposals |
-| **Shell & advanced** | run a shell command (gated and confirmed), multi-step sequences |
+| **Shell & advanced** | run a shell command and the ones in ELI's own replies (reads run, changes wait for your yes, what can't be undone waits for "confirm"), search a folder's files, multi-step sequences |
 
 Every action is real and traceable to code. Asking ELI *"what can you do?"* lists them, and the
 web app's **Commands** tab has the full reference with example phrases.

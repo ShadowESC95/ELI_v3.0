@@ -1465,6 +1465,13 @@ security layer can't load for any reason, the check **fails closed** — it retu
 *allowed*. A broken guard blocks the action; it never quietly waves one through. Sandboxed runs
 are limited to a fixed set of allowed executables.
 
+When ELI's reply gives you a command, you don't have to copy it anywhere. A command that only looks
+(`git status`, `df -h`) runs when the reply ends and you see what it printed. One that changes something
+you can put back waits, listed over the message box: press **Run** or say "run it". One that deletes, stops a
+program, reaches another computer or runs a script says why it is serious and waits for the word "confirm". Ask
+"how do I …" and ELI just shows you the command. A folder is searched the same way: "search ~/projects/kite
+for licence".
+
 ### C.3 — The approval gate (nothing risky happens behind your back)
 Anything ELI proposes on its own — an autonomous action, a self-improvement patch, a scheduled
 job — goes through the **approval engine** before it can execute. Each proposal carries an
