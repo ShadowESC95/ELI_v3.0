@@ -284,11 +284,11 @@ def test_the_run_held_to_is_the_last_recorded_one_that_did_not_regress(tmp_path,
 # ── the replay's processes ─────────────────────────────────────────────────────────────────────────
 
 def test_a_replay_starts_as_a_fresh_install_offline_with_the_named_model(tmp_path):
-    R._fresh_install(tmp_path, "stub")
+    R.D.fresh_install(tmp_path, "stub")
     settings = json.loads((tmp_path / "config" / "settings.json").read_text(encoding="utf-8"))
     template = json.loads((_REPO / "config" / "templates" / "settings.template.json").read_text(encoding="utf-8"))
     assert settings == dict(template, network_enabled=False)
-    R._fresh_install(tmp_path, str(tmp_path / "small.gguf"))
+    R.D.fresh_install(tmp_path, str(tmp_path / "small.gguf"))
     settings = json.loads((tmp_path / "config" / "settings.json").read_text(encoding="utf-8"))
     assert settings["model_path"] == str((tmp_path / "small.gguf").resolve())
 

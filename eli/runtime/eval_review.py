@@ -57,7 +57,7 @@ def run_eval_board(target: str = "router", *, smoke: bool = False,
     for rec in board["records"]:
         if rec.get("status") not in ("fail", "error"):
             continue
-        failed_checks = [c for c in (rec.get("checks") or []) if c.startswith("✗")]
+        failed_checks = [c for c in (rec.get("checks") or []) if c.startswith("x ")]
         message_parts = []
         if rec.get("error"):
             message_parts.append(f"driver raised: {rec['error']}")

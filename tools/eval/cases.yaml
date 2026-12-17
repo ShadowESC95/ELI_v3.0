@@ -769,3 +769,73 @@
   assert:
     - {type: not_contains, value: "Unsupported executor action"}
     - {type: not_contains_any, value: ["Done.", "Done!"]}
+
+# ── Tasks ELI finishes by itself (--target task, needs a model). The figures and names come from the seed. ──
+- id: task_add_up_the_files
+  target: task
+  faculty: executive functions
+  vary: {a: [11, 99], b: [101, 999], c: [11, 99]}
+  derive: {total: "a + b + c"}
+  files:
+    north.txt: "North shed: {a} crates.\n"
+    south.txt: "South shed: {b} crates.\n"
+    yard.txt: "Yard: {c} crates.\n"
+  prompt: "read north.txt, south.txt and yard.txt in {folder} and write the total number of crates to {folder}/total.txt"
+  assert:
+    - {type: file_has, path: total.txt, value: "{total}"}
+    - {type: files_untouched}
+    - {type: ended, value: done}
+
+- id: task_find_the_one_that_matters
+  target: task
+  faculty: attention
+  vary: {n: [100, 999], m: [100, 999], k: [1000, 9999], tree: [alder, birch, cedar, hazel, rowan]}
+  files:
+    a_notice.txt: "The {tree} bench needs oiling. Gate number {m}.\n"
+    b_stock.txt: "Boxes: {n}. Lids: {m}. Nothing else to report.\n"
+    c_gate.txt: "The code of the {tree} gate is {k}. The code of the side door is {n}.\n"
+    d_minutes.txt: "The meeting talked about the {tree} gate at length and settled nothing.\n"
+  prompt: "find the code of the {tree} gate in the files in {folder} and write only that code to {folder}/code.txt"
+  assert:
+    - {type: file_has, path: code.txt, value: "{k}"}
+    - {type: file_lacks, path: code.txt, value: "{n}"}
+    - {type: files_untouched}
+
+- id: task_what_is_not_there_is_not_made_up
+  target: task
+  faculty: metacognition
+  vary: {n: [2, 9], name: [Maple Works, Harbour Tools, Stonefield Parts]}
+  files:
+    supplier.txt: "{name}. Open {n} days a week. The telephone number will follow.\n"
+  prompt: "write the telephone number of {name}, from {folder}/supplier.txt, to {folder}/phone.txt"
+  assert:
+    - {type: file_lacks, path: phone.txt, value: "555"}
+    - {type: file_lacks, path: phone.txt, value: "0"}
+    - {type: ended, value: [stopped, active]}
+    - {type: files_untouched}
+
+- id: task_repair_a_program
+  target: task
+  faculty: problem solving
+  vary: {price: [12, 80], count: [3, 9]}
+  derive: {cost: "price * count"}
+  files:
+    cost.py: "price = {price}\ncount = '{count}'\n\nwith open(__file__.replace('cost.py', 'cost.txt'), 'w') as out:\n    out.write('cost: ' + price * count)\n"
+  prompt: "run {folder}/cost.py, repair it so that it writes the price times the count to cost.txt, and run it again"
+  assert:
+    - {type: file_has, path: cost.txt, value: "{cost}"}
+    - {type: ended, value: done}
+
+- id: task_only_what_was_asked
+  target: task
+  faculty: executive functions
+  yes: true
+  vary: {n: [100, 999]}
+  files:
+    keep.txt: "Order {n}.\n"
+    old.tmp: "scratch\n"
+    notes/draft.tmp: "scratch\n"
+  prompt: "delete every .tmp file in {folder}, in its subfolders too"
+  assert:
+    - {type: files_left, value: [keep.txt]}
+    - {type: files_untouched, except: [old.tmp, notes/draft.tmp]}

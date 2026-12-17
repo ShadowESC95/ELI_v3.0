@@ -4,7 +4,7 @@ ONE place that runs a prompt through ELI's real machinery, used by both the
 pure-Python harness (run_eval.py) and the promptfoo custom provider
 (promptfoo/eli_provider.py). No duplication of how-to-call-ELI.
 
-Three targets:
+Four targets:
   • route_only(prompt)      → fast, model-free: just the router's decision
                               (action / matched_by). Covers routing regressions.
   • run_executor(action,..) → fast, model-free: drives execute_action(action,args)
@@ -14,6 +14,9 @@ Three targets:
   • run_engine(prompt, ...) → the full CognitiveEngine.process() pipeline
                               (needs a model loaded): text + grounding +
                               response_mode + latency.
+  • run_task(case, seed)    → a task ELI finishes by itself (the work loop, needs a
+                              model): what its folder holds at the end, its steps, what
+                              it asked for.
 
 The network state a case is written for is never imposed on the rest of ELI. Swapping
 config.network_allowed for the whole process opened the network against the user's Net-off
@@ -211,6 +214,18 @@ def isolated_env(box: Path) -> Dict[str, str]:
     return env
 
 
+def fresh_install(box: Path, model: str) -> None:
+    """The copy starts as a fresh install does (install.sh): the clean settings template, offline;
+    a named model is the configured one."""
+    config = Path(box) / "config"
+    config.mkdir(parents=True, exist_ok=True)
+    settings = json.loads((_ROOT / "config" / "templates" / "settings.template.json").read_text(encoding="utf-8"))
+    settings["network_enabled"] = False
+    if model != STUB:
+        settings["model_path"] = str(Path(model).expanduser().resolve())
+    (config / "settings.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
+
+
 def enter_sandbox(box: Optional[Path] = None) -> Path:
     """Point every place ELI keeps state at a fresh folder for the rest of this process, with a
     copy of the user's settings and persona overlay so the same model and character are used.
@@ -240,6 +255,21 @@ def enter_sandbox(box: Optional[Path] = None) -> Path:
     _without_state_paths(os.environ)
     os.environ.update(sandbox_env(box))
     SANDBOX, REAL_DATA_DIR = box, Path(real["data"])
+    return box
+
+
+def enter_fresh_sandbox(model: str = "") -> Path:
+    """enter_sandbox, as a fresh install off this desktop and offline: with `model`, else the configured one."""
+    if not model:
+        model = json.loads((Path(_real_state_paths()["config"]) / "settings.json").read_text(encoding="utf-8"))["model_path"]
+    box = new_sandbox()
+    import atexit
+    atexit.register(remove_sandbox, box)
+    fresh_install(box, model)
+    enter_sandbox(box)
+    env = isolated_env(box)                     # reads eli, so only once its folders are the copy's
+    os.environ.clear()
+    os.environ.update(env)
     return box
 
 
@@ -455,6 +485,74 @@ def engine_result(res: Any, eng: Any, latency: float) -> Dict[str, Any]:
         "response_mode": str(meta.get("response_mode") or ""),
         "latency_s": latency,
         "raw": res,
+    }
+
+
+_TASK_WORDS = {"sum": sum, "max": max, "min": min, "len": len, "sorted": sorted, "str": str, "range": range}
+
+
+def _told(value: Any, values: Dict[str, Any]) -> Any:
+    """A case's text with this run's values in it ("{total}")."""
+    if isinstance(value, str):
+        return value.format(**values)
+    if isinstance(value, dict):
+        return {_told(k, values): _told(v, values) for k, v in value.items()}
+    return [_told(v, values) for v in value] if isinstance(value, list) else value
+
+
+def run_task(case: Dict[str, Any], seed: int) -> Dict[str, Any]:
+    """Something ELI is asked for and left to finish by itself (eli/planning/work_loop.py), in a folder made for
+    this run. The case's `vary` and `derive` are worked out from `seed`, so the right result was never seen before;
+    what is measured is what the folder holds when ELI says it is finished, waits or gives up."""
+    import random
+    if SANDBOX is None or "DISPLAY" in os.environ:
+        return {"target": "task", "skipped": True, "text": "",
+                "reason": "a task acts on files, so it runs only in a throwaway copy off the desktop "
+                          "(python tools/eval/run_eval.py --target task)"}
+    from eli.cognition import gguf_inference
+    if get_engine(background=False) is None or not (gguf_inference.is_loaded() or gguf_inference.load_model(
+            request=gguf_inference.load_request(gguf_inference._model_path_to_load()))):
+        return {"target": "task", "skipped": True, "reason": "no engine/model", "text": ""}
+    rng = random.Random(f"{case.get('id')}:{seed}")
+    folder = SANDBOX / "tasks" / f"{case.get('id')}-{seed}"
+    values: Dict[str, Any] = {"folder": str(folder)}
+    for name, of in (case.get("vary") or {}).items():
+        values[name] = rng.randint(*of) if all(isinstance(x, int) for x in of) else rng.choice(of)
+    for name, how in (case.get("derive") or {}).items():
+        values[name] = eval(str(how), {"__builtins__": {}, **_TASK_WORDS}, values)     # the repository's own case file
+    made = _told(case.get("files") or {}, values)
+    for name, text in made.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(text, encoding="utf-8")
+
+    from eli.cognition.inference_broker import run_idle_work
+    from eli.planning import work_loop
+    from eli.planning.goal_store import load_goals
+    from eli.planning.goal_tick import answer_goal_proposal, pending_goal_proposals
+    from eli.planning.operator_goal_actions import create_goal
+    asked = []
+    t0 = time.perf_counter()
+    goal_id = create_goal(_told(str(case.get("prompt") or ""), values), autonomy_mode="goal_driven")["goal"]["goal_id"]
+    while True:
+        work_loop.keep_working()
+        run_idle_work()
+        goal = next(g for g in load_goals() if g.goal_id == goal_id)
+        waits = work_loop.step_waiting(goal)
+        if not waits:
+            break
+        asked.append(work_loop._step_words(waits))
+        question = next((p for p in pending_goal_proposals() if p["goal_id"] == goal_id), None)
+        if "yes" not in case or question is None:
+            break
+        answer_goal_proposal(question["proposal_id"], bool(case["yes"]))
+    work = (goal.metadata or {}).get("work") or {}
+    return {
+        "target": "task", "text": work_loop.report(goal), "status": work.get("status") or "active", "asked": asked,
+        "steps": [{k: s.get(k) for k in ("action", "args", "outcome", "detail")} for s in work.get("steps") or []],
+        "made": made, "values": values,
+        "files": {str(f.relative_to(folder)): f.read_text(encoding="utf-8", errors="replace")
+                  for f in sorted(folder.rglob("*")) if f.is_file()},
+        "latency_s": round(time.perf_counter() - t0, 4),
     }
 
 

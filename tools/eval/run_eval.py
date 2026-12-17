@@ -8,6 +8,7 @@ Usage:
     python tools/eval/run_eval.py                 # router cases only (fast, no model)
     python tools/eval/run_eval.py --target all    # + engine cases (needs a model)
     python tools/eval/run_eval.py --target engine
+    python tools/eval/run_eval.py --target task   # tasks ELI finishes by itself, from a fresh seed
     python tools/eval/run_eval.py --filter media  # only cases whose id contains 'media'
     python tools/eval/run_eval.py --json results.json
 
@@ -19,6 +20,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root on path
@@ -42,7 +44,7 @@ def _net(case):
     return str(v).strip().lower() in ("on", "true", "1", "yes")
 
 
-def _run_case(case, *, desktop: bool = False):
+def _run_case(case, *, desktop: bool = False, seed: int = 0):
     target = str(case.get("target") or "router").lower()
     prompt = str(case.get("prompt") or "")
     net = _net(case)
@@ -51,6 +53,8 @@ def _run_case(case, *, desktop: bool = False):
                                            "run with --desktop to include it"}
     if target == "router":
         return D.route_only(prompt, network=net)
+    if target == "task":
+        return D.run_task(case, seed)
     if target == "executor":
         return D.run_executor(case.get("action"), case.get("args"), network=net)
     if target == "coding_agent":
@@ -60,7 +64,7 @@ def _run_case(case, *, desktop: bool = False):
 
 def run_board(target: str = "router", *, cases_path=None, coding_cases_path=None,
               case_filter: str = "", smoke: bool = False, on_case=None,
-              desktop: bool = False) -> dict:
+              desktop: bool = False, seed: int = 0) -> dict:
     """Run the eval board and RETURN the results instead of printing them.
 
     Extracted verbatim from main() so the harness has a programmatic entry point —
@@ -98,7 +102,7 @@ def run_board(target: str = "router", *, cases_path=None, coding_cases_path=None
             except Exception:
                 pass
         try:
-            res = _run_case(c, desktop=desktop)
+            res = _run_case(c, desktop=desktop, seed=seed)
         except Exception as e:
             failed += 1
             records.append({"id": cid, "status": "error", "error": str(e),
@@ -114,13 +118,15 @@ def run_board(target: str = "router", *, cases_path=None, coding_cases_path=None
         res.setdefault("prompt", str(c.get("prompt") or ""))
         details, ok_all = [], True
         for a in (c.get("assert") or []):
-            ok, detail = A.check(a, res)
+            ok, detail = A.check(D._told(a, res.get("values") or {}) if "values" in res else a, res)
             ok_all = ok_all and ok
             details.append(("ok" if ok else "x") + " " + detail)
 
         passed += ok_all
         failed += (not ok_all)
         records.append({"id": cid, "status": "pass" if ok_all else "fail",
+                        "faculty": c.get("faculty") or "",
+                        **{k: res[k] for k in ("steps", "asked", "files") if k in res},
                         "prompt": str(c.get("prompt") or ""),
                         "answer": (res.get("text") or "")[:600],
                         "latency_s": res.get("latency_s"),
@@ -131,16 +137,28 @@ def run_board(target: str = "router", *, cases_path=None, coding_cases_path=None
                         "checks": details})
 
     return {"ok": failed == 0, "target": target, "passed": passed, "failed": failed,
-            "skipped": skipped, "total": len(cases), "records": records,
+            "skipped": skipped, "total": len(cases), "records": records, "seed": seed,
+            "faculties": _by_faculty(records),
             "model": _loaded_model_name()}
+
+
+def _by_faculty(records) -> dict:
+    """faculty -> (passed, of), for the cases that say which of the ten faculties they call on."""
+    out = {}
+    for r in records:
+        for faculty in filter(None, [r.get("faculty")]):
+            passed, of = out.get(faculty, (0, 0))
+            out[faculty] = (passed + (r["status"] == "pass"), of + 1)
+    return out
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--target", choices=["router", "executor", "engine", "coding_agent", "all", "replay"],
+    ap.add_argument("--target", choices=["router", "executor", "engine", "coding_agent", "all", "task", "replay"],
                     default="router",
                     help="replay: the multi-session replay (tools/eval/replay.py), figures held to the last "
-                         "recorded run; not part of 'all'")
+                         "recorded run. task: work ELI is given and left to finish by itself, offline, in "
+                         "a fresh copy off the desktop. Neither is part of 'all'")
     ap.add_argument("--cases", default=str(Path(__file__).with_name("cases.yaml")))
     ap.add_argument("--coding-cases", default=str(Path(__file__).with_name("coding_cases.yaml")),
                     help="Additional coding-agent cases merged when --target coding_agent|all")
@@ -157,7 +175,10 @@ def main(argv=None) -> int:
     ap.add_argument("--runs", type=int, default=0,
                     help="replay: replays per measurement (default replay.RUNS), their spread is the noise")
     ap.add_argument("--model", default="",
-                    help="replay: a local GGUF to replay with instead of the stand-in model")
+                    help="replay: a local GGUF to replay with instead of the stand-in model; "
+                         "task: the GGUF to work with instead of the configured one")
+    ap.add_argument("--seed", type=int, default=0,
+                    help="task: the seed of the tasks' figures and names (default: a new one, printed)")
     ap.add_argument("--record-baseline", action="store_true",
                     help="replay: accept this run as the repository's last recorded run "
                          "(tools/eval/replay_baseline.json)")
@@ -168,10 +189,14 @@ def main(argv=None) -> int:
     # Every board runs in a throwaway copy of ELI's folders, entered before eli is imported (see
     # eli_driver): the router board, run from a checkout, wrote the world's presence lock into that
     # checkout's own data folder.
-    D.enter_sandbox()
+    if args.target == "task":
+        args.seed = args.seed or int(time.time())
+        D.enter_fresh_sandbox(args.model)
+    else:
+        D.enter_sandbox()
     board = run_board(args.target, cases_path=args.cases,
                       coding_cases_path=args.coding_cases, case_filter=args.filter,
-                      smoke=args.smoke, desktop=args.desktop)
+                      smoke=args.smoke, desktop=args.desktop, seed=args.seed)
     records = board["records"]
     passed, failed, skipped = board["passed"], board["failed"], board["skipped"]
 
@@ -196,7 +221,10 @@ def main(argv=None) -> int:
                 print(f"        -> answer: {ans!r}")
 
     print("  " + "-" * 46)
-    print(f"  {_G}{passed} passed{_X}  {_R}{failed} failed{_X}  {_Y}{skipped} skipped{_X}\n")
+    print(f"  {_G}{passed} passed{_X}  {_R}{failed} failed{_X}  {_Y}{skipped} skipped{_X}"
+          + (f"  seed {args.seed}" if args.seed else "") + f"  {board['model']}\n")
+    for faculty, (well, of) in sorted(board["faculties"].items()):
+        print(f"  {faculty}: {well} of {of}")
     if args.json:
         Path(args.json).write_text(json.dumps(records, indent=2), encoding="utf-8")
         print(f"  wrote {args.json}\n")
@@ -296,7 +324,7 @@ def _write_history(records, target, passed, failed, skipped) -> None:
     summary = {
         "ts": ts, "target": target, "model": _loaded_model_name(),
         "passed": passed, "failed": failed, "skipped": skipped,
-        "pass_rate": round(passed / max(1, passed + failed), 4),
+        "pass_rate": round(passed / max(1, passed + failed), 4), "faculties": _by_faculty(records),
         "mean_latency_s": _mean("latency_s"), "mean_grounding": _mean("grounding"),
     }
     append_history(summary, {"summary": summary, "records": records})
