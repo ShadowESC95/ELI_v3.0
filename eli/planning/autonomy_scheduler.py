@@ -164,7 +164,7 @@ def _maybe_check_lora_retrain(state: Dict[str, Any], now: float) -> int:
         return 0
 
 
-def scheduler_tick(limit: int = 3, now: float | None = None, cooldown_sec: int = 60) -> Dict[str, Any]:
+def scheduler_tick(now: float | None = None, cooldown_sec: int = 60) -> Dict[str, Any]:
     now = time.time() if now is None else float(now)
     cooldown_sec = max(0, int(cooldown_sec))
 
@@ -209,30 +209,13 @@ def scheduler_tick(limit: int = 3, now: float | None = None, cooldown_sec: int =
         return out
 
     attention_added = 0
-    # Sustained work: a step on each goal ELI may work on by itself, so a goal of many steps finishes across
-    # restarts. The approval engine still decides per action.
-    try:
-        from eli.planning.work_loop import work_tick
-        out["work"] = work_tick(mode=mode)
-    except Exception as exc:
-        out["work"] = {"ok": False, "advanced": 0, "items": [], "error": str(exc)}
-    for item in out["work"].get("items", []):
-        if item.get("outcome") in ("done", "failed", "error"):
-            append_attention(
-                kind="goal_executed",
-                title=f"Goal {item.get('outcome')}: {item.get('title', '')}",
-                state="done" if item.get("outcome") == "done" else "failed",
-                severity="medium" if item.get("outcome") == "done" else "high",
-                source="autonomy_scheduler",
-                metadata={k: item.get(k) for k in ("goal_id", "action", "outcome", "status")},
-                suppression_key=f"goal_exec:{item.get('goal_id')}",
-                suppression_window_sec=120,
-            )
-            attention_added += 1
+    # The goals ELI may work on by itself go on in the owner's pauses (a restart left them where they were).
+    from eli.planning.work_loop import keep_working
+    keep_working()
 
     try:
         from eli.planning.goal_tick import governed_goal_tick
-        goal_tick = governed_goal_tick(limit=limit, now=now)
+        goal_tick = governed_goal_tick(now=now)
     except Exception as exc:
         goal_tick = {"ok": False, "error": str(exc), "count": 0, "items": []}
 

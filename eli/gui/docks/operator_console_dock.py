@@ -197,7 +197,7 @@ class OperatorConsoleDock(QtCompat.QDockWidget):
     def run_goal_tick(self):
         try:
             from eli.planning.autonomy_controller import safe_goal_tick
-            out = safe_goal_tick(limit=3)
+            out = safe_goal_tick()
         except Exception as exc:
             out = {"ok": False, "error": str(exc)}
         self.summary.append(f"goal_tick: {out}")

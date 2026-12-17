@@ -12,6 +12,7 @@ A goal is done when a step has shown each thing it asks for to be so. It stops w
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -160,8 +161,8 @@ def _what_happened(work: Dict[str, Any]) -> str:
     """The steps taken, oldest first, and what each gave (_read_back)."""
     lines = []
     for n, (s, gave) in enumerate(zip(work["steps"], _read_back(work["steps"])), 1):
-        asked = ", ".join(f"{k}: {v}" for k, v in (s.get("args") or {}).items())
-        lines.append(f"step {n}. {s.get('action') or 'no action'}{f' ({asked})' if asked else ''}: {s.get('outcome')}"
+        given = ", ".join(f"{k}: {v}" for k, v in (s.get("args") or {}).items())
+        lines.append(f"step {n}. {s.get('action') or 'no action'}{f' ({given})' if given else ''}: {s.get('outcome')}"
                      + (f"\n{gave}" if gave else ""))
     return "\n".join(lines)
 
@@ -290,6 +291,7 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
         # Waiting for the owner's yes is no failed attempt: the goal was given up after three ticks of it.
         step["plan"] = plan
         _persist(goal, work)
+        _put_to_the_owner(goal, step)
         return out
 
     work["attempts"] += 1
@@ -329,13 +331,61 @@ def _weigh(goal, work: Dict[str, Any], out: Dict[str, Any]) -> bool:
         work["judged"] = len(work["steps"])
         if not _left(goal, work):
             work.update(status="done", completed_at=time.time(), completion_reason="; ".join(
-                f"{thing}: {work['steps'][n - 1]['action']}" for thing, n in work["met"].items()))
+                f"{thing}: {_step_words(work['steps'][n - 1])}" for thing, n in work["met"].items()))
             out["completion_reason"] = work["completion_reason"]
         elif stuck := _no_way_on(goal, work):
             work.update(status="stopped", stop_reason=stuck)
     _persist(goal, work)
     out["status"] = work["status"]
+    if work["status"] in _FINISHED:
+        _tell(goal, report(goal), "how it ended and what came of it")
     return judged
+
+
+def _tell(goal, record: str, what: str, *, exactly: str = "") -> None:
+    """Say it in the chat, unless this is the owner's own turn, whose reply says it."""
+    from eli.kernel.request_context import in_user_turn
+    if not in_user_turn():
+        from eli.planning.proactive_daemon import get_daemon
+        get_daemon().tell({"name": goal.title, "id": goal.goal_id}, record, what, exactly=exactly)
+
+
+def _step_words(step: Dict[str, Any]) -> str:
+    """A step in a person's words: "run git push", "open app kite"."""
+    from eli.runtime.action_outcomes import SHELL_ACTIONS, plain
+    name, args = str(step.get("action") or ""), step.get("args") or {}
+    does = "run" if name in SHELL_ACTIONS else plain(name) if name else "no action"
+    return " ".join([does, *(str(v) for v in args.values())])
+
+
+def _put_to_the_owner(goal, step: Dict[str, Any]) -> None:
+    """Ask about the step that waits, when it comes up, and keep the question open for their answer."""
+    from eli.planning.goal_tick import ask, pending_goal_proposals
+    from eli.runtime.pending_proposal import offer_goal_proposals
+    ask(goal)
+    offer_goal_proposals([p for p in pending_goal_proposals() if p["goal_id"] == goal.goal_id])
+    _tell(goal, report(goal), "what you need their yes for: yes, always or no", exactly=_step_words(step))
+
+
+def report(goal) -> str:
+    """How a goal stands, from its record: what it asks for and the step that showed each done, what waits for the
+    owner, why it stopped, and what it changed on disk."""
+    from eli.runtime.undo import entries
+    work, waits = _work_state(goal), step_waiting(goal)
+    read = _read_back([work["steps"][n - 1] for n in sorted(set(work["met"].values()))])
+    gave = dict(zip(sorted(set(work["met"].values())), read))
+    how = ("is finished" if work["status"] == "done" else f"is given up: {work.get('stop_reason')}" if work["status"] == "stopped"
+           else f"waits for your yes, always or no to this: {_step_words(waits)} ({work['steps'][-1]['detail']})" if waits
+           else "is being worked on" if getattr(goal, "enabled", True) else "is paused")
+    lines = [f"The task \"{goal.title}\" {how}."]
+    for thing in _asked_for(goal):
+        n = work["met"].get(thing)
+        lines.append(f"- {thing}: " + (f"done by {_step_words(work['steps'][n - 1])}" + (f"\n{gave[n]}" if gave[n] else "")
+                                       if n else "not done yet" if work["status"] == "active" else "not done"))
+    changed = dict.fromkeys(c["path"] for e in entries() if e["goal"] == goal.goal_id for c in e["changes"])
+    if changed:
+        lines.append(f"It changed {', '.join(changed)}. \"undo {goal.title}\" puts that back.")
+    return "\n".join(lines)
 
 
 def work_tick(*, mode: str = "goal_driven", dry_run: bool = False) -> Dict[str, Any]:
@@ -366,13 +416,45 @@ def work_tick(*, mode: str = "goal_driven", dry_run: bool = False) -> Dict[str, 
         out["items"].append(item)
         if item.get("outcome") == "deferred":
             break
-        out["advanced"] += item.get("outcome") not in ("stopped", "unplannable", "needs_approval", "started", "busy")
+        out["advanced"] += item.get("outcome") not in ("needs_approval", "started", "busy")
     return out
 
 
+_queued = False
+
+
+def autonomy_on() -> bool:
+    """ELI_AUTONOMY_TICK=0 turns ELI's own work off."""
+    return os.environ.get("ELI_AUTONOMY_TICK", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def keep_working() -> None:
+    """Go on with the goals in the owner's pauses, a step of each at a time, until every one is finished or waits for
+    something: their answer, the net, a job, a model. Whatever ends such a wait calls this again."""
+    global _queued
+    from eli.cognition.inference_broker import when_idle
+    with _at_work_lock:
+        if _queued or not autonomy_on():
+            return
+        _queued = True
+    when_idle(_pass)
+
+
+def _pass() -> None:
+    global _queued
+    from eli.cognition.inference_broker import held_back_for
+    from eli.execution.operator_policy import load_policy
+    from eli.planning.proactive_daemon import get_daemon
+    with _at_work_lock:
+        _queued = False
+    if not get_daemon().paused and (
+            work_tick(mode=str(load_policy().get("mode") or "proposal_only"))["advanced"] or held_back_for()[0]):
+        keep_working()
+
+
 def progress_report() -> Dict[str, Any]:
-    """What ELI is working on, what it finished, and what it gave up on — from the
-    persisted record, so it survives a restart and reflects real outcomes."""
+    """What ELI is working on, what waits for the owner, what it finished and what it gave up on, newest first: from
+    the persisted record, so it survives a restart and reflects real outcomes."""
     try:
         from eli.planning.goal_store import load_goals
         goals = load_goals() or []
@@ -380,18 +462,21 @@ def progress_report() -> Dict[str, Any]:
         return {"ok": False, "error": f"goal store unavailable ({e})", "goals": []}
 
     rows: List[Dict[str, Any]] = []
-    for g in goals:
-        work = _work_state(g)
+    for g in reversed(goals):
+        work, waits = _work_state(g), step_waiting(g)
+        asked = _asked_for(g)
         rows.append({
             "goal_id": getattr(g, "goal_id", ""),
             "title": getattr(g, "title", ""),
-            "status": work.get("status"),
-            "attempts": work.get("attempts", 0),
-            "last_step": (work.get("steps") or [{}])[-1],
+            "status": work["status"],
+            "enabled": getattr(g, "enabled", True),
+            "agreed": getattr(g, "autonomy_mode", "") == "goal_driven",
+            "attempts": work["attempts"],
+            "asked": len(asked),
+            "met": len(asked) - len(_left(g, work)),
+            "waiting": _step_words(waits) if waits else "",
+            "last_step": f"{_step_words(work['steps'][-1])}: {work['steps'][-1]['outcome']}" if work["steps"] else "",
             "stop_reason": work.get("stop_reason", ""),
             "completion_reason": work.get("completion_reason", ""),
         })
-    return {"ok": True, "goals": rows,
-            "active": sum(1 for r in rows if r["status"] == "active"),
-            "done": sum(1 for r in rows if r["status"] == "done"),
-            "stopped": sum(1 for r in rows if r["status"] == "stopped")}
+    return {"ok": True, "goals": rows, **{k: sum(r["status"] == k for r in rows) for k in ("active", "done", "stopped")}}

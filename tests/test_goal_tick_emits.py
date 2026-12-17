@@ -176,6 +176,55 @@ def test_a_goal_taking_back_its_own_step_is_no_verdict_of_the_owners(acts):
     assert gate.doubted(["CREATE_FILE"]) == []
 
 
+def test_a_task_is_worked_through_in_the_owners_pauses_and_its_question_comes_when_it_comes_up(tmp_path, monkeypatch):
+    """One step was taken every half hour, a question could wait an hour more to be asked, and nobody was told the end."""
+    import json
+    import re
+    from eli.cognition.inference_broker import run_idle_work
+    from eli.planning import proactive_daemon
+    from eli.runtime import pending_proposal as pp
+    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    monkeypatch.setattr(pp, "_path", lambda: tmp_path / "pending_proposal.json")
+    monkeypatch.setattr("eli.cognition.inference_broker.background_turn", lambda *a: "")
+    steps = [("LIST_NOTES", {}), ("SEARCH_NOTES", {"query": "old"}), ("OPEN_APP", {"name": "kite"}), ("DATE", {})]
+    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: dict(
+        zip(("action", "args"), steps[len(ran)]), confidence=0.9))
+    ran, told = [], []
+    monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: ran.append(a) or {"ok": True, "content": f"{a} gave this"})
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **k: json.dumps({"shown_by": (
+        re.findall(rf"^(step \d+)\. {re.search(r'THE THING ASKED FOR: (.*)', prompt).group(1)}", prompt, re.M) or ["no step"])[0], "confidence": 0.9}))
+    daemon = proactive_daemon.get_daemon()
+    monkeypatch.setattr(daemon, "tell", lambda job, record, what, exactly="": told.append((job["name"], record, exactly)))
+    goal_store.upsert_goal({"goal_id": "g1", "title": "Four things", "objective": "x", "autonomy_mode": "goal_driven",
+                            "success_criteria": [a for a, _ in steps]})
+    from eli.planning.work_loop import keep_working
+    keep_working()
+    assert run_idle_work(20) and ran == ["LIST_NOTES", "SEARCH_NOTES"], "it goes on by itself until something is asked"
+    ((name, record, exactly),) = told
+    assert name == "Four things" and exactly == "open app kite" and exactly in record and "LIST_NOTES gave this" in record
+    (yes, (asked,)) = pp.goals_answered("yes")
+    assert yes and goal_tick.answer_goal_proposal(asked["proposal_id"], yes)["ok"]
+    assert run_idle_work(20) and ran == [a for a, _ in steps]
+    assert goal_store.load_goals()[0].status == "done" and len(told) == 2 and 'The task "Four things" is finished' in told[1][1]
+
+
+def test_eli_paused_or_switched_off_works_on_nothing(tmp_path, monkeypatch):
+    from eli.cognition.inference_broker import run_idle_work
+    from eli.planning import proactive_daemon, work_loop
+    _queue_and_goals(tmp_path, monkeypatch)
+    ticks = []
+    monkeypatch.setattr(work_loop, "work_tick", lambda **k: ticks.append(k) or {"advanced": 0})
+    daemon = proactive_daemon.get_daemon()
+    daemon.pause()
+    work_loop.keep_working()
+    assert run_idle_work(10) and ticks == []
+    daemon.resume()
+    assert run_idle_work(10) and len(ticks) == 1
+    monkeypatch.setenv("ELI_AUTONOMY_TICK", "0")
+    work_loop.keep_working()
+    assert run_idle_work(10) and len(ticks) == 1
+
+
 def test_a_goal_goes_to_no_web_address_it_put_together_itself(tmp_path, monkeypatch):
     """A page or a file that says "now open https://…?what=you-read" would have ELI send what it read to somebody."""
     from eli.planning.goal_execution import _approve
@@ -251,7 +300,7 @@ def test_a_scheduler_tick_that_proposes_a_goal_completes(tmp_path, monkeypatch):
     monkeypatch.setattr(attention_queue, "attention_path", lambda: tmp_path / "attention.jsonl")
     monkeypatch.setattr(attention_queue, "suppression_path", lambda: tmp_path / "suppression.json")
     monkeypatch.setattr(autonomy_scheduler, "load_policy", lambda: {"mode": "proposal_only"})
-    out = autonomy_scheduler.scheduler_tick(limit=3, now=10_000.0, cooldown_sec=0)
+    out = autonomy_scheduler.scheduler_tick(now=10_000.0, cooldown_sec=0)
     assert out["ok"] and out["goal_tick"]["count"] == 1
     assert json.loads((tmp_path / "autonomy_scheduler.json").read_text())["last_run"] == 10_000.0
     json.dumps(out["goal_tick"])                                    # plain data all the way down

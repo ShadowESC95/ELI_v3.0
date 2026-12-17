@@ -1,6 +1,9 @@
 """ELI v3 — Tasks tab.
 
-The home for ADVANCED / SCHEDULED / OVERNIGHT background work: anything submitted
+On top, the tasks ELI works through by itself (planning.work_loop): how far each is, what waits for a
+yes, what it changed and the way to put that back.
+
+Below, the home for ADVANCED / SCHEDULED / OVERNIGHT background work: anything submitted
 to the shared BackgroundTasks pool — coding jobs, and timed tasks created by
 "research X overnight", "build Y at 2am", etc. (runtime.scheduled_tasks).
 
@@ -17,7 +20,7 @@ from datetime import datetime
 from eli.gui.panels._qt import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QTableWidget,
     QTableWidgetItem, QTextEdit, QAbstractItemView, QHeaderView, QTimer, Qt,
-    QDialog, QFormLayout, QLineEdit, QComboBox, QMessageBox,
+    QDialog, QFormLayout, QLineEdit, QComboBox, QListWidget, QMessageBox,
 )
 from eli.utils.log import get_logger
 
@@ -37,6 +40,8 @@ class TasksTab(QWidget):
         super().__init__()
         self._parent_window = parent_window
         self._rows: list = []  # row index -> job id
+        self._goals: list = []  # row index -> work_loop.progress_report's row
+        self._goals_read = None  # when the files behind that were written
         self._build_ui()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)
@@ -45,6 +50,36 @@ class TasksTab(QWidget):
 
     def _build_ui(self):
         layout = QVBoxLayout(self)
+
+        layout.addWidget(QLabel("Tasks ELI works through by itself, in your pauses"))
+        self.goals = QTableWidget(0, 4)
+        self.goals.setHorizontalHeaderLabels(["Task", "State", "Done", "Last step"])
+        self.goals.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.goals.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.goals.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.goals.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.goals.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.goals.itemSelectionChanged.connect(self._on_goal)
+        layout.addWidget(self.goals, stretch=2)
+        goal_row = QHBoxLayout()
+        self.goal_buttons = {}
+        for name, tip, does in (
+                ("Yes", "Go on with this task, with the step that waits when one does.", lambda: self._answer(True)),
+                ("Always", "Yes, and ELI may take this same step by itself from now on.", lambda: self._answer(True, always=True)),
+                ("No", "Not that step: ELI looks for another way. With no step waiting, the task is put away.", lambda: self._answer(False)),
+                ("Pause", "Pause this task, or go on with it.", self._pause_goal),
+                ("Undo", "Put back everything this task changed on disk.", self._undo_goal)):
+            button = QPushButton(name)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda _=False, run=does: run())
+            goal_row.addWidget(button)
+            self.goal_buttons[name] = button
+        allowed = QPushButton("Always allowed…")
+        allowed.setToolTip("The steps you said ELI may always take by itself, and taking that back.")
+        allowed.clicked.connect(self._show_allowed)
+        goal_row.addStretch()
+        goal_row.addWidget(allowed)
+        layout.addLayout(goal_row)
 
         hdr = QLabel(
             "🗓️  Advanced & scheduled tasks — coding jobs and overnight work "
@@ -110,7 +145,88 @@ class TasksTab(QWidget):
             return self._rows[r]
         return None
 
+    def _selected_goal(self) -> dict:
+        r = self.goals.currentRow()
+        return self._goals[r] if 0 <= r < len(self._goals) else {}
+
+    def _refresh_goals(self):
+        from eli.planning.goal_tick import pending_goal_proposals
+        from eli.planning.work_loop import progress_report
+        from eli.planning.goal_store import goal_store_path
+        from eli.planning.proposal_queue import queue_path
+        written = [f.stat().st_mtime_ns if f.exists() else 0 for f in (goal_store_path(), queue_path())]
+        if written != self._goals_read:
+            self._goals_read = written
+            asked = {p["goal_id"]: p["proposal_id"] for p in pending_goal_proposals()}
+            rows = [{**g, "proposal_id": asked.get(g["goal_id"], "")} for g in progress_report()["goals"]]
+            keep = self._selected_goal().get("goal_id")
+            self._goals = rows
+            self.goals.blockSignals(True)
+            self.goals.setRowCount(len(rows))
+            for i, g in enumerate(rows):
+                for c, text in enumerate((
+                        g["title"], _goal_state(g), f"{g['met']} of {g['asked']}",
+                        g["waiting"] or g["last_step"])):
+                    self.goals.setItem(i, c, QTableWidgetItem(text))
+                if g["goal_id"] == keep:
+                    self.goals.selectRow(i)
+            self.goals.blockSignals(False)
+        g = self._selected_goal()
+        for name in ("Yes", "Always", "No"):
+            self.goal_buttons[name].setEnabled(bool(g.get("proposal_id")) and (name != "Always" or bool(g["waiting"])))
+        self.goal_buttons["Pause"].setEnabled(g.get("status") == "active")
+        self.goal_buttons["Pause"].setText("Pause" if g.get("enabled", True) else "Go on")
+        self.goal_buttons["Undo"].setEnabled(bool(g))
+
+    def _on_goal(self):
+        g = self._selected_goal()
+        if g:
+            from eli.planning.goal_store import goal_named
+            from eli.planning.work_loop import report
+            self._show(report(goal_named(g["goal_id"])))
+        self._refresh_goals()
+
+    def _answer(self, yes: bool, always: bool = False):
+        from eli.planning.goal_tick import answer_goal_proposal
+        out = answer_goal_proposal(self._selected_goal().get("proposal_id", ""), yes, always=always)
+        if not out["ok"]:
+            self._show(out["detail"])
+        self._refresh_goals()
+
+    def _pause_goal(self):
+        from eli.planning.operator_goal_actions import set_goal_enabled
+        g = self._selected_goal()
+        set_goal_enabled(g["goal_id"], not g["enabled"])
+        self._refresh_goals()
+
+    def _undo_goal(self):
+        """As a job: what is put back can be large, and the window is not to wait for it."""
+        from eli.execution.executor_enhanced import execute
+        g = self._selected_goal()
+        jid = self._bt().submit(f"undo {g['title']}", execute, "UNDO", {"goal": g["goal_id"]})
+        self._show(f"Putting back what \"{g['title']}\" changed, as job #{jid} below.")
+
+    def _show_allowed(self):
+        from eli.runtime.authority_gate import allow_own_work, own_work
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Always allowed")
+        box = QVBoxLayout(dlg)
+        kept = QListWidget()
+        kept.addItems(own_work())
+        box.addWidget(QLabel("ELI takes these steps by itself, without asking:"))
+        box.addWidget(kept)
+        stop = QPushButton("Ask me again about the selected one")
+
+        def _ask_again():
+            if kept.currentItem() is not None:
+                allow_own_work(kept.currentItem().text(), False)
+                kept.takeItem(kept.currentRow())
+        stop.clicked.connect(_ask_again)
+        box.addWidget(stop)
+        dlg.exec()
+
     def _refresh(self):
+        self._refresh_goals()
         bt = self._bt()
         if bt is None:
             return
@@ -176,7 +292,9 @@ class TasksTab(QWidget):
             body.append(_format_result(res))
         elif _note(d):
             body.append(_note(d))
-        text = "\n\n".join(body)
+        self._show("\n\n".join(body))
+
+    def _show(self, text: str):
         try:
             from eli.runtime.rich_document import put_html, to_html
             html, images = to_html(text, color=self.result.palette().text().color().name(),
@@ -269,6 +387,14 @@ class TasksTab(QWidget):
         else:
             QMessageBox.warning(self, "Task", f"Couldn't reschedule: {r.get('error')}")
         self._refresh()
+
+
+def _goal_state(g) -> str:
+    if g["status"] != "active":
+        return "finished" if g["status"] == "done" else f"given up: {g['stop_reason']}"
+    if g["proposal_id"]:
+        return "waits for your answer" if g["waiting"] else "suggested: shall I?"
+    return "paused" if not g["enabled"] else "working on it" if g["agreed"] else "not started"
 
 
 def _note(t) -> str:

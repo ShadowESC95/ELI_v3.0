@@ -444,6 +444,7 @@ def get_background_tasks() -> BackgroundTasks:
                 _singleton = BackgroundTasks(ledger=ledger_path())
                 _singleton.add_listener(_record_failed_job)
                 _singleton.add_listener(_tell_the_person)
+                _singleton.add_listener(_go_on_with_the_goals)
     return _singleton
 
 
@@ -497,6 +498,12 @@ def _tell_the_person(job: Dict[str, Any]) -> None:
     # said in the conversation that asked for it, in ELI's words (the proactive daemon)
     from eli.planning.proactive_daemon import get_daemon
     get_daemon().tell_job_ended(job, body)
+
+
+def _go_on_with_the_goals(_job: Dict[str, Any]) -> None:
+    """A goal's step may have been waiting for this job."""
+    from eli.planning.work_loop import keep_working
+    keep_working()
 
 
 def job_in_hand() -> Optional[Dict[str, Any]]:

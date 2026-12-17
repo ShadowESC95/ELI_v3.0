@@ -877,6 +877,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
         last_analysis = time.time()
         last_report = datetime.now().date()
         last_news_fetch = 0.0
+        from eli.planning.work_loop import autonomy_on, keep_working
         last_autonomy = 0.0
         last_model_seen = None
 
@@ -893,6 +894,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     _up = id(_gi_up._llm) if _gi_up.is_loaded() else None
                     if _up is not None and _up != last_model_seen:
                         self._queue_pending_notes()
+                        keep_working()
                     last_model_seen = _up
                 except (ImportError, AttributeError, OSError, ValueError) as _notes_err:
                     log.debug(f"[PROACTIVE] hand-off notes not queued: {_notes_err}")
@@ -902,15 +904,13 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                 # Autonomy tick (every 30 min), capped by approval_engine; kill switch ELI_AUTONOMY_TICK=0.
                 if (not _foreground_busy()
                         and time.time() - last_autonomy > 1800
-                        and os.environ.get("ELI_AUTONOMY_TICK", "1").strip().lower()
-                        not in ("0", "false", "no", "off")):
+                        and autonomy_on()):
                     last_autonomy = time.time()
                     try:
-                        from eli.planning.autonomy_controller import (
-                            safe_tick, safe_goal_tick, safe_scheduler_tick)
+                        from eli.planning.autonomy_controller import safe_scheduler_tick, safe_tick
                         _at = safe_tick(reason="proactive_daemon")
-                        _gt = safe_goal_tick(limit=3)
-                        _st = safe_scheduler_tick(limit=3, cooldown_sec=60)
+                        _st = safe_scheduler_tick(cooldown_sec=60)
+                        _gt = _st.get("goal_tick") or {"ok": True}
                         log.debug(
                             "[PROACTIVE] autonomy tick: source files changed since last check=%s goal_ok=%s sched_ok=%s",
                             (_at.get("code_monitor") or {}).get("has_changes"),
@@ -1269,21 +1269,25 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
         log.debug("[PROACTIVE] Daemon stopped")
 
     def tell_job_ended(self, job: Dict[str, Any], record: str) -> str:
-        """A job the person asked to hear about has ended: said in the conversation that asked for
-        it, as ELI's own turn. The words are the model's, from the job manager's record of how it
-        ended (held to that record before they are kept); with no model resident, or nothing the
-        record bears, the record's own line is what is said. Kept as ELI's turn of that conversation
-        and put on the queue the window shows in the chat. Returns what was said."""
+        """A job the person asked to hear about has ended: said in the conversation that asked for it (tell)."""
+        return self.tell(job, record, "that it has ended and what came of it")
+
+    def tell(self, job: Dict[str, Any], record: str, what: str, *, exactly: str = "") -> str:
+        """Tell the person `what` about a job or a task, in the conversation that asked for it, as ELI's own
+        turn. The words are the model's, from the record of it (held to that record before they are kept);
+        with no model resident, nothing the record bears, or words without what has to be said `exactly`, the
+        record's own line is what is said. Kept as ELI's turn of that conversation and put on the queue the
+        window shows in the chat. Returns what was said."""
         said = record
         try:
             from eli.cognition.inference_broker import get_broker
             worded = get_broker().infer(
-                "The job manager's record of a job the person asked you to tell them about:\n- "
-                + record + "\n\nTell them it has ended and what came of it, in your own words, saying "
-                "only what the record says.",
+                "The record of something the person asked you to do and tell them about:\n- "
+                + record + f"\n\nTell them {what}, in your own words, saying only what the record says"
+                + (f", with these words as they are: {exactly}" if exactly else "") + ".",
                 system="You are ELI, telling the user something they asked to be told.", background=True)
             worded = str(worded or "").strip()
-            if worded:
+            if worded and exactly in worded:
                 from eli.cognition.output_governor import govern_output
                 said = str(govern_output(worded, is_grounded=True, evidence=record) or "").strip() or record
         except Exception:
@@ -1332,7 +1336,9 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
         self.paused = True
 
     def resume(self):
+        from eli.planning.work_loop import keep_working
         self.paused = False
+        keep_working()
 
 
 # Singleton instance

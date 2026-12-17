@@ -88,25 +88,24 @@ def _is_for_the_user(goal, mode: str) -> bool:
     return not may_work_on(goal, mode) or bool(step_waiting(goal))
 
 
-def governed_goal_tick(limit: int = 3, now: float | None = None) -> Dict[str, Any]:
+def ask(goal) -> Dict[str, Any]:
+    """Put the goal's next move to the user, once: a question that already waits is not asked again."""
+    if awaiting(goal.goal_id):
+        return {"ok": True, "skipped": "a proposal for it already waits for the user"}
+    return _emit_governed_proposal({**_goal_to_proposal(goal), "emitter": EMITTER})
+
+
+def governed_goal_tick(now: float | None = None) -> Dict[str, Any]:
     """Ask the user about the due goals whose next move is theirs. The ones ELI may work on by itself are the
     work loop's: they were asked about all the same."""
     from eli.execution.operator_policy import load_policy
     now = time.time() if now is None else float(now)
     mode = str(load_policy().get("mode") or "proposal_only")
-    goals = [g for g in due_goals(now=now, limit=limit) if _is_for_the_user(g, mode)]
     emitted: List[Dict[str, Any]] = []
-    for goal in goals:
-        if awaiting(goal.goal_id):
-            emitted.append({"goal_id": goal.goal_id, "title": goal.title,
-                            "emit": {"ok": True, "skipped": "a proposal for it already waits for the user"}})
+    for goal in due_goals(now=now):
+        if _is_for_the_user(goal, mode):
+            emitted.append({"goal_id": goal.goal_id, "title": goal.title, "emit": ask(goal)})
             mark_goal_tick(goal.goal_id, when=now)
-            continue
-        proposal = _goal_to_proposal(goal)
-        proposal["emitter"] = EMITTER
-        res = _emit_governed_proposal(proposal)
-        emitted.append({"goal_id": goal.goal_id, "title": goal.title, "emit": res})
-        mark_goal_tick(goal.goal_id, when=now)
     return {
         "ok": True,
         "kind": "governed_goal_tick",
@@ -145,7 +144,7 @@ def answer_goal_proposal(proposal_id: str, yes: bool, *, always: bool = False) -
     from now on (authority_gate.own_work)."""
     from eli.planning import proposal_queue as pq
     from eli.planning.goal_store import load_goals, update_goal
-    from eli.planning.work_loop import answer, step_waiting
+    from eli.planning.work_loop import answer, keep_working, step_waiting
     rec = next((r for r in pq.read_records() if r.proposal_id == proposal_id), None)
     if rec is None or rec.approval_state != pq.AWAITING_THE_USER:
         return {"ok": False, "outcome": "not_found", "detail": "no goal proposal by that id is waiting"}
@@ -159,6 +158,7 @@ def answer_goal_proposal(proposal_id: str, yes: bool, *, always: bool = False) -
         from eli.runtime.authority_gate import allow_own_work, kinds_of
         allow_own_work(kinds_of(step["action"], step.get("args"))[0])
     update_goal(goal_id, lambda g: answer(g, yes))
+    keep_working()
     return {"ok": True, "goal_id": goal_id, "outcome": "agreed" if yes else "turned down",
             "detail": "" if yes else "that step is not taken, and another way is looked for" if step else "it is put away"}
 

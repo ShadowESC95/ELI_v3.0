@@ -164,7 +164,7 @@ def list_active_goals() -> List[GoalSpec]:
     ]
 
 
-def due_goals(now: float | None = None, limit: int = 5) -> List[GoalSpec]:
+def due_goals(now: float | None = None) -> List[GoalSpec]:
     now = time.time() if now is None else float(now)
     goals = list_active_goals()
     scored = []
@@ -175,7 +175,7 @@ def due_goals(now: float | None = None, limit: int = 5) -> List[GoalSpec]:
             score = (float(g.priority) * 1000.0) + min(age, 86400.0)
             scored.append((score, g))
     scored.sort(key=lambda x: x[0], reverse=True)
-    return [g for _, g in scored[:max(1, int(limit))]]
+    return [g for _, g in scored]
 
 
 def mark_goal_tick(goal_id: str, when: float | None = None) -> bool:

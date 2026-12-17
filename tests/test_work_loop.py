@@ -7,22 +7,15 @@ nowhere ends, and that completion is judged on what actually happened rather tha
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Dict, List
+from functools import partial
 
 import pytest
 
 from eli.planning import work_loop as wl
+from eli.planning.goal_models import GoalSpec
 
 
-@dataclass
-class _Goal:
-    goal_id: str = "g1"
-    title: str = "tidy the desk"
-    objective: str = "list my notes"
-    priority: float = 0.9
-    success_criteria: List[str] = field(default_factory=list)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+_Goal = partial(GoalSpec, goal_id="g1", title="tidy the desk", objective="list my notes", priority=0.9)
 
 
 @pytest.fixture(autouse=True)
@@ -139,7 +132,7 @@ def test_each_thing_asked_for_is_shown_by_a_step_of_its_own(monkeypatch):
     plan = wl._plan_next
     monkeypatch.setattr(wl, "_plan_next", lambda goal, work: planned.append(wl._left(goal, work)) or plan(goal, work))
     out = wl.advance_goal(g)
-    assert out["status"] == "done" and "the list is saved: CREATE_FILE" in out["completion_reason"]
+    assert out["status"] == "done" and "the list is saved: create file" in out["completion_reason"]
     assert planned == [["the list is saved"]] and len(asked) == 3, "what is shown already is neither planned nor judged again"
 
 

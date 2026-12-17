@@ -100,7 +100,8 @@ for _action, _fn in {
 def _h_goal_progress(a, args):
     """What ELI is working on, finished, or gave up on — from the persisted record."""
     try:
-        from eli.planning.work_loop import progress_report
+        from eli.planning.goal_store import goal_named
+        from eli.planning.work_loop import progress_report, report
         rep = progress_report()
     except Exception as e:
         msg = f"Couldn't read goal progress: {e}"
@@ -110,22 +111,11 @@ def _h_goal_progress(a, args):
         msg = f"Couldn't read goal progress: {rep.get('error', 'unknown')}"
         return {"ok": False, "action": a, "content": msg, "response": msg}
 
-    goals = rep.get("goals") or []
-    if not goals:
-        msg = ("I have no goals on the books, so there's nothing in progress. "
-               "Autonomous work only runs when the operator policy is set to goal_driven.")
-        return {"ok": True, "action": a, "content": msg, "response": msg, **rep}
-
-    lines = [f"{rep['active']} active, {rep['done']} done, {rep['stopped']} stopped:"]
-    for g in goals:
-        bit = f"  {g['title']} — {g['status']} after {g['attempts']} attempt(s)"
-        if g.get("stop_reason"):
-            bit += f" ({g['stop_reason']})"
-        last = g.get("last_step") or {}
-        if last.get("outcome"):
-            bit += f"; last step {last.get('action', '?')} → {last['outcome']}"
-        lines.append(bit)
-    body = "\n".join(lines)
+    goals = rep["goals"]
+    body = "\n".join([report(goal_named(g["goal_id"])) for g in goals if g["status"] == "active" and g["enabled"]]
+                     + [f"{end}: " + ", ".join(titles) + "." for end, titles in (
+                         (end, [g["title"] for g in goals if g["status"] == was]) for end, was in (("Finished", "done"), ("Given up", "stopped")))
+                        if titles]) or "I have no tasks on the books, so there's nothing in progress."
     return {"ok": True, "action": a, "content": body, "response": body, **rep}
 
 
@@ -137,8 +127,8 @@ def _h_execute_goal(a, args):
     """Carry out a goal on the owner's word: the stored one it names, else a new one in their words. The first
     step is taken now; ELI goes on with the rest by itself (planning/work_loop)."""
     from eli.planning.goal_models import GoalSpec
-    from eli.planning.goal_store import goal_named, list_active_goals, upsert_goal
-    from eli.planning.work_loop import advance_goal, answer
+    from eli.planning.goal_store import goal_named, list_active_goals, load_goals, upsert_goal
+    from eli.planning.work_loop import advance_goal, answer, keep_working, report
     words = str((args or {}).get("goal") or "").strip()
     if not words:
         msg = "Which goal?"
@@ -147,10 +137,9 @@ def _h_execute_goal(a, args):
     goal = goal_named(words, list_active_goals()) or GoalSpec(title=words, objective=words)
     answer(goal, True)
     out = advance_goal(upsert_goal(goal))
-    gave = str(out.get("detail") or "").strip()
-    how = {"done": "finished", "stopped": "stopped"}.get(str(out.get("status")), "still being worked on")
-    msg = f"The goal \"{goal.title}\" is {how}. Its step {out.get('action') or ''}: {out.get('outcome')}." + (f"\n{gave}" if gave else "")
-    return {"ok": out.get("outcome") in ("done", "deferred", "needs_approval"), "action": a, "goal": out,
+    keep_working()
+    msg = report(next(g for g in load_goals() if g.goal_id == goal.goal_id))
+    return {"ok": out.get("outcome") in ("done", "started", "deferred", "needs_approval"), "action": a, "goal": out,
             "content": msg, "response": msg}
 
 

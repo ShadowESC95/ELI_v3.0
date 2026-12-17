@@ -178,7 +178,7 @@ def test_scheduler_tick_only_triggers_self_maintenance_in_goal_driven_mode(monke
     monkeypatch.setattr(sched, "_maybe_check_lora_retrain", lambda *a, **k: calls.append("lora") or 0)
 
     import eli.planning.goal_tick as gt
-    monkeypatch.setattr(gt, "governed_goal_tick", lambda limit, now: {"ok": True, "count": 0, "items": []})
+    monkeypatch.setattr(gt, "governed_goal_tick", lambda now: {"ok": True, "count": 0, "items": []})
 
     sched.scheduler_tick(now=1_000_000.0, cooldown_sec=0)
     assert calls == []
@@ -194,7 +194,7 @@ def test_scheduler_tick_checks_self_maintenance_in_goal_driven_mode(monkeypatch,
     monkeypatch.setattr(sched, "_maybe_check_lora_retrain", lambda *a, **k: calls.append("lora") or 0)
 
     import eli.planning.goal_tick as gt
-    monkeypatch.setattr(gt, "governed_goal_tick", lambda limit, now: {"ok": True, "count": 0, "items": []})
+    monkeypatch.setattr(gt, "governed_goal_tick", lambda now: {"ok": True, "count": 0, "items": []})
 
     sched.scheduler_tick(now=1_000_000.0, cooldown_sec=0)
     assert calls == ["upgrade", "lora"]
