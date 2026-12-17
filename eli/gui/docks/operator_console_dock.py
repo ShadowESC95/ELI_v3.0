@@ -188,7 +188,7 @@ class OperatorConsoleDock(QtCompat.QDockWidget):
 
     def run_scheduler_tick(self):
         try:
-            out = scheduler_tick()   # the scheduler's own limit and cooldown
+            out = scheduler_tick()
         except Exception as exc:
             out = {"ok": False, "error": str(exc)}
         self.summary.append(f"scheduler_tick: {out}")

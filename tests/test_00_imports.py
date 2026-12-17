@@ -27,7 +27,6 @@ ALL_MODULES = [
     "eli.cognition.output_governor",
     "eli.cognition.persona",
     "eli.cognition.persona_hygiene",
-    "eli.cognition.persona_status",
     "eli.cognition.persona_updater",
     "eli.cognition.persona_values",
     "eli.cognition.reranker",

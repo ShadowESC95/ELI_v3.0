@@ -196,7 +196,7 @@ _add("Generation (docs/code)", "CODE_SOLVE", "Write and test a new program that 
 _add("Generation (docs/code)", "FIX_FILE", "Find and fix bugs in a file", "“fix the bugs in foo.py”", effect="local-file-write", takes={"path": "the program's file", "error": "what is wrong with it"}, needs=("path",))
 _add("Generation (docs/code)", "EXAMINE_CODE", "Tiered error scan of named files/codebase", "“examine eli/memory/memory.py for errors”", "“review the codebase for bugs”", shown="always", direct=True, takes={"request": "the files and what to look for"}, needs=("request",))
 _add("Generation (docs/code)", "CONFIRM_CODE_FIX", "Apply the offered code fixes (pending-confirm)", "“yes, fix it”", "“fix the logic ones too”", shown="always", direct=True, offered=False)
-_add("Generation (docs/code)", "CANCEL_CODE_FIX", "Decline the offered code fixes", "“no, leave it”", shown="always", direct=True, offered=False)
+_add("Generation (docs/code)", "CANCEL_CODE_FIX", "Decline the offered code fixes", "“no, leave it”", shown="always", direct=True, offered=False, takes={})
 _add("Generation (docs/code)", "SHOW_DIFF", "Show a code diff", "“show the diff”", takes={"paths": "two files; nothing for ELI's own last changes"})
 _add("Generation (docs/code)", "OPEN_IN_IDE", "Open a generated artifact in the IDE", "(post-action; auto after generate)", shown="quick", direct=True, takes={"path": "the file or folder"}, needs=("path",))
 
@@ -205,15 +205,15 @@ _add("System status & info", "RAM_USAGE", "Current memory usage", "“how much r
 _add("System status & info", "GPU_STATUS", "GPU/VRAM status", "“gpu status”", "“nvidia-smi”", shown="quick", direct=True, open=True,
      # what a question asks the state of, for this report (command_parser.route_runtime_question)
      state_of={w: {"explain": True} for w in ("gpu", "gpus", "vram", "cuda", "nvidia", "nvidia-smi", "graphics card", "graphics cards",
-                                              "layers", "gpu layers", "n_gpu_layers", "offload", "offloaded", "offloading", "gpu temperature")})
+                                              "layers", "gpu layers", "n_gpu_layers", "offload", "offloaded", "offloading", "gpu temperature")}, takes={"question": "what is asked about it"})
 _add("System status & info", "SYSTEM_STATS", "Combined system stats", "“system stats”", shown="quick", direct=True, open=True, takes={})
 _add("System status & info", "HARDWARE_PROFILE", "Detected hardware profile", "“show hardware profile”", shown="quick", takes={"apply": "true to use its settings"})
 _add("System status & info", "GET_STATUS", "General status", "“status”", takes={})
 _add("System status & info", "CALCULATE", "Work out a sum exactly", "“what is 17.5 * 240 + 12”", shown="quick", direct=True, open=True, takes={"sum": "the sum in figures, with + - * / ( )"}, needs=("sum",))
-_add("System status & info", "TIME", "Current time", "“what time is it”", shown="quick", direct=True, open=True)
-_add("System status & info", "GET_TIME", "Current time (alt)", "“tell me the time”", shown="quick", direct=True, open=True)
-_add("System status & info", "DATE", "Current date", "“what's the date”", "“what day is it”", shown="quick", direct=True, open=True)
-_add("System status & info", "GET_DATE", "Current date (alt)", "“get the date”", shown="quick", direct=True, open=True)
+_add("System status & info", "TIME", "Current time", "“what time is it”", shown="quick", direct=True, open=True, takes={})
+_add("System status & info", "GET_TIME", "Current time (alt)", "“tell me the time”", shown="quick", direct=True, open=True, takes={})
+_add("System status & info", "DATE", "Current date", "“what's the date”", "“what day is it”", shown="quick", direct=True, open=True, takes={})
+_add("System status & info", "GET_DATE", "Current date (alt)", "“get the date”", shown="quick", direct=True, open=True, takes={})
 _add("System status & info", "GET_WEATHER", "Weather for a place", "“weather in Paris”", shown="quick", direct=True, effect="external-network", takes={"location": "the place; nothing for here"})
 _add("System status & info", "NEWS_FETCH", "Synthesised news digest of the latest stories and headlines; topic-scoped re-fetch of a story after a briefing when you go deeper", "“what's the news”", "“catch me up”", "“go deeper into Hubble”", "“more on the transformer story”", shown="always", direct=True,
      whole=("catch me up",), effect="external-network", takes={"topic": "what the news is about"})
@@ -224,23 +224,23 @@ _add("ELI's world", "FETCH_MODEL", "Fetch a CC0 model of a thing from Poly Haven
 _add("ELI's world", "PLAY_GAME", "Make up a small game to play in ELI VR (targets, catch, sort, order, hide) where you stand, from the room, ELI's memories and how you did last time; the score is journalled and remembered", "“let's play a game in VR”", "“set up a catch game”", "“challenge me”", shown="quick", direct=True, takes={"kind": "targets, catch, sort, order or hide"})
 _add("ELI's world", "STOP_GAME", "Stop the game ELI set", "“stop the game”", "“I give up”", shown="quick", direct=True, takes={})
 _add("System status & info", "WEB_FETCH", "Read a linked web page and answer about it (Net-gated)", "“https://example.com/post what do you think?”", "“summarise this https://example.com/article”", direct=True, effect="external-network", takes={"url": "the address"}, needs=("url",))
-_add("System status & info", "MESSAGE_TIME_QUERY", "Time-of-a-message query", "“when did I say that”", shown="quick")
+_add("System status & info", "MESSAGE_TIME_QUERY", "Time-of-a-message query", "“when did I say that”", shown="quick", takes={"topic": "what was talked about", "which": "first or last", "scope": "today or all"})
 _add("System status & info", "CHECK_CHRONAL_ALIGNMENT", "Playful date/time sanity check", "“check chronal alignment”", offered=False,
-     whole=("check chronal alignment", "check the chronal alignment", "what is the chronal alignment", "what is chronal alignment"))
+     whole=("check chronal alignment", "check the chronal alignment", "what is the chronal alignment", "what is chronal alignment"), takes={"question": "what is asked about it"})
 
 _add("Grounded introspection", "RUNTIME_STATUS", "Live runtime: model, ctx, GPU layers, batch", "“what are you running on”", "“runtime status — everything”", shown="quick", direct=True, open=True,
      # which model runs is asked "what model ...", "which model ..." (command_parser._WHICH_MODEL)
      state_of={w: {} for w in ("settings", "parameters", "params", "config", "configuration", "cpu", "threads", "thread count",
                                "n_threads", "provider", "inference provider", "llm provider", "model provider", "backend",
                                "model name", "model path", "model file", "model size", "model weights", "quant",
-                               "quantization", "quantisation")})
+                               "quantization", "quantisation")}, takes={})
 _add("Grounded introspection", "RUNTIME_AUDIT", "Full runtime audit (what's broken/missing)", "“run a full runtime audit”", shown="quick", direct=True,
      runs={w: {} for w in ("diagnostics", "diagnostic", "health check", "runtime audit", "system audit", "full audit",
-                              "full runtime audit", "full system audit", "audit", "self check", "self-check")})
+                              "full runtime audit", "full system audit", "audit", "self check", "self-check")}, takes={})
 _add("Grounded introspection", "IMPORT_AUDIT", "Which imports are failing/missing", "“what imports are failing”", shown="quick", direct=True, takes={})
 _add("Grounded introspection", "RESOLVE_RUNTIME_PATHS", "Resolved paths of critical files", "“show the resolved runtime paths”", shown="always", direct=True, takes={})
-_add("Grounded introspection", "GUI_RUNTIME_AUDIT", "Audit GUI wiring with file-read proof", "“audit your gui file”", "“scan the gui runtime wiring and prove every hook”", shown="quick", direct=True)
-_add("Grounded introspection", "DIAGNOSE_WRAPPERS", "Show the executor middleware/wrapper chain", "“show the executor wrapper chain”", shown="quick", offered=False)
+_add("Grounded introspection", "GUI_RUNTIME_AUDIT", "Audit GUI wiring with file-read proof", "“audit your gui file”", "“scan the gui runtime wiring and prove every hook”", shown="quick", direct=True, takes={"question": "what is asked about it"})
+_add("Grounded introspection", "DIAGNOSE_WRAPPERS", "Show the executor middleware/wrapper chain", "“show the executor wrapper chain”", shown="quick", offered=False, takes={})
 _add("Grounded introspection", "COGNITION_STATUS", "Cognition runtime status", "“cognition status”", shown="quick", direct=True, open=True, takes={})
 _add("Grounded introspection", "EXPLAIN_COGNITION_RUNTIME", "Explain the cognition runtime verbatim", "“explain your cognition runtime”", shown="quick", direct=True, open=True,
      # what a question about ELI's speed names: asked of ELI, it is answered from the runtime, in words
@@ -251,21 +251,21 @@ _add("Grounded introspection", "EXPLAIN_COGNITION_RUNTIME", "Explain the cogniti
      # one setting of the runtime, and the memory inference takes, measured live in this action's report
      state_of={**{w: {"diagnostic_focus": "inference_ram"} for w in ("ram", "inference ram")},
                **{w: {"diagnostic_focus": "inference_runtime"} for w in ("context", "context window", "context size", "context length",
-                                                                        "ctx", "n_ctx", "batch", "batch size", "n_batch")}})
-_add("Grounded introspection", "EXPLAIN_GGUF_DIAGNOSTICS", "Live GGUF load/inference compatibility report (runtime version, preflight, last load error)", "“gguf errors”", "“why won't nemotron load”", "“empty response from the model”", shown="quick", direct=True)
-_add("Grounded introspection", "EXPLAIN_FAILURE_LOG", "Grounded executor failure log from agent.sqlite3 (not GGUF console lines)", "“what are the failures”", "“show the failure log”", "“what's tripping you up”", shown="quick", direct=True)
-_add("Grounded introspection", "EXPLAIN_LAST_FAILURE", "Explain the most recent grounded or executor failure", "“what was the last failure”", shown="quick", direct=True)
+                                                                        "ctx", "n_ctx", "batch", "batch size", "n_batch")}}, takes={"question": "what is asked about it"})
+_add("Grounded introspection", "EXPLAIN_GGUF_DIAGNOSTICS", "Live GGUF load/inference compatibility report (runtime version, preflight, last load error)", "“gguf errors”", "“why won't nemotron load”", "“empty response from the model”", shown="quick", direct=True, takes={"question": "what is asked about it"})
+_add("Grounded introspection", "EXPLAIN_FAILURE_LOG", "Grounded executor failure log from agent.sqlite3 (not GGUF console lines)", "“what are the failures”", "“show the failure log”", "“what's tripping you up”", shown="quick", direct=True, takes={"question": "what is asked about it"})
+_add("Grounded introspection", "EXPLAIN_LAST_FAILURE", "Explain the most recent grounded or executor failure", "“what was the last failure”", shown="quick", direct=True, takes={"question": "what is asked about it"})
 _add("Grounded introspection", "MEMORY_STATUS", "Memory subsystem status / counts, and what the memories hold", "“how is your memory doing”", "“what do your memories contain”", shown="quick", direct=True,
      reports={"your memories": {"memory_scope": "contents"}, "your memory": {"memory_scope": "contents"}},
      counts={"memories": {"memory_scope": "count_only"}, "memory rows": {"memory_scope": "count_only"},
              "conversation turns": {"memory_scope": "count_only"}},
-     runs={w: {"memory_scope": "health"} for w in ("memory check", "memory health check")})
+     runs={w: {"memory_scope": "health"} for w in ("memory check", "memory health check")}, takes={})
 _add("Grounded introspection", "MEMORY_STATS", "Memory statistics", "“memory stats”", open=True, takes={})
-_add("Grounded introspection", "EXPLAIN_MEMORY_RUNTIME", "Explain the memory runtime verbatim (4 DBs)", "“how does your memory work”", "“explain exactly how your memory works internally”", shown="quick", direct=True)
-_add("Grounded introspection", "AWARENESS_STATUS", "What ELI is currently aware of", "“what are you aware of”", shown="quick")
-_add("Grounded introspection", "FRONTIER_STATUS", "Full system wiring matrix", "“run a full system wiring matrix”", shown="quick")
-_add("Grounded introspection", "ELI_IDENTITY_AUDIT", "Audit ELI's identity provenance", "“audit your identity”", shown="quick")
-_add("Grounded introspection", "CODE_CHANGES", "Recent code changes", "“what code has changed”", shown="quick")
+_add("Grounded introspection", "EXPLAIN_MEMORY_RUNTIME", "Explain the memory runtime verbatim (4 DBs)", "“how does your memory work”", "“explain exactly how your memory works internally”", shown="quick", direct=True, takes={})
+_add("Grounded introspection", "AWARENESS_STATUS", "What ELI is currently aware of", "“what are you aware of”", shown="quick", takes={})
+_add("Grounded introspection", "FRONTIER_STATUS", "Full system wiring matrix", "“run a full system wiring matrix”", shown="quick", takes={"question": "what is asked about it"})
+_add("Grounded introspection", "ELI_IDENTITY_AUDIT", "Audit ELI's identity provenance", "“audit your identity”", shown="quick", takes={"question": "what is asked about it"})
+_add("Grounded introspection", "CODE_CHANGES", "Recent code changes", "“what code has changed”", shown="quick", takes={})
 _add("Grounded introspection", "NAME_SOURCE_AUDIT", "Where ELI's knowledge of your name comes from", "“how do you know my name”", shown="quick", direct=True, takes={})
 _add("Grounded introspection", "REASONING_MODE_STATUS", "Current reasoning mode", "“what reasoning mode are you in”", shown="quick", direct=True, open=True, takes={})
 _add("Grounded introspection", "EXPLAIN_ALL_REASONING_MODES", "Describe all 5 reasoning modes", "“explain all your reasoning modes”", shown="quick", open=True, takes={})
@@ -279,7 +279,7 @@ _add("Memory & profile", "MEMORY_FORGET", "Delete matching memories and everythi
 _add("Memory & profile", "PERSONAL_MEMORY_SUMMARY", "Summary of what ELI knows about you", "“what do you know about me”", shown="quick", direct=True, takes={})
 _add("Memory & profile", "PERSONAL_MEMORY_DEEP_EXPLAIN", "Deep, sourced profile explanation", "“explain everything you know about me and where it's stored”", shown="quick", direct=True)
 _add("Memory & profile", "USER_IDENTITY_SUMMARY", "Who the user is", "“who am I”", "“what's my nickname”", shown="quick", direct=True,
-     reports={"my name": {}, "my nickname": {}, "my preferred name": {}})
+     reports={"my name": {}, "my nickname": {}, "my preferred name": {}}, takes={"question": "what is asked about it"})
 _add("Memory & profile", "REFRESH_USER_INFO", "Re-extract the user profile", "“refresh my user info”", shown="quick", effect="memory-write", takes={})
 _add("Memory & profile", "SET_USER_NAME", "Set/correct the user's name", "“my name is Alex”", "“call me Alex”", shown="quick", explicit=True, takes={"name": "the name"}, needs=("name",))
 
@@ -295,7 +295,7 @@ _add("Self-maintenance", "TIMESTAMP_DIAG", "Run real clock and timestamp diagnos
 _add("Voice", "DESIGN_VOICE", "Build a custom style voice from a base voice with pitch, speed and effects", "“design a voice called Nova, deep and slow”", "“make a custom voice named Nova”", shown="quick", takes={"description": "how it should sound", "base": "the voice to start from", "name": "the voice's name"}, needs=("description",))
 _add("Conversation & persona", "SET_AI_MODE", "Set the reasoning mode (Quick, Normal, Advanced, Research, Expert); reached through the intent resolver or the mode selector", "(no dedicated phrase)", explicit=True, takes={"mode": "quick, normal, advanced, research or expert"}, needs=("mode",))
 _add("Memory & profile", "USER_INFO_REPORT", "Full report of the living user profile; reached through the intent resolver", "(no dedicated phrase)", takes={})
-_add("Vision & screen", "IMAGE_STATUS", "Status of the latest image job", "“what is the latest image status”")
+_add("Vision & screen", "IMAGE_STATUS", "Status of the latest image job", "“what is the latest image status”", takes={"question": "what is asked about it"})
 _add("Generation (docs/code)", "DOC_GENERATE", "Alias of GENERATE_DOCUMENT", "“generate a document about tides”", "“save this as a document: …”", shown="quick", effect="local-file-write", takes={"text": "the text to save", "topic": "what it is about", "title": "its title", "format": "md, docx, pdf or txt", "path": "the file", "overwrite": "true to replace the file that is there"})
 _add("Plugins", "PLUGIN_STATUS", "Status of one plugin; reached through the intent resolver (“list plugins” lists them all)", "(no dedicated phrase)", shown="quick", takes={})
 _add("Plugins", "MCP_LIST", "List configured MCP servers", "“list mcp servers”", shown="quick", takes={})
@@ -320,6 +320,8 @@ _add("Self-maintenance", "LORA_TRAIN", "Run the LoRA training pipeline DAG (pref
 _add("Self-maintenance", "ORCHESTRATION_STATUS", "Explain the agent DAG orchestrator: execution layers, dependencies, critical path, and last run", "“orchestration status”", "“show your agent dag”", shown="quick", open=True, takes={})
 _add("Self-maintenance", "TEST_REVIEW", "Run the suite, back up the report + write an errors file, summarise results, and offer result-driven fix options", "“test review”", "“run the tests and tell me what to fix”", shown="quick",
      whole=("run the tests and tell me what to fix", "run the tests and tell me what failed"), effect="self-modification", takes={"target": "the test file or folder"})
+_add("Voice", "SPEAKER_ENROLL", "Learn a person's voice, so ELI knows who is speaking on a shared machine", "“enroll speaker Robin”", shown="quick", offered="asked", takes={"name": "whose voice"}, needs=("name",))
+_add("Voice", "LIST_SPEAKERS", "The people whose voices ELI knows, and who is speaking", "“list the speakers”", "“whose voices do you know?”", shown="quick", takes={})
 _add("Voice", "WAKE_SET", "Set your own wake word (any phrase); ELI persists it and trains the detector on it", "“change the wake word to athena”", "“set my wake word to atlas”", shown="quick", explicit=True, takes={"phrase": "the wake word"}, needs=("phrase",))
 _add("Voice", "WAKE_TRAIN", "Train the local, self-supervised wake-word model (ELI's own voices + noise/music augmentation; robust over background music)", "“train the wake word”", shown="quick", explicit=True,
      runs={w: {} for w in ("wake word training", "wake-word training")}, takes={})
@@ -344,9 +346,15 @@ _add("Tasks, time & planning", "BACKGROUND_JOBS", "List background/scheduled job
 _add("Tasks, time & planning", "CHECK_JOB", "Check a specific job", "“check job 5”", shown="quick", takes={"job_id": "the job's number"}, needs=("job_id",))
 _add("Tasks, time & planning", "HABIT_STATUS", "Show learned habits", "“show my habits”", shown="quick", direct=True,
      reports={"my habits": {}, "your habits": {}, "your habits table": {}}, takes={})
-_add("Tasks, time & planning", "CONFIRM_HABIT", "Approve a proposed habit", "“yes” (to a habit offer)", shown="always", direct=True, offered=False)
-_add("Tasks, time & planning", "DECLINE_HABIT", "Decline a proposed habit", "“no” (to a habit offer)", shown="always", direct=True, offered=False)
+_add("Tasks, time & planning", "CONFIRM_HABIT", "Approve a proposed habit", "“yes” (to a habit offer)", shown="always", direct=True, offered=False, takes={})
+_add("Tasks, time & planning", "DECLINE_HABIT", "Decline a proposed habit", "“no” (to a habit offer)", shown="always", direct=True, offered=False, takes={})
 _add("Tasks, time & planning", "EXECUTE_GOAL", "Carry out a stored goal, or a new one in your words: its first step now, the rest by itself", "“execute goal X”", offered="asked", takes={"goal": "the task"}, needs=("goal",))
+_add("Tasks, time & planning", "GOAL_PROGRESS", "How far ELI is with the tasks it works through by itself, step by step", "“how is the task going?”", "“how are your tasks going?”",
+     "“how far are you with the task?”", "“show your progress”", reports={"your goals": {}, "your tasks": {}, "your progress": {}}, takes={})
+# What is scheduled and what changed is the scheduler's word, in every mode.
+_add("Tasks, time & planning", "LIST_TASKS", "What is scheduled for later", "“list my scheduled tasks”", "“what is scheduled?”", shown="always", takes={})
+_add("Tasks, time & planning", "CANCEL_TASK", "Take a scheduled task off the list", "“cancel task 12”", shown="always", takes={"job_id": "the job's number"}, needs=("job_id",))
+_add("Tasks, time & planning", "RESCHEDULE_TASK", "Move a scheduled task to another time", "“move task 12 to 14:00”", shown="always", takes={"job_id": "the job's number", "when": "the new time"}, needs=("job_id", "when"))
 _add("Tasks, time & planning", "RESUME_TASK", "Recover a saved task record and state its real staleness", "“continue the ORBIT project”", "“resume the migration task”", shown="quick", takes={"topic": "the task"})
 
 _add("Proactive", "PROACTIVE_START", "Start the proactive daemon", "“start proactive mode”", shown="quick", explicit=True, takes={})
@@ -363,8 +371,8 @@ _add("Plugins", "PLUGIN_UNINSTALL", "Uninstall a plugin", "“uninstall the X pl
 _add("Plugins", "PLUGIN_ENABLE", "Enable a plugin", "“enable the X plugin”", shown="quick", explicit=True, takes={"plugin": "the plugin"}, needs=("plugin",))
 _add("Plugins", "PLUGIN_DISABLE", "Disable a plugin", "“disable the X plugin”", shown="quick", explicit=True, takes={"plugin": "the plugin"}, needs=("plugin",))
 
-_add("Shell & advanced", "RUN_CMD", "Run one program with its arguments, no shell between (gated/confirmed)", "“run the command: ls -la”", explicit=True, takes={"cmd": "the program and its arguments", "cwd": "the folder to run it in"}, needs=("cmd",))
-_add("Shell & advanced", "SHELL_EXEC", "Run a line through the system's shell: pipes, redirects (gated/confirmed)", "“execute: df -h”", shown="quick", explicit=True, takes={"cmd": "the line as it is typed at a prompt, with no shell in front of it"}, needs=("cmd",))
+_add("Shell & advanced", "RUN_CMD", "Run one program with its arguments, no shell between (gated/confirmed)", explicit=True, takes={"cmd": "the program and its arguments", "cwd": "the folder to run it in"}, needs=("cmd",))
+_add("Shell & advanced", "SHELL_EXEC", "Run a line through the system's shell: pipes, redirects (gated/confirmed)", "“run the command: ls -la”", "“execute: df -h”", shown="quick", explicit=True, takes={"cmd": "the line as it is typed at a prompt, with no shell in front of it"}, needs=("cmd",))
 _add("Shell & advanced", "SEQUENCE", "Run a multi-step action sequence", "“do X then Y then Z”", shown="always", offered="asked", takes={"steps": "a list of {\"action\": ..., \"args\": {...}}"}, needs=("steps",))
 _add("Shell & advanced", "ROUTING_FAULT_EXPLAIN", "Explain why an input failed to route", "“why did that fail to route”", shown="quick", direct=True, takes={})
 _add("Shell & advanced", "NOOP", "Internal no-op (ignored fragment guard)", "(internal — fragmentary input is dropped)", offered=False)

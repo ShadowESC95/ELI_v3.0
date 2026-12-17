@@ -236,6 +236,14 @@ def iter_installed_apps() -> list[AppCandidate]:
     return []
 
 
+def terminal_program(name: str) -> bool:
+    """Whether a name is a program on this machine that no installed app starts: one for a terminal ("nvidia-smi"),
+    which opened as an app shows nothing."""
+    apps = iter_installed_apps() if "/" not in name and shutil.which(name) else []
+    return bool(apps) and not any(name.lower() in {str(app.name).lower(), *(os.path.basename(str(c)).lower() for c in app.command or ())}
+                                  for app in apps)
+
+
 def resolve_app(query: str) -> AppCandidate:
     raw = str(query or "").strip()
     if not raw:

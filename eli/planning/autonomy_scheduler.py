@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -8,11 +9,10 @@ from typing import Any, Dict
 from eli.core.paths import artifacts_dir as _artifacts_dir
 from eli.execution.operator_policy import load_policy
 from eli.runtime.operator_state import safe_proposal_summary, safe_goal_summary
-from eli.planning.attention_queue import append_attention, recent_attention, summarize_attention
+from eli.planning.attention_queue import append_attention, no_longer, recent_attention, summarize_attention
+from eli.utils.log import get_logger
 
-# Autonomous self-upgrade/LoRA triggering fires only in "goal_driven" mode; this only decides whether to invoke the gated machinery.
-_SELF_UPGRADE_CHECK_INTERVAL_SEC = 3 * 24 * 3600
-_LORA_CHECK_INTERVAL_SEC = 7 * 24 * 3600
+log = get_logger(__name__)
 
 
 def scheduler_state_path() -> Path:
@@ -31,8 +31,6 @@ def load_scheduler_state() -> Dict[str, Any]:
             "last_status": "never_run",
             "last_goal_tick_count": 0,
             "last_attention_added": 0,
-            "last_self_upgrade_check": None,
-            "last_lora_check": None,
         }
     try:
         raw = json.loads(p.read_text(encoding="utf-8"))
@@ -47,8 +45,6 @@ def load_scheduler_state() -> Dict[str, Any]:
     raw.setdefault("last_status", "unknown")
     raw.setdefault("last_goal_tick_count", 0)
     raw.setdefault("last_attention_added", 0)
-    raw.setdefault("last_self_upgrade_check", None)
-    raw.setdefault("last_lora_check", None)
     return raw
 
 
@@ -75,26 +71,26 @@ def _proposal_counts(summary: Dict[str, Any]) -> Dict[str, int]:
     }
 
 
-def _maybe_check_self_upgrade(state: Dict[str, Any], now: float) -> int:
-    """Schedule a self-upgrade check when a newer release exists and it has been long enough
-    since the last check. Returns attention items added (0 or 1). Never raises.
+_released_looked_up = False
+
+
+def _maybe_check_self_upgrade(state: Dict[str, Any]) -> int:
+    """Schedule the update to a newer release, once for each release. Looked up once in a run of ELI: an update is taken
+    at a start. Returns attention items added (0 or 1). Never raises.
 
     Only decides when to ask: SelfUpgrader and the `self_upgrade` task kind keep their own gates.
     """
-    last = state.get("last_self_upgrade_check")
-    last_f = float(last) if isinstance(last, (int, float)) else 0.0
-    if last_f > 0 and (now - last_f) < _SELF_UPGRADE_CHECK_INTERVAL_SEC:
-        return 0
-    state["last_self_upgrade_check"] = now
+    global _released_looked_up
     try:
         from eli.core.config import network_allowed
-        if not network_allowed():
+        if _released_looked_up or not network_allowed():
             return 0
+        _released_looked_up = True
         from eli.kernel.self_upgrade import SelfUpgrader, _ver_tuple
         up = SelfUpgrader()
         local_v = up._local_version()
         latest_tag = up._latest_tag()
-        if _ver_tuple(latest_tag.lstrip("v")) <= _ver_tuple(local_v):
+        if latest_tag == state.get("release_scheduled") or _ver_tuple(latest_tag.lstrip("v")) <= _ver_tuple(local_v):
             return 0
         from eli.runtime.scheduled_tasks import schedule_request
         res = schedule_request(
@@ -104,41 +100,38 @@ def _maybe_check_self_upgrade(state: Dict[str, Any], now: float) -> int:
         )
         if not res.get("ok"):
             return 0
+        state["release_scheduled"] = latest_tag
         append_attention(
             kind="self_upgrade_available",
             title=f"Newer ELI release available ({latest_tag} > {local_v}) -- upgrade scheduled",
-            state="pending",
-            severity="medium",
-            source="autonomy_scheduler",
             metadata={"local_version": local_v, "latest_tag": latest_tag, "job": res.get("job_id")},
-            suppression_key="self_upgrade_available",
-            suppression_window_sec=_SELF_UPGRADE_CHECK_INTERVAL_SEC,
         )
         return 1
     except Exception:
-        import logging
-        logging.getLogger(__name__).debug("autonomous self-upgrade check failed", exc_info=True)
+        log.debug("autonomous self-upgrade check failed", exc_info=True)
         return 0
 
 
-def _maybe_check_lora_retrain(state: Dict[str, Any], now: float) -> int:
-    """Autonomously schedule a LoRA training pass when preflight reports at
-    least one target ready to train and it has been long enough since the
-    last check. Same "decide when to ask" role as _maybe_check_self_upgrade --
-    the actual training still runs through the existing scheduled `lora`
-    task kind and its own preflight/DAG machinery."""
-    last = state.get("last_lora_check")
-    last_f = float(last) if isinstance(last, (int, float)) else 0.0
-    if last_f > 0 and (now - last_f) < _LORA_CHECK_INTERVAL_SEC:
-        return 0
-    state["last_lora_check"] = now
+def _examples_for(report: Dict[str, Any]) -> str:
+    """The reviewed examples a target would train on, as a mark that changes when they do; "" when there are none."""
+    path = Path(str(((report.get("guard_plan") or {}).get("resolved_paths") or {}).get("dataset_path") or ""))
+    if not path.is_file() or not path.stat().st_size:
+        return ""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _maybe_check_lora_retrain(state: Dict[str, Any]) -> int:
+    """Schedule a LoRA training pass for a target that can train and has examples it was not trained on yet. Like
+    _maybe_check_self_upgrade it only decides when: the training runs through the scheduled `lora` task kind and its
+    own preflight. That a target can train says nothing of its examples: it was trained every week on the same ones."""
     try:
         from eli.learning.training_preflight import preflight_all
-        pf = preflight_all()
-        ready = [r for r in (pf.get("reports") or []) if r.get("can_train")]
+        trained = state.setdefault("examples_scheduled", {})
+        ready = [(str(r["target"]), mark) for r in (preflight_all().get("reports") or []) if r.get("can_train")
+                 for mark in [_examples_for(r)] if mark and mark != trained.get(str(r["target"]))]
         if not ready:
             return 0
-        target = str(ready[0].get("target") or "eli_phi")
+        target, mark = ready[0]
         from eli.runtime.scheduled_tasks import schedule_request
         res = schedule_request(
             f"Autonomous check: {target} is ready for LoRA training -- run it.",
@@ -146,40 +139,30 @@ def _maybe_check_lora_retrain(state: Dict[str, Any], now: float) -> int:
         )
         if not res.get("ok"):
             return 0
+        trained[target] = mark
         append_attention(
             kind="lora_ready",
             title=f"LoRA training ready for '{target}' -- run scheduled",
-            state="pending",
-            severity="medium",
-            source="autonomy_scheduler",
-            metadata={"target": target, "ready_targets": [r.get("target") for r in ready],
-                      "job": res.get("job_id")},
-            suppression_key="lora_ready",
-            suppression_window_sec=_LORA_CHECK_INTERVAL_SEC,
+            metadata={"target": target, "ready_targets": [t for t, _ in ready], "job": res.get("job_id")},
         )
         return 1
     except Exception:
-        import logging
-        logging.getLogger(__name__).debug("autonomous LoRA check failed", exc_info=True)
+        log.debug("autonomous LoRA check failed", exc_info=True)
         return 0
 
 
-def scheduler_tick(now: float | None = None, cooldown_sec: int = 60) -> Dict[str, Any]:
+def scheduler_tick(now: float | None = None) -> Dict[str, Any]:
     now = time.time() if now is None else float(now)
-    cooldown_sec = max(0, int(cooldown_sec))
 
     policy = load_policy()
     mode = str(policy.get("mode") or "proposal_only")
     state = load_scheduler_state()
-    last_run = state.get("last_run")
-    last_run_f = float(last_run) if isinstance(last_run, (int, float)) else 0.0
 
     out: Dict[str, Any] = {
         "ok": True,
         "kind": "autonomy_scheduler_tick",
         "mode": mode,
         "now": now,
-        "cooldown_sec": cooldown_sec,
         "status": "idle",
         "goal_tick": None,
         "attention_added": 0,
@@ -192,17 +175,6 @@ def scheduler_tick(now: float | None = None, cooldown_sec: int = 60) -> Dict[str
             "last_mode": mode,
             "last_status": out["status"],
             "last_goal_tick_count": 0,
-            "last_attention_added": 0,
-        })
-        save_scheduler_state(state)
-        return out
-
-    if cooldown_sec > 0 and last_run_f > 0 and (now - last_run_f) < cooldown_sec:
-        out["status"] = "cooldown"
-        out["remaining_sec"] = max(0, int(cooldown_sec - (now - last_run_f)))
-        state.update({
-            "last_mode": mode,
-            "last_status": out["status"],
             "last_attention_added": 0,
         })
         save_scheduler_state(state)
@@ -232,57 +204,25 @@ def scheduler_tick(now: float | None = None, cooldown_sec: int = 60) -> Dict[str
                 severity="high" if mode == "goal_driven" else "medium",
                 source="autonomy_scheduler",
                 metadata=item,
-                suppression_key=f"goal_tick:{item.get('goal_id')}",
-                suppression_window_sec=120,
             )
             attention_added += 1
 
     proposal_summary = safe_proposal_summary()
     counts = _proposal_counts(proposal_summary)
 
-    if int(counts.get("pending_confirmation", 0)) > 0:
-        append_attention(
-            kind="approval_needed",
-            title=f"{counts.get('pending_confirmation', 0)} proposal(s) awaiting operator confirmation",
-            state="pending_confirmation",
-            severity="high",
-            source="autonomy_scheduler",
-            metadata={"counts": counts},
-            suppression_key="approval_needed",
-            suppression_window_sec=180,
-        )
-        attention_added += 1
-
-    if int(counts.get("blocked", 0)) > 0:
-        append_attention(
-            kind="blocked_proposal",
-            title=f"{counts.get('blocked', 0)} blocked proposal(s) detected",
-            state="blocked",
-            severity="high",
-            source="autonomy_scheduler",
-            metadata={"counts": counts},
-            suppression_key="blocked_proposal",
-            suppression_window_sec=180,
-        )
-        attention_added += 1
-
-    if int(counts.get("pending", 0)) >= 10:
-        append_attention(
-            kind="queue_pressure",
-            title=f"Proposal queue pressure rising: {counts.get('pending', 0)} pending",
-            state="pending",
-            severity="medium",
-            source="autonomy_scheduler",
-            metadata={"counts": counts},
-            suppression_key="queue_pressure",
-            suppression_window_sec=300,
-        )
-        attention_added += 1
+    for kind, held, words in (("approval_needed", "pending_confirmation", "awaiting operator confirmation"),
+                              ("blocked_proposal", "blocked", "blocked")):
+        if not counts.get(held):
+            no_longer(kind)
+            continue
+        filed = append_attention(kind=kind, title=f"{counts[held]} proposal(s) {words}", state=held, severity="high",
+                                 metadata={"counts": counts}, about=kind)
+        attention_added += not filed["suppressed"]
 
     # Autonomous self-maintenance triggering (self_upgrade/lora), goal_driven mode only.
     if mode == "goal_driven":
-        attention_added += _maybe_check_self_upgrade(state, now)
-        attention_added += _maybe_check_lora_retrain(state, now)
+        attention_added += _maybe_check_self_upgrade(state)
+        attention_added += _maybe_check_lora_retrain(state)
 
     out["proposal_summary"] = proposal_summary
     out["goal_summary"] = safe_goal_summary()

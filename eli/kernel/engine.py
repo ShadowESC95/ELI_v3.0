@@ -1215,25 +1215,6 @@ def _audit_result_outcome(result: Any) -> tuple:
     return bool(text), ("ok" if text else "empty_reply")
 
 
-def _plain_artifact_reply(result):
-    """The executor's record of a file it made is for code, and was shown to the person as it stood:
-    {"event": "artifact_generated", "kind": "script", ...}. The record stays on the result."""
-    if not isinstance(result, dict):
-        return result
-    text = str(result.get("response") or result.get("content") or "").strip()
-    if not text.startswith("{") or '"artifact_generated"' not in text:
-        return result
-    try:
-        info = json.loads(text)
-    except ValueError:
-        return result
-    kind = str(info.get("kind") or "file").replace("_", " ")
-    said = f"Saved the {kind} as {info.get('path') or info.get('filename') or 'a file'}."
-    if info.get("verified") or info.get("solved"):
-        said += " It ran and passed its checks."
-    return dict(result, content=said, response=said, artifact=info)
-
-
 def _visible_reply_text(result: Any) -> str:
     """The reply text a non-streamed turn showed the user."""
     if isinstance(result, dict):
@@ -3892,7 +3873,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             raise
         if inspect.isgenerator(result):
             return self._context_bound_stream(result, ctx, facts)
-        result = _plain_artifact_reply(result)
+        from eli.runtime.action_outcomes import artifact_in_words
+        result = artifact_in_words(result)
         ctx.run(self._remember_what_it_acted_on, facts)
         ctx.run(self._finalize_turn_backstop, facts, _visible_reply_text(result), result)
         ok, outcome = _audit_result_outcome(result)

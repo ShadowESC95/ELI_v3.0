@@ -128,6 +128,19 @@ def test_a_download_is_tried_again_when_the_server_is_down_and_not_when_the_file
         source._open("https://files.example/b")
 
 
+def test_the_gpu_pack_is_switched_on_before_the_model_library_is_loaded():
+    """ELI without its window (the terminal, the API) loaded the processor-only library first, and a GPU pack that was
+    installed was never used."""
+    import subprocess
+    import sys
+    seen = subprocess.run([sys.executable, "-c", (
+        "import sys\n"
+        "from eli.core import gpu_pack_runtime as pack\n"
+        "pack.try_activate_gpu_pack = lambda **k: print('switched on', 'llama_cpp' in sys.modules)\n"
+        "import eli.cognition.gguf_inference\n")], capture_output=True, text=True, cwd=ROOT)
+    assert "switched on False" in seen.stdout, seen.stdout + seen.stderr
+
+
 def test_a_binding_change_that_no_longer_applies_stops_the_build(tmp_path):
     source = _source_module()
     (tmp_path / "llama_cpp").mkdir()

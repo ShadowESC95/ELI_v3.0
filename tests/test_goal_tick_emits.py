@@ -85,7 +85,7 @@ def _judged_done(monkeypatch):
         if "Something that is asked for" in prompt:
             return '{"it": "reads or finds something out", "confidence": 0.9}'
         gave = re.search(r"^step 1\. .*: (done)(?:\n(.+))?", prompt, re.M)
-        return json.dumps({"proof": gave.group(2) or gave.group(1), "shown_by": "step 1", "confidence": 0.9})
+        return json.dumps({"proof": gave.group(2) or gave.group(1), "it_is": "done", "confidence": 0.9})
     monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", judge)
 
 
@@ -199,8 +199,8 @@ def test_a_task_is_worked_through_in_the_owners_pauses_and_its_question_comes_wh
     ran, told = [], []
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: ran.append(a) or {"ok": True, "content": f"{a} gave this"})
     monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **k: '{"it": "reads or finds something out"}' if "Something that is asked for" in prompt else json.dumps({
-        "proof": f"{re.search(r'THE THING ASKED FOR: (.*)', prompt).group(1)} gave this", "shown_by": (
-        re.findall(rf"^(step \d+)\. {re.search(r'THE THING ASKED FOR: (.*)', prompt).group(1)}", prompt, re.M) or ["no step"])[0], "confidence": 0.9}))
+        "proof": f"{re.search(r'THE THING ASKED FOR: (.*)', prompt).group(1)} gave this", "it_is": "done" if re.search(
+        rf"^step \d+\. {re.search(r'THE THING ASKED FOR: (.*)', prompt).group(1)}", prompt, re.M) else "not done", "confidence": 0.9}))
     daemon = proactive_daemon.get_daemon()
     monkeypatch.setattr(daemon, "tell", lambda job, record, what, exactly="": told.append((job["name"], record, exactly)))
     goal_store.upsert_goal({"goal_id": "g1", "title": "Four things", "objective": "x", "autonomy_mode": "goal_driven",
@@ -305,9 +305,9 @@ def test_a_scheduler_tick_that_proposes_a_goal_completes(tmp_path, monkeypatch):
     from eli.planning import attention_queue, autonomy_scheduler
     monkeypatch.setattr(autonomy_scheduler, "scheduler_state_path", lambda: tmp_path / "autonomy_scheduler.json")
     monkeypatch.setattr(attention_queue, "attention_path", lambda: tmp_path / "attention.jsonl")
-    monkeypatch.setattr(attention_queue, "suppression_path", lambda: tmp_path / "suppression.json")
+    monkeypatch.setattr(attention_queue, "told_path", lambda: tmp_path / "told.json")
     monkeypatch.setattr(autonomy_scheduler, "load_policy", lambda: {"mode": "proposal_only"})
-    out = autonomy_scheduler.scheduler_tick(now=10_000.0, cooldown_sec=0)
+    out = autonomy_scheduler.scheduler_tick(now=10_000.0)
     assert out["ok"] and out["goal_tick"]["count"] == 1
     assert json.loads((tmp_path / "autonomy_scheduler.json").read_text())["last_run"] == 10_000.0
     json.dumps(out["goal_tick"])                                    # plain data all the way down

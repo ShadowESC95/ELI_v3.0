@@ -42,7 +42,7 @@ def _reload(name):
     ("eli.planning.autonomy_scheduler", "scheduler_state_path"),
     ("eli.execution.operator_actions", "queue_path"),
     ("eli.planning.attention_queue", "attention_path"),
-    ("eli.planning.attention_queue", "suppression_path"),
+    ("eli.planning.attention_queue", "told_path"),
 ])
 def test_runtime_state_lives_in_the_data_dir(module, func, data_dir):
     m = _reload(module)

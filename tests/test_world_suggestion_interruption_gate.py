@@ -1,5 +1,5 @@
-"""A high-priority world-awareness suggestion must defer to an active user turn, respect its
-own cooldown, and never claim to have "triggered"/auto-executed an action it never ran."""
+"""A high-priority world-awareness suggestion must defer to an active user turn, be said once
+for as long as it stands, and never claim to have "triggered"/auto-executed an action it never ran."""
 import queue
 from unittest.mock import MagicMock, patch
 
@@ -58,7 +58,7 @@ def test_surfaces_when_not_busy_and_not_suppressed():
     assert "suggested" in tags
 
 
-def test_a_repeat_within_the_cooldown_window_is_suppressed():
+def test_what_stands_is_said_once_and_again_when_it_comes_back():
     d1 = _FakeDaemon()
     with patch(_BUSY_TARGET, return_value=False):
         _handle(d1, action="OPEN_APP", reason="first time")
@@ -70,8 +70,17 @@ def test_a_repeat_within_the_cooldown_window_is_suppressed():
     assert d2.suggestion_queue.empty()
     d2.agent_mem.store_memory.assert_not_called()
 
+    from eli.planning.attention_queue import no_longer
+    no_longer("world_action", but=["world_action:OPEN_APP"])
+    with patch(_BUSY_TARGET, return_value=False):
+        _handle(d2, action="OPEN_APP", reason="it still stands")
+        assert d2.suggestion_queue.empty()
+        no_longer("world_action", but=["world_action:CLOSE_APP"])
+        _handle(d2, action="OPEN_APP", reason="it came back")
+    assert not d2.suggestion_queue.empty()
 
-def test_a_different_action_is_not_suppressed_by_an_unrelated_cooldown():
+
+def test_another_action_is_said_while_the_first_stands():
     d1 = _FakeDaemon()
     with patch(_BUSY_TARGET, return_value=False):
         _handle(d1, action="OPEN_APP", reason="pattern A")

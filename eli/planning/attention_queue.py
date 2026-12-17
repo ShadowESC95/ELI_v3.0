@@ -4,7 +4,7 @@ import json
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterable, Optional
 
 from eli.core.paths import artifacts_dir as _artifacts_dir
 
@@ -19,13 +19,14 @@ _SEVERITY_SCORE = {
 def attention_path() -> Path:
     return _artifacts_dir() / "runtime" / "attention_queue.jsonl"
 
-def suppression_path() -> Path:
-    return _artifacts_dir() / "runtime" / "attention_suppression.json"
+def told_path() -> Path:
+    return _artifacts_dir() / "runtime" / "attention_told.json"
 
 from eli.utils.jsonio import read_jsonl_dicts as _read_jsonl
 
-def _load_suppression() -> Dict[str, Any]:
-    p = suppression_path()
+def _load_told() -> Dict[str, str]:
+    """What was last said about each thing that is said once (append_attention's `about`)."""
+    p = told_path()
     if not p.exists():
         return {}
     try:
@@ -34,10 +35,18 @@ def _load_suppression() -> Dict[str, Any]:
     except Exception:
         return {}
 
-def _save_suppression(data: Dict[str, Any]) -> None:
-    p = suppression_path()
+def _save_told(data: Dict[str, str]) -> None:
+    p = told_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+def no_longer(of: str, but: Iterable[str] = ()) -> None:
+    """What was said about `of`, and about the things named under it ("of:..."), is not so any more, except for `but`:
+    when it is so again it is said again."""
+    told, still = _load_told(), set(but)
+    kept = {k: v for k, v in told.items() if k in still or not (k == of or k.startswith(of + ":"))}
+    if kept != told:
+        _save_told(kept)
 
 def _severity_score(severity: str) -> int:
     return _SEVERITY_SCORE.get(str(severity or "medium").lower(), 50)
@@ -65,23 +74,16 @@ def append_attention(
     severity: str = "medium",
     source: str = "autonomy_scheduler",
     metadata: Optional[Dict[str, Any]] = None,
-    suppression_key: Optional[str] = None,
-    suppression_window_sec: int = 0,
+    about: str = "",
+    news: str = "",
 ) -> Dict[str, Any]:
+    """File something for the owner's attention. What is `about` something is said once: not again until its `news`
+    (the title when not given) is another, or it stopped being so in between (no_longer)."""
     now = time.time()
-    suppression_key = str(suppression_key or f"{kind}:{title}").strip()
-    suppression_window_sec = max(0, int(suppression_window_sec))
-
-    if suppression_window_sec > 0:
-        sup = _load_suppression()
-        last = float(sup.get(suppression_key, 0.0) or 0.0)
-        if last > 0 and (now - last) < suppression_window_sec:
-            return {
-                "ok": True,
-                "suppressed": True,
-                "suppression_key": suppression_key,
-                "remaining_sec": max(0, int(suppression_window_sec - (now - last))),
-            }
+    if about:
+        told, news = _load_told(), str(news or title)
+        if told.get(about) == news:
+            return {"ok": True, "suppressed": True, "about": about}
 
     rec = {
         "attention_id": f"attn_{uuid.uuid4().hex[:12]}",
@@ -92,7 +94,6 @@ def append_attention(
         "severity": str(severity or "medium"),
         "source": str(source or "autonomy_scheduler"),
         "metadata": dict(metadata or {}),
-        "suppression_key": suppression_key,
     }
     rec["rank_score"] = _rank_item(rec, now=now)
 
@@ -101,10 +102,8 @@ def append_attention(
     with p.open("a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False, sort_keys=True, default=str) + "\n")
 
-    if suppression_window_sec > 0:
-        sup = _load_suppression()
-        sup[suppression_key] = now
-        _save_suppression(sup)
+    if about:
+        _save_told({**told, about: news})
 
     rec["ok"] = True
     rec["suppressed"] = False

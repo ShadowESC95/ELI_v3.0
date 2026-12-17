@@ -54,7 +54,7 @@ def _judge(monkeypatch, shown):
         thing = re.search(r"THE THING ASKED FOR: (.*)", prompt).group(1)
         n = shown(thing, re.findall(r"^step \d+\. .*", prompt, re.M))
         gave = re.search(rf"^step {n}\. .*: (done)(?:\n(?!step )(.+))?", prompt, re.M) if n else None
-        return json.dumps({"proof": gave and (gave.group(2) or gave.group(1)), "shown_by": f"step {n}" if n else "no step", "confidence": 0.9})
+        return json.dumps({"proof": gave and (gave.group(2) or gave.group(1)), "it_is": wl._DONE if n else wl._NOT_DONE, "confidence": 0.9})
     monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", judge)
     return asked
 
@@ -102,8 +102,12 @@ def test_how_many_failures_end_a_goal_comes_from_what_it_asks_for_and_has_achiev
 def test_a_step_that_gives_nothing_new_stops_the_goal(monkeypatch):
     _step(monkeypatch, "failed")
     g = _Goal()
-    assert [wl.advance_goal(g)["status"] for _ in range(2)] == ["active", "stopped"]
-    assert "nothing an earlier one had not" in g.metadata["work"]["stop_reason"]
+    assert [wl.advance_goal(g)["status"] for _ in range(3)] == ["active", "active", "stopped"]
+    assert g.metadata["work"]["stop_reason"] == "did the thing", "why it failed is what the owner is told"
+    _step(monkeypatch, "done")
+    _judge(monkeypatch, lambda thing, steps: None)
+    g = _Goal()
+    assert "stopped" in [wl.advance_goal(g)["status"] for _ in range(10)], "a step that only repeats itself is no progress"
 
 
 def test_a_finished_goal_is_not_worked_again(monkeypatch):
@@ -214,7 +218,7 @@ def test_a_goal_that_gathers_more_than_the_model_can_read_stops(monkeypatch):
 def test_the_next_step_is_chosen_from_what_the_last_one_gave(monkeypatch):
     """The planner was told "LIST_NOTES -> done" and not what the listing said, so no step could use another's result."""
     asked = []
-    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda text, context="", **k: asked.append((text, context)) or {
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda text, context="", *a, **k: asked.append((text, context)) or {
         "action": "LIST_NOTES", "args": {}, "confidence": 0.9})
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: {"ok": True, "content": "a.log is the largest"})
     _judge(monkeypatch, lambda thing, steps: None)
@@ -249,7 +253,7 @@ def test_a_no_is_kept_and_the_same_step_is_not_asked_about_again(monkeypatch):
     monkeypatch.setattr("eli.core.full_control.is_full_control", lambda: False)
     asked = []
     plans = [{"name": "kite"}, {"name": "other"}, {"name": "kite"}]
-    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda text, context="", **k: asked.append(context) or {
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda text, context="", *a, **k: asked.append(context) or {
         "action": "OPEN_APP", "args": plans.pop(0), "confidence": 0.9})
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda *a: pytest.fail("it was turned down"))
     g = _Goal(objective="open kite")
@@ -353,7 +357,7 @@ def test_a_step_counts_only_for_what_it_can_have_done(tmp_path, monkeypatch):
     wanted, kind, quoted = tmp_path / "phone.txt", [wl._MAKES], [""]
     monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **kw: json.dumps(
         {"it": kind[0], "confidence": 0.9} if "Something that is asked for" in prompt else
-        {"proof": quoted[0], "shown_by": "step 1", "confidence": 0.9}))
+        {"proof": quoted[0], "it_is": wl._DONE, "confidence": 0.9}))
 
     def met(objective, proof, action="WRITE_NOTE"):
         quoted[0] = proof
@@ -441,10 +445,11 @@ def test_eli_does_its_sums_itself(monkeypatch):
 
 def test_what_several_steps_gave_can_show_one_thing():
     work = {"steps": [{"action": "READ_FILE", "args": {"path": f"/x/{n}"}, "outcome": "done", "detail": f"{n} crates"} for n in (25, 306)]}
-    assert wl._bears("READ_FILE (path: /x/25): done\n25 crates\n306 crates", work, "")
+    assert wl._bears("step 1. READ_FILE (path: /x/25): done\n25 crates\n306 crates", work, "")
+    assert wl._bears("READ_FILE (path: .../306): done", work, ""), "that it was read shows that it was read"
     work["steps"].append({"action": "CREATE_FILE", "args": {"content": "331"}, "outcome": "done", "detail": "Created it. Read back: 331"})
     assert wl._bears("331", work, ""), "told to write it, and it is there"
-    assert not wl._bears("READ_FILE (path: /x/25): done", work, "") and not wl._bears("", work, "") and not wl._bears("25 crates\n99 crates", work, "")
+    assert not wl._bears("READ_FILE (path: /x/47): done", work, "") and not wl._bears("", work, "") and not wl._bears("25 crates\n99 crates", work, "")
 
 
 def test_the_planner_is_told_when_it_would_do_the_same_again():
@@ -457,8 +462,40 @@ def test_the_planner_is_told_when_it_would_do_the_same_again():
     assert wl._new({"steps": [{**read, "outcome": "failed"}]}, plan)["ok"]
 
 
+def test_before_it_gives_up_another_action_is_looked_for():
+    """The sum was known and the file was there to write, and the task ended on the same note written again and again."""
+    again = {"action": "WRITE_NOTE", "args": {"text": "378"}, "outcome": "unplannable", "detail": "step 6 did exactly this"}
+    work = {"steps": [again], "met": {}}
+    goal = _Goal()
+    work["steps"].append(dict(again))
+    assert wl._tried_twice(work["steps"]) == "WRITE_NOTE" and not wl._no_way_on(goal, work)
+    work["steps"].append({**again, "action": "LIST_DIR", "args": {}})
+    assert wl._no_way_on(goal, work), "the other way led nowhere either"
+    nothing = {"action": "CHAT", "args": {}, "outcome": "unplannable", "detail": "no action of ELI's brings it further"}
+    assert wl._no_way_on(goal, {"steps": [nothing, dict(nothing)], "met": {}})
+
+
 def test_a_shell_inside_the_shell_is_taken_off():
     from eli.execution.effectors.shell import plain_line
     assert plain_line("/bin/bash -c 'find /x -name \"*.tmp\"'") == 'find /x -name "*.tmp"'
     for same in ("ls -la", "bash script.sh", "bash -c 'ls' && rm x", "echo 'open"):
         assert plain_line(same) == same
+
+
+def test_several_steps_can_do_one_thing_between_them(monkeypatch, tmp_path):
+    """Three files were asked for and read one by one; asked which step showed it, the model said none, and read on."""
+    import json
+    files = [tmp_path / f"{n}.txt" for n in (25, 306, 47)]
+    for f in files:
+        f.write_text(f"{f.stem} crates")
+    steps = [{"action": "READ_FILE", "args": {"path": str(f)}, "outcome": "done", "detail": f"{f.stem} crates"} for f in files]
+    asked = f"read 25.txt, 306.txt and 47.txt in {tmp_path}"
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **k: json.dumps(
+        {"it": wl._FINDS} if "Something that is asked for" in prompt else {"proof": "25 crates", "it_is": wl._DONE}))
+    work = {"steps": steps[:1], "met": {}}
+    assert wl._judge(_Goal(objective=asked), work) and work["met"] == {}, "one of three is not the three"
+    work = {"steps": steps, "met": {}}
+    assert wl._judge(_Goal(objective=asked), work) and work["met"] == {asked: 1}
+    by_command = [{"action": "SHELL_EXEC", "args": {"cmd": f"cat {tmp_path}/*.txt"}, "outcome": "done", "detail": "25 crates\n306 crates\n47 crates"}]
+    work = {"steps": by_command, "met": {}}
+    assert wl._judge(_Goal(objective=asked), work) and work["met"] == {asked: 1}, "what they hold was given"

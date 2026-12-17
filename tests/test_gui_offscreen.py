@@ -459,7 +459,7 @@ def test_operator_console_offers_the_policy_modes_the_policy_itself_takes(qapp, 
 
 
 def test_operator_console_leaves_cadence_and_tick_limits_to_their_owners(qapp, monkeypatch):
-    """A new goal's cadence and the scheduler tick's limit and cooldown are the planner's own."""
+    """A new goal's cadence and what a scheduler tick does are the planner's own."""
     import eli.gui.docks.operator_console_dock as dock
     calls = []
     monkeypatch.setattr(dock, "create_goal", lambda **kw: calls.append(("goal", kw)) or {"ok": True})

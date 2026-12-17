@@ -141,6 +141,7 @@ def test_restore_catches_up_missed_task():
     ST.restore_scheduled_tasks()
     jobs = [t for t in get_background_tasks().list(limit=50) if (t.get("meta") or {}).get("pid") == pid]
     assert jobs and float(jobs[0]["scheduled_for"]) > time.time()  # rescheduled to the future, not the past
+    get_background_tasks().cancel(jobs[0]["id"])                   # it would run for real while other tests do
     ST.forget(pid); _clear_store()
 
 

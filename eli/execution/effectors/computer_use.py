@@ -291,4 +291,5 @@ def _h_computer_use(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
 
 from eli.execution.effectors.registry import register as _register
 
+# In no category of the catalogue: another program granted one (eli.plugins.mcp) is not handed the mouse with it.
 _register("COMPUTER_USE", _h_computer_use, shown="always", takes={"goal": "what to get done on the screen"}, needs=("goal",))   # the actions really taken, as they were

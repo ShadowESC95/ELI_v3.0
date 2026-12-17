@@ -1,20 +1,5 @@
-"""Self-upgrade and LoRA retraining were both fully built -- SelfUpgrader has
-real verified-download/rollback machinery, apply_code_patch() has a protected-
-path guardrail, the `self_upgrade`/`lora` scheduled-task kinds both work --
-but nothing inside ELI ever decided on its own to USE them. proactive_daemon.py
-and autonomy_scheduler.py had zero references to either kind: a human had to
-explicitly ask or pre-schedule every time, even with a newer release sitting
-on GitHub or enough reviewed training data accumulated ("self-maintaining"
-in name only for this specific gap).
-
-`_maybe_check_self_upgrade` / `_maybe_check_lora_retrain` are the missing
-"decide to invoke it" layer: they only ever fire in `goal_driven` operator
-policy mode (the one mode that already carries elevated-autonomy semantics
-elsewhere in this file), on a multi-day throttle, and they still go through
-the exact same `schedule_request(..., kind=...)` entry point and downstream
-safety machinery a human-typed "update ELI overnight" would use. Nothing
-about the upgrade/training mechanics themselves changed.
-"""
+"""ELI decides by itself when to update and when to train (goal_driven mode only). The update and the training go
+through the same scheduled task kinds, with the same gates, as when the owner asks for them."""
 import pytest
 
 from eli.planning import autonomy_scheduler as sched
@@ -25,10 +10,14 @@ def _isolated_state(tmp_path, monkeypatch):
     """Never touch the real artifacts dir / operator policy / attention log."""
     monkeypatch.setattr(sched, "scheduler_state_path", lambda: tmp_path / "autonomy_scheduler.json")
     monkeypatch.setattr(sched, "append_attention", lambda **kw: None)
+    monkeypatch.setattr(sched, "_released_looked_up", False)
 
 
-def _base_state():
-    return {"last_self_upgrade_check": None, "last_lora_check": None}
+def _scheduled(monkeypatch):
+    asked = []
+    monkeypatch.setattr("eli.runtime.scheduled_tasks.schedule_request",
+                        lambda request, **kw: asked.append((kw["kind"], request)) or {"ok": True, "job_id": "x"})
+    return asked
 
 
 # ── self-upgrade ─────────────────────────────────────────────────────────
@@ -47,121 +36,62 @@ def _patch_self_upgrader(monkeypatch, *, local="2.4.48", latest="v2.4.48"):
     monkeypatch.setattr(cfg, "network_allowed", lambda: True)
 
 
-def test_self_upgrade_not_triggered_when_up_to_date(monkeypatch):
+def test_an_update_is_scheduled_once_for_each_release_and_looked_up_once_in_a_run(monkeypatch):
+    asked, state = _scheduled(monkeypatch), {}
     _patch_self_upgrader(monkeypatch, local="2.4.48", latest="v2.4.48")
-    added = sched._maybe_check_self_upgrade(_base_state(), now=1000.0)
-    assert added == 0
-
-
-def test_self_upgrade_triggered_when_newer_release_exists(monkeypatch):
+    assert sched._maybe_check_self_upgrade(state) == 0 and asked == [], "this is the newest"
     _patch_self_upgrader(monkeypatch, local="2.4.48", latest="v2.4.50")
-    scheduled = {}
+    assert sched._maybe_check_self_upgrade(state) == 0, "already looked up since ELI started"
 
-    def _fake_schedule_request(request, when_spec="", kind=None, recurring=False):
-        scheduled["request"] = request
-        scheduled["kind"] = kind
-        return {"ok": True, "job_id": "abc123"}
-
-    import eli.runtime.scheduled_tasks as st
-    monkeypatch.setattr(st, "schedule_request", _fake_schedule_request)
-
-    state = _base_state()
-    added = sched._maybe_check_self_upgrade(state, now=1000.0)
-
-    assert added == 1
-    assert scheduled["kind"] == "self_upgrade"
-    assert "v2.4.50" in scheduled["request"]
-    assert state["last_self_upgrade_check"] == 1000.0
+    def restarted():
+        monkeypatch.setattr(sched, "_released_looked_up", False)
+        return sched._maybe_check_self_upgrade(state)
+    assert restarted() == 1 and asked[0][0] == "self_upgrade" and "v2.4.50" in asked[0][1]
+    assert restarted() == 0 and len(asked) == 1, "that release was scheduled already"
+    _patch_self_upgrader(monkeypatch, local="2.4.48", latest="v2.4.51")
+    assert restarted() == 1 and "v2.4.51" in asked[1][1]
 
 
-def test_self_upgrade_respects_the_check_interval_throttle(monkeypatch):
+def test_a_release_is_looked_up_when_the_net_comes_on(monkeypatch):
+    asked = _scheduled(monkeypatch)
     _patch_self_upgrader(monkeypatch, local="2.4.48", latest="v2.4.50")
-    calls = []
-
-    import eli.runtime.scheduled_tasks as st
-    monkeypatch.setattr(st, "schedule_request", lambda *a, **k: calls.append(1) or {"ok": True, "job_id": "x"})
-
-    state = {"last_self_upgrade_check": 1000.0, "last_lora_check": None}
-    # 1 hour later -- well inside the multi-day throttle.
-    added = sched._maybe_check_self_upgrade(state, now=1000.0 + 3600)
-    assert added == 0
-    assert not calls
-
-
-def test_self_upgrade_skips_cleanly_when_offline(monkeypatch):
-    _patch_self_upgrader(monkeypatch, local="2.4.48", latest="v2.4.50")
-    import eli.core.config as cfg
-    monkeypatch.setattr(cfg, "network_allowed", lambda: False)
-
-    state = _base_state()
-    added = sched._maybe_check_self_upgrade(state, now=1000.0)
-    assert added == 0
-    # Still records the check happened, so it doesn't retry every tick offline.
-    assert state["last_self_upgrade_check"] == 1000.0
+    monkeypatch.setattr("eli.core.config.network_allowed", lambda: False)
+    assert sched._maybe_check_self_upgrade({}) == 0 and asked == []
+    monkeypatch.setattr("eli.core.config.network_allowed", lambda: True)
+    assert sched._maybe_check_self_upgrade({}) == 1
 
 
 def test_self_upgrade_never_raises_on_internal_failure(monkeypatch):
-    import eli.kernel.self_upgrade as su
-
     class _BoomUpgrader:
         def _local_version(self):
             raise RuntimeError("boom")
-
-    monkeypatch.setattr(su, "SelfUpgrader", _BoomUpgrader)
-    import eli.core.config as cfg
-    monkeypatch.setattr(cfg, "network_allowed", lambda: True)
-
-    added = sched._maybe_check_self_upgrade(_base_state(), now=1000.0)
-    assert added == 0
+    monkeypatch.setattr("eli.kernel.self_upgrade.SelfUpgrader", _BoomUpgrader)
+    monkeypatch.setattr("eli.core.config.network_allowed", lambda: True)
+    assert sched._maybe_check_self_upgrade({}) == 0
 
 
 # ── LoRA ──────────────────────────────────────────────────────────────────
 
-def test_lora_not_triggered_when_nothing_is_ready(monkeypatch):
-    import eli.learning.training_preflight as tp
-    monkeypatch.setattr(tp, "preflight_all", lambda: {"reports": [{"target": "eli_phi", "can_train": False}]})
-
-    added = sched._maybe_check_lora_retrain(_base_state(), now=1000.0)
-    assert added == 0
-
-
-def test_lora_triggered_when_a_target_is_ready(monkeypatch):
-    import eli.learning.training_preflight as tp
-    monkeypatch.setattr(tp, "preflight_all", lambda: {
-        "reports": [{"target": "eli_phi", "can_train": True}],
-    })
-    scheduled = {}
-
-    def _fake_schedule_request(request, when_spec="", kind=None, recurring=False):
-        scheduled["kind"] = kind
-        scheduled["request"] = request
-        return {"ok": True, "job_id": "lora-1"}
-
-    import eli.runtime.scheduled_tasks as st
-    monkeypatch.setattr(st, "schedule_request", _fake_schedule_request)
-
-    state = _base_state()
-    added = sched._maybe_check_lora_retrain(state, now=2000.0)
-
-    assert added == 1
-    assert scheduled["kind"] == "lora"
-    assert "eli_phi" in scheduled["request"]
-    assert state["last_lora_check"] == 2000.0
+def test_training_waits_for_examples_it_was_not_trained_on(monkeypatch, tmp_path):
+    """"Ready" said only that the programs and the base model were there: it trained every week on the same examples."""
+    asked, state = _scheduled(monkeypatch), {}
+    examples = tmp_path / "eli_phi.trainable.jsonl"
+    report = {"target": "eli_phi", "can_train": False, "guard_plan": {"resolved_paths": {"dataset_path": str(examples)}}}
+    monkeypatch.setattr("eli.learning.training_preflight.preflight_all", lambda: {"reports": [report]})
+    examples.write_text('{"a": 1}\n')
+    assert sched._maybe_check_lora_retrain(state) == 0, "it cannot train"
+    report["can_train"] = True
+    assert sched._maybe_check_lora_retrain(state) == 1 and asked == [("lora", asked[0][1])] and "eli_phi" in asked[0][1]
+    assert sched._maybe_check_lora_retrain(state) == 0, "the same examples"
+    examples.write_text('{"a": 1}\n{"b": 2}\n')
+    assert sched._maybe_check_lora_retrain(state) == 1 and len(asked) == 2
+    examples.unlink()
+    assert sched._maybe_check_lora_retrain(state) == 0, "nothing to train on"
 
 
-def test_lora_respects_the_check_interval_throttle(monkeypatch):
-    import eli.learning.training_preflight as tp
-    monkeypatch.setattr(tp, "preflight_all", lambda: {
-        "reports": [{"target": "eli_phi", "can_train": True}],
-    })
-    calls = []
-    import eli.runtime.scheduled_tasks as st
-    monkeypatch.setattr(st, "schedule_request", lambda *a, **k: calls.append(1) or {"ok": True, "job_id": "x"})
-
-    state = {"last_self_upgrade_check": None, "last_lora_check": 2000.0}
-    added = sched._maybe_check_lora_retrain(state, now=2000.0 + 3600)
-    assert added == 0
-    assert not calls
+def test_where_the_examples_are_comes_from_the_trainers_own_plan():
+    from eli.learning.lora_trainer_guard import build_training_plan
+    assert build_training_plan("eli_phi")["resolved_paths"]["dataset_path"].endswith("eli_phi.trainable.jsonl")
 
 
 # ── gating ────────────────────────────────────────────────────────────────
@@ -180,7 +110,7 @@ def test_scheduler_tick_only_triggers_self_maintenance_in_goal_driven_mode(monke
     import eli.planning.goal_tick as gt
     monkeypatch.setattr(gt, "governed_goal_tick", lambda now: {"ok": True, "count": 0, "items": []})
 
-    sched.scheduler_tick(now=1_000_000.0, cooldown_sec=0)
+    sched.scheduler_tick(now=1_000_000.0)
     assert calls == []
 
 
@@ -196,5 +126,26 @@ def test_scheduler_tick_checks_self_maintenance_in_goal_driven_mode(monkeypatch,
     import eli.planning.goal_tick as gt
     monkeypatch.setattr(gt, "governed_goal_tick", lambda now: {"ok": True, "count": 0, "items": []})
 
-    sched.scheduler_tick(now=1_000_000.0, cooldown_sec=0)
+    sched.scheduler_tick(now=1_000_000.0)
     assert calls == ["upgrade", "lora"]
+
+
+def test_what_waits_for_the_owner_is_filed_once_until_it_changes(monkeypatch):
+    from eli.planning import attention_queue
+    monkeypatch.setattr(sched, "append_attention", attention_queue.append_attention)
+    monkeypatch.setattr(sched, "load_policy", lambda: {"mode": "proposal_only"})
+    monkeypatch.setattr("eli.planning.goal_tick.governed_goal_tick", lambda now: {"ok": True, "count": 0, "items": []})
+    counts = {}
+    monkeypatch.setattr(sched, "safe_proposal_summary", lambda: {"counts": dict(counts)})
+    filed = []
+    for waiting in (1, 1, 2, 0, 2):
+        counts["pending_confirmation"] = waiting
+        filed.append(sched.scheduler_tick()["attention_added"])
+    assert filed == [1, 0, 1, 0, 1]
+
+
+def test_the_next_goal_to_fall_due_is_known_so_nothing_is_polled(monkeypatch):
+    from eli.planning import goal_store
+    goals = [goal_store.GoalSpec(goal_id=str(n), title="x", objective="x", cadence_sec=60, last_tick_at=at) for n, at in enumerate((10.0, 100.0, 900.0))]
+    monkeypatch.setattr(goal_store, "load_goals", lambda: goals)
+    assert goal_store.next_due(now=100.0) == 160.0 and goal_store.next_due(now=5000.0) == float("inf")

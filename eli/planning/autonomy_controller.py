@@ -64,10 +64,10 @@ def safe_goal_tick():
         return {"ok": False, "kind": "safe_goal_tick", "error": str(exc)}
 
 
-def safe_scheduler_tick(cooldown_sec: int = 60):
+def safe_scheduler_tick():
     try:
         from eli.planning.autonomy_scheduler import scheduler_tick
-        return scheduler_tick(cooldown_sec=cooldown_sec)
+        return scheduler_tick()
     except Exception as exc:
         return {"ok": False, "kind": "safe_scheduler_tick", "error": str(exc)}
 

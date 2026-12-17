@@ -70,9 +70,9 @@ def own_goal_kind(goal) -> str:
     return next((t for t in _OWN_GOAL_TAGS if t in tags), "")
 
 
-def plan_goal(goal, so_far: str = "", towards: str = "") -> Dict[str, Any]:
+def plan_goal(goal, so_far: str = "", towards: str = "", without: str = "") -> Dict[str, Any]:
     """Resolve a goal's objective to a concrete action: its next one, when `so_far` tells what its steps gave and
-    `towards` which of the things it asks for is next.
+    `towards` which of the things it asks for is next, `without` an action that has got it nowhere.
 
     The owner's goals go through the grammar-constrained intent resolver, so the planned action is
     always a capability that exists — a goal cannot talk ELI into inventing one. ELI's own goals are
@@ -93,7 +93,7 @@ def plan_goal(goal, so_far: str = "", towards: str = "") -> Dict[str, Any]:
                 "objective": objective, "own_kind": kind}
     try:
         from eli.cognition.llm_intent import DEFERRED, next_step
-        parsed = next_step(towards or objective, so_far) or {}
+        parsed = next_step(towards or objective, so_far, without) or {}
     except Exception as e:
         log.debug("goal_execution: planning failed", exc_info=True)
         return {"ok": False, "reason": f"could not plan this goal ({e})"}
@@ -105,13 +105,18 @@ def plan_goal(goal, so_far: str = "", towards: str = "") -> Dict[str, Any]:
     action = str(parsed.get("action") or "").strip().upper()
     if not action or action == "CHAT":
         # CHAT: no capability matches, and acting anyway would invent work.
-        return {"ok": False, "reason": "no concrete capability matches this objective",
-                "action": action or "CHAT"}
+        return {"ok": False, "action": action or "CHAT", "reason": "no action of ELI's brings it further"
+                + (f": {parsed['why']}" if parsed.get("why") else "")}
     from eli.cognition.epistemics import ROUTE, calibrate
     args = dict(parsed.get("args") or {})
     if action == "SHELL_EXEC":
         from eli.execution.effectors.shell import plain_line
+        from eli.execution.shell_gate import REFUSED, classify
         args["cmd"] = plain_line(args.get("cmd"))
+        # A line the gate refuses whatever the owner says was put to them all the same, and refused after their yes.
+        held, why = classify(args["cmd"])
+        if held == REFUSED:
+            return {"ok": False, "action": action, "args": args, "reason": f"not carried out: {why} Another action may do it."}
     return {"ok": True, "action": action, "args": args, "objective": objective,
             "chance": calibrate(ROUTE, float(parsed.get("confidence") or 0.0), class_="llm_intent").p}
 
@@ -205,7 +210,9 @@ def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False,
         return trace
 
     from eli.cognition.context_budget import head_and_tail
+    from eli.runtime.action_outcomes import artifact_in_words
     from eli.runtime.evidence_ledger import execution_outcome
+    result = artifact_in_words(result)
     trace["executed"] = True
     # Done is what the step really did: a song that did not play and a question back to the user are not it.
     trace["outcome"] = {"ok": "done", "started": "started"}.get(execution_outcome(result), "failed")

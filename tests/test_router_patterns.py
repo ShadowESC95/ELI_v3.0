@@ -12,7 +12,6 @@ def action(text: str) -> str:
 # ── Math / factual routing ────────────────────────────────────────────────
 
 @pytest.mark.parametrize("text", [
-    "What is 2 + 2?",
     "Calculate the square root of 144",
     "What is pi?",
     "Convert 100 Fahrenheit to Celsius",
@@ -30,6 +29,10 @@ def test_factual_queries(text):
     assert isinstance(result, dict)
     a = (result.get("action") or "").upper()
     assert a in ("CHAT", "FACTUAL", "COGNITIVE_CHAT"), f"'{a}' for: {text}"
+
+
+def test_a_sum_is_worked_out_not_guessed():
+    assert route("What is 2 + 2?")["action"] == "CALCULATE"
 
 
 # ── Identity / self-awareness queries ────────────────────────────────────

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Iterable, Optional
+from functools import lru_cache
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 
 def _low(text: Any) -> str:
@@ -146,6 +147,61 @@ def changes_something(action: Any) -> bool:
     playing, what ELI is set to. Reading and reporting does not."""
     name = str(action or "").strip().upper()
     return not (name in _READS_NAMED or name.startswith(_READS_START) or name.endswith(_READS_END))
+
+
+@lru_cache(maxsize=1)
+def _reading_verbs() -> frozenset:
+    """The verbs that mostly start the asking for something to be read or reported, in the catalogue's own phrases."""
+    from eli.tools.registry.capabilities_doc import _C
+    said: Dict[str, List[bool]] = {}
+    for action, (_category, _what, phrases) in _C.items():
+        for phrase in phrases:
+            for verb in re.findall(r"[a-z]+", phrase.lower())[:1]:
+                said.setdefault(verb, []).append(changes_something(action))
+    return frozenset(verb for verb, changes in said.items() if changes.count(False) >= changes.count(True))
+
+
+def _reads(said: str) -> bool:
+    """Whether an instruction asks for something to be read or reported, by its verb."""
+    from eli.runtime.command_splitter import instruction
+    return bool(set(re.findall(r"[a-z]+", instruction(said).lower())[:1]) & _reading_verbs())
+
+
+# What stands for something said or found before: "open them", "write what changed to ~/notes/new.md".
+_STANDS_FOR_IT = re.compile(r"\b(?:this|that|these|those|it|them|what|which)\b", re.I)
+
+
+def goes_by_what_was_found(told: List[Tuple[str, Any]]) -> bool:
+    """Whether one of the instructions of a message (each with its route) can only be carried out on what one before it
+    finds out: ELI has no command for it as it stands ("list the files in ~/kite and delete the empty ones"), or it is
+    to be done to what was found ("find my notes about the garden and open them"). The second was left out, or done to
+    the word itself. A reply ("and tell me what it says") is not such a one."""
+    from eli.cognition.correction_patterns import complains_about_eli
+    from eli.runtime.command_splitter import asks_to_be_told, instruction, is_request, starts_with_command
+    found = False
+    for said, route in told:
+        # "timestamps too" and "stop guessing" tell it nothing to do
+        if not said or asks_to_be_told(said) or complains_about_eli(said) or not (
+                is_command(route) or starts_with_command(said, after_lead=True) or is_request(said)):
+            continue
+        changes = changes_something((route or {}).get("action"))
+        if found and is_command(route):
+            given = [v for k, v in ((route or {}).get("args") or {}).items() if isinstance(v, str) and not k.startswith("_")]
+            if changes and any(_STANDS_FOR_IT.search(v) for v in [" ".join(instruction(said).split()[1:2]), *given]):
+                return True
+        elif found and not _reads(said):
+            return True
+        found = found or _reads(said) or (is_command(route) and not changes)
+    return False
+
+
+def asks_for_work_here(text: str) -> bool:
+    """Whether a message no command of ELI's takes as it stands tells it to do something to files on this machine
+    ("delete every .tmp file in ~/kite"): a task to work out, not talk."""
+    from eli.memory.document_index import paths_said
+    from eli.runtime.command_splitter import asks_to_be_told, is_request, starts_with_command
+    return bool((starts_with_command(text, after_lead=True) or is_request(text)) and not asks_to_be_told(text)
+                and not _reads(text) and paths_said(text))
 
 
 # Reading actions that do work to answer (examine, audit, analyse, diagnose), by name.

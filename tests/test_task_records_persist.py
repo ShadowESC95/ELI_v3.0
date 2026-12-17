@@ -44,9 +44,18 @@ def test_chatter_and_questions_add_nothing():
     assert gs.capture_task_events("did we decide to use the joint planner?") == 0
 
 
-def test_an_abandoned_task_falls_out_of_the_brief():
+def test_a_task_stays_in_mind_the_longer_the_more_was_done_in_it():
+    from time import time
     gs.open_task("Old work")
-    assert gs.task_brief(now=__import__("time").time() + 30 * 86400) == ""
+    kite = gs.open_task("Kite")
+    for n in range(8):
+        gs.record_task_event(kite.goal_id, "decision", f"decision {n}")
+    gs.record_task_event(kite.goal_id, "question", "who signs it")
+    at = {days: [g.title for g in gs.tasks_in_mind(now=time() + days * 86400)] for days in (0.1, 10, 400)}
+    assert at == {0.1: ["Kite", "Old work"], 10: ["Kite"], 400: []}
+    said = gs.task_brief(now=time() + 10 * 86400)
+    assert "decision 7" in said and "decision 6" not in said and "who signs it" in said
+    assert "decision 0" in gs.task_brief_for(gs.find_task("the kite"))
 
 
 def test_find_task_recovers_what_the_passive_brief_drops():
@@ -55,18 +64,16 @@ def test_find_task_recovers_what_the_passive_brief_drops():
     goals = gs.load_goals()
     for g in goals:
         if g.goal_id == t.goal_id:
-            g.updated_at -= 30 * 86400
+            g.updated_at = g.created_at = g.created_at - 30 * 86400
     gs.save_goals(goals)
 
-    # passive lookup: correctly silent past the idle window
+    # passive lookup: it no longer comes to mind
     assert gs.current_task() is None
     assert gs.task_brief() == ""
     # explicit lookup: still finds it, brief still has the real recorded content
     found = gs.find_task("continue the orbit project")
     assert found is not None and found.goal_id == t.goal_id
     assert "use SQLite" in gs.task_brief_for(found)
-    # explicit lookup can also honor the idle gate when asked to
-    assert gs.find_task("continue the orbit project", include_idle=False) is None
 
 
 def test_find_task_returns_none_for_no_match():

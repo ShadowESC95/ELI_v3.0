@@ -38,12 +38,13 @@ from a reading of form.
 """
 from __future__ import annotations
 
+import os
 import re
 import time
 from dataclasses import dataclass, field
 from contextvars import ContextVar
 from functools import lru_cache
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from eli.execution.routing._helpers import _is_likely_url, _known_dir_path, _mk, _normalize_url
 from eli.utils.log import get_logger
@@ -256,6 +257,7 @@ SAID_FOR: Dict[str, Tuple[str, ...]] = {
     "describe": ("describe", "describe the picture", "describe the image", "describe the photo"),
     "save": ("save", "export", "put"),
     "undo": ("undo", "revert", "roll back", "take back", "reverse"),
+    "enroll": ("enroll", "enrol"),
     "say": ("say", "speak", "read aloud", "tts"),
     "ocr": ("ocr", "read the text in", "read the text from", "read the text on", "read the words in",
             "extract the text from", "get the text from", "pull the text out of", "pull the text from"),
@@ -289,7 +291,7 @@ class Frame:
     name: str                       # names the route: matched_by "parser.<name>"
     verb: str                       # key of SAID_FOR
     action: str
-    kind: str                       # what the object is: url | place | app | text | words | media | duration | clock | screen | volume | image | reply | goal
+    kind: str                       # what the object is: url | place | app | text | words | media | duration | clock | screen | volume | image | reply | goal | person
     modifiers: Tuple[str, ...] = () # prepositions read as modifiers
     strict: bool = False            # a frame whose object is an atom: run before the rules
     confidence: float = 0.9
@@ -326,6 +328,7 @@ FRAMES: Tuple[Frame, ...] = (
     # all that one of ELI's goals changed, put back ("undo everything you did for the goal ..."); "undo that" is a saying
     Frame("undo_goal", "undo", "UNDO", "goal", (), strict=True, confidence=0.95),
     # words to say aloud: "say good morning", 'speak "dinner is ready"' (_words_to_say)
+    Frame("speaker", "enroll", "SPEAKER_ENROLL", "person", (), strict=True, confidence=0.95),
     Frame("say", "say", "SPEAK", "words", (), strict=True, confidence=0.95),
     # the volume's own words are atoms: these run before the rules (see also volume_said)
     Frame("volume_up", "turn up", "VOLUME", "volume", (), strict=True, confidence=0.9),
@@ -468,23 +471,40 @@ systemctl python python3 bash sh env export source less more htop nano vim vi ss
 dmesg journalctl lsof strace make cmake gcc g++ cargo go java node ruby pytest ruff mypy sudo""".split())
 _RUN_IT = re.compile(r"^(?:run|execute)\b\s*(.*)$", re.I | re.S)
 _ENDS_THE_SENTENCE = re.compile(r"(?<=[\w\"')])[.!,;?]+$")
+# "run the command: ls -la", "run the rm command on notes.txt": it is called a command, and the rest is its line.
+_CALLED_A_COMMAND = re.compile(r"^(?:(?:the|this|that)\s+)?(?:(?:shell|terminal)\s+)?(?:(?P<program>[\w.-]+)\s+)?(?:command|cmd)\b\s*:?\s*(?P<rest>.*)$", re.I | re.S)
+# "rm on it": what it is to be done to is not said
+_ON_WHAT = re.compile(r"^\S+(?:\s+(?:on|to|with|against|for|at|in|from|over))?\s+(?:it|this|that|them|these|those|here|there)$", re.I)
 
 
-def shell_line(text: str) -> str:
+def shell_line(text: str, *, any_program: bool = False) -> str:
     """The line a sentence tells ELI to run, or "": "also run git log | grep fix" is `git log | grep fix`. Read
-    before any frame that opens something: the opener took that line for a place, because it held a "/"."""
-    from eli.runtime.command_splitter import instruction
+    before any frame that opens something: the opener took that line for a place, because it held a "/".
+    `any_program`: once no other frame took the sentence, any program on this machine may stand first."""
+    from eli.execution.effectors.shell import runnable
+    from eli.execution.shell_gate import read_line, written_for_the_shell
+    from eli.runtime.command_splitter import instruction, up_to_the_next
+    from eli.system.portable_app_control import terminal_program
     told = _RUN_IT.match(instruction(str(text or "")).strip())
     if not told:
         return ""
     said = told.group(1).strip()
-    line = said.strip("`") if said.startswith("`") else _ENDS_THE_SENTENCE.sub("", said)
-    first = line.split()[0] if line.split() else ""
-    if first.lower() in _PROGRAMS:
+    called = None if said.startswith("`") else _CALLED_A_COMMAND.match(said)
+    program = str(called.group("program") or "") if called else ""
+    if called and (not program or program.lower() in _PROGRAMS):
+        said = f"{program} {called.group('rest')}".strip()
+    if said.startswith("`"):
+        return said.strip("`").strip()
+    line = _ENDS_THE_SENTENCE.sub("", said)
+    first = up_to_the_next(line)                     # "run ~/kite/cost.py, repair it, and run it again"
+    line = first if read_line(first) else line       # inside quotes, what looked like an instruction is the line's own
+    if not line or _ON_WHAT.match(line):
+        return ""
+    program = ((read_line(line) or ([], []))[0] or [line.split()])[0][0]
+    if program.lower() in _PROGRAMS or (runnable(line) and (called or any_program or (
+            re.search(r"[^A-Za-z]", program) and terminal_program(program)))):     # "nvidia-smi", no word of English
         return line
-    from eli.execution.effectors.shell import runnable
-    from eli.execution.shell_gate import written_for_the_shell
-    return line if " " in line and runnable(line) and written_for_the_shell(line) else ""
+    return line if (" " in line or os.path.isfile(os.path.expanduser(line))) and runnable(line) and written_for_the_shell(line) else ""
 
 
 # ── a search of the files in a folder ──
@@ -506,7 +526,6 @@ _KINDS_OF_FILE = re.compile(r"\b(?:files?|folders?|director(?:y|ies)|documents?|
 def searched_here(text: str) -> Optional[Dict[str, Any]]:
     """The search of a folder on this machine for words in its files ("search ~/projects/kite for the word licence"),
     as the command that does it. None for a folder that is not here, and for files of a kind."""
-    import os
     import shlex
     from eli.runtime.command_splitter import instruction
     said = _ENDS_THE_SENTENCE.sub("", instruction(str(text or "")).strip())
@@ -745,6 +764,10 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
     if frame.kind == "goal":
         named = re.search(r"\bgoal\b(?:\s+(?:called|named))?:?\s+(.+)$", obj, re.I)
         return _mk(frame.action, {"goal": named.group(1).strip(" \"'“”.!")}, frame.confidence,
+                   matched_by=f"parser.{frame.name}", entities=entities) if named else None
+    if frame.kind == "person":
+        named = re.match(r"^(?:(?:the|a)\s+)?(?:new\s+)?(?:speaker|voice\s+of)\s+(?:called\s+|named\s+)?(\S.*)$", obj, re.I)
+        return _mk(frame.action, {"name": named.group(1).strip(" \"'“”.!")}, frame.confidence,
                    matched_by=f"parser.{frame.name}", entities=entities) if named else None
     if frame.kind == "screen":
         said_screenshot = cmd.said == "screenshot"

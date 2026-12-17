@@ -286,14 +286,15 @@ def _decide(prompt: str, system: str, grammar: Any, room: int) -> tuple:
     return (json.loads(found.group(), strict=False) if found else None), held
 
 
-def next_step(towards: str, so_far: str) -> Dict[str, Any]:
+def next_step(towards: str, so_far: str, without: str = "") -> Dict[str, Any]:
     """The one action that brings `towards`, a thing ELI works towards by itself, further: {"action", "args",
-    "confidence"}, CHAT when nothing ELI can do would. First the area it is in is chosen, then the action among those of
-    that area: every action with its arguments filled a small context window, and the answer was cut in the middle."""
+    "confidence"}, CHAT, with "why" in the model's words, when nothing ELI can do would. `without`: an action that has
+    got it nowhere. First the area it is in is chosen, then the action among those of that area: every action with its
+    arguments filled a small context window, and the answer was cut in the middle."""
     from eli.tools.registry.capabilities_doc import _C
     areas: Dict[str, List[str]] = {}
     for a in _catalogue(own_step=True):
-        if a in _C:
+        if a in _C and a != without:
             areas.setdefault(_C[a][0], []).append(a)
     nothing = {"action": "CHAT", "args": {}, "confidence": 0.5}
     if _in_background():
@@ -304,7 +305,8 @@ def next_step(towards: str, so_far: str) -> Dict[str, Any]:
     asked = f"{so_far}\n\nTHE THING IT WORKS TOWARDS NOW: {towards}\nJSON:".lstrip()
     frame = "You choose the next action in a task ELI works through by itself. "
     try:
-        while areas:
+        # A second look is taken in another area; going through all eighteen took minutes and found nothing more.
+        for _ in ("first", "second"):
             system = (frame + "Read what its steps gave so far, say in a few words what has to happen next, and then name the area "
                       "of what ELI can do that it belongs to. A thing that takes several actions is begun with the first of them. "
                       f"\"{_NOTHING_FITS}\" only when nothing in any area could ever bring it further. Output "
@@ -316,6 +318,7 @@ def next_step(towards: str, so_far: str) -> Dict[str, Any]:
             if held is None:
                 return _deferred(towards, said)
             names = areas.pop(str((said or {}).get("area")), None)
+            nothing["why"] = str((said or {}).get("next") or "")
             if not names:
                 return nothing
             system = (frame + "Name the one action that does what has to happen next, its arguments complete and taken from the "
@@ -325,6 +328,7 @@ def next_step(towards: str, so_far: str) -> Dict[str, Any]:
             said, held = _decide(asked.removesuffix("JSON:") + f"WHAT HAS TO HAPPEN NEXT: {said.get('next') or towards}\nJSON:", system, _action_grammar(names, own_step=True), _answer_room(names, towards, so_far, own_step=True))
             if held is None:
                 return _deferred(towards, said)
+            asked = asked.removesuffix("JSON:") + f"None of these does it: {', '.join(names)}.\nJSON:"
             if (said or {}).get("action") in names:
                 args = said.get("args") if isinstance(said.get("args"), dict) else {}
                 return {"action": said["action"], "args": args if held else normalize_args(args),

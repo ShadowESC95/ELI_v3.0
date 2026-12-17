@@ -501,8 +501,8 @@ def _told(value: Any, values: Dict[str, Any]) -> Any:
 
 
 def run_task(case: Dict[str, Any], seed: int) -> Dict[str, Any]:
-    """Something ELI is asked for and left to finish by itself (eli/planning/work_loop.py), in a folder made for
-    this run. The case's `vary` and `derive` are worked out from `seed`, so the right result was never seen before;
+    """Something ELI is asked for in the chat and left to finish by itself (eli/planning/work_loop.py), in a folder made
+    for this run. The case's `vary` and `derive` are worked out from `seed`, so the right result was never seen before;
     what is measured is what the folder holds when ELI says it is finished, waits or gives up."""
     import random
     if SANDBOX is None or "DISPLAY" in os.environ:
@@ -526,19 +526,28 @@ def run_task(case: Dict[str, Any], seed: int) -> Dict[str, Any]:
         (folder / name).write_text(text, encoding="utf-8")
 
     from eli.cognition.inference_broker import run_idle_work
+    from eli.execution.executor_enhanced import execute
+    from eli.execution.router_enhanced import route
     from eli.planning import work_loop
     from eli.planning.goal_store import load_goals
     from eli.planning.goal_tick import answer_goal_proposal, pending_goal_proposals
-    from eli.planning.operator_goal_actions import create_goal
+    from eli.runtime.background_tasks import get_background_tasks
     asked = []
     t0 = time.perf_counter()
-    goal_id = create_goal(_told(str(case.get("prompt") or ""), values), autonomy_mode="goal_driven")["goal"]["goal_id"]
+    read_as = route(_told(str(case.get("prompt") or ""), values))
+    if read_as["action"] != "EXECUTE_GOAL":
+        return {"target": "task", "text": f"not taken as a task, but as {read_as['action']}", "status": "not started", "asked": [],
+                "steps": [], "made": made, "values": values, "files": dict(made), "latency_s": round(time.perf_counter() - t0, 4)}
+    goal_id = execute(read_as["action"], read_as["args"])["goal"]["goal_id"]
     while True:
         work_loop.keep_working()
         run_idle_work()
         goal = next(g for g in load_goals() if g.goal_id == goal_id)
         waits = work_loop.step_waiting(goal)
         if not waits:
+            last = (((goal.metadata or {}).get("work") or {}).get("steps") or [{}])[-1]
+            if last.get("outcome") == "started" and get_background_tasks().wait(last["job"]):
+                continue                 # what the job came to is taken up as it is in the app, when it has ended
             break
         asked.append(work_loop._step_words(waits))
         question = next((p for p in pending_goal_proposals() if p["goal_id"] == goal_id), None)

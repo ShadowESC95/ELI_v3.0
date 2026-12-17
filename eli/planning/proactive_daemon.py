@@ -622,7 +622,9 @@ class ProactiveDaemon:
         for name, result in ticks.items():
             error = str((result or {}).get("error") or "") if not (result or {}).get("ok") else ""
             if not error:
-                seen.pop(name, None)
+                if seen.pop(name, None):
+                    from eli.planning.attention_queue import no_longer
+                    no_longer(f"tick_failing:{name}")
                 continue
             log.warning("[PROACTIVE] the %s failed: %s", name, error)
             if seen.get(name) == error:
@@ -630,8 +632,7 @@ class ProactiveDaemon:
                     from eli.planning.attention_queue import append_attention
                     append_attention(kind="autonomy_tick_failing", title=f"The {name} keeps failing: {error[:160]}",
                                      state="failed", severity="high", source="proactive_daemon",
-                                     metadata={"tick": name, "error": error[:2000]},
-                                     suppression_key=f"tick_failing:{name}")
+                                     metadata={"tick": name, "error": error[:2000]}, about=f"tick_failing:{name}")
                 except Exception:
                     log.warning("[PROACTIVE] the %s failure could not be filed for attention", name, exc_info=True)
             seen[name] = error
@@ -815,7 +816,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
 
     def _handle_high_priority_world_suggestion(self, action: str, reason: str, priority: float) -> None:
         """A world-awareness signal strong enough to matter (priority >= 0.70). Deferred while the user
-        is mid-turn and not re-raised inside its cooldown (attention_queue's own suppression). Nothing
+        is mid-turn, and said once for as long as it stands (attention_queue). Nothing
         here runs the suggested action, and the suggestion says so."""
         try:
             if _foreground_busy():
@@ -831,14 +832,13 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                 severity="high",
                 source="proactive_daemon.world_awareness",
                 metadata={"action": action, "reason": reason, "priority": priority},
-                suppression_key=f"world_action:{action}",
-                suppression_window_sec=1800,
+                about=f"world_action:{action}", news=action,
             )
             if rec.get("suppressed"):
                 return
         except Exception:
             _SWLOG.debug("suppressed exception", exc_info=True)
-            return   # no cooldown signal available — err toward not interrupting
+            return   # whether it was said already is not known — err toward not interrupting
 
         self.suggestion_queue.put(("world_action", {
             "type": "world_driven_action",
@@ -877,8 +877,10 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
         last_analysis = time.time()
         last_report = datetime.now().date()
         last_news_fetch = 0.0
+        from eli.cognition.inference_broker import seconds_since_foreground
+        from eli.planning.goal_store import next_due
         from eli.planning.work_loop import autonomy_on, keep_working
-        last_autonomy = 0.0
+        last_autonomy = goal_due = 0.0
         last_model_seen = None
 
         while self.running:
@@ -901,15 +903,16 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
 
                 # While a user request is generating, the LLM-heavy blocks below wait for a later 5s tick.
 
-                # Autonomy tick (every 30 min), capped by approval_engine; kill switch ELI_AUTONOMY_TICK=0.
-                if (not _foreground_busy()
-                        and time.time() - last_autonomy > 1800
-                        and autonomy_on()):
+                # Autonomy tick: after the owner's turns, and when a goal falls due; capped by approval_engine,
+                # off with ELI_AUTONOMY_TICK=0.
+                if (autonomy_on() and not _foreground_busy()
+                        and (time.time() - last_autonomy > seconds_since_foreground() or time.time() >= goal_due)):
                     last_autonomy = time.time()
+                    goal_due = next_due(last_autonomy)
                     try:
                         from eli.planning.autonomy_controller import safe_scheduler_tick, safe_tick
                         _at = safe_tick(reason="proactive_daemon")
-                        _st = safe_scheduler_tick(cooldown_sec=60)
+                        _st = safe_scheduler_tick()
                         _gt = _st.get("goal_tick") or {"ok": True}
                         log.debug(
                             "[PROACTIVE] autonomy tick: source files changed since last check=%s goal_ok=%s sched_ok=%s",
@@ -1060,6 +1063,8 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     try:
                         from eli.world.local_world_bridge import get_awareness_driven_suggestions as _gads
                         _world_suggs = _gads()
+                        from eli.planning.attention_queue import no_longer as _no_longer
+                        _no_longer("world_action", but=[f"world_action:{w.get('action')}" for w in _world_suggs])
                         for _ws in _world_suggs:
                             _ws_priority = float(_ws.get("priority", 0.0))
                             _ws_action = str(_ws.get("action") or "")

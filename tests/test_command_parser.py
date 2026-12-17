@@ -262,6 +262,63 @@ def test_a_command_is_run_when_one_is_named(monkeypatch):
     assert route("run nothing-here on the notes")["action"] != "SHELL_EXEC"
 
 
+@pytest.mark.parametrize("said, line", [
+    ("run the command: ls -la", "ls -la"),
+    ("run the df command", "df"),
+    ("run git log and tell me what changed", "git log"),
+    ("run ls; find . -name x", "ls; find . -name x"),
+    ("run echo 'open this, close that'", "echo 'open this, close that'"),
+    ("run `git log, then show`", "git log, then show"),
+    ("run the rm command on it", ""),
+    ("run rm on it", ""),
+    ("run the last command", ""),
+    ("run steam", ""),
+])
+def test_the_line_a_sentence_tells_eli_to_run(said, line):
+    """The words after the line were run as part of it, and "the command: ls -la" ran `the : ls -la`."""
+    assert cp.shell_line(said) == line
+
+
+def test_a_program_no_app_starts_is_a_command(monkeypatch):
+    from eli.system import portable_app_control as pac
+    monkeypatch.setattr(pac, "iter_installed_apps", lambda: [pac.AppCandidate("Paint", command=["/usr/bin/a-paint"])])
+    monkeypatch.setattr("shutil.which", lambda name, *a, **k: "/usr/bin/" + name)
+    assert cp.shell_line("run a-tool") == "a-tool" and not cp.shell_line("run a-paint")
+    monkeypatch.setattr(pac, "iter_installed_apps", lambda: [])
+    assert not cp.shell_line("run a-tool"), "which apps are installed is not known"
+
+
+# ── a task said in one message ─────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("said", [
+    "read north.txt, south.txt and yard.txt in ~/stock and write the total number of crates to total.txt",
+    "find the code of the birch gate in the files in ~/notes and write only that code to ~/notes/code.txt",
+    "run ~/kite/cost.py, repair it so that it writes the price times the count to cost.txt, and run it again",
+    "list the files in ~/kite and delete the empty ones",
+    "find my notes about the garden and open them",
+    "delete every .tmp file in ~/kite, in its subfolders too",
+    "could you sort the photos in ~/pictures/trip into folders by month",
+])
+def test_what_goes_by_what_is_found_first_is_one_task(said):
+    """Only its first part was done: one file was read and nothing written, the folder was listed and nothing deleted."""
+    r = route(said)
+    assert (r["action"], r["args"]["goal"]) == ("EXECUTE_GOAL", said)
+
+
+@pytest.mark.parametrize("said, action", [
+    ("open firefox and play some jazz", "MULTI_COMMAND"),
+    ("check the time and set an alarm for 7am", "MULTI_COMMAND"),
+    ("read ~/notes/a.txt and tell me what it says", "READ_FILE"),
+    ("write a story about a dog and a cat and make it long", "CHAT"),
+    ("explain recursion and write an example", "CHAT"),
+    ("summarise our talks of last week. dates too. then tell me what you found most interesting", "CHAT"),
+    ("i want you to read the files and tell me what this is! stop guessing and read them", "CHAT"),
+    ("do not delete anything in ~/kite", "CHAT"),
+    ("what is in ~/kite?", "CHAT"),
+])
+def test_what_needs_nothing_found_first_stays_what_it_was(said, action):
+    assert route(said)["action"] == action
+
+
 # ── a pronoun stands for what the last command was about ────────────────────────────────────────
 def test_a_pronoun_is_what_the_last_command_was_about():
     from eli.kernel.request_context import turn_facts_var

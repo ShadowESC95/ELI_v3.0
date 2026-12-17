@@ -51,7 +51,7 @@ _SPLIT_VERBS = (
 )
 _IMP_START = re.compile(r"^\s*(" + _SPLIT_VERBS + r")\b", re.I)
 # Verbs a command also starts with that do not divide a sentence in two ("save it and tell me when it is done").
-_ALSO_STARTS = "call|delete|describe|forget|give|improve|look|remember|save|store|tell|volume"
+_ALSO_STARTS = "call|delete|describe|forget|give|improve|look|remember|repair|save|store|tell|volume"
 _COMMAND_START = re.compile(r"^\s*(" + _SPLIT_VERBS + "|" + _ALSO_STARTS + r")\b", re.I)
 COMMAND_VERBS = tuple(sorted({v for v in (_SPLIT_VERBS + "|" + _ALSO_STARTS).split("|") if " " not in v}))
 
@@ -429,7 +429,15 @@ def holds_more_than_one(value: str) -> bool:
     return any(brk.start() > 0 and _starts_instruction(value[brk.end():]) for brk in _NEXT_INSTRUCTION.finditer(value))
 
 
-__all__ = ["split_commands", "sentences", "instruction", "read_message", "tells_by_form", "tells_eli_to_do", "holds_more_than_one",
+def up_to_the_next(value: str) -> str:
+    """The value as far as a second instruction starts in it: "git log and tell me what changed" is `git log`. A ";"
+    joins commands of the shell's own."""
+    value = str(value or "")
+    return value[:next((brk.start() for brk in _NEXT_INSTRUCTION.finditer(value)
+                        if brk.start() > 0 and ";" not in brk.group() and _starts_instruction(value[brk.end():])), None)]
+
+
+__all__ = ["split_commands", "sentences", "instruction", "read_message", "tells_by_form", "tells_eli_to_do", "holds_more_than_one", "up_to_the_next",
            "asks_to_be_told",
            "correction", "without_correction_lead", "misspelt_commands",
            "starts_with_command", "after_lead", "is_request", "COMMAND_VERBS"]
