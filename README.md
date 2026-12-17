@@ -106,7 +106,7 @@ day to day:
 Asking *"what can you do?"* lists the full surface.
 
 <details>
-<summary><b>The documented actions, area by area (220 actions in 18 areas)</b></summary>
+<summary><b>The documented actions, area by area (228 actions in 18 areas)</b></summary>
 
 | Area | What's in it |
 |---|---|
@@ -117,7 +117,7 @@ Asking *"what can you do?"* lists the full surface.
 | **Vision & screen** | read your screen, describe images, read text in a picture, analyse PDFs/CSVs, ambient watching |
 | **Gaze (eye-tracking)** | enable/calibrate the webcam tracker, click where your eyes rest |
 | **Voice** | wake word (set your own), dictation, text-to-speech, learns your voice and tone |
-| **Files & notes** | create/read/list, notes, clipboard, summarise, **convert between formats** |
+| **Files & notes** | create/read/list, notes, clipboard, summarise, **convert between formats**, undo what ELI changed on disk |
 | **Generation (docs/code)** | grounded documents and reports from your own evidence, scripts, projects, fixes to a file |
 | **System status & info** | CPU/RAM/GPU status, time/date, weather, news digest, web search (network-gated) |
 | **ELI's world** | bring 3D models into ELI's rooms, make up a small game to play in ELI VR |
@@ -125,7 +125,7 @@ Asking *"what can you do?"* lists the full surface.
 | **Memory & profile** | remember facts, recall, a sourced profile of what it knows about you |
 | **Self-maintenance** | analyse failures, patch itself (with rollback), run tests, **fine-tune a LoRA on your conversations** |
 | **Plugins** | install / enable / disable tools at runtime |
-| **Tasks, time & planning** | alarms, timers, calendar, pomodoro, overnight and scheduled background jobs |
+| **Tasks, time & planning** | **a whole task said in one message, worked through by itself**, alarms, timers, calendar, pomodoro, overnight and scheduled background jobs |
 | **Proactive** | morning briefing, habits it offers to automate, its own proposals |
 | **Shell & advanced** | run a shell command and the ones in ELI's own replies (reads run, changes wait for your yes, what can't be undone waits for "confirm"), search a folder's files, multi-step sequences |
 
@@ -503,7 +503,7 @@ data whenever you want.
 - `eli/memory` — episodic, semantic, FAISS vector index, knowledge graph
 - `eli/planning` — goals, jobs, autonomy, proactive daemon, scheduling
 - `eli/execution` — router + executor + **`effectors/`**: a dispatch **registry** where each action
-  family is its own module. **199 actions across 40 effector modules** (of 224 `SUPPORTED_ACTIONS`);
+  family is its own module. **200 actions across 40 effector modules** (of 224 `SUPPORTED_ACTIONS`);
   adding a capability is a drop-in module + one `register()` call, never a god-file edit. Each
   module loads on its own, and a packaged build that is missing one fails its self-test
 - `eli/perception` — audio, screenshots, OS controller, TTS/STT

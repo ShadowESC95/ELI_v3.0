@@ -47,17 +47,15 @@ Background cognition + goal/queue machinery:
   a two-DB split: reads user-facing memory/conversation from the **user DB**,
   writes proactive observations/improvements/errors to the **agent DB** (keeps
   ELI's own machinations out of user recall). Background thread.
-- `autonomy_scheduler.py` — schedules autonomous actions (throttled). Also
-  the "decide to invoke it" layer for self-upgrade and LoRA retraining
-  (`_maybe_check_self_upgrade`/`_maybe_check_lora_retrain`, added
-  2026-09-18): both mechanisms were fully built and safety-gated but
-  pull-only — nothing inside ELI ever decided on its own to use them, even
-  with a newer release on GitHub or enough reviewed training data sitting
-  idle. Only fires in `goal_driven` operator-policy mode (every other mode
-  is unchanged, still pull-only), on a multi-day throttle per check kind,
-  and routes through the same `schedule_request(kind=...)` entry point and
-  downstream safety machinery a human-typed "update ELI overnight" already
-  used — this closes the trigger gap without adding a new execution path.
+- `autonomy_scheduler.py` — one tick: the goals that fell due are asked about or worked on, what waits for the
+  owner is filed for attention, and in `goal_driven` mode ELI decides whether to update or train itself. No
+  clock drives it. The daemon ticks after the owner's turns, in the pause that follows, and when a goal falls due
+  (`goal_store.next_due`). A newer release is looked up once in a run of ELI and scheduled once for each release.
+  Training is scheduled when a target has reviewed examples it was not trained on yet, told by a hash of its
+  example file: "ready" used to mean only that the programs and the base model were there. Both go through
+  `schedule_request(kind=...)`, with the same gates as when the owner asks.
+- **Notices are told once** (`attention_queue.append_attention(about=, news=)`): the same thing is not filed again
+  until what it says changes, or it stopped being so in between (`no_longer`). Time windows used to decide this.
 - `goal_store.py`, `proposal_queue.py`, `proposal_adapters.py`,
   `attention_queue.py`, `jobqueue.py`, `operator_goal_actions.py`, `habits.py` —
   goal persistence, capability-proposal queue, attention prioritisation, a job
@@ -86,12 +84,12 @@ Background cognition + goal/queue machinery:
 - **Task records** (`goal_store.py`): a task is a goal the scheduler does not tick, carrying
   constraints, decisions, finished steps, artifacts and open questions. `capture_task_events` reads
   clear phrasings from the user's messages ("we decided to", "we still need to", "let's work on"),
-  and `task_brief` puts unfinished work into the next session's awareness block — but only within
-  a 14-day idle window. `find_task(query, include_idle=True)` (2026-09-30, ported from v2) bypasses
-  that window on an explicit ask ("continue the greenhouse project" routes to `RESUME_TASK`, a real
-  router/executor action — not a chat-routed guess), and states real staleness ("last touched N
-  days ago") rather than silently implying continuity. `close_task(goal_id)` is the explicit,
-  non-inferred completion path. Opening/closing a task also notifies the World system (below).
+  and `task_brief` puts unfinished work into the next session's awareness block while it comes to mind
+  (`tasks_in_mind`): by the rule ELI's memories fade by, so a task with much recorded in it stays for months and
+  one that was only opened goes after a day. `find_task(query)` finds any unfinished task on an explicit ask
+  ("continue the greenhouse project" routes to `RESUME_TASK`), and the answer says when it was last touched.
+  `close_task(goal_id)` is the explicit completion path, never inferred. Opening or closing a task also notifies
+  the World system (below).
 - **Habit-learning integrity** (2026-09-30, ported from v2): `_learn_from_result`'s writes into
   `habit_events` — the table `detect_habits` mines for recurring routines — are gated on whether
   the triggering call actually came from the user (`_is_autonomous_source()`, shared by
@@ -101,22 +99,76 @@ Background cognition + goal/queue machinery:
   `habit_events` and let ELI's own automation reinforce itself as fresh evidence of a routine.
 - **World events.** `review_completed` eases repair pressure after any review;
   `repair_completed` fires only for a verified repair.
-- `goal_autogenesis.py` (NEW, 2026-06-08) — **closes the autonomy loop**: the goal
-  stack (goal_store → `due_goals` → `governed_goal_tick` → proposal_queue) was fully
-  wired but the store was always EMPTY because `create_goal` was operator-only, so
-  the scheduler ticked nothing and ELI only reacted. `propose_goals_from_signals`
-  turns the signals ELI already computes each proactive tick — recurring failures (≥5×),
-  behaviour the user repeats, and code-health improvements (oversized fns / duplicate
-  blocks in its own god-files) — into governed goals. A goal rests on something
-  observed: a world-model reading (autonomy pressure, reflection depth) names nothing to
-  address ("Address: self improve" was made from one), so it makes no goal, and a goal
-  one made earlier is retired (`_OBSERVED_KINDS`).
-  Each is `autonomy_mode="proposal_only"` (surfaces for approval; never silent
-  execution), deduped by a stable signal-derived `goal_id` (idempotent every tick),
-  capped at `MAX_AUTO_GOALS=6`, logged as a `self_goal` observation. Wired into
-  `proactive_daemon` where the world-suggestions + patterns + improvements are in
-  scope. Its agenda now spans failure-repair, the user's habits, AND self-improvement —
-  i.e. it sets its own intentions, governed.
+- `goal_autogenesis.py` — ELI's own signals become goals. `propose_goals_from_signals` reads what the proactive
+  daemon computes anyway (failures that recur, findings about ELI's own code) and suggests the strongest of each
+  kind, one at a time: the next comes when that one is finished, turned down or retired. Each goal carries the
+  action that serves it, so a yes does something. A goal rests on something observed: a world-model reading
+  (autonomy pressure, reflection depth) names nothing to address, so it makes none. One whose signal does not come
+  again within its own cadence is retired, and one turned down is not suggested again. They are always
+  `proposal_only`: ELI suggests what it thought of itself, and works on it after a yes.
+
+### ELI finishes a task by itself (`work_loop.py`, `goal_execution.py`, `cognition/llm_intent.next_step`)
+
+A goal is worked one step at a time until each thing it asks for has been shown to be done.
+
+**A message becomes one** (`EXECUTE_GOAL`) without being called a goal, in two cases (`execution/route_contracts.py`):
+
+- One of its instructions can only be carried out on what an earlier one finds (`goes_by_what_was_found`): "list the
+  files in ~/kite and delete the empty ones", "find my notes about the garden and open them". These had only their first
+  part done. Instructions that stand by themselves ("open firefox and play some jazz") are run one after the other, and
+  "and tell me what it says" is answered in the reply.
+- No action takes it as it stands, and it tells ELI to do something to a file or folder it names
+  (`asks_for_work_here`): "delete every .tmp file in ~/kite, in its subfolders too".
+
+```
+goal ─► the things it asks for ─► next step ─► may it? ─► do it ─► what it gave ─► is each thing done?
+              (read once)            ▲            │                                   │
+                                     │            └─ needs a yes: ask, go on with the other goals
+                                     └──────────── not yet ◄───────────────────────────┘
+```
+
+1. **What is asked for.** The objective is read once as the things it asks for, in its own words ("run it, mend it
+   so that it adds up, and run it again" is three). Where no verb ELI knows starts a part, the model says whether
+   it is a thing of its own or describes the last one.
+2. **The next step** (`next_step`) is two short questions: which area of ELI's actions, then which action of that
+   area with its arguments. The decoder is held to actions that exist and to the arguments each one takes. All
+   actions at once filled the 4,096 tokens a fresh install loads a model with, and the answer was cut. The model
+   reads what every earlier step gave, the newest in most detail.
+3. **Checks before it runs.** A number in neither the task nor the steps' results has to be worked out, and ELI does
+   the sum itself. A step identical to an earlier one, with nothing changed since, is refused and the planner is
+   told why. So is a command the shell gate refuses whatever the owner says.
+4. **May it?** See "When ELI asks" below.
+5. **It is done and kept undoable** (`runtime/undo.py`): before anything on disk is written over, moved or deleted,
+   what was there is kept. "Undo that" takes back the last turn's changes, or all that a goal did.
+6. **Is it done?** Each thing is judged by itself. The model quotes the words that show it, and ELI checks that those
+   words are in what a step gave or in what is on disk at that moment. A thing to be made also needs its file to be
+   there, and a thing to be read needs every file it names to have been read: the first of three is not the three. The
+   model's word alone finishes nothing.
+7. **It stops** when every thing is done, when the same step failed twice in a row for the same reason and the next
+   one, looked for without that action, failed too, or when more of its steps failed or gave nothing new than it has
+   things to do. There is no fixed number of attempts. The report
+   says what was done, the step that shows it, what was not done and why.
+
+Steps run in the owner's pauses on the idle worker and give way when they speak. The record is in the goal, so a
+restart goes on where it was. A step that was cut off is marked so, and a step that starts a background job ends
+when the job does.
+
+### When ELI asks
+
+| The step | What happens |
+|---|---|
+| only reads | done |
+| changes something that can be put back | done, and kept undoable |
+| looks something up on the web | done while the net toggle is on, waits while it is off |
+| runs a command | judged by its line (`shell_gate.classify`): reads are run, changes that can be put back are done, anything else is asked about |
+| cannot be put back (sends, installs, runs a program ELI cannot read ahead of time) | asked about once; "always" keeps that one thing allowed (`own_work` in the settings, listed in the Tasks tab) |
+| of a kind the owner put back more often than they let stand | asked about again |
+
+The owner's own goals are worked once approved, or straight away when the operator policy is `goal_driven`.
+`observe_only` stops all of it, as does `ELI_AUTONOMY_TICK=0`. A goal cannot approve itself.
+
+**Measured** (`tools/eval/run_eval.py --target task`): five tasks made new from a seed, finished without help and
+judged by what their folder holds. See `tools/eval/README.md` for the results so far.
 
 ## World / autonomy model (`eli/world/`, 8.5k LOC)
 
@@ -184,9 +236,8 @@ The substrate behind ELI's emergent self-state (autonomy pressure, awareness,
   `get_awareness_driven_suggestions` (**throttled to once/hour to prevent
   auto-trigger loops**). Its `priority >= 0.70` consumer in `proactive_daemon.py`
   (`_handle_high_priority_world_suggestion`, 2026-09-30, ported from v2) defers to
-  an active user turn (via this file's own `_foreground_busy()` wrapper) and reuses
-  `attention_queue.append_attention`'s suppression window (30 min) as its cooldown,
-  rather than acting with no interruption-cost check at all. It also no longer
+  an active user turn (via this file's own `_foreground_busy()` wrapper) and is said once
+  for as long as it stands (`attention_queue`). It also no longer
   claims `"[AUTO] ... triggered"` — nothing in this path calls the executor, so the
   surfaced text and stored memory note now say "suggested."
 - `world_event_bus.py` — `fire_confidence_event(...)` etc.; the engine feeds
@@ -232,6 +283,6 @@ The substrate behind ELI's emergent self-state (autonomy pressure, awareness,
      opt-in, but ensure it degrades cleanly offline (the bundled fallback
      exists; verify it's always used when the network is absent).
   5. **Self-upgrade/LoRA were pull-only — RESOLVED 2026-09-18** —
-     `autonomy_scheduler.py` now decides on its own, in `goal_driven` mode,
+     `autonomy_scheduler.py` decides on its own, in `goal_driven` mode,
      when to schedule a `self_upgrade` check or a `lora` retrain, instead of
      requiring an explicit human ask or pre-schedule every time.

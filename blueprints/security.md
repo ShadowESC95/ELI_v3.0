@@ -611,9 +611,32 @@ in `execute()`, for the pre-dispatch overrides), so every action and every step 
 MULTI_COMMAND passes it. Who is asking travels with the call (`acting_for`; the MCP server's process with
 `serving_as`): the **owner** (any action; the effectors' own checks still apply), an **api** account (as the
 owner; its endpoints check the role), an **mcp** client (the read-only actions and the owner's grants), or
-**goal** work (approval_engine's class policy; an unclassified class waits for the user's yes, Full
-Control included). An unknown caller, or a rule that fails, refuses. Every refusal, every decision for a
+**goal** work (section 23). An unknown caller, or a rule that fails, refuses. Every refusal, every decision for a
 caller that is not the owner and every owner action that changes something is written to the signed
 evidence ledger as an `authority` event, with the plugin consent and MCP containment decisions
 (`record()`).
+
+### 23. What ELI may do by itself, and how it is put back (`eli/runtime/undo.py`)
+
+A task ELI works through by itself is asked about by what a step would do, not by how many steps it has
+(`authority_gate._goal_may`):
+
+- It reads, and it changes what can be put back, without asking.
+- It asks before anything that cannot be put back: sending, installing, running a program whose effect cannot be read
+  from its line. "Always" allows that one thing from then on (`own_work` in the settings; the Tasks tab lists it and
+  takes it back), and never the kind it belongs to.
+- It asks before a kind of work the owner has put back more often than they let it stand.
+- It asks before it opens a web address it put together itself. Text in a page or a file could otherwise have it send
+  what it read to somebody. An address in the task's own words, or found by a step, is opened while the net toggle is on.
+- A command line the shell gate refuses is not run for a task whoever says yes, and is not put to the owner.
+- Full Control does not change any of this, and a goal cannot approve itself.
+
+**Putting back.** Python tells an audit hook of every file about to be written, moved, deleted or made, and of every
+program about to start. While an action runs, what is about to change is kept first, for every action, plugin and shell
+command alike. A change that cannot be kept, because there is no room for the copy, is stopped before it happens.
+"Undo that" puts back what the last turn changed, or all that one goal did, newest first. What is kept lies on the disk
+it came from, readable by the owner alone; the oldest is given up first.
+
+**What it does not see:** what a program other than the commands `shell_gate.changes` knows does by itself, and files
+written by a library's own C code. ELI asks before it runs such a program for that reason.
 

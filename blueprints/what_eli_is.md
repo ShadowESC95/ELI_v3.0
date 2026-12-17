@@ -115,6 +115,10 @@ this; it never acts on its own without asking.)
 - *"Write me a script that does X."* — its coding agent doesn't take one wild
   guess. It **plans the task, breaks it into a dependency graph, writes it, runs
   it, tests it, and repairs its own bugs** — and remembers the fix for next time.
+- *"Read these three files and write the total to a new one."* — it works through a task of several
+  steps by itself: it chooses each step from what the last one found, **checks the result on disk
+  before it calls it done**, and can undo what it changed. It asks you only before something it
+  could not put back.
 - *"There's a bug in this file — examine it."* — it runs a tiered scan (syntax,
   imports, then a careful logic review), shows you what it found ranked by
   confidence, and only fixes it *after you confirm*, with an automatic undo if

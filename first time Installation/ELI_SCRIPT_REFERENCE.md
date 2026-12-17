@@ -677,7 +677,6 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `cognition/output_governor.py` — Module in the ELI v2 runtime.
 - `cognition/persona.py` — Canonical persona authority for ELI.
 - `cognition/persona_hygiene.py` — brain.awareness.persona_hygiene
-- `cognition/persona_status.py` — Module in the ELI v2 runtime.
 - `cognition/persona_updater.py` — Runs the persona auto-overlay update at boot and after reflection cycles.
 - `cognition/persona_values.py` — Module in the ELI v2 runtime.
 - `cognition/reasoning_modes.py` — Module in the ELI v2 runtime.

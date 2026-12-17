@@ -8,7 +8,7 @@ inspected.
 
 > Cognition unified with the v2 line (gradient orchestrator, shared
 > retrieval, S01–S12 tracing, memory storage policy). **237,158 lines across 608 `.py` files** in `eli/`,
-> **242** capabilities (**200** routable, **224** in `SUPPORTED_ACTIONS`, **230** in either). See
+> **242** capabilities (**199** routable, **224** in `SUPPORTED_ACTIONS`, **230** in either). See
 > **[docs/ARCHITECTURE_MAP.md](../docs/ARCHITECTURE_MAP.md)**.
 >
 > **Also:** two-front local-first system — PySide6 desktop **and** FastAPI web app

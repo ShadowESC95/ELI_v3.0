@@ -18,7 +18,7 @@
 | `capability_manifest.json` | **242** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **230** |
 | Executor `SUPPORTED_ACTIONS` | **224** |
-| Router-routable (`routable` flag) | **200** |
+| Router-routable (`routable` flag) | **199** |
 | User data dir (installed or packaged) | `~/.local/share/ELI_v3` (Linux) · `%LOCALAPPDATA%/ELI_v3` · `~/Library/Application Support/ELI_v3` |
 
 v2 and v3 share cognition **policy** but not layout: v2 keeps larger monolith
@@ -31,7 +31,7 @@ files (`engine.py` ~15k, GUI god-file ~12k); v3 decomposes those into packages.
 | package | files | lines | notes |
 |---|---:|---:|---|
 | `eli/runtime/` | 105 | 41,096 | grounding, evidence, devices |
-| `eli/execution/` | 76 | 30,584 | router, executor, **40 effector modules** (199 registered actions) |
+| `eli/execution/` | 76 | 30,584 | router, executor, **40 effector modules** (200 registered actions) |
 | `eli/gui/` | 62 | 28,330 | **`main_window/`** + **`labs/`** |
 | `eli/cognition/` | 58 | 28,075 | bus, orchestrator, inference |
 | `eli/kernel/` | 23 | 18,115 | engine + **`stages/`** + pipeline_trace |

@@ -60,10 +60,11 @@
 3. **Autonomy — NOT thin.** A governed **mission/goal layer** exists:
    `goal_store`/`goal_models` (goals carry priority, cadence, risk, constraints,
    success_criteria, autonomy_mode) → `autonomy_scheduler` (policy modes
-   `observe_only`/`proposal_only`/`goal_driven`, cooldowns) → `goal_tick` emits
-   **governed proposals into a queue for human approval** (not free-running
-   actions) → `attention_queue` + the GUI operator console. Supervised autonomy,
-   safety-gated by default.
+   `observe_only`/`proposal_only`/`goal_driven`) → `goal_tick` asks about the goals
+   whose next move is the owner's → `work_loop` works the approved ones step by step,
+   checks each result and keeps every change undoable → the Tasks tab and the operator
+   console show it. ELI asks only about what cannot be put back
+   (`runtime_planning_world.md`, "When ELI asks").
 
 4. **Self-healing environment repair — entirely missed earlier.**
    `grounded_remediation.py` (1,604L): on a failed action (e.g. `OPEN_APP` for an
