@@ -1,6 +1,7 @@
 """QuickActionsMixin — 11 EliMainWindow methods (v3 GUI mixin split)."""
 from __future__ import annotations
 from eli.gui.main_window._common import *  # noqa: F401,F403
+from eli.execution.effectors.registry import facets_of
 
 
 class QuickActionsMixin:
@@ -65,15 +66,13 @@ class QuickActionsMixin:
         self._qa_cap_list.clear()
         for name in caps:
             cat = self._qa_category_for(name)
-            arg_info = self._QA_ACTION_ARGS.get(name)
+            said = facets_of(name)
             display = f"[{cat}]  {name}"
             item = QListWidgetItem(display)
             item.setData(Qt.ItemDataRole.UserRole, name)
             tooltip = f"Category: {cat}\nAction: {name}"
-            if arg_info:
-                tooltip += f"\nRequires: {arg_info[0]}"
-            else:
-                tooltip += "\nNo arguments required"
+            if said.get("needs"):
+                tooltip += "\nAsks for: " + ", ".join(said["takes"][k] for k in said["needs"])
             tooltip += "\n\nDrag or double-click to pin"
             item.setToolTip(tooltip)
             self._qa_cap_list.addItem(item)
@@ -115,19 +114,16 @@ class QuickActionsMixin:
     def _qa_run_action(self, action_name: str, args: dict):
         """Execute action in worker thread and show result via signal.
 
-        If the action requires an argument and none were supplied (e.g. the
-        card was clicked directly), prompt the user with an input dialog
-        before dispatching.
-        """
-        # ── Arg prompting ──
-        if not args and action_name in self._QA_ACTION_ARGS:
-            prompt_text, arg_key = self._QA_ACTION_ARGS[action_name]
+        What the action needs and was not given (the card was clicked directly) is asked for first."""
+        said = facets_of(action_name)
+        args = dict(args or {})
+        for key in said.get("needs") or () if not args else ():
             value, ok = QInputDialog.getText(
-                self, action_name.replace("_", " ").title(), prompt_text
+                self, action_name.replace("_", " ").title(), said["takes"][key].capitalize()
             )
             if not ok or not value.strip():
                 return
-            args = {arg_key: value.strip()}
+            args[key] = value.strip()
 
         self._qa_result.setPlainText(f"⏳ Running {action_name}…")
 

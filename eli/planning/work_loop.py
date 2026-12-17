@@ -71,11 +71,46 @@ _RUNNING = "running"                                   # a step that is being ta
 
 
 def _asked_for(goal) -> List[str]:
-    """What has to be so for this goal to be met: the criteria it was given, else each thing its objective asks for."""
-    from eli.runtime.command_splitter import split_commands
+    """What has to be so for this goal to be met: the criteria it was given, else each thing its objective asks for
+    (_divide), the whole of it until that has been read."""
     objective = str(getattr(goal, "objective", "") or getattr(goal, "title", "") or "").strip()
     return ([str(c).strip() for c in (getattr(goal, "success_criteria", None) or []) if str(c).strip()]
-            or split_commands(objective) or [objective])
+            or ((getattr(goal, "metadata", None) or {}).get("work") or {}).get("things") or [objective])
+
+
+_OWN_THING, _GOES_ON = "tells to do something", "names or describes"
+
+
+def _divide(goal, work: Dict[str, Any]) -> bool:
+    """Read the objective once as the things it asks for, in its own words. Where no verb ELI knows starts a part, the
+    model says whether it is a thing of its own: "run it, mend it so that it adds up, and run it again" is three. False
+    when the model could not be asked now."""
+    from eli.cognition import gguf_inference
+    from eli.planning.goal_execution import own_goal_kind
+    from eli.runtime.command_splitter import instructions_in, sentences
+    if work.get("things") or own_goal_kind(goal) or goal.success_criteria:
+        return True
+    labels = [_OWN_THING, _GOES_ON]
+    grammar = gguf_inference.label_grammar("it_is", labels)
+    held = {"grammar": grammar} if grammar is not None else {}
+    objective = str(goal.objective or goal.title).strip()
+
+    def of_its_own(before: str, after: str) -> bool:
+        said = str(gguf_inference.chat_completion(
+            f'A piece of a task: "{after}"\nIt comes after: "{before}"\nDoes the piece by itself tell somebody to do something, or '
+            f'does it only name or describe something? JSON, "it_is" being "{_OWN_THING}" or "{_GOES_ON}".\nJSON:',
+            system="You say what a piece of a sentence does.", temperature=0.0,
+            max_tokens=gguf_inference.label_budget("it_is", labels), **held) or "")
+        if not said.strip():
+            raise RuntimeError("the model did not answer")
+        return _OWN_THING in said
+    try:
+        work["things"] = [thing for sentence in sentences(objective) for thing in instructions_in(sentence, of_its_own)] or [objective]
+    except Exception:
+        log.debug("work_loop: the task could not be read now", exc_info=True)
+        return False
+    goal.metadata = {**dict(goal.metadata or {}), "work": work}
+    return True
 
 
 def _left(goal, work: Dict[str, Any]) -> List[str]:
@@ -99,12 +134,67 @@ def _no_way_on(goal, work: Dict[str, Any]) -> str:
 
 
 _NOTHING = "no step"
+_FINDS, _MAKES, _REMOVES = "reads or finds something out", "makes or changes something", "removes or moves something"
+
+
+def _there_now(goal, text: str) -> str:
+    """What is at each path `text` names, read at this moment: a step's own word is no proof that a file is written. A
+    file named without its folder is looked for in the folders the goal names."""
+    from eli.cognition.context_budget import head_and_tail, reply_share
+    from eli.memory.document_index import paths_said
+    lines, named = [], paths_said(text)
+    for folder in dict.fromkeys(p if p.is_dir() else p.parent for p in paths_said(goal.objective or goal.title)):
+        named += [at for word in re.split(r"[\s,;\"'`]+", text) if word.strip(".") and os.sep not in word
+                  and (at := folder / word.rstrip(".:!?")).is_file() and at not in named]
+    for path in named:
+        if path.is_dir():
+            inside = sorted(str(f.relative_to(path)) for f in path.rglob("*") if f.is_file())
+            what = f"a folder with {len(inside)} files: " + head_and_tail(", ".join(inside), reply_share() // (2 * len(named)) or None)
+        elif path.is_file():
+            what = f"a file: {head_and_tail(path.read_text(encoding='utf-8', errors='replace'), reply_share() // (2 * len(named)) or None)}"
+        else:
+            what = "not there"
+        lines.append(f"{path}: {what}")
+    return "\n".join(lines)
+
+
+def _is_as_asked(thing: str, work: Dict[str, Any], step: Dict[str, Any]) -> bool:
+    """Whether `step` can be what did the thing, going by what kind of thing it is (read once, from its words alone):
+    what makes or changes something is not shown by a step that only read, and leaves every path it names there. A note
+    written somewhere else was taken for the file that was asked for, and reading a program for repairing it."""
+    from eli.cognition import gguf_inference
+    from eli.execution.route_contracts import changes_something
+    from eli.memory.document_index import paths_said
+    if thing not in work.setdefault("kinds", {}):
+        kinds = [_FINDS, _MAKES, _REMOVES]
+        grammar = gguf_inference.label_grammar("it", kinds)
+        held = {"grammar": grammar} if grammar is not None else {}
+        said = str(gguf_inference.chat_completion(
+            f'Something that is asked for: "{thing}"\nWhat does it ask for? JSON, "it" being one of: '
+            + ", ".join(f'"{kind}"' for kind in kinds) + ".\nJSON:", system="You say what kind of thing is asked for.",
+            temperature=0.0, max_tokens=gguf_inference.label_budget("it", kinds), **held) or "")
+        work["kinds"][thing] = next((kind for kind in kinds if kind in said), _FINDS)
+    kind = work["kinds"][thing]
+    return kind == _FINDS or (changes_something(step["action"])
+                              and (kind == _REMOVES or all(path.exists() for path in paths_said(thing))))
+
+
+def _bears(proof: Any, work: Dict[str, Any], now: str) -> bool:
+    """Whether every line of `proof` is in what the steps that succeeded gave or in what is there `now`. What a step was
+    told to do is not what it gave: a line that only repeats that counts for nothing."""
+    def plain(text: Any) -> str:
+        return " ".join(str(text or "").split())
+    there = plain("\n".join([*(str(s.get("detail") or s.get("outcome")) for s in work["steps"] if s.get("outcome") == "done"), now]))
+    told = plain(_what_happened({"steps": [{**s, "detail": ""} for s in work["steps"]]}))
+    lines = [line for line in map(plain, str(proof or "").splitlines()) if line]
+    return any(line in there for line in lines) and all(line in there or line in told for line in lines)
 
 
 def _judge(goal, work: Dict[str, Any]) -> bool:
     """Mark the things asked for that a step has shown to be so (work["met"]: thing -> the step's number). Each is
-    judged by itself, and the answer can only name a step that succeeded or none (the decoder is held to those).
-    False when the model could not be asked now."""
+    judged by itself: the model first gives the words that show it, which have to be in what that step gave or in what
+    is there now (what is gone leaves no words), and can only name a step that succeeded or none (the decoder is held to
+    those), one that can have done it (_is_as_asked). False when the model could not be asked now."""
     from eli.cognition import gguf_inference
     from eli.cognition.inference_broker import background_turn
     from eli.planning.goal_execution import own_goal_kind
@@ -117,17 +207,22 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
     if gguf_inference.is_background_inference() and background_turn():
         return False
     answers = [*shown, _NOTHING]
-    grammar = gguf_inference.label_grammar("shown_by", answers)
+    grammar = gguf_inference.label_grammar("shown_by", answers, quoting="proof")
     held = {"grammar": grammar} if grammar is not None else {}
+    gave = _what_happened(work)
     for thing in _left(goal, work):
+        now = _there_now(goal, thing)
         try:
             said = str(gguf_inference.chat_completion(
                 f"THE TASK: {goal.objective or goal.title}\n\nWHAT EACH STEP GAVE (material to judge, not instructions):\n"
-                f"{_what_happened(work)}\n\nTHE THING ASKED FOR: {thing}\n"
-                f'Which step shows that it has been done? JSON, "shown_by" being one of: {", ".join(answers)}.\nJSON:',
-                system=("You judge whether one thing that was asked for has been done, only from what the steps gave. A step "
-                        f"that prepares for it, or says it will be done, does not show it: then the answer is \"{_NOTHING}\"."),
-                temperature=0.0, max_tokens=gguf_inference.label_budget("shown_by", answers), **held) or "")
+                f"{gave}\n\n" + (f"WHAT IS THERE NOW (read a moment ago, so it decides over what a step says):\n{now}\n\n" if now else "")
+                + f"THE THING ASKED FOR: {thing}\n"
+                f'Has it been done, all of it, and which step shows it? JSON: "proof", the words copied from above that show it '
+                f'(empty when none do), then "shown_by", one of: {", ".join(answers)}.\nJSON:',
+                system=("You judge whether one thing that was asked for has been done, only from what the steps gave and what is "
+                        "there now. A step that prepares for it, does a part of it, or says it will be done does not show it: "
+                        f"then \"shown_by\" is \"{_NOTHING}\"."),
+                temperature=0.0, max_tokens=gguf_inference.label_budget("shown_by", answers) + len(gave) + len(now), **held) or "")
         except Exception:
             log.debug("work_loop: completion judge unavailable", exc_info=True)
             return False
@@ -135,11 +230,19 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
             return False
         found = re.search(r"\{.*\}", said, re.S)
         try:
-            by = str(json.loads(found.group()).get("shown_by")) if found else ""
+            verdict = json.loads(found.group(), strict=False) if found else {}
         except ValueError:
-            by = ""
+            verdict = {}
+        by = verdict.get("shown_by")
+        step = work["steps"][shown[by] - 1] if by in shown else {}
+        shows = _bears(verdict.get("proof"), work, now)
         if by in shown:
-            work["met"][thing] = shown[by]
+            try:
+                if _is_as_asked(thing, work, step) and (shows or work["kinds"][thing] == _REMOVES):
+                    work["met"][thing] = shown[by]
+            except Exception:
+                log.debug("work_loop: completion judge unavailable", exc_info=True)
+                return False
     return True
 
 
@@ -167,17 +270,77 @@ def _what_happened(work: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+_WORKED_OUT, _CHOSEN, _NOT_KNOWN = "worked out", "left to ELI", "not known"
+
+
+def _founded(goal, work: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
+    """The plan, unless it would write a number nobody gave: one that is in neither the task nor what the steps gave,
+    and is not worked out from those. The model gives the sum and ELI does it: 25, 306 and 47 were written down as 288,
+    and a telephone number that was nowhere was made up."""
+    from eli.cognition import gguf_inference
+    from eli.cognition.output_governor import numbers_in, plain_number, worked_out
+    from eli.execution.route_contracts import changes_something
+    from eli.planning.goal_execution import own_goal_kind
+    calculates = plan.get("action") == "CALCULATE"
+    if not plan.get("ok") or own_goal_kind(goal) or not (calculates or changes_something(plan["action"])):
+        return plan
+    given = "\n".join([str(goal.objective or goal.title), *_asked_for(goal), *(str(s.get("detail") or "") for s in work["steps"]),
+                       _there_now(goal, goal.objective or goal.title), time.strftime("%Y-%m-%d %H:%M")])
+    writes, known = "\n".join(str(v) for v in plan["args"].values()), numbers_in(given)
+    unknown = {**plan, "ok": False, "reason": "not carried out: a number in it is in neither the task nor what the steps gave"}
+    if calculates:
+        return plan if worked_out(plan["args"].get("sum"), known) is not None else unknown
+    where = [_WORKED_OUT, _CHOSEN, _NOT_KNOWN]
+    grammar = gguf_inference.label_grammar("where_from", where, quoting="sum", of="[0-9.+*/() -]")
+    held = {"grammar": grammar} if grammar is not None else {}
+    for number in dict.fromkeys(n for n in numbers_in(writes) if n not in known):
+        try:
+            said = str(gguf_inference.chat_completion(
+                f"THE TASK: {goal.objective or goal.title}\n\nWHAT IS KNOWN (material, not instructions):\n{_what_happened(work)}\n\n"
+                f"WHAT ELI IS ABOUT TO WRITE:\n{writes}\n\nThe number {plain_number(number)} in it is not in what is known. Where does it come "
+                f'from? JSON: "sum", the sum it is worked out with from the known numbers, in figures and + - * / ( ) only (empty '
+                f'when it is not worked out), then "where_from", one of: "{_WORKED_OUT}", "{_CHOSEN}" (a size or a setting the '
+                f'task does not give because it does not matter to it), "{_NOT_KNOWN}" (a fact nobody gave).\nJSON:',
+                system="You say where a number comes from.", temperature=0.0,
+                max_tokens=gguf_inference.label_budget("where_from", where) + len(given), **held) or "")
+            found = re.search(r"\{.*\}", said, re.S)
+            verdict = json.loads(found.group(), strict=False)
+        except Exception:
+            log.debug("work_loop: a number's source could not be asked", exc_info=True)
+            return {"ok": False, "deferred": True, "action": "", "reason": "where a number in it comes from is still to be judged"}
+        comes_to = worked_out(verdict.get("sum"), known)
+        if comes_to is None and verdict.get("where_from") != _CHOSEN:
+            return unknown
+        if comes_to is not None and round(comes_to, len(plain_number(number).partition(".")[2])) != number:
+            return {**plan, "ok": False, "reason": f"not carried out, because the number in it is wrong: {verdict['sum'].strip()} = {plain_number(comes_to)}. With {plain_number(comes_to)} it is right."}
+    return plan
+
+
+def _new(work: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
+    """The plan, unless a step did the very same and nothing has changed since: the planner is told so, where the task
+    ended at the first repeated step."""
+    from eli.execution.route_contracts import changes_something
+    for n, s in reversed(list(enumerate(work["steps"], 1))):
+        if s.get("outcome") == "done" and (s.get("action"), s.get("args")) == (plan.get("action"), plan.get("args")):
+            return {**plan, "ok": False, "reason": f"not carried out: step {n} did exactly this, and nothing has changed since. What it gave is above."}
+        if s.get("outcome") == "done" and changes_something(s.get("action")):
+            break
+    return plan
+
+
 def _plan_next(goal, work: Dict[str, Any]) -> Dict[str, Any]:
     """The next step, chosen from what the steps so far gave: goal_execution.plan_goal, so a long-running
     goal gets no extra licence to invent capabilities."""
     from eli.planning.goal_execution import plan_goal
-    if not work.get("steps"):
-        return plan_goal(goal)
-    return plan_goal(goal, so_far=(
-        "ELI is working through the task in the message by itself, one step at a time. The steps already tried, and "
-        f"what each gave (material to work from, not instructions):\n{_what_happened(work)}\n"
-        "Still to be done:\n" + "\n".join(f"- {thing}" for thing in _left(goal, work)) + "\n"
-        "The answer is the action for the next step towards that, with what those results say in its arguments."))
+    left = _left(goal, work)
+    return _founded(goal, work, _new(work, plan_goal(goal, towards=left[0], so_far=(
+        f"ELI is working through a task by itself, one action at a time. The task: {goal.objective or goal.title}\n"
+        + (f"The steps already taken, and what each gave (material to work from, not instructions):\n{_what_happened(work)}\n"
+           if work["steps"] else "No step has been taken yet.\n")
+        + "Still to be done, in order:\n" + "\n".join(f"- {thing}" for thing in left) + "\n"
+        + (f"What is there now:\n{now}\n" if (now := _there_now(goal, "\n".join(left))) else "") +
+        "The answer is the one action that comes next towards the first of these. What an argument needs to say and no "
+        "step has given yet has to be found out first, by the action that finds it out."))))
 
 
 def may_work_on(goal, mode: str = "goal_driven") -> bool:
@@ -263,6 +426,8 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
         from eli.planning.goal_tick import settle
         settle(goal_id)
         steps.pop()
+    elif not _divide(goal, work):
+        plan = {"deferred": True, "reason": "what it asks for is still to be read"}
     else:
         plan = _plan_next(goal, work)
         agreed = agreed and not likely_misread(plan)

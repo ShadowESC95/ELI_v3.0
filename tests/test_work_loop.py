@@ -20,7 +20,9 @@ _Goal = partial(GoalSpec, goal_id="g1", title="tidy the desk", objective="list m
 
 @pytest.fixture(autouse=True)
 def _no_store(monkeypatch):
-    """Persist into the object itself, so tests exercise the record without a DB."""
+    """Persist into the object itself, so tests exercise the record without a DB; what is told stays out of the
+    window's queue, which the tests after these read."""
+    monkeypatch.setattr(wl, "_tell", lambda *a, **k: None)
     saved = {}
     def fake_upsert(goal):
         saved["goal"] = goal
@@ -46,10 +48,13 @@ def _judge(monkeypatch, shown):
     asked = []
 
     def judge(prompt, **kw):
+        if "Something that is asked for" in prompt:
+            return json.dumps({"it": wl._FINDS, "confidence": 0.9})
         asked.append(prompt)
         thing = re.search(r"THE THING ASKED FOR: (.*)", prompt).group(1)
         n = shown(thing, re.findall(r"^step \d+\. .*", prompt, re.M))
-        return json.dumps({"shown_by": f"step {n}" if n else "no step", "confidence": 0.9})
+        gave = re.search(rf"^step {n}\. .*: (done)(?:\n(?!step )(.+))?", prompt, re.M) if n else None
+        return json.dumps({"proof": gave and (gave.group(2) or gave.group(1)), "shown_by": f"step {n}" if n else "no step", "confidence": 0.9})
     monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", judge)
     return asked
 
@@ -163,7 +168,7 @@ def test_a_step_that_starts_a_job_ends_as_the_job_does(monkeypatch):
     from eli.runtime import background_tasks
     jobs = {7: {"status": "running"}, 8: {"status": "interrupted"}}
     monkeypatch.setattr(background_tasks, "get_background_tasks", lambda: type("B", (), {"get": staticmethod(jobs.get)}))
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: {"action": "RESEARCH", "args": {}, "confidence": 0.9})
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda *a, **k: {"action": "RESEARCH", "args": {}, "confidence": 0.9})
     monkeypatch.setattr("eli.planning.goal_execution._approve", lambda *a, **k: {"state": "approved", "reason": ""})
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda *a: {"ok": True, "background": True, "job_id": 7, "content": "started"})
     _judge(monkeypatch, lambda thing, steps: 1)
@@ -186,7 +191,7 @@ def test_a_step_cut_off_when_eli_closed_is_known_to_have_been(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         wl.advance_goal(g)
     told = []
-    monkeypatch.setattr("eli.planning.goal_execution.plan_goal", lambda goal, so_far="": told.append(so_far) or {"ok": False, "deferred": True})
+    monkeypatch.setattr("eli.planning.goal_execution.plan_goal", lambda goal, so_far="", **k: told.append(so_far) or {"ok": False, "deferred": True})
     wl.advance_goal(g)
     assert "may have been done in part" in told[0]
 
@@ -209,22 +214,23 @@ def test_a_goal_that_gathers_more_than_the_model_can_read_stops(monkeypatch):
 def test_the_next_step_is_chosen_from_what_the_last_one_gave(monkeypatch):
     """The planner was told "LIST_NOTES -> done" and not what the listing said, so no step could use another's result."""
     asked = []
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda text, context="", **k: asked.append((text, context)) or {
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda text, context="", **k: asked.append((text, context)) or {
         "action": "LIST_NOTES", "args": {}, "confidence": 0.9})
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: {"ok": True, "content": "a.log is the largest"})
     _judge(monkeypatch, lambda thing, steps: None)
     g = _Goal(objective="find the largest log and write a summary of it to report.md")
     assert wl.advance_goal(g)["status"] == "active", "half of what was asked is not the goal"
     wl.advance_goal(g)
-    assert [text for text, _ in asked] == [g.objective] * 2, "the task is asked in its own words each time"
-    assert asked[0][1] == "" and "a.log is the largest" in asked[1][1] and "not instructions" in asked[1][1]
+    assert [text for text, _ in asked] == ["find the largest log"] * 2, "one thing at a time, in the owner's words"
+    assert all(g.objective in context for _, context in asked)
+    assert "No step has been taken" in asked[0][1] and "a.log is the largest" in asked[1][1] and "not instructions" in asked[1][1]
 
 
 def test_waiting_for_a_yes_is_not_a_failed_attempt_and_the_yes_runs_that_step(monkeypatch):
     """Three ticks of waiting gave the goal up, and a yes planned afresh: another step could run than the one asked about."""
     monkeypatch.setattr("eli.core.full_control.is_full_control", lambda: False)
     plans = [("OPEN_APP", {"name": "kite"}), ("OPEN_APP", {"name": "something else"})]
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: dict(
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda *a, **k: dict(
         zip(("action", "args"), plans.pop(0)), confidence=0.9))
     ran = []
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: ran.append((a, args)) or {"ok": True, "content": "made"})
@@ -243,7 +249,7 @@ def test_a_no_is_kept_and_the_same_step_is_not_asked_about_again(monkeypatch):
     monkeypatch.setattr("eli.core.full_control.is_full_control", lambda: False)
     asked = []
     plans = [{"name": "kite"}, {"name": "other"}, {"name": "kite"}]
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda text, context="", **k: asked.append(context) or {
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda text, context="", **k: asked.append(context) or {
         "action": "OPEN_APP", "args": plans.pop(0), "confidence": 0.9})
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda *a: pytest.fail("it was turned down"))
     g = _Goal(objective="open kite")
@@ -264,7 +270,7 @@ def test_unplannable_goals_do_not_spin_forever(monkeypatch):
 def test_dry_run_is_passed_through(monkeypatch):
     seen = {}
     monkeypatch.setattr("eli.planning.goal_execution.plan_goal",
-                        lambda g: {"ok": True, "action": "DATE", "args": {},
+                        lambda g, **k: {"ok": True, "action": "DATE", "args": {},
                                    "confidence": 0.9, "objective": "x"})
     monkeypatch.setattr("eli.planning.goal_execution.execute_goal",
                         lambda g, **k: seen.update(k) or {"outcome": "dry_run"})
@@ -338,3 +344,121 @@ def test_the_restated_step_keeps_what_kind_of_goal_it_is(monkeypatch):
     goal.tags = ["autogenerated"]
     wl.advance_goal(goal)
     assert seen == [(["autogenerated"], route)]
+
+
+def test_a_step_counts_only_for_what_it_can_have_done(tmp_path, monkeypatch):
+    """Asked for a file, the planner wrote a note with the task's own words in it, and "Wrote note to ..." was taken
+    for the file; reading a program was taken for repairing it."""
+    import json
+    wanted, kind, quoted = tmp_path / "phone.txt", [wl._MAKES], [""]
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **kw: json.dumps(
+        {"it": kind[0], "confidence": 0.9} if "Something that is asked for" in prompt else
+        {"proof": quoted[0], "shown_by": "step 1", "confidence": 0.9}))
+
+    def met(objective, proof, action="WRITE_NOTE"):
+        quoted[0] = proof
+        work = {"steps": [{"action": action, "args": {"text": objective}, "outcome": "done", "detail": "Wrote it."}], "met": {}}
+        assert wl._judge(_Goal(objective=objective), work)
+        return bool(work["met"])
+    assert not met(f"write the number to {wanted}", "Wrote it."), "nothing is there"
+    wanted.write_text("12")
+    assert met(f"write the number to {wanted}", "12")
+    assert not met(f"write the number to {wanted}", f"write the number to {wanted}"), "what it was told is not what it gave"
+    assert not met(f"write the number to {wanted}", "12", action="READ_FILE"), "reading changes nothing"
+    kind[0] = wl._FINDS
+    assert met(f"read {wanted}", "12", action="READ_FILE")
+    kind[0] = wl._REMOVES
+    wanted.unlink()
+    assert met(f"delete {wanted}", "", action="RUN_CMD"), "what is gone leaves no words to quote"
+
+
+def test_a_task_is_read_once_as_the_things_it_asks_for(tmp_path, monkeypatch):
+    """"run it, mend it so that it adds up, and run it again" was two things, as "mend" is no verb a command starts with:
+    running it counted for mending it. A list of names stays in one piece."""
+    asked = []
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **k: asked.append(prompt) or (
+        '{"it_is": "%s"}' % (wl._OWN_THING if 'A piece of a task: "mend it so that it adds up"' in prompt else wl._GOES_ON)))
+
+    def things(objective):
+        goal, work = _Goal(objective=objective), {"steps": [], "met": {}}
+        assert wl._divide(goal, work) and wl._divide(goal, work), "read once"
+        return wl._asked_for(goal)
+    assert things("run sum.py, mend it so that it adds up, and run it again") == ["run sum.py", "mend it so that it adds up", "run it again"]
+    assert things("read a.txt, b.txt and c.txt and write the total to d.txt") == ["read a.txt, b.txt and c.txt", "write the total to d.txt"]
+    asked.clear()
+    assert things("list my notes") == ["list my notes"] and not asked
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda *a, **k: "")
+    assert not wl._divide(_Goal(objective="run it, mend it"), {"steps": [], "met": {}}), "not asked now is no answer"
+
+
+def test_a_file_named_without_its_folder_is_looked_at_where_the_task_is(tmp_path):
+    (tmp_path / "cost.txt").write_text("cost: 5555")
+    goal = _Goal(objective=f"run {tmp_path}/cost.py and write the price to cost.txt")
+    assert "cost: 5555" in wl._there_now(goal, "write the price to cost.txt.") and wl._there_now(goal, "run it again") == ""
+
+
+def test_a_number_nobody_gave_is_worked_out_or_not_written(monkeypatch):
+    """25, 306 and 47 were added up as 288 and written down, and a telephone number that was nowhere was made up."""
+    import json
+    work = {"steps": [{"action": "READ_FILE", "args": {}, "outcome": "done", "detail": f"{n} crates"} for n in (25, 306, 47)], "met": {}}
+    said, asked = {}, []
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **k: asked.append(prompt) or json.dumps(said))
+
+    def writing(text, action="CREATE_FILE", **source):
+        said.clear()
+        said.update(source)
+        return wl._founded(_Goal(objective="write the total"), work, {"ok": True, "action": action, "args": {"content": text}})
+    assert writing("378", sum="25 + 306 + 47", where_from="worked out")["ok"]
+    wrong = writing("288", sum="25 + 306 + 47", where_from="worked out")
+    assert not wrong["ok"] and "= 378" in wrong["reason"] and "288" not in wrong["reason"], "the next step is told the right one only"
+    assert writing("126", sum="(25 + 306 + 47) / 3", where_from="worked out")["ok"], "how many there are is no fact to look up"
+    assert not writing("288", sum="25 + 263", where_from="worked out")["ok"], "a number made up to fit"
+    assert not writing("555 0199", sum="", where_from="not known")["ok"]
+    assert writing("width 640", sum="", where_from="left to ELI")["ok"]
+    asked.clear()
+    assert writing("306 and 47")["ok"] and writing("555", action="READ_FILE")["ok"] and not asked, "nothing to ask about"
+
+
+def test_eli_does_its_sums_itself(monkeypatch):
+    """The planner decided to "calculate the total", found nothing that calculates, and set a timer of that name."""
+    from eli.execution.executor_enhanced import execute
+    assert execute("CALCULATE", {"sum": "25 + 306 + 47"})["content"] == "25 + 306 + 47 = 378"
+    assert execute("CALCULATE", {"sum": "1234567 × 2"})["content"].endswith("= 2469134")
+    assert execute("CALCULATE", {"sum": "0.1+0.2"})["content"].endswith("= 0.3")
+    for no_sum in ("9**9**9", "__import__('os')", "", "1/0", "the total"):
+        assert execute("CALCULATE", {"sum": no_sum})["ok"] is False
+    from eli.execution.router_enhanced import route
+    for said, meant in {"what is 17.5 * 240 + 12?": "17.5 * 240 + 12", "1,200 x 3": "1200 * 3", "work out (25 + 306) / 2": "(25 + 306) / 2"}.items():
+        sent = route(said)
+        assert (sent["action"], sent["args"].get("sum")) == ("CALCULATE", meant)
+    for said in ("what is 2026-10-12", "24/7", "what is 1920x1080", "what is 5", "call 555-0199", "what is 2 + 2 in base 3"):
+        assert route(said)["action"] != "CALCULATE", said
+    work = {"steps": [{"action": "READ_FILE", "args": {}, "outcome": "done", "detail": "25 and 306"}], "met": {}}
+    plan = lambda of: {"ok": True, "action": "CALCULATE", "args": {"sum": of}}
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda *a, **k: pytest.fail("nothing to ask"))
+    assert wl._founded(_Goal(), work, plan("25 + 306"))["ok"] and not wl._founded(_Goal(), work, plan("25 + 360"))["ok"]
+
+
+def test_what_several_steps_gave_can_show_one_thing():
+    work = {"steps": [{"action": "READ_FILE", "args": {"path": f"/x/{n}"}, "outcome": "done", "detail": f"{n} crates"} for n in (25, 306)]}
+    assert wl._bears("READ_FILE (path: /x/25): done\n25 crates\n306 crates", work, "")
+    work["steps"].append({"action": "CREATE_FILE", "args": {"content": "331"}, "outcome": "done", "detail": "Created it. Read back: 331"})
+    assert wl._bears("331", work, ""), "told to write it, and it is there"
+    assert not wl._bears("READ_FILE (path: /x/25): done", work, "") and not wl._bears("", work, "") and not wl._bears("25 crates\n99 crates", work, "")
+
+
+def test_the_planner_is_told_when_it_would_do_the_same_again():
+    """Reading the same file twice ended the task: the planner never heard that it had read it."""
+    plan = {"ok": True, "action": "READ_FILE", "args": {"path": "/x/a"}}
+    read = {**plan, "outcome": "done", "detail": "a"}
+    again = wl._new({"steps": [read]}, plan)
+    assert not again["ok"] and "step 1 did exactly this" in again["reason"]
+    assert wl._new({"steps": [read, {"action": "FIX_FILE", "args": {}, "outcome": "done"}]}, plan)["ok"], "it may read otherwise now"
+    assert wl._new({"steps": [{**read, "outcome": "failed"}]}, plan)["ok"]
+
+
+def test_a_shell_inside_the_shell_is_taken_off():
+    from eli.execution.effectors.shell import plain_line
+    assert plain_line("/bin/bash -c 'find /x -name \"*.tmp\"'") == 'find /x -name "*.tmp"'
+    for same in ("ls -la", "bash script.sh", "bash -c 'ls' && rm x", "echo 'open"):
+        assert plain_line(same) == same

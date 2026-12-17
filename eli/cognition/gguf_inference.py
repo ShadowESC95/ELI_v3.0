@@ -2951,20 +2951,23 @@ def _normalize_call_args(*args, **kwargs):
 _LABEL_GRAMMARS: Dict[tuple, Any] = {}
 
 
-def label_grammar(field: str, labels: Sequence[str]):
+def label_grammar(field: str, labels: Sequence[str], *, quoting: str = "", of: str = r'[^"\\]'):
     """A GBNF grammar admitting only {"<field>": <one of labels>, "confidence": <number>}: a constrained
-    judgement the decoder cannot answer outside of. Cached; None when the backend has no grammar."""
-    key = (str(field), tuple(labels))
+    judgement the decoder cannot answer outside of, with `quoting` after {"<quoting>": <what it rests on, made of `of`>, ...
+    Cached; None when the backend has no grammar."""
+    key = (str(field), tuple(labels), quoting, of)
     if key in _LABEL_GRAMMARS:
         return _LABEL_GRAMMARS[key]
     grammar = None
     try:
         from llama_cpp import LlamaGrammar
         alts = " | ".join('"\\"%s\\""' % lab for lab in labels)
-        gbnf = ('root   ::= "{" ws "\\"%s\\":" ws label ws "," ws "\\"confidence\\":" ws number ws "}"\n'
+        first = '"\\"%s\\":" ws quote ws "," ws ' % quoting if quoting else ""
+        gbnf = ('root   ::= "{" ws ' + first + '"\\"%s\\":" ws label ws "," ws "\\"confidence\\":" ws number ws "}"\n'
                 'label  ::= %s\n'
+                'quote  ::= "\\"" (%s | "\\\\" ["\\\\/bfnrt])* "\\""\n'
                 'number ::= "0" ("." [0-9] [0-9]?)? | "1" (".0")?\n'
-                'ws     ::= " "?\n') % (field, alts)
+                'ws     ::= " "?\n') % (field, alts, of)
         grammar = LlamaGrammar.from_string(gbnf, verbose=False)
     except (ImportError, ValueError, RuntimeError, OSError, AttributeError) as failure:
         log.debug("label grammar unavailable: %s", failure)

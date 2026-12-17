@@ -3811,7 +3811,10 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
 
     # MULTI_COMMAND: route and execute each segment in order, combining results.
     if a == "MULTI_COMMAND":
-        cmds = list((args or {}).get("commands") or [])
+        cmds = (args or {}).get("commands") or []
+        if isinstance(cmds, str):                # typed as one line
+            from eli.runtime.command_splitter import split_commands
+            cmds = split_commands(cmds) or [cmds]
         if not cmds:
             # Incomplete input, not a fault: ask (fault=False).
             msg = "I didn't catch any commands in that — what would you like me to run?"
@@ -5105,12 +5108,6 @@ def _eli_second_execute(action, args=None, *pargs, **kwargs):
             return {"ok": False, "action": "REASONING_MODE_STATUS", "error": str(_rm_err), "content": msg,
                     "response": msg}
         return {"ok": True, "action": "REASONING_MODE_STATUS", "content": msg, "response": msg}
-
-    if action_name == "TILE_WINDOWS":
-        from eli.system.portable_app_control import tile_windows
-        out = tile_windows()
-        out.setdefault("action", action_name)
-        return out
 
     orig = _ELI_SECOND_ORIG_EXECUTE
     if callable(orig) and orig is not _eli_second_execute:

@@ -1486,11 +1486,30 @@ _WHERE_KEPT = re.compile(r"^\W*where\b.*\b(?:stored|kept|saved|held|comes?\s+fro
                          r"|^\W*(?:which|what)\s+(?:files?|folders?|db|databases?|tables?)\b", re.I)
 
 
+# A message that is a sum and what asks for it. "-" and "/" are a sum's only with room around them: "2026-10-12" is a
+# date, "24/7" a saying, and "1920x1080" a size.
+_A_SUM = re.compile(r"^(?:(?:and|so|ok|eli|please|what(?:'?s|\s+is)?|how\s+much\s+is|calculate|compute|solve|work\s+out|"
+                    r"tell\s+me|the\s+sum(?:\s+of)?)\b[\s,:]*)*(?P<sum>[-(\d][\d\s.,+*×÷()x/−-]*?)\s*[=?.!]*$", re.I)
+
+
+def sum_asked(text: str) -> str:
+    """The sum a message asks for, as Python writes it; "" when it is none."""
+    from eli.cognition.output_governor import worked_out
+    found = _A_SUM.match(" ".join(str(text or "").split()))
+    if not found:
+        return ""
+    said = re.sub(r"(?<=\d),(?=\d{3}\b)", "", found.group("sum"))
+    said = re.sub(r"\s[x×]\s|×", " * ", said, flags=re.I).replace("÷", " / ").replace("−", "-")
+    return " ".join(said.split()) if re.search(r"[+*]|\s[-/]\s", said) and worked_out(said) is not None else ""
+
+
 def route_report_question(text: str, raw: str, low: str, text_l: str) -> Optional[Dict[str, Any]]:
     """The report a question asks for, by the thing it names in the sentence that asks; None when it names none,
     or things of two reports, or asks where a thing is kept."""
     from eli.runtime.command_splitter import sentences
     whole = " ".join(str(raw or text or "").split())
+    if asked := sum_asked(whole):
+        return _mk("CALCULATE", {"sum": asked}, 0.97, matched_by="parser.sum", entities={"said": whole})
     if not _ASKS_FOR_IT.match(whole):
         return None
     # "what do you know about me, eli? my name, preferences, music": the question asks; what follows lists

@@ -27,6 +27,9 @@ _POSIX_BUILTINS = frozenset({
 })
 
 
+_SHELLS = frozenset(("sh", "bash", "dash", "zsh", "ksh", "ash"))
+
+
 def runnable(cmd: str) -> bool:
     """Whether `cmd` starts with something a shell can run: a program on PATH, a built-in of the shell (or
     of cmd.exe), or a path. "execute these fixes now" names no command: "these" is not one, and running it
@@ -44,6 +47,19 @@ def runnable(cmd: str) -> bool:
         return True
     low = head.lower()
     return bool(shutil.which(head)) or low in _POSIX_BUILTINS or low in _WINDOWS_CMD_BUILTINS
+
+
+def plain_line(cmd: str) -> str:
+    """The line itself when all that stands around it is a second shell ("bash -c 'ls'" is "ls"): SHELL_EXEC starts
+    one already, and the gate and the owner read what is really run."""
+    import shlex
+    try:
+        words = shlex.split(str(cmd or ""))
+    except ValueError:
+        return str(cmd or "")
+    if len(words) == 3 and words[1] == "-c" and os.path.basename(words[0]) in _SHELLS:
+        return words[2].strip()
+    return str(cmd or "")
 
 
 def _execute_impl(*a, **k):
@@ -87,7 +103,15 @@ def _run_to_the_end(argv: List[str], cwd: Optional[str]) -> Dict[str, Any]:
                 return {"out": out or "", "status": proc.returncode, "stopped": "was stopped"}
 
 
+# What a shell ends with when it could not start the command: no program (126), none by that name (127; cmd.exe, 9009).
+_NOT_STARTED = (126, 127, 9009)
+# "Permission denied" for a program's text said nothing about what to do instead.
+_NO_PROGRAM = ("That file is not one the system starts by itself: the program that runs files of its kind has to stand in front "
+               "of it, as an interpreter's name does before a script.")
+
+
 def _h_run_cmd(a, args):
+    argv, cwd = [], None
     try:
         cmd = args.get("cmd") or args.get("command") or ""
 
@@ -152,11 +176,14 @@ def _h_run_cmd(a, args):
                 so_far = [x.decode(errors="replace") if isinstance(x, bytes) else str(x or "") for x in (late.stdout, late.stderr)]
                 out, status, stopped = "".join(so_far), None, f"was stopped after {timeout} s, still running"
         # `ran`: the command was carried out, and its exit status is its own answer (grep's 1 is "no match")
-        return {"ok": status == 0 and not stopped, "action": a, "code": status, "ran": True, "cwd": cwd or "",
-                "content": out, "response": shown_output(_cmd_str.strip(), status, out, cwd or "", stopped)
+        if status == 126:
+            out = f"{out.rstrip()}\n{_NO_PROGRAM}"
+        return {"ok": status == 0 and not stopped, "action": a, "code": status, "ran": status not in _NOT_STARTED,
+                "cwd": cwd or "", "content": out, "response": shown_output(_cmd_str.strip(), status, out, cwd or "", stopped)
                 + ("\n\nSay \"undo that\" to have it as it was." if kept and status == 0 else "")}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        why = _NO_PROGRAM if isinstance(e, OSError) and argv and os.path.isfile(os.path.join(cwd or "", argv[0])) else str(e)
+        return {"ok": False, "action": a, "error": why, "content": why, "response": why}
 
 
 def _h_shell_exec(a, args):

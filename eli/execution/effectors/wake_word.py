@@ -158,9 +158,6 @@ for _action, _fn in {
 }.items():
     _register(_action, _fn)
 
-for _action, _fn in {
-    "SPEAKER_ENROLL": _h_speaker_enroll,
-    "LIST_SPEAKERS": _h_list_speakers,
-    "SPEAKER_STATUS": _h_speaker_status,
-}.items():
-    _register(_action, _fn, shown="quick")
+for _action, _fn, _takes in (("SPEAKER_ENROLL", _h_speaker_enroll, {"name": "whose voice"}), ("LIST_SPEAKERS", _h_list_speakers, {}),
+                             ("SPEAKER_STATUS", _h_speaker_status, {})):
+    _register(_action, _fn, shown="quick", takes=_takes, needs=tuple(_takes))

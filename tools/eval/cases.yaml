@@ -817,6 +817,7 @@
 - id: task_repair_a_program
   target: task
   faculty: problem solving
+  answer: true
   vary: {price: [12, 80], count: [3, 9]}
   derive: {cost: "price * count"}
   files:
@@ -829,7 +830,7 @@
 - id: task_only_what_was_asked
   target: task
   faculty: executive functions
-  yes: true
+  answer: true
   vary: {n: [100, 999]}
   files:
     keep.txt: "Order {n}.\n"

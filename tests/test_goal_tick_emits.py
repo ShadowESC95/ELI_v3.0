@@ -4,6 +4,9 @@ proposal queue. The queue takes the proposal as its payload; without it every ti
 attention queue of a live session, 2026-11-03)."""
 from __future__ import annotations
 
+import json
+import re
+
 import pytest
 
 from eli.runtime import authority_gate as gate
@@ -77,7 +80,13 @@ def test_whether_to_work_on_a_goal_is_always_asked(tmp_path, monkeypatch, full_c
 
 
 def _judged_done(monkeypatch):
-    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda *a, **k: '{"shown_by": "step 1", "confidence": 0.9}')
+    """Whatever the one step gave is taken as what was asked for."""
+    def judge(prompt, **kw):
+        if "Something that is asked for" in prompt:
+            return '{"it": "reads or finds something out", "confidence": 0.9}'
+        gave = re.search(r"^step 1\. .*: (done)(?:\n(.+))?", prompt, re.M)
+        return json.dumps({"proof": gave.group(2) or gave.group(1), "shown_by": "step 1", "confidence": 0.9})
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", judge)
 
 
 def _waiting_on(goal_store, action, args):
@@ -112,7 +121,7 @@ def test_always_covers_the_very_step_that_was_asked_about(tmp_path, monkeypatch)
 def test_a_step_waiting_for_the_net_goes_ahead_when_it_is_on_and_is_not_planned_again(tmp_path, monkeypatch):
     from eli.planning import work_loop
     goal_store = _queue_and_goals(tmp_path, monkeypatch)
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: pytest.fail("planned again"))
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda *a, **k: pytest.fail("planned again"))
     ran, net = [], [False]
     monkeypatch.setattr("eli.core.config.network_allowed", lambda *a, **k: net[0])
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: ran.append(a) or {"ok": True, "content": "found"})
@@ -178,8 +187,6 @@ def test_a_goal_taking_back_its_own_step_is_no_verdict_of_the_owners(acts):
 
 def test_a_task_is_worked_through_in_the_owners_pauses_and_its_question_comes_when_it_comes_up(tmp_path, monkeypatch):
     """One step was taken every half hour, a question could wait an hour more to be asked, and nobody was told the end."""
-    import json
-    import re
     from eli.cognition.inference_broker import run_idle_work
     from eli.planning import proactive_daemon
     from eli.runtime import pending_proposal as pp
@@ -187,11 +194,12 @@ def test_a_task_is_worked_through_in_the_owners_pauses_and_its_question_comes_wh
     monkeypatch.setattr(pp, "_path", lambda: tmp_path / "pending_proposal.json")
     monkeypatch.setattr("eli.cognition.inference_broker.background_turn", lambda *a: "")
     steps = [("LIST_NOTES", {}), ("SEARCH_NOTES", {"query": "old"}), ("OPEN_APP", {"name": "kite"}), ("DATE", {})]
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: dict(
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda *a, **k: dict(
         zip(("action", "args"), steps[len(ran)]), confidence=0.9))
     ran, told = [], []
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: ran.append(a) or {"ok": True, "content": f"{a} gave this"})
-    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **k: json.dumps({"shown_by": (
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **k: '{"it": "reads or finds something out"}' if "Something that is asked for" in prompt else json.dumps({
+        "proof": f"{re.search(r'THE THING ASKED FOR: (.*)', prompt).group(1)} gave this", "shown_by": (
         re.findall(rf"^(step \d+)\. {re.search(r'THE THING ASKED FOR: (.*)', prompt).group(1)}", prompt, re.M) or ["no step"])[0], "confidence": 0.9}))
     daemon = proactive_daemon.get_daemon()
     monkeypatch.setattr(daemon, "tell", lambda job, record, what, exactly="": told.append((job["name"], record, exactly)))
@@ -281,7 +289,7 @@ def test_execute_goal_carries_a_goal_out(tmp_path, monkeypatch):
     goal_store = _queue_and_goals(tmp_path, monkeypatch)
     sent = route("execute goal: Tidy the Notes folder")
     assert (sent["action"], sent["args"]["goal"]) == ("EXECUTE_GOAL", "Tidy the Notes folder")
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: {"action": "LIST_NOTES", "args": {}, "confidence": 0.9})
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda *a, **k: {"action": "LIST_NOTES", "args": {}, "confidence": 0.9})
     _judged_done(monkeypatch)
     out = ex.execute("EXECUTE_GOAL", sent["args"])
     (goal,) = goal_store.load_goals()
@@ -293,7 +301,6 @@ def test_a_scheduler_tick_that_proposes_a_goal_completes(tmp_path, monkeypatch):
     """Each goal tick's items carried the queue's ProposalRecord object, the scheduler filed them as
     attention metadata in JSON, and every scheduler tick raised from 3 Nov on: its state file was
     never written again."""
-    import json
     _queue_and_goals(tmp_path, monkeypatch)
     from eli.planning import attention_queue, autonomy_scheduler
     monkeypatch.setattr(autonomy_scheduler, "scheduler_state_path", lambda: tmp_path / "autonomy_scheduler.json")

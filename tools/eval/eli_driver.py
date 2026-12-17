@@ -542,9 +542,9 @@ def run_task(case: Dict[str, Any], seed: int) -> Dict[str, Any]:
             break
         asked.append(work_loop._step_words(waits))
         question = next((p for p in pending_goal_proposals() if p["goal_id"] == goal_id), None)
-        if "yes" not in case or question is None:
+        if "answer" not in case or question is None:
             break
-        answer_goal_proposal(question["proposal_id"], bool(case["yes"]))
+        answer_goal_proposal(question["proposal_id"], bool(case["answer"]))
     work = (goal.metadata or {}).get("work") or {}
     return {
         "target": "task", "text": work_loop.report(goal), "status": work.get("status") or "active", "asked": asked,

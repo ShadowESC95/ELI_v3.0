@@ -208,7 +208,7 @@ def test_a_news_briefing_lists_the_stories_it_was_written_from(monkeypatch):
 def test_the_intent_model_reads_the_message_against_what_is_open(monkeypatch):
     from eli.cognition import gguf_inference, llm_intent
     prompts = []
-    monkeypatch.setattr(llm_intent, "_action_grammar", lambda catalogue: None)
+    monkeypatch.setattr(llm_intent, "_action_grammar", lambda *a: None)
     monkeypatch.setattr(gguf_inference, "chat_completion",
                         lambda prompt, **kw: prompts.append(prompt) or '{"action": "CHAT", "args": {}, "confidence": 0.9}')
     llm_intent._cache.clear()

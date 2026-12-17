@@ -144,7 +144,7 @@ def test_a_failure_goal_says_what_serves_it(monkeypatch, tmp_path):
     goal = gs.load_goals()[0]
     assert goal.metadata["route"] == {"action": "SELF_IMPROVE", "args": {"mode": "propose"}}
     from eli.planning.goal_execution import plan_goal
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: pytest.fail("resolver asked"))
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda *a, **k: pytest.fail("resolver asked"))
     assert plan_goal(goal)["action"] == "SELF_IMPROVE"
 
 

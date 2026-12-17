@@ -138,7 +138,7 @@ _READS_END = ("_STATUS", "_STATS", "_USAGE", "_AUDIT", "_REPORT", "_SUMMARY", "_
               "_EXPLAIN", "_LIST", "_TOOLS", "_DOCTOR", "_SEARCH", "_QUERY", "_GRAPH", "_PROFILE", "_FETCH",
               "_RECALL", "_LOCATE", "_PLAYING", "_CHANGES", "_PROPOSALS", "_JOBS", "_PLAYBOOK", "_PROGRESS", "_READ_ANALYZE")
 _READS_NAMED = frozenset(("", "CHAT", "ANSWER", "NOOP", "UNKNOWN", "HELP", "TIME", "DATE", "CAPABILITY",
-                          "DIRECT_RESPONSE", "ASK_CLARIFY", "SELF_ANALYZE", "SELF_TEST", "MESSAGE_TIME_QUERY"))
+                          "DIRECT_RESPONSE", "ASK_CLARIFY", "CALCULATE", "SELF_ANALYZE", "SELF_TEST", "MESSAGE_TIME_QUERY"))
 
 
 def changes_something(action: Any) -> bool:

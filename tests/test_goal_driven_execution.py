@@ -119,7 +119,7 @@ def test_a_goal_with_no_objective_is_not_actioned():
 
 
 def test_an_objective_with_no_matching_capability_is_reported_not_invented(monkeypatch):
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm",
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step",
                         lambda *a, **k: {"action": "CHAT", "args": {}, "confidence": 0.9})
     out = ge.plan_goal(_Goal(objective="ponder the nature of being"))
     assert out["ok"] is False
@@ -131,7 +131,7 @@ def test_planning_uses_the_grammar_constrained_resolver(monkeypatch):
     def fake(text, *a, **k):
         seen["text"] = text
         return {"action": "DATE", "args": {}, "confidence": 0.95}
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", fake)
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", fake)
     out = ge.plan_goal(_Goal(objective="tell me the date"))
     assert out["ok"] and out["action"] == "DATE"
     assert seen["text"] == "tell me the date"
@@ -154,7 +154,7 @@ def test_elis_own_goals_are_routed_by_their_kind_never_by_the_resolver(monkeypat
     {"file": "PLAY_MEDIA"}. ELI's own goals say what serves them; one that names nothing is a proposal
     for the owner; only the owner's own goals are read by the resolver."""
     asked = []
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm",
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step",
                         lambda text, *a, **k: asked.append(text) or {"action": "FIX_FILE", "args": {}, "confidence": 0.9})
     out = ge.plan_goal(_OwnGoal())
     assert out["ok"] is False and out["own_kind"] == "self_repair" and "proposal for the owner" in out["reason"]
@@ -171,7 +171,7 @@ def test_elis_own_goals_are_routed_by_their_kind_never_by_the_resolver(monkeypat
 
 def test_a_goal_the_model_could_not_be_asked_about_now_is_deferred_not_unplannable(monkeypatch):
     from eli.cognition.llm_intent import DEFERRED
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: {
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda *a, **k: {
         "action": "CHAT", "args": {}, "confidence": 0.0, "meta": {"matched_by": DEFERRED, "why": "a turn is using the model"}})
     out = ge.plan_goal(_Goal(objective="tell me the date"))
     assert out["ok"] is False and out["deferred"] and "a turn is using the model" in out["reason"]
@@ -183,7 +183,7 @@ def test_a_goal_the_model_could_not_be_asked_about_now_is_deferred_not_unplannab
 # --------------------------------------------------------------------------
 
 def _plan(monkeypatch, action, confidence=0.95):
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm",
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step",
                         lambda *a, **k: {"action": action, "args": {}, "confidence": confidence})
 
 
@@ -299,7 +299,7 @@ def _scheduler(monkeypatch, tmp_path, mode):
     monkeypatch.setattr(sched, "_maybe_check_self_upgrade", lambda *a, **k: 0)
     monkeypatch.setattr(sched, "_maybe_check_lora_retrain", lambda *a, **k: 0)
     _plan(monkeypatch, "DATE")
-    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda *a, **k: '{"shown_by": "step 1", "confidence": 0.9}')
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda *a, **k: '{"proof": "it is Tuesday", "shown_by": "step 1", "confidence": 0.9}')
     monkeypatch.setattr("eli.cognition.inference_broker.background_turn", lambda *a: "")
     ran = []
     monkeypatch.setattr("eli.execution.executor_enhanced.execute",

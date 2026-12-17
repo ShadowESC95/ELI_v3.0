@@ -13,7 +13,7 @@ import threading
 from typing import Dict, Any, List
 
 from . import gguf_inference
-from eli.execution.effectors.registry import Declared as _Declared
+from eli.execution.effectors.registry import Declared as _Declared, facets_of
 
 from eli.utils.log import get_logger
 log = get_logger(__name__)
@@ -30,13 +30,19 @@ _INTERNAL_ACTIONS = _Declared("offered", False, extra=("ANSWER", "DIRECT_RESPONS
 _EXPLICIT_ONLY_ACTIONS = _Declared("explicit")
 
 
-def _catalogue() -> List[str]:
+# What only a person sets going: a step of ELI's own work is one action, not a chain of them.
+_ASKED_FOR_ACTIONS = _Declared("offered", "asked")
+
+
+def _catalogue(own_step: bool = False) -> List[str]:
     """The live action catalogue, minus internal/confirm surfaces and explicit-only
-    actions. Lazy import avoids a circular dependency at module load."""
+    actions. `own_step`: what a step of ELI's own work can be, commands among it, which the authority gate
+    decides on. Lazy import avoids a circular dependency at module load."""
     try:
         from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
         acts = [a for a in SUPPORTED_ACTIONS
-                if a not in _INTERNAL_ACTIONS and a not in _EXPLICIT_ONLY_ACTIONS]
+                if a not in _INTERNAL_ACTIONS and not (own_step and a in _ASKED_FOR_ACTIONS)
+                and (a not in _EXPLICIT_ONLY_ACTIONS or (own_step and a == "SHELL_EXEC"))]
         # stable, de-duplicated
         seen, out = set(), []
         for a in acts:
@@ -47,28 +53,51 @@ def _catalogue() -> List[str]:
         return []
 
 
+# A step of ELI's own work that no action can take (a person's message that asks for none is CHAT).
+_NOTHING_FITS = "NO_ACTION_CAN"
+
 # Grammar-constrained decoding: only a well-formed object with a catalogue action; free text where unsupported.
 _GRAMMAR_CACHE: Dict[str, Any] = {}
 
 
-def _action_grammar(catalogue: List[str]):
+def _action_grammar(catalogue: List[str], own_step: bool = False):
     """A GBNF grammar admitting only {"action": <one of catalogue>, "args": {...},
-    "confidence": <number>}. Cached per catalogue signature; None if unavailable."""
+    "confidence": <number>}, with the arguments that action takes and no others, and in a step of ELI's
+    own work those it needs (a person is asked for what they left out). Cached per catalogue signature; None if
+    unavailable."""
     if not catalogue:
         return None
     # Admit exactly what the resolver accepts: the catalogue plus CHAT, or small talk becomes unrepresentable.
-    names = sorted(set(catalogue) | {"CHAT"})
-    key = hashlib.sha1("|".join(names).encode()).hexdigest()
+    names = sorted(set(catalogue) | {_NOTHING_FITS if own_step else "CHAT"})
+    said = {a: facets_of(a) for a in names}
+    takes = {a: None if f.get("takes") is None else (tuple(f["takes"]), tuple(f.get("needs") or ()) if own_step else ())
+             for a, f in said.items()}
+    key = hashlib.sha1(json.dumps(takes).encode()).hexdigest()
     if key in _GRAMMAR_CACHE:
         return _GRAMMAR_CACHE[key]
     grammar = None
     try:
         from llama_cpp import LlamaGrammar
-        alts = " | ".join('"\\"%s\\""' % a for a in names)
+        alike: Dict[Any, List[str]] = {}             # actions taking the same arguments share their rules
+        for a, given in takes.items():
+            alike.setdefault(given, []).append(a)
+        calls, rules = [], ""
+        for n, (given, these) in enumerate(alike.items()):
+            args = "object" if given is None else f"args{n}x" if given[0] else '"{" ws "}"'
+            calls.append("( " + " | ".join('"\\"%s\\""' % a for a in these) + f' ) ws "," ws "\\"args\\":" ws {args}')
+            if given and given[0]:
+                # Each is given once, those it needs first: `args<n>x<i>` is what may follow the i-th. With no end to them
+                # a model wrote the same one for two and a half minutes.
+                keys, needed = [*given[1], *(k for k in given[0] if k not in given[1])], len(given[1])
+                for i in range(-1, len(keys)):
+                    then = range(i + 1, i + 2) if i + 1 < needed else range(i + 1, len(keys))
+                    comma = '"," ws ' if i >= 0 else ""
+                    one_of = " | ".join(f'{comma}"\\"{keys[j]}\\":" ws value ws args{n}x{j}' for j in then)
+                    follows = f"( {one_of} )" + ("" if i + 1 < needed else "?") if one_of else '""'
+                    rules += (f'args{n}x ::= "{{" ws {follows} "}}"\n' if i < 0 else f"args{n}x{i} ::= {follows}\n")
         gbnf = (
-            'root    ::= "{" ws "\\"action\\":" ws action ws "," ws "\\"args\\":" ws object'
-            ' ws "," ws "\\"confidence\\":" ws number ws "}"\n'
-            'action  ::= ' + alts + '\n'
+            'root    ::= "{" ws "\\"action\\":" ws call ws "," ws "\\"confidence\\":" ws number ws "}"\n'
+            'call    ::= ' + " | ".join(calls) + '\n' + rules +
             'object  ::= "{" ws ( string ":" ws value ("," ws string ":" ws value)* )? "}"\n'
             'value   ::= object | array | string | number | "true" | "false" | "null"\n'
             'array   ::= "[" ws ( value ("," ws value)* )? "]"\n'
@@ -84,10 +113,10 @@ def _action_grammar(catalogue: List[str]):
     return grammar
 
 
-def _catalogue_prompt_lines(catalogue: List[str]) -> str:
+def _catalogue_prompt_lines(catalogue: List[str], with_args: bool = False) -> str:
     """"NAME: description" per action, from the same curated map the capabilities
     doc renders from — bare names alone left near-neighbours (ANALYZE_PDF vs
-    SUMMARIZE_FILE, FIX_FILE vs CODE_SOLVE) indistinguishable to the model."""
+    SUMMARIZE_FILE, FIX_FILE vs CODE_SOLVE) indistinguishable to the model. `with_args`: what each takes too."""
     try:
         from eli.tools.registry.capabilities_doc import _C
     except Exception:
@@ -95,7 +124,10 @@ def _catalogue_prompt_lines(catalogue: List[str]) -> str:
     lines = []
     for a in catalogue:
         desc = _C.get(a, (None, None, None))[1]
-        lines.append(f"{a}: {desc}" if desc else a)
+        line = f"{a}: {desc}" if desc else a
+        if with_args and facets_of(a).get("takes"):
+            line += " (" + "; ".join(f"{k}: {said}" for k, said in facets_of(a)["takes"].items()) + ")"
+        lines.append(line)
     return "\n".join(lines)
 
 
@@ -107,7 +139,7 @@ _FEW_SHOT = (
     '{"q":"how loud is it now","action":"VOLUME","args":{"direction":"get"},"confidence":0.9}\n'
     '{"q":"open the communication hub","action":"OPEN_COMMUNICATION_HUB",'
     '"args":{},"confidence":0.9}\n'
-    '{"q":"solve /home/u/x.py","action":"CODE_SOLVE",'
+    '{"q":"solve /home/u/x.py","action":"FIX_FILE",'
     '"args":{"path":"/home/u/x.py"},"confidence":0.9}\n'
     '{"q":"what is in the note you just wrote","action":"LIST_NOTES",'
     '"args":{},"confidence":0.8}\n'
@@ -216,6 +248,94 @@ def is_plain_statement(text: str) -> bool:
     return len(t.split()) >= 6 or not shares_with_catalogue(t)
 
 
+def _answer_room(catalogue: List[str], text: str, context: str, own_step: bool = False) -> int:
+    """The most tokens one action with its arguments can need: they are taken from what was said and what it is read
+    against, and a token is at least one character. A step of ELI's own work may write a file's text: a reply's
+    share of the context. A fixed 200 cut a longer file in the middle, and the whole action was lost."""
+    from eli.cognition.context_budget import output_reserve_tokens
+    from eli.execution.effectors.registry import facet_values
+    longest = {"action": max(catalogue, key=len), "args": max(facet_values("takes").values(), key=lambda t: len(json.dumps(t))),
+               "confidence": 0.99}
+    room = len(json.dumps(longest)) + len(text) + len(context)
+    window = gguf_inference.context_window() if own_step else 0
+    return max(room, output_reserve_tokens(0, window)) if window else room
+
+
+def _decide(prompt: str, system: str, grammar: Any, room: int) -> tuple:
+    """The JSON object the model answers with, and whether the decoder was held to `grammar` (free text where the
+    backend takes none): (None, False) when there is no object in it, (why, None) when the model was not asked or
+    was stopped."""
+    response = None
+    if grammar is not None:
+        try:
+            response = gguf_inference.chat_completion(prompt, system=system, max_tokens=room, temperature=0.1, grammar=grammar)
+        except TypeError:
+            log.debug("llm_intent: the backend takes no grammar")
+        except Exception as exc:
+            # A stopped decode is not a grammar failure: one line, and no second call.
+            if _was_stopped(exc):
+                return _held_back() or "the model was stopped", None
+            log.debug("llm_intent: grammar decode failed — falling back", exc_info=True)
+    held = response is not None
+    if not held:
+        response = gguf_inference.chat_completion(prompt, system=system, max_tokens=room, temperature=0.1)
+    if not response and _held_back():
+        return _held_back(), None
+    # Markdown-fenced JSON and a real newline inside a string are read too.
+    found = re.search(r"\{.*\}", re.sub(r"```(?:json)?|```", " ", response or ""), re.DOTALL)
+    return (json.loads(found.group(), strict=False) if found else None), held
+
+
+def next_step(towards: str, so_far: str) -> Dict[str, Any]:
+    """The one action that brings `towards`, a thing ELI works towards by itself, further: {"action", "args",
+    "confidence"}, CHAT when nothing ELI can do would. First the area it is in is chosen, then the action among those of
+    that area: every action with its arguments filled a small context window, and the answer was cut in the middle."""
+    from eli.tools.registry.capabilities_doc import _C
+    areas: Dict[str, List[str]] = {}
+    for a in _catalogue(own_step=True):
+        if a in _C:
+            areas.setdefault(_C[a][0], []).append(a)
+    nothing = {"action": "CHAT", "args": {}, "confidence": 0.5}
+    if _in_background():
+        from eli.cognition.inference_broker import background_turn
+        why = background_turn()
+        if why:
+            return _deferred(towards, why)
+    asked = f"{so_far}\n\nTHE THING IT WORKS TOWARDS NOW: {towards}\nJSON:".lstrip()
+    frame = "You choose the next action in a task ELI works through by itself. "
+    try:
+        while areas:
+            system = (frame + "Read what its steps gave so far, say in a few words what has to happen next, and then name the area "
+                      "of what ELI can do that it belongs to. A thing that takes several actions is begun with the first of them. "
+                      f"\"{_NOTHING_FITS}\" only when nothing in any area could ever bring it further. Output "
+                      'ONE JSON object: {"next": "<what has to happen next>", "area": "<an area>", "confidence": <0..1>}.\n\nAREAS:\n'
+                      + "\n".join(f"{area}: {', '.join(names)}" for area, names in areas.items()))
+            labels = [*areas, _NOTHING_FITS]
+            said, held = _decide(asked, system, gguf_inference.label_grammar("area", labels, quoting="next"),
+                                 gguf_inference.label_budget("area", labels) + len(towards))
+            if held is None:
+                return _deferred(towards, said)
+            names = areas.pop(str((said or {}).get("area")), None)
+            if not names:
+                return nothing
+            system = (frame + "Name the one action that does what has to happen next, its arguments complete and taken from the "
+                      f"task or from what the steps gave. {_NOTHING_FITS} when none of these does. Output ONE JSON object: "
+                      '{"action": <NAME>, "args": {...}, "confidence": <0..1>}.\n\nACTIONS:\n'
+                      + _catalogue_prompt_lines(names, with_args=True))
+            said, held = _decide(asked.removesuffix("JSON:") + f"WHAT HAS TO HAPPEN NEXT: {said.get('next') or towards}\nJSON:", system, _action_grammar(names, own_step=True), _answer_room(names, towards, so_far, own_step=True))
+            if held is None:
+                return _deferred(towards, said)
+            if (said or {}).get("action") in names:
+                args = said.get("args") if isinstance(said.get("args"), dict) else {}
+                return {"action": said["action"], "args": args if held else normalize_args(args),
+                        "confidence": max(0.0, min(1.0, float(said.get("confidence") or 0.0)))}
+    except Exception as e:
+        if _was_stopped(e):
+            return _deferred(towards, _held_back() or "the model was stopped")
+        log.debug("[LLM_INTENT] next step failed: %s", e)
+    return nothing
+
+
 def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
     """Resolve a free-text request to one of ELI's real actions, or CHAT.
 
@@ -277,46 +397,20 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
         _open = str(context or "").strip()
         prompt = (f"CONVERSATION SO FAR (to read the message against, not to answer):\n{_open}\n\n"
                   if _open else "") + f'USER: "{text}"\nJSON:'
-        # Constrain the decoder to the live catalogue where the backend supports it; otherwise the free-text path below.
-        _grammar = _action_grammar(catalogue)
-        response = None
-        if _grammar is not None:
-            try:
-                response = gguf_inference.chat_completion(
-                    prompt, system=system, max_tokens=200, temperature=0.1,
-                    grammar=_grammar,
-                )
-                log.debug("llm_intent: grammar-constrained decode over %d actions", len(catalogue))
-            except TypeError:
-                response = None  # backend does not accept a grammar kwarg
-            except Exception as exc:
-                # A stopped decode is not a grammar failure: one line, and no second call.
-                if _was_stopped(exc):
-                    return _deferred(text, _held_back() or "the model was stopped")
-                log.debug("llm_intent: grammar decode failed — falling back", exc_info=True)
-                response = None
-        if response is not None and not response and _held_back():
-            return _deferred(text, _held_back())
-        if response is None:
-            response = gguf_inference.chat_completion(
-                prompt, system=system, max_tokens=200, temperature=0.1,
-            )
-            if not response and _held_back():
-                return _deferred(text, _held_back())
-
-        # Tolerate markdown-fenced JSON and leave enough budget that long-arg JSON is not cut mid-object.
-        _resp = re.sub(r"```(?:json)?|```", " ", response or "")
-        m = re.search(r"\{.*\}", _resp, re.DOTALL)
-        if not m:
+        room = _answer_room(catalogue, text, _open)
+        parsed, held = _decide(prompt, system, _action_grammar(catalogue), room)
+        if held is None:
+            return _deferred(text, parsed)
+        if parsed is None:
             return {"action": "CHAT", "args": {"message": text}, "confidence": 0.5}
-        parsed = json.loads(m.group())
         action = str(parsed.get("action") or "CHAT").strip().upper()
         if action not in valid:
             action = "CHAT"
         args = parsed.get("args")
         if not isinstance(args, dict):
             args = {}
-        args = normalize_args(args)
+        if not held or facets_of(action).get("takes") is None:     # held to its real arguments, it needs no other names
+            args = normalize_args(args)
         try:
             conf = float(parsed.get("confidence", 0.6))
         except Exception:

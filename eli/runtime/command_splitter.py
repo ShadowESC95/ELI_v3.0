@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 log = logging.getLogger(__name__)
 
@@ -171,18 +171,19 @@ def _starts_instruction(text: str) -> bool:
     return not _ASIDE.match(text) and bool(_REQUEST.match(text) or _COMMAND_START.match(text))
 
 
-def _instructions_in(sentence: str) -> List[str]:
+def instructions_in(sentence: str, of_its_own: Callable[[str, str], bool] = lambda before, after: False) -> List[str]:
     """An instruction sentence as the instructions it chains: "open steam, set an alarm for 30
     minutes, and tell me the meaning of life" is three. A comma or "and" divides only where what
     follows starts an instruction, so "open firefox, chrome and steam" and "play tom and jerry"
-    stay whole."""
+    stay whole. `of_its_own(before, after)` is asked where no known verb starts what follows."""
     parts: List[str] = []
     start = 0
     for brk in _NEXT_INSTRUCTION.finditer(sentence):
         # Both sides must be instructions.
-        if (brk.start() > start and _starts_instruction(sentence[brk.end():])
-                and _starts_instruction(sentence[start:brk.start()])
-                and not _same_list(sentence[start:brk.start()], sentence[brk.end():])):
+        before, after = sentence[start:brk.start()], sentence[brk.end():]
+        known = (bool(parts) or _starts_instruction(before)) and _starts_instruction(after)
+        nxt = _NEXT_INSTRUCTION.search(after)
+        if before and not _same_list(before, after) and (known or of_its_own(before, after[:nxt.start()] if nxt else after)):
             parts.append(sentence[start:brk.start()])
             start = brk.end()
     parts.append(sentence[start:])
@@ -285,7 +286,7 @@ def read_message(text: str, *, chains: bool = False) -> List[dict]:
     whole message. Which instructions are commands ELI has is the router's to say; this is only the
     form. A message of one sentence comes back as one entry."""
     parts = [part for s in sentences(text)
-             for part in (_instructions_in(s) if chains and instruction(s) else [s])]
+             for part in (instructions_in(s) if chains and instruction(s) else [s])]
     alone = len(parts) == 1
     return [{"said": p, "tells": "" if _asks_rather_than_tells(p) or not (alone or tells_by_form(p)) else instruction(p)}
             for p in parts]

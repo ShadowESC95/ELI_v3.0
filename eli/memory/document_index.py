@@ -82,12 +82,9 @@ def private_path(text: Any) -> bool:
         parts and (_PRIVATE_NAME.search(parts[-1]) or _PRIVATE_TO_PRINT.search(parts[-1])))
 
 
-def named_paths(text: Any) -> List[Path]:
-    """Files and folders on this machine that the message names by path, in the order named.
-
-    Live: given two folders to study, ELI answered "that is a string literal to me" and asked the
-    user to run `ls` and paste the output. A name with spaces in it is found by trying the words
-    that follow it ("/data/My Notes/plan.txt")."""
+def paths_said(text: Any) -> List[Path]:
+    """Every path a text names, in the order named, whether anything is there or not, but for the folders keys
+    are kept in. A name with spaces in it is found by trying the words that follow it ("/data/My Notes/plan.txt")."""
     s = str(text or "")
     found: List[Path] = []
     for hit in _TYPED.finditer(s):
@@ -97,7 +94,7 @@ def named_paths(text: Any) -> List[Path]:
             name = " ".join(words[:n]).rstrip(".,;:!?)]}'\"`")
             try:
                 at = Path(name).expanduser()
-                if len(at.parts) > 1 and at.exists():
+                if len(at.parts) > 1 and (at.exists() or best is None):
                     best = at
             except (OSError, ValueError):
                 break
@@ -107,6 +104,14 @@ def named_paths(text: Any) -> List[Path]:
         if best not in found:
             found.append(best)
     return found
+
+
+def named_paths(text: Any) -> List[Path]:
+    """Files and folders on this machine that the message names by path (paths_said).
+
+    Live: given two folders to study, ELI answered "that is a string literal to me" and asked the
+    user to run `ls` and paste the output."""
+    return [path for path in paths_said(text) if path.exists()]
 
 
 def _not_documents(here: str, name: str) -> bool:

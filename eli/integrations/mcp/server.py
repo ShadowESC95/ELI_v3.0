@@ -36,11 +36,12 @@ def _exposed_actions() -> List[str]:
 
 
 def _describe(action: str) -> Dict[str, Any]:
-    # What the catalogue says the action does.
-    description = f"ELI action {action}"
+    # What the catalogue says the action does, and what it takes; the effector validates them, so the schema stays open.
+    description, takes, needs = f"ELI action {action}", {}, ()
     try:
         from eli.execution.effectors.registry import facets_of
-        about = facets_of(action).get("about")
+        said = facets_of(action)
+        about, takes, needs = said.get("about"), said.get("takes") or {}, said.get("needs") or ()
         if about and about[1]:
             description = str(about[1])
     except Exception:
@@ -48,8 +49,8 @@ def _describe(action: str) -> Dict[str, Any]:
     return {
         "name": action,
         "description": description,
-        # Args are validated by each effector, so the schema stays open.
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": True},
+        "inputSchema": {"type": "object", "properties": {name: {"description": what} for name, what in takes.items()},
+                        "required": list(needs), "additionalProperties": True},
     }
 
 
