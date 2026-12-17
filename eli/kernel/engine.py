@@ -1215,25 +1215,6 @@ def _audit_result_outcome(result: Any) -> tuple:
     return bool(text), ("ok" if text else "empty_reply")
 
 
-def _plain_artifact_reply(result):
-    """The executor's record of a file it made is for code, and was shown to the person as it stood:
-    {"event": "artifact_generated", "kind": "script", ...}. The record stays on the result."""
-    if not isinstance(result, dict):
-        return result
-    text = str(result.get("response") or result.get("content") or "").strip()
-    if not text.startswith("{") or '"artifact_generated"' not in text:
-        return result
-    try:
-        info = json.loads(text)
-    except ValueError:
-        return result
-    kind = str(info.get("kind") or "file").replace("_", " ")
-    said = f"Saved the {kind} as {info.get('path') or info.get('filename') or 'a file'}."
-    if info.get("verified") or info.get("solved"):
-        said += " It ran and passed its checks."
-    return dict(result, content=said, response=said, artifact=info)
-
-
 def _visible_reply_text(result: Any) -> str:
     """The reply text a non-streamed turn showed the user."""
     if isinstance(result, dict):
@@ -3892,7 +3873,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             raise
         if inspect.isgenerator(result):
             return self._context_bound_stream(result, ctx, facts)
-        result = _plain_artifact_reply(result)
+        from eli.runtime.action_outcomes import artifact_in_words
+        result = artifact_in_words(result)
         ctx.run(self._remember_what_it_acted_on, facts)
         ctx.run(self._finalize_turn_backstop, facts, _visible_reply_text(result), result)
         ok, outcome = _audit_result_outcome(result)
@@ -4039,12 +4021,13 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             log.debug("turn finalize backstop failed", exc_info=True)
 
-    def _confirm_goals(self, said: str, goals: List[Dict[str, Any]], reasoning_mode: Optional[str] = None) -> Dict[str, Any]:
-        """The user said yes to goal proposals ELI asked about: each is confirmed, and what came of
-        it is said in ELI's own words, the record's own line when the model can't."""
-        from eli.runtime.pending_proposal import clear_pending_proposal
+    def _answer_goals(self, said: str, yes: bool, goals: List[Dict[str, Any]], reasoning_mode: Optional[str] = None) -> Dict[str, Any]:
+        """The user said yes or no to goal proposals ELI asked about: each is confirmed or turned down, and what
+        came of it is said in ELI's own words, the record's own line when the model can't."""
+        from eli.runtime.pending_proposal import clear_pending_proposal, says_always
+        always = says_always(said)
         try:
-            from eli.planning.goal_tick import confirm_goal_proposal
+            from eli.planning.goal_tick import answer_goal_proposal, confirm_goal_proposal
         except ImportError:
             confirm_goal_proposal = None
         lines, all_ok = [], True
@@ -4053,7 +4036,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 trace = {"ok": False, "outcome": "not run", "detail": "goal confirmation is not in this build"}
             else:
                 try:
-                    trace = confirm_goal_proposal(str(goal["proposal_id"]))
+                    trace = (confirm_goal_proposal(str(goal["proposal_id"]), always=always) if yes
+                             else answer_goal_proposal(str(goal["proposal_id"]), False))
                 except Exception as failure:  # noqa: BLE001 - the failure is the answer, with its cause
                     trace = {"ok": False, "outcome": "failed", "detail": str(failure)}
             all_ok = all_ok and bool(trace.get("ok"))
@@ -4580,18 +4564,18 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if _crisis:
             self._crisis_steering = crisis_steering_directive(_crisis.get("signal", ""))
 
-        # A yes to a goal proposal ELI asked about is that proposal's confirmation: the goal is worked
-        # on once (planning.goal_tick.confirm_goal_proposal), read by the one consent reader.
+        # A yes or a no to a goal proposal ELI asked about is the owner's answer to it
+        # (planning.goal_tick.answer_goal_proposal), read by the one consent reader.
         if not _crisis and not _is_autonomous_source(source) and not (
                 _request_context.turn_facts_var.get() or {}).get("parent_request_id"):
             try:
-                from eli.runtime.pending_proposal import goals_agreed
-                _goals_yes = goals_agreed(user_input)
+                from eli.runtime.pending_proposal import goals_answered
+                _goals_yes, _goals = goals_answered(user_input)
             except Exception:
                 log.debug("goal consent check skipped", exc_info=True)
-                _goals_yes = []
-            if _goals_yes:
-                return self._confirm_goals(user_input, _goals_yes, reasoning_mode)
+                _goals = []
+            if _goals:
+                return self._answer_goals(user_input, _goals_yes, _goals, reasoning_mode)
 
         # Light first-run onboarding (opt-in, non-blocking, skippable). For a blank-slate user (no
         # User Model) a light opener starts a short baseline interview (name -> role -> style); a

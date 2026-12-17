@@ -277,7 +277,7 @@ def _run_the_commands_given(text: str):
     """"Run the commands yourself", "run it", "run the git one": the commands ELI gave, carried out by the engine
     (_carry_out_agreed, eli.runtime.shell_followup). Read before any offer or app is: what is said beside it in the
     message is answered after."""
-    from eli.execution.routing.command_parser import AGREED_FIRST, points_at_commands
+    from eli.execution.routing.command_parser import AGREED_FIRST, points_at_commands, shell_line
     from eli.runtime.command_splitter import read_message
     from eli.runtime.shell_followup import given, picked
     parts = read_message(str(text or ""))
@@ -287,7 +287,7 @@ def _run_the_commands_given(text: str):
         if pointed is None:
             continue
         commands = given()
-        if not commands and not pointed[1]:
+        if not commands and (not pointed[1] or shell_line(told)):
             return None                        # "run it" with no command of ELI's open points at something else
         rest = " ".join(p["said"] for i, p in enumerate(parts) if i != at).strip()
         asks = rest if len(re.findall(r"[A-Za-z0-9']+", rest)) >= 3 and "?" in rest else ""
@@ -2509,47 +2509,11 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("GENERATE_PROJECT", {"description": raw, "use_gguf_only": True,
                    "forbid_ollama": True}, 0.95, matched_by="dev.generate_project")
 
-    # "run command X" / "run nvidia-smi" / "run the rm command on it" — explicit
-    # shell requests.
-    _run_cmd_m = re.match(
-        r'^run\s+(?:the\s+)?(?:command\s+)?([a-zA-Z][\w\-]+(\s+[^,]+)?)$',
-        raw,
-        re.I)
-    if _run_cmd_m:
-        _cmd = _run_cmd_m.group(1).strip()
-        # "the <bin> command [on/with/...] <tail>": "command" is filler and <bin> is the real
-        # binary. Without this, "run the rm command on it" ran `rm command on it`.
-        _idiom = re.match(r'^([a-zA-Z][\w\-]*)\s+command\b\s*(.*)$', _cmd, re.I)
-        if _idiom:
-            _cmd = (_idiom.group(1) + " " + _idiom.group(2)).strip()
-        _parts = _cmd.split()
-        _first = _parts[0].lower() if _parts else ""
-        _rest = _parts[1:]
-        # Destructive binaries need a concrete target. If the only arguments are deictic or
-        # natural-language fillers ("on it", "that"), refuse and fall through to a clarifying chat
-        # rather than run rm/mv/dd against garbage.
-        _DESTRUCTIVE = {"rm", "rmdir", "mv", "dd", "kill", "killall",
-                        "shred", "mkfs", "truncate", "unlink"}
-        _DEICTIC = {"it", "that", "this", "them", "these", "those", "here",
-                    "there", "on", "to", "with", "against", "for", "at", "in",
-                    "the", "my", "your"}
-        _vague_destructive = (
-            _first in _DESTRUCTIVE
-            and (not _rest
-                 or all(re.sub(r'[.!?,]', '', w).lower() in _DEICTIC for w in _rest))
-        )
-        # A command is run only when one is named: said as one ("run the command ...", "run the rm
-        # command ..."), or a program on this machine is what comes first. "run me through how a bill
-        # becomes law" ran `me through how a bill becomes law`.
-        import shutil as _shutil
-        _names_a_program = bool(
-            re.match(r'^run\s+(?:the\s+)?command\b', raw, re.I) or _idiom
-            or (_parts and _shutil.which(_parts[0])))
-        if (_names_a_program
-                and not re.search(r'\b(script|function|program|code)\b', _cmd, re.I)
-                and not _vague_destructive):
-            return _mk("SHELL_EXEC", {"cmd": _cmd}, 0.95, matched_by="shell.run_command",
-                       entities={"cmd": _cmd})
+    # "run nvidia-smi": a program on this machine that is no word of the parser's, when nothing above took it.
+    from eli.execution.routing.command_parser import shell_line
+    _line = shell_line(raw, any_program=True)
+    if _line and not re.search(r"\b(script|function|program|code)\b", _line, re.I):
+        return _mk("SHELL_EXEC", {"cmd": _line}, 0.95, matched_by="parser.shell_line", entities={"cmd": _line})
 
     # Non-code "script" intents — must check BEFORE code triggers
     _NON_CODE_SCRIPT = re.compile(
@@ -4468,8 +4432,8 @@ def _eli_self_improvement_phrase_guard(text):
     if re.search(r"\b(stop|kill|disable|turn\s+off|shut\s+down)\s+(the\s+)?proactive(\s+(mode|daemon))?\b", low):
         return _mk("PROACTIVE_STOP", {}, 0.96, matched_by="proactive.stop.guard")
     if re.search(r"\b(execute|run)\s+(the\s+)?goal\b", low):
-        _g = re.sub(r"\b(execute|run)\s+(the\s+)?goal\b", "", low).strip()
-        return _mk("EXECUTE_GOAL", {"goal": _g or raw}, 0.95, matched_by="goal.execute.guard")
+        _g = re.sub(r"\b(execute|run)\s+(the\s+)?goal\b:?", "", raw, flags=re.I).strip()
+        return _mk("EXECUTE_GOAL", {"goal": _g}, 0.95, matched_by="goal.execute.guard")
 
     if re.search(r"\b(self[- ]?improvement|improvement)\s+log\b", low) or (
         re.search(r"\bexact\s+error\s+message\b", low)
@@ -6730,7 +6694,7 @@ try:
             it had opened Spotify. A complaint ending in "open nasa website" stopped the film and
             never opened anything."""
             try:
-                from eli.execution.route_contracts import is_command
+                from eli.execution.route_contracts import goes_by_what_was_found, is_command
                 from eli.runtime.command_splitter import read_message
                 # Commands are read from the person's own words, not from what the message quotes.
                 from eli.cognition.supplied_in_message import supplied_as_data, without_supplied_text
@@ -6747,9 +6711,11 @@ try:
                 if not (2 <= len(parts) <= 12):
                     return None
                 steps, talk, told_parts = [], [], []
-                for part in parts:
-                    tells = part["tells"]
-                    told = _eli_route_with_courtesy(tells, *args, **kwargs) if tells else None
+                routed = [(part["tells"], _eli_route_with_courtesy(part["tells"], *args, **kwargs) if part["tells"] else None)
+                          for part in parts]
+                if goes_by_what_was_found(routed):
+                    return _mk("EXECUTE_GOAL", {"goal": own_words}, 0.92, matched_by="message.task")
+                for part, (tells, told) in zip(parts, routed):
                     if tells and is_command(told):
                         steps.append(tells.rstrip(" .!"))
                         told_parts.append((tells, told))
@@ -6846,6 +6812,13 @@ try:
             routed = _eli_instructions_and_talk(said, whole, *args, **kwargs)
             if routed:
                 return routed
+            try:
+                from eli.execution.route_contracts import asks_for_work_here, is_command
+                from eli.cognition.supplied_in_message import supplied_as_data
+                if not is_command(whole) and not supplied_as_data(said) and asks_for_work_here(said):
+                    return _mk("EXECUTE_GOAL", {"goal": said}, 0.9, matched_by="message.task")
+            except Exception:
+                _SWLOG.debug("task not read", exc_info=True)
             # Talk is read on what every rule left to the chat fallback (routing/command_parser.read_as_talk):
             # a greeting, a remark or a complaint goes to chat as talk, not to the resolver to be guessed into
             # an action. It is read on the words as written, so before the guess that a word was misspelt:

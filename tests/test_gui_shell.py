@@ -5,6 +5,7 @@ are ELI Creation Station's; one asked for in the chat is still made, and reporte
 from __future__ import annotations
 
 import os
+import re
 
 import pytest
 
@@ -35,7 +36,8 @@ def test_the_rail_shows_every_page_and_chooses_it(window):
     win, app = window
     assert win.tabs.tabBar().isHidden(), "the rail chooses the page"
     names = [b.name for b in win.rail.buttons]
-    assert names == [win.tabs.tabText(i).split(" ", 1)[-1].strip() for i in range(win.tabs.count())]
+    # a tab also counts what waits in it: "Proactive (2)"
+    assert names == [re.sub(r" \(\d+\)$", "", win.tabs.tabText(i).split(" ", 1)[-1].strip()) for i in range(win.tabs.count())]
     assert "Chat" in names and "Settings" in names and not any("Image" in n for n in names)
     settings = next(b for b in win.rail.buttons if b.name == "Settings")
     settings.click()

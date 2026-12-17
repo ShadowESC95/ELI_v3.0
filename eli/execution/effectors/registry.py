@@ -14,7 +14,8 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
   direct    its result is returned straight from the executor, never handed back through the
             agent bus and chat path (kernel/stages/fast_actions)
   offered   False: never offered to the model's guess at an intent (a yes or no to something ELI
-            asked, an internal step): it is reached through its own flow (cognition/llm_intent)
+            asked, an internal step): it is reached through its own flow (cognition/llm_intent).
+            "asked": only for what a person says, not as a step of ELI's own work: it sets other actions going
   explicit  only from the user's own words, never from a model's guess: it renames the user,
             changes ELI's setup or code, or erases data (cognition/llm_intent)
   open      offered to an MCP client without the control opt-in: it only reads, and nothing of
@@ -35,6 +36,14 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
             their words are not the action's own (the parser's literals)
   searches  ("plugins", "notes", ...): what this action searches, as the object of a search verb ("search
             plugins for weather" is the plugin search, not the web)
+  effect    what carrying it out by itself does, for the approval engine (runtime/approval_engine.ACTION_CLASSES),
+            where its reading name does not say it: "external-network" asks the web, "memory-write" adds to
+            ELI's own memory, "self-modification" changes ELI (planning/goal_execution.classify_action)
+  takes     {"path": "the file", ...}: the arguments its handler reads, each in a person's words, the main one
+            first; {} when it takes none. The model can name no other (cognition/llm_intent) and an MCP client is told
+            them
+  needs     ("path", "content"): those of them it can do nothing without: a step ELI plans for itself has them, and
+            the window asks for them
 
 Every list of actions sharing one of these is read from here (`Declared`).
 """
@@ -48,7 +57,7 @@ Handler = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 
 _HANDLERS: Dict[str, Handler] = {}
 
-FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs", "whole", "searches")
+FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs", "whole", "searches", "effect", "takes", "needs")
 _SHOWN = (None, "always", "quick")
 # action -> {facet: value}; set once per facet (a second, different value is refused)
 _DECLARED: Dict[str, Dict[str, Any]] = {}

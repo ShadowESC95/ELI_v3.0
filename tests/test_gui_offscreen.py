@@ -183,6 +183,42 @@ def test_settings_marketplace_page_is_the_extensions_tab_itself(qapp):
     assert any("MCP" in page._tabs.tabText(i) for i in range(page._tabs.count()))
 
 
+def test_the_tasks_tab_shows_a_task_and_takes_the_owners_answer(qapp, tmp_path, monkeypatch):
+    from eli.gui.tabs.tasks_tab import TasksTab
+    from eli.planning import goal_store, goal_tick, work_loop
+    from eli.runtime import authority_gate as gate
+    monkeypatch.setenv("ELI_PROPOSAL_QUEUE_PATH", str(tmp_path / "queue.jsonl"))
+    monkeypatch.setenv("ELI_PROPOSAL_ARCHIVE_PATH", str(tmp_path / "archive.jsonl"))
+    monkeypatch.setattr(goal_store, "goal_store_path", lambda: tmp_path / "goals.json")
+    monkeypatch.setattr("eli.cognition.inference_broker.when_idle", lambda fn: None)
+    monkeypatch.setattr(work_loop, "_queued", False)
+    plan = {"ok": True, "action": "SHELL_EXEC", "args": {"cmd": "git push"}}
+    goal = goal_store.upsert_goal({
+        "goal_id": "g1", "title": "Publish the notes", "success_criteria": ["the notes are written", "they are pushed"],
+        "metadata": {"work": {"met": {"the notes are written": 1}, "judged": 1, "steps": [
+            {"action": "CREATE_FILE", "args": {}, "outcome": "done", "detail": "wrote notes.md"},
+            {"action": "SHELL_EXEC", "args": plan["args"], "outcome": "needs_approval", "detail": "it cannot be put back", "plan": plan}]}}})
+    goal_tick.ask(goal)
+    w = TasksTab()
+    try:
+        w._timer.stop()
+        assert [w.goals.item(0, c).text() for c in range(4)] == [
+            "Publish the notes", "waits for your answer", "1 of 2", "run git push"]
+        w.goals.selectRow(0)
+        shown = w.result.toPlainText()
+        assert "git push" in shown and "wrote notes.md" in shown and "they are pushed: not done yet" in shown
+        w.goal_buttons["Always"].click()
+        assert gate.own_work() == ["SHELL_EXEC git push"] and w.goals.item(0, 1).text() == "working on it"
+        assert not w.goal_buttons["Yes"].isEnabled() and goal_store.load_goals()[0].metadata["work"]["agreed"]
+        w.goal_buttons["Pause"].click()
+        assert w.goals.item(0, 1).text() == "paused" and goal_store.list_active_goals() == []
+        w.goal_buttons["Pause"].click()
+        assert w.goals.item(0, 1).text() == "working on it"
+    finally:
+        gate.allow_own_work("SHELL_EXEC git push", False)
+        w.deleteLater()
+
+
 def test_tasks_tab_keeps_the_stored_record_of_a_task_it_could_not_cancel(qapp, monkeypatch):
     """The tab dropped a task's stored record before asking for the cancel, so a running task that
     could not be cancelled lost its record while the tab said it could not cancel. The cancel
@@ -423,7 +459,7 @@ def test_operator_console_offers_the_policy_modes_the_policy_itself_takes(qapp, 
 
 
 def test_operator_console_leaves_cadence_and_tick_limits_to_their_owners(qapp, monkeypatch):
-    """A new goal's cadence and the scheduler tick's limit and cooldown are the planner's own."""
+    """A new goal's cadence and what a scheduler tick does are the planner's own."""
     import eli.gui.docks.operator_console_dock as dock
     calls = []
     monkeypatch.setattr(dock, "create_goal", lambda **kw: calls.append(("goal", kw)) or {"ok": True})

@@ -45,6 +45,31 @@ def test_background_runs_and_reports():
         bt.shutdown()
 
 
+def test_a_job_acts_for_whoever_started_it():
+    """The worker thread has no caller, and no caller is the owner: a goal's job ran with the owner's say."""
+    from eli.kernel.request_context import request_id_var
+    from eli.runtime import authority_gate as gate
+    from eli.runtime.background_tasks import BackgroundTasks
+    bt = BackgroundTasks(max_workers=1)
+    seen = lambda: (gate.caller(), request_id_var.get())
+    try:
+        turn = request_id_var.set("goal-1")
+        try:
+            with gate.acting_for(gate.GOAL, "g1"):
+                jobs = [bt.submit("now", seen), bt.schedule("later", seen, delay=0.0)]
+        finally:
+            request_id_var.reset(turn)
+        jobs.append(bt.submit("the owner's", seen))
+        bt.wait(jobs[-1], timeout=5)
+        import time
+        until = time.monotonic() + 5
+        while any(bt.get(j)["status"] != "done" for j in jobs) and time.monotonic() < until:
+            time.sleep(0.01)
+        assert [bt.get(j)["result"] for j in jobs] == [(("goal", "g1", False), "goal-1")] * 2 + [(("owner", "", False), None)]
+    finally:
+        bt.shutdown()
+
+
 def test_background_captures_failure():
     from eli.runtime.background_tasks import BackgroundTasks
     bt = BackgroundTasks(max_workers=1)

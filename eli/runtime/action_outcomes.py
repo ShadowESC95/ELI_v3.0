@@ -41,6 +41,7 @@ instead, and their arguments are never replayed.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import time
@@ -702,7 +703,27 @@ def words(days: float = DAYS, *, limit: int = 6, db_path=None) -> str:
     return "\n".join(report(days, limit=limit, db_path=db_path)["lines"])
 
 
+def artifact_in_words(result):
+    """The executor's record of a file it made is for code, and was shown to the person as it stood:
+    {"event": "artifact_generated", "kind": "script", ...}. The record stays on the result."""
+    if not isinstance(result, dict):
+        return result
+    text = str(result.get("response") or result.get("content") or "").strip()
+    if not text.startswith("{") or '"artifact_generated"' not in text:
+        return result
+    try:
+        info = json.loads(text)
+    except ValueError:
+        return result
+    kind = str(info.get("kind") or "file").replace("_", " ")
+    at = info.get("path") or info.get("filename") or "a file"
+    said = f"Corrected {at}." if info.get("fixed") else f"Saved the {kind} as {at}."
+    if info.get("verified") or info.get("solved"):
+        said += " It ran and passed its checks."
+    return dict(result, content=said, response=said, artifact=info)
+
+
 __all__ = ["ALTERNATIVE_WINDOW_S", "CAUSE_WORDS", "DAYS", "MISMATCH", "NOTHING_FOUND", "SAME_DEED", "SHRINK_RUNS",
-           "UNKNOWN_CAUSE", "UNVERIFIED", "advice", "alternatives", "cause_of", "cause_words", "chance", "first_choice", "forget",
+           "UNKNOWN_CAUSE", "UNVERIFIED", "advice", "alternatives", "artifact_in_words", "cause_of", "cause_words", "chance", "first_choice", "forget",
            "plain", "reliability", "report", "said", "same_deed", "shown_likelier", "subject_of", "target_class",
            "unreliable", "verify", "words"]

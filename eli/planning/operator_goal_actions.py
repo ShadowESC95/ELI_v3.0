@@ -4,6 +4,7 @@ from typing import Any, Dict, List
 
 from eli.planning.goal_store import update_goal, upsert_goal
 from eli.planning.goal_models import GoalSpec
+from eli.planning.work_loop import keep_working
 
 VALID_AUTONOMY_MODES = {
     "proposal_only",
@@ -98,6 +99,7 @@ def set_goal_enabled(goal_id: str, enabled: bool) -> Dict[str, Any]:
     out = update_goal(goal_id, _set)
     if out is None:
         return {"ok": False, "error": "goal not found", "goal_id": goal_id}
+    keep_working()
     return {"ok": True, "goal": out.to_dict() if hasattr(out, "to_dict") else dict(out.__dict__)}
 
 

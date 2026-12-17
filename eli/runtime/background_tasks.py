@@ -10,6 +10,7 @@ Thread-safe; small integer job ids ("check job 3"); best-effort cancel.
 
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import threading
@@ -71,6 +72,22 @@ class Task:
 
 
 _running = threading.local()      # the job this worker thread is running
+
+
+def _as_asked(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """`fn`, run for whoever starts the job and as part of their turn: the worker thread knows neither, so a goal's
+    job ran with the owner's say and its changes were nobody's to take back."""
+    from eli.kernel import request_context as rc
+    from eli.runtime.authority_gate import acting_for, caller
+    kind, who, confirmed = caller()
+    turn = [(var, var.get()) for var in (rc.request_id_var, rc.session_id_var, rc.user_id_var)]
+
+    def run(*args, **kwargs):
+        for var, value in turn:
+            var.set(value)
+        with acting_for(kind, who, confirmed=confirmed):
+            return fn(*args, **kwargs)
+    return lambda *args, **kwargs: contextvars.copy_context().run(run, *args, **kwargs)
 
 
 def report(done: int, total: int, stage: str = "") -> None:
@@ -191,7 +208,7 @@ class BackgroundTasks:
                 t = self._tasks[jid]
                 t.status = "failed"
                 t.finished = time.time()
-                t.error = f"{exc}\n{traceback.format_exc()[-800:]}"
+                t.error = f"{exc}\n{''.join(traceback.format_exception(exc, limit=-2))}"      # where it failed, not how the job got there
             log.debug(f"[BG] task {jid} ({name}) failed: {exc}")
         finally:
             _running.job = None
@@ -243,7 +260,7 @@ class BackgroundTasks:
             jid = self._counter
             self._tasks[jid] = Task(id=jid, name=str(name)[:120], kind=kind, meta=_asked_for(meta))
         self._save_ledger()
-        fut = self._pool.submit(self._execute, jid, name, fn, args, kwargs, on_done)
+        fut = self._pool.submit(self._execute, jid, name, _as_asked(fn), args, kwargs, on_done)
         with self._lock:
             self._futures[jid] = fut
         return jid
@@ -264,6 +281,7 @@ class BackgroundTasks:
             self._tasks[jid] = Task(id=jid, name=str(name)[:120], kind=kind,
                                     status="scheduled", scheduled_for=fire_at,
                                     meta=_asked_for(meta))
+        fn = _as_asked(fn)
 
         def _fire():
             with self._lock:
@@ -426,6 +444,7 @@ def get_background_tasks() -> BackgroundTasks:
                 _singleton = BackgroundTasks(ledger=ledger_path())
                 _singleton.add_listener(_record_failed_job)
                 _singleton.add_listener(_tell_the_person)
+                _singleton.add_listener(_go_on_with_the_goals)
     return _singleton
 
 
@@ -479,6 +498,12 @@ def _tell_the_person(job: Dict[str, Any]) -> None:
     # said in the conversation that asked for it, in ELI's words (the proactive daemon)
     from eli.planning.proactive_daemon import get_daemon
     get_daemon().tell_job_ended(job, body)
+
+
+def _go_on_with_the_goals(_job: Dict[str, Any]) -> None:
+    """A goal's step may have been waiting for this job."""
+    from eli.planning.work_loop import keep_working
+    keep_working()
 
 
 def job_in_hand() -> Optional[Dict[str, Any]]:

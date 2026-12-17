@@ -50,6 +50,23 @@ def head_within(text: str, limit: int) -> str:
     return text[:limit].rstrip()
 
 
+def reply_share() -> int:
+    """Characters in a reply's share of the loaded model's context; 0 when no model says how much it holds."""
+    from eli.cognition.gguf_inference import context_window
+    window = context_window()
+    return int(output_reserve_tokens(0, window) * chars_per_token()) if window else 0
+
+
+def head_and_tail(text: str, limit: Optional[int] = None) -> str:
+    """`text`, or its start and its end when it is longer than `limit` characters (a reply's share of the model's
+    context when not given): the whole of a long output would push the conversation out of it."""
+    half = (reply_share() if limit is None else max(0, int(limit))) // 2
+    if len(text) <= 2 * half or (limit is None and not half):
+        return text
+    head, tail = text[:half].rsplit("\n", 1)[0], text[len(text) - half:].split("\n", 1)[-1]
+    return f"{head}\n… {len(text) - len(head) - len(tail):,} characters left out …\n{tail}"
+
+
 _MEASURED: dict = {}
 _SAMPLE = ("The meeting moved to Tuesday, so please send the report before noon. def load(path): "
            "return json.loads(open(path).read()) # 42 rows, 3.5 MB. I work nights now; my dog is called Max. ")

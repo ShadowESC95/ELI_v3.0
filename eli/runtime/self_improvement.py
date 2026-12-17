@@ -1147,7 +1147,7 @@ class SelfImprovementEngine:
              in the text it is applied to (hunks for one file apply in order); the result parses.
              ``new`` may be empty (a deletion).
           2. Import baseline of every touched module (only a break this set causes is blamed on it).
-          3. Back up every target (timestamped + canonical ``.eli_bak``), then write.
+          3. Back up every target (``.eli_bak``, what revert_patch restores), then write.
           4. Compile; when ``verify``: import every touched module and run each file's targeted
              tests. ANY failure rolls back EVERY file. Tests that could not run leave the set
              reported unverified, or rolled back when ELI_SELFPATCH_REQUIRE_TESTS=1.
@@ -1217,10 +1217,8 @@ class SelfImprovementEngine:
 
         # 3: back up, then write
         backups: Dict[Path, Path] = {}
-        ts = int(time.time())
         try:
             for p in order:
-                shutil.copy2(str(p), str(p.with_suffix(f".py.eli_bak.{ts}")))
                 canon = p.with_suffix(".py.eli_bak")
                 shutil.copy2(str(p), str(canon))
                 backups[p] = canon

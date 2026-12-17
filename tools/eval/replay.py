@@ -190,18 +190,6 @@ def _shift_of(script: Dict[str, Any], index: int, now: Optional[float] = None) -
 
 # ── one replay: a process per sitting, then one that reads the stores ──────────────────────────────
 
-def _fresh_install(box: Path, model: str) -> None:
-    """The copy starts as a fresh install does (install.sh): the clean settings template, offline;
-    a named model is the configured one."""
-    config = box / "config"
-    config.mkdir(parents=True, exist_ok=True)
-    settings = json.loads((_ROOT / "config" / "templates" / "settings.template.json").read_text(encoding="utf-8"))
-    settings["network_enabled"] = False
-    if model != D.STUB:
-        settings["model_path"] = str(Path(model).expanduser().resolve())
-    (config / "settings.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
-
-
 def _child(env: Dict[str, str], box: Path, *args: str) -> None:
     out = box / "replay"
     out.mkdir(parents=True, exist_ok=True)
@@ -229,7 +217,7 @@ def replay_once(script_path: Path = SCRIPT, model: str = D.STUB,
     script = load_script(script_path)
     box = D.new_sandbox()
     try:
-        _fresh_install(box, model)
+        D.fresh_install(box, model)
         extra, env = dict(env or {}), D.isolated_env(box)
         if model == D.STUB:
             # no embedding model either, so the stand-in's figures are the same on every machine;

@@ -18,6 +18,15 @@ def _execute_impl(*a, **k):
 from eli.utils.platform_compat import open_file  # noqa: E402
 
 
+def _h_calculate(a, args):
+    """A model adds up in its head and gets it wrong (25 + 306 + 47 was 288): ELI does the sum."""
+    from eli.cognition.output_governor import plain_number, worked_out
+    asked = " ".join(str(args.get("sum") or "").replace("×", "*").replace("÷", "/").replace("−", "-").split())
+    comes_to = worked_out(asked)
+    msg = f"{asked} = {plain_number(comes_to)}" if comes_to is not None else f"\"{asked}\" is not a sum I can work out."
+    return {"ok": comes_to is not None, "action": a, "content": msg, "response": msg}
+
+
 def _h_check_chronal_alignment(a, args):
     """The clock as this machine has it (local time, its zone and offset from UTC): facts for the
     model to answer the playful question in its own words. It answered with one fixed sentence that
@@ -176,6 +185,7 @@ def _h_show_diff(a, args):
 from eli.execution.effectors.registry import register as _register
 
 for _action, _fn in {
+    "CALCULATE": _h_calculate,
     "CHECK_CHRONAL_ALIGNMENT": _h_check_chronal_alignment,
     "DATA_FABRICATOR": _h_data_fabricator,
     "SHOW_DIFF": _h_show_diff,

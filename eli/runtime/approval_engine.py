@@ -15,7 +15,8 @@ ACTION_CLASSES = {
 
 EMITTER_POLICY: Dict[str, List[str]] = {
     "awareness": ["observe-only", "memory-write", "local-file-write"],
-    "proactive": ["observe-only", "memory-write", "local-file-write", "shell-exec"],
+    "proactive": ["observe-only", "memory-write", "local-file-write", "shell-exec", "self-modification",
+                  "external-network"],
     "reflection": ["observe-only", "memory-write", "local-file-write", "self-modification"],
     "self_improvement": ["observe-only", "memory-write", "local-file-write", "self-modification"],
     "autonomy_controller": ["observe-only", "memory-write"],
@@ -25,8 +26,9 @@ EMITTER_POLICY: Dict[str, List[str]] = {
     "unknown": ["observe-only"],
 }
 
-AUTO_APPROVE = {"observe-only", "memory-write"}
-MANUAL_APPROVE = {"local-file-write", "shell-exec", "self-modification", "external-network"}
+# What ELI writes on disk is kept first and can be put back (eli/runtime/undo.py), so it is not asked about.
+AUTO_APPROVE = {"observe-only", "memory-write", "local-file-write"}
+MANUAL_APPROVE = {"shell-exec", "self-modification", "external-network"}
 # A class ELI cannot name: it cannot say what the action would do, so only the user's yes runs it.
 UNKNOWN_CLASS = "unknown"
 
@@ -56,6 +58,13 @@ def evaluate_record(record: ProposalRecord, user_confirmed: bool = False, approv
     given = str(record.action_class or "").strip()
     record.action_class = normalize_action_class(record.action_class)
     record.emitter = normalize_emitter(record.emitter)
+
+    # Whether ELI works on a goal at all is asked, whatever the goal's steps would do.
+    if record.kind == "mission_goal" and not user_confirmed:
+        record.approval_state = "pending_confirmation"
+        record.requires_confirmation = True
+        record.policy_reason = "whether ELI works on this goal is the user's to say"
+        return record
 
     # Unclassified: the user's yes, whatever else is on (Full Control lifts the barriers for classes ELI knows).
     if record.action_class == UNKNOWN_CLASS:
@@ -96,6 +105,16 @@ def evaluate_record(record: ProposalRecord, user_confirmed: bool = False, approv
         record.approved_by = "policy:auto"
         record.policy_reason = f"auto-approved: {record.action_class}"
         return record
+
+    # Looking something up on the web is settled by the owner's net toggle: on, it is not asked about again.
+    if record.action_class == "external-network":
+        from eli.core.config import network_allowed
+        if network_allowed():
+            record.approval_state = "approved"
+            record.requires_confirmation = False
+            record.approved_by = "policy:net_toggle"
+            record.policy_reason = "approved: the net toggle is on"
+            return record
 
     # Every class not auto-approved needs the user's yes (MANUAL_APPROVE is the rest of ACTION_CLASSES).
     if user_confirmed:

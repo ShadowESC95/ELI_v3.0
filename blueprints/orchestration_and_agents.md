@@ -278,12 +278,14 @@ store nothing; their parent stores the real message and the reply the user saw.
 4. **`execution_planner.build_execution_plan`** (`ExecutionPlan`, `PlanStep`): the canonical
    typed plan. `AgentBus.dispatch` builds it each turn, injecting the result of
    `_select_agents_for_intent` as `agent_profile`, and drives the active agents through it; it
-   is exposed as `DispatchResult.execution_plan`. `EXECUTE_GOAL` also builds a plan through it.
-   **`.steps` is never executed anywhere** — only `.agent_profile` (an agent-name filter) is
-   read; `EXECUTE_GOAL` renders `.steps` as decorative numbered text, nothing more.
-5. **`MULTI_COMMAND` (`command_dependency_graph.py`, 2026-09-30, ported from v2)**: the only
-   mechanism that actually, mechanically executes a multi-part request (as opposed to items 3-4
-   above). One optional LLM call identifies real dependency edges among an already-split
+   is exposed as `DispatchResult.execution_plan`. Only `.agent_profile` (an agent-name filter) is
+   read; its `.steps` are never executed.
+5. **`work_loop`** (`EXECUTE_GOAL` and ELI's own work): the planner for a task. It plans one step at a
+   time from what the earlier ones gave, and goes on until each thing asked for is shown to be done
+   (`runtime_planning_world.md`, "ELI finishes a task by itself").
+6. **`MULTI_COMMAND` (`command_dependency_graph.py`)**: separate commands said in one message, fixed at
+   the start, with no results passed between them. A message whose later part goes by what an earlier one finds is
+   a task instead (item 5). One optional LLM call identifies real dependency edges among an already-split
    command list (validated through the shared `eli.core.dag` engine, falling back to fully
    independent on any failure); the executor runs the commands in topological layers, and a
    step whose dependency failed is skipped and reported as such rather than blindly run.
@@ -297,7 +299,7 @@ store nothing; their parent stores the real message and the reply the user saw.
    `knowledge_graph` and `critic` have dependencies.
 2. **Planning is only partly consolidated.** The engine's `_build_runtime_orchestrator_plan`
    (a rich stage dict) and the bus `OrchestratorAgent` plan coexist with the typed
-   `ExecutionPlan`; only the ReAct loop executes a sequence.
+   `ExecutionPlan`; the ReAct loop and `work_loop` are the ones that execute a sequence.
 3. **Timeouts do not cancel work.** `future.result(timeout)` only stops waiting; a timed-out
    write-capable agent (memory, habit) can still land a late database write.
 4. **Confidence is coupled to a fixed evidence-key schema.** `_evidence_density` counts known

@@ -9,27 +9,17 @@ from eli.execution.routing._helpers import (
 )
 
 
-def _runnable(cmd: str) -> bool:
-    from eli.execution.effectors.shell import runnable
-    return runnable(cmd)
-
-
 def route_shell_ops(text: str, raw: str, low: str, text_l: str):
     # 14) SHELL EXEC (explicit only)
     shell_prefixes = (
-        "execute ",
-        "run cmd ",
         "bash ",
         "shell cmd ",
         "$ ",
         "terminal: ")
     for pfx in shell_prefixes:
         if low.startswith(pfx):
-            backticked = raw[len(pfx):].strip().startswith("`")
             cmd = raw[len(pfx):].strip().strip("`")
-            # "execute these fixes now" is not a command: what follows "execute" runs only when it starts
-            # with one (the other prefixes say outright that a command follows).
-            if cmd and (pfx != "execute " or backticked or _runnable(cmd)):
+            if cmd:
                 return _mk("SHELL_EXEC", {
                            "cmd": cmd}, 0.95, matched_by="shell.prefix", entities={"cmd": cmd})
 
@@ -80,17 +70,6 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
         name = m.group(1).strip()
         return _mk("CLOSE_APP", {"name": name}, 0.9,
                    matched_by="system.close_app")
-
-    # 15) DEFAULT CHAT
-    m = re.match(
-        r"^(?:run|execute)\s+(?:the\s+)?(?:shell\s+)?command\s+(.+)$",
-        raw,
-        flags=re.I)
-    if m:
-        cmd = m.group(1).strip()
-        if cmd:
-            return _mk("SHELL_EXEC", {
-                       "cmd": cmd}, 0.95, matched_by="shell.run_command", entities={"cmd": cmd})
 
     m = re.match(r"^(?:list|ls)\s+(.+)$", raw, flags=re.I)
     if m:

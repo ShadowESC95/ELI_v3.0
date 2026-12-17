@@ -144,6 +144,5 @@ for _action, _fn in {
 }.items():
     _register(_action, _fn)
 
-_register("VOICE_DIAGNOSTICS", _h_stt_diagnostics, shown="quick")
 
 _register("TRANSCRIBE", _h_transcribe)

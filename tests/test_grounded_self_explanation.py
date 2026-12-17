@@ -1268,6 +1268,7 @@ def test_saying_it_cannot_see_the_screen_stands_after_the_screen_reads_failed(pi
 def test_a_state_an_action_did_not_report_is_not_served(pipeline_turn):
     """Live: shuffle is a toggle whose result said "Shuffle toggle", and the reply said it was off."""
     facts = pipeline_turn("is shuffle off now?", executed_actions=["SHUFFLE_MEDIA"],
+                          _printed="",         # what other tests' commands printed is in the ledger they share
                           action_results=[{"action": "SHUFFLE_MEDIA", "ok": True, "said": "Shuffle toggle — spotify"}])
     out = sc.drop_invented_self_claims("Done. Shuffle is now confirmed off. Enjoy the album.")
     assert "confirmed off" not in out

@@ -12,6 +12,7 @@ Local, deterministic, never raises. ``check_command`` returns a block-result dic
 """
 from __future__ import annotations
 
+import glob
 import os
 import re
 from contextlib import contextmanager
@@ -95,10 +96,10 @@ _DENIED_EXECUTABLES = {
 #            options, the letters after one of these are its value, not options
 #   long1    the program spells long options with one dash (``-name``, ``-brief``): no clusters
 def _rule(acting=(), operands="any", listing=(), needs=(), options=(), sub=None, bare=True,
-          order=(), takes="", long1=False) -> Dict[str, Any]:
+          order=(), takes="", long1=False, changes="") -> Dict[str, Any]:
     return {"acting": frozenset(acting), "operands": operands, "listing": frozenset(listing),
             "needs": frozenset(needs), "options": frozenset(options), "sub": dict(sub or {}),
-            "bare": bool(bare), "order": tuple(order), "takes": frozenset(takes), "long1": bool(long1)}
+            "bare": bool(bare), "order": tuple(order), "takes": frozenset(takes), "long1": bool(long1), "changes": changes}
 
 
 _LEAF = _rule()
@@ -307,14 +308,23 @@ _READ_ONLY_COMMANDS.update({
 
 # ── Commands whose change can be put back ──
 # The second table, read by the same rules (``_rule``): what each of these does is undone by an ordinary
-# command, and ``acting`` names the options that make it overwrite or discard something. ELI shows one and
-# runs it on the owner's yes. A command in neither table destroys something, reaches another machine, or is
-# one ELI cannot read ahead of time: it is confirmed by name (``classify``).
+# command, or by ELI, which keeps what is there first (eli/runtime/undo.py). ELI shows one and runs it on the
+# owner's yes. A command in neither table destroys something, reaches another machine, or is one ELI cannot read
+# ahead of time: it is confirmed by name (``classify``).
+#   acting   options that make it do what nothing puts back
+#   changes  which of the paths named it changes (``changes``): each is "made", written "over" or "gone"; "into",
+#            each copied to the last one, or in it when that is a folder; "moves", the same and gone from where it was
+_GONE = _rule(changes="gone")
+_INTO = {"-t", "--target-directory"}
 _UNDOABLE_COMMANDS: Dict[str, Dict[str, Any]] = {
-    "mkdir": _LEAF, "md": _LEAF, "touch": _LEAF,
-    "ln": _rule(acting={"-f", "--force"}),
-    "cp": _rule(acting={"-f", "--force"}, needs={"-n", "--no-clobber"}),
-    "mv": _rule(acting={"-f", "--force"}, needs={"-n", "--no-clobber"}),
+    "cd": _LEAF, "chdir": _LEAF,
+    **dict.fromkeys(("mkdir", "md"), _rule(options={"-m", "--mode"}, changes="made")),
+    "touch": _rule(options={"-d", "--date", "-r", "--reference", "-t"}, changes="made"),
+    **dict.fromkeys(("rm", "rmdir", "rd", "del", "erase", "unlink"), _GONE),
+    "truncate": _rule(options={"-s", "--size", "-r", "--reference"}, changes="over"),
+    "tee": _rule(changes="over"),
+    **dict.fromkeys(("cp", "copy", "ln"), _rule(options=_INTO | {"-S", "--suffix"}, changes="into")),
+    **dict.fromkeys(("mv", "move"), _rule(options=_INTO | {"-S", "--suffix"}, changes="moves")),
     "git": _rule(
         acting=_GIT["acting"], options=_GIT["options"], bare=False,
         sub={
@@ -346,7 +356,7 @@ _RUNS_CODE = "it runs a program ELI can't read ahead of time"
 _SETS_WHAT_RUNS = "it sets a variable that can change what the command runs"
 _NO_UNDO = "ELI knows no way to undo it"
 _WHY_IT_ASKS: Dict[str, str] = {
-    **dict.fromkeys(("rm", "rmdir", "rd", "del", "erase", "shred", "wipe", "truncate", "unlink", "trash"), _DELETES),
+    **dict.fromkeys(("shred", "wipe", "trash"), _DELETES),
     **dict.fromkeys(("kill", "pkill", "killall", "taskkill", "xkill"), _STOPS),
     **dict.fromkeys(("curl", "wget", "ssh", "scp", "sftp", "rsync", "ftp", "telnet"), _REACHES_OUT),
     **dict.fromkeys(("sudo", "doas", "su", "pkexec", "runas"), _AS_ADMIN),
@@ -649,7 +659,56 @@ def _undoable(argv: Sequence[str]) -> bool:
     if len(words) > 2 and re.fullmatch(r"python[\d.]*|py", _command_name(words[0])) and words[1] == "-m":
         words = words[2:]          # "python3 -m pytest" is pytest
     rule = _UNDOABLE_COMMANDS.get(_command_name(words[0])) if _UNKNOWN not in words[0] else None
-    return rule is not None and _reads(rule, words[1:])
+    if rule is None or (rule["changes"] and any(_UNKNOWN in w for w in words)):
+        return False               # what it changes has to be known for it to be kept
+    return _reads(rule, words[1:])
+
+
+def changes(line: Union[str, Sequence[str]], folder: str) -> List[Tuple[str, bool]]:
+    """What a command line (or one command's own argv), run in ``folder``, is about to change on disk, as its
+    table entry says: each path, and whether it is taken away as it is rather than written into."""
+    commands, writes = (read_line(line) or ([], [])) if isinstance(line, str) else ([list(line)], [])
+    found: List[Tuple[str, bool]] = []
+
+    def where(word: str) -> str:
+        return os.path.normpath(os.path.join(folder, os.path.expanduser(word)))
+
+    # One command alone takes a file away as it is; after another, the next may write into what was moved.
+    alone = sum(bool((_UNDOABLE_COMMANDS.get(_command_name(a[0])) or _LEAF)["changes"]) for a in commands if a) == 1
+    for argv in commands:
+        name = _command_name(argv[0]) if argv else ""
+        if name == "cd" and len(argv) > 1:
+            folder = where(argv[-1])
+        rule = _UNDOABLE_COMMANDS.get(name) or _LEAF
+        if not rule["changes"]:
+            continue
+        paths: List[str] = []
+        into, value_of = "", ""
+        for at, word in enumerate(argv[1:], 1):
+            if value_of:
+                into, value_of = (word if value_of in _INTO else into), ""
+            elif word.startswith("-") and len(word) > 1 and "--" not in argv[1:at]:
+                option, given, value = word.partition("=")
+                if given and option in _INTO:
+                    into = value
+                value_of = word if word in rule["options"] else ""
+            else:
+                paths.extend(sorted(glob.glob(where(word))) or [where(word)])
+        if rule["changes"] not in ("into", "moves"):
+            found.extend((p, alone and rule["changes"] == "gone") for p in paths
+                         if rule["changes"] != "made" or not os.path.lexists(p))
+            continue
+        last = where(into) if into else paths.pop() if len(paths) > 1 else folder
+        taken = rule["changes"] == "moves"
+        for path in paths:
+            if taken:
+                found.append((path, alone))
+            found.append((os.path.join(last, os.path.basename(path)) if os.path.isdir(last) else last, taken and alone))
+    return found + [(where(w), False) for w in writes if w.strip().lower() not in _DISCARD_TARGETS]
+
+
+def changes_nothing(argv: Sequence[str]) -> bool:
+    return only_reads(argv) or _command_name(argv[0]) in ("cd", "chdir")
 
 
 def _why_it_asks(argv: Sequence[str]) -> str:

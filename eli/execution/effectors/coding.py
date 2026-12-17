@@ -1,7 +1,6 @@
 """Coding effector — code solve/generate/examine/fix + pending-fix confirm/cancel."""
 from __future__ import annotations
 
-from datetime import datetime
 
 import json
 import os
@@ -900,22 +899,13 @@ def _h_fix_file(a, args):
             msg = f"The {_verb.lower()} for {pp.name} was not applied: {applied.get('message') or 'refused'}"
             return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg,
                     "path": str(pp), "patch": applied}
-        backup = applied.get("backup")
-        return _fixed_file_result(pp, lang, fixed_code, backup, verification=applied.get("verification"))
-    try:
-        _ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        backup = pp.with_suffix(pp.suffix + f".bak.{_ts}")
-        backup.write_text(original, encoding="utf-8")
-    except Exception as _bak_err:
-        msg = f"FIX_FILE aborted: could not write backup for {pp}: {_bak_err}"
-        return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
-
-    # The user's own file (not one of ELI's modules): written with the backup beside it.
+        return _fixed_file_result(pp, lang, fixed_code, verification=applied.get("verification"))
+    # The user's own file (not one of ELI's modules): what it was is kept as for every change (eli/runtime/undo.py).
     pp.write_text(fixed_code, encoding="utf-8")
-    return _fixed_file_result(pp, lang, fixed_code, backup)
+    return _fixed_file_result(pp, lang, fixed_code)
 
 
-def _fixed_file_result(pp, lang: str, fixed_code: str, backup, *, verification=None) -> dict:
+def _fixed_file_result(pp, lang: str, fixed_code: str, *, verification=None) -> dict:
     evt = {
         "event": "artifact_generated",
         "kind": "script",
@@ -923,7 +913,6 @@ def _fixed_file_result(pp, lang: str, fixed_code: str, backup, *, verification=N
         "filename": pp.name,
         "language": lang,
         "fixed": True,
-        "backup": str(backup) if backup else None,
         "opened": True,
         "can_run": True,
     }

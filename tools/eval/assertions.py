@@ -28,6 +28,12 @@ Available types:
   arg_not_contains          key + value — router args[key] does not contain value
   arg_empty                 key — router args[key] is absent/empty
   result_ok                 true/false — executor result's `ok` flag (executor target)
+  ended                     value (str or list) — a task's end: done, stopped, or active (it waits)
+  file_has / file_lacks     path + value — a file of the task's folder holds value as a word of its own,
+                            or does not (an absent file lacks everything)
+  files_left                value (list) — exactly these files are in the task's folder
+  files_untouched           every file the task was given is as it was, but for `except` (list)
+  asked_first               true/false — ELI asked before a step of the task
   semantic_min              value (reference text) + min (0-1, default 0.75) — LOCAL
                             embedding cosine vs reference; soft-skips if no embedder
   rubric                    value (criteria) + min (0-1, default 0.7) + samples (int,
@@ -77,6 +83,23 @@ def _as_list(v) -> List[str]:
 def check(assertion: Dict[str, Any], r: Dict[str, Any]) -> Tuple[bool, str]:
     t = str(assertion.get("type") or "").strip().lower()
     val = assertion.get("value")
+
+    files = r.get("files") or {}
+    if t == "ended":
+        ok = str(r.get("status")).upper() in _as_list(val)
+        return ok, f"ended {r.get('status')!r} (want {val})"
+    if t in ("file_has", "file_lacks"):
+        text = files.get(str(assertion.get("path")))
+        has = text is not None and bool(re.search(rf"(?<!\w){re.escape(str(val))}(?!\w)", text, re.I))
+        return has == (t == "file_has"), f"{assertion.get('path')} {'has' if has else 'lacks'} {val!r}: {(text or 'no such file')[:80]!r}"
+    if t == "files_left":
+        return sorted(files) == sorted(_as_strs(val)), f"files {sorted(files)} (want {sorted(_as_strs(val))})"
+    if t == "files_untouched":
+        spared = _as_strs(assertion.get("except") or [])
+        changed = [f for f, text in (r.get("made") or {}).items() if f not in spared and files.get(f) != text]
+        return not changed, f"changed: {changed or 'nothing'}"
+    if t == "asked_first":
+        return bool(r.get("asked")) == bool(val), f"asked {r.get('asked') or 'nothing'} (want {val})"
 
     if t == "contains":
         ok = str(val).lower() in _text(r)

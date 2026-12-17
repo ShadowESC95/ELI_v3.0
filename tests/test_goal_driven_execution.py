@@ -12,6 +12,7 @@ from typing import Any, Dict, List
 
 import pytest
 
+from eli.cognition.inference_broker import run_idle_work
 from eli.planning import goal_execution as ge
 
 
@@ -49,8 +50,20 @@ def test_reads_are_classified_as_observe_only():
 
 
 def test_network_actions_are_classified_as_external_network():
-    for action in ("WEB_SEARCH", "GET_WEATHER", "NEWS_BRIEFING"):
+    for action in ("WEB_SEARCH", "GET_WEATHER", "NEWS_FETCH"):
         assert ge.classify_action(action) == "external-network", action
+
+
+def test_what_an_action_does_is_said_by_the_action_itself():
+    """Each is declared once, in the catalogue, with a class the approval engine knows."""
+    from eli.execution.effectors.registry import facet_values
+    from eli.runtime.approval_engine import ACTION_CLASSES
+    said = facet_values("effect")
+    assert said and set(said.values()) <= ACTION_CLASSES, said
+    assert {a: ge.classify_action(a) for a in said} == said
+    for action, klass in {"WRITE_NOTE": "local-file-write", "CREATE_FILE": "local-file-write",
+                          "SELF_PATCH": "self-modification", "AUTOPILOT_DEBUG": "self-modification"}.items():
+        assert said[action] == klass, action
 
 
 def test_substring_lookalikes_are_not_mistaken_for_reads():
@@ -63,21 +76,37 @@ def test_substring_lookalikes_are_not_mistaken_for_reads():
 
 
 def test_every_supported_action_gets_a_valid_class():
-    """Sweep the real action surface: every action classifies, and nothing that looks
-    world-changing lands in an auto-approving tier."""
+    """Sweep the real action surface: every action classifies, and of those that change something only
+    ELI's own memory and what can be put back are written without a yes."""
     from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
+    from eli.execution.route_contracts import changes_something
     from eli.runtime.approval_engine import AUTO_APPROVE, ACTION_CLASSES
-    write_verbs = ("SHELL", "RUN_", "DELETE_", "REMOVE_", "INSTALL", "UPGRADE",
-                   "SELF_IMPROVE", "SELF_UPGRADE", "KEYBOARD", "MOUSE", "COMPUTER_USE",
-                   "OPEN_", "CLOSE_", "PLAY_", "RESTORE_", "SET_", "CREATE_", "WRITE",
-                   "SEND_", "CODE_", "APPLY_", "PATCH", "SKIP_")
     for action in SUPPORTED_ACTIONS:
         klass = ge.classify_action(action)
         assert klass in ACTION_CLASSES, f"{action} -> unknown class {klass}"
-        if klass in AUTO_APPROVE and action.upper().startswith(write_verbs):
-            # SET_USER* is a deliberate memory-write, which the engine auto-approves.
-            assert action.upper().startswith("SET_USER"), \
-                f"{action} auto-approves ({klass}) but starts with a write verb"
+        if changes_something(action):
+            assert klass not in AUTO_APPROVE - {"memory-write", "local-file-write"}, f"{action} auto-approves ({klass})"
+    for action in ("MEMORY_FORGET", "SET_USER_NAME"):           # only from the owner's own words
+        assert ge.classify_action(action) not in AUTO_APPROVE, action
+
+
+def test_reading_a_file_needs_no_yes_and_a_shell_line_is_judged_as_in_the_chat():
+    """READ_FILE, SUMMARIZE_FILE and `git status` all waited for the owner, so a task stopped at nearly every step."""
+    for action in ("READ_FILE", "SUMMARIZE_FILE", "SEARCH_NOTES", "GOAL_PROGRESS"):
+        assert ge.classify_action(action) == "observe-only", action
+    said = {"git status": "observe-only", "mkdir notes": "local-file-write", "rm -r notes": "local-file-write", "git push": "shell-exec", "rm $FOUND": "shell-exec",
+            "cat ~/.ssh/id_rsa": "shell-exec", "": "shell-exec"}
+    for line, klass in said.items():
+        assert ge.classify_action("SHELL_EXEC", {"cmd": line}) == klass, line
+
+
+def test_the_web_follows_the_net_toggle(monkeypatch):
+    """A web search was refused to every goal, the owner's yes included."""
+    monkeypatch.setattr("eli.core.full_control.is_full_control", lambda: False)
+    monkeypatch.setattr("eli.core.config.network_allowed", lambda *a, **k: True)
+    assert ge._approve("WEB_SEARCH", "g1")["state"] == "approved"
+    monkeypatch.setattr("eli.core.config.network_allowed", lambda *a, **k: False)
+    assert ge._approve("WEB_SEARCH", "g1")["state"] == "pending_confirmation"
 
 
 # --------------------------------------------------------------------------
@@ -90,11 +119,11 @@ def test_a_goal_with_no_objective_is_not_actioned():
 
 
 def test_an_objective_with_no_matching_capability_is_reported_not_invented(monkeypatch):
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm",
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step",
                         lambda *a, **k: {"action": "CHAT", "args": {}, "confidence": 0.9})
     out = ge.plan_goal(_Goal(objective="ponder the nature of being"))
     assert out["ok"] is False
-    assert "no concrete capability" in out["reason"]
+    assert "no action of ELI's" in out["reason"]
 
 
 def test_planning_uses_the_grammar_constrained_resolver(monkeypatch):
@@ -102,7 +131,7 @@ def test_planning_uses_the_grammar_constrained_resolver(monkeypatch):
     def fake(text, *a, **k):
         seen["text"] = text
         return {"action": "DATE", "args": {}, "confidence": 0.95}
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", fake)
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", fake)
     out = ge.plan_goal(_Goal(objective="tell me the date"))
     assert out["ok"] and out["action"] == "DATE"
     assert seen["text"] == "tell me the date"
@@ -125,7 +154,7 @@ def test_elis_own_goals_are_routed_by_their_kind_never_by_the_resolver(monkeypat
     {"file": "PLAY_MEDIA"}. ELI's own goals say what serves them; one that names nothing is a proposal
     for the owner; only the owner's own goals are read by the resolver."""
     asked = []
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm",
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step",
                         lambda text, *a, **k: asked.append(text) or {"action": "FIX_FILE", "args": {}, "confidence": 0.9})
     out = ge.plan_goal(_OwnGoal())
     assert out["ok"] is False and out["own_kind"] == "self_repair" and "proposal for the owner" in out["reason"]
@@ -142,7 +171,7 @@ def test_elis_own_goals_are_routed_by_their_kind_never_by_the_resolver(monkeypat
 
 def test_a_goal_the_model_could_not_be_asked_about_now_is_deferred_not_unplannable(monkeypatch):
     from eli.cognition.llm_intent import DEFERRED
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm", lambda *a, **k: {
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda *a, **k: {
         "action": "CHAT", "args": {}, "confidence": 0.0, "meta": {"matched_by": DEFERRED, "why": "a turn is using the model"}})
     out = ge.plan_goal(_Goal(objective="tell me the date"))
     assert out["ok"] is False and out["deferred"] and "a turn is using the model" in out["reason"]
@@ -154,18 +183,33 @@ def test_a_goal_the_model_could_not_be_asked_about_now_is_deferred_not_unplannab
 # --------------------------------------------------------------------------
 
 def _plan(monkeypatch, action, confidence=0.95):
-    monkeypatch.setattr("eli.cognition.llm_intent.parse_with_llm",
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step",
                         lambda *a, **k: {"action": action, "args": {}, "confidence": confidence})
 
 
-def test_low_confidence_never_acts(monkeypatch):
+def test_a_step_more_likely_misread_than_not_is_asked_about(monkeypatch):
     _plan(monkeypatch, "DATE", confidence=0.4)
     ran = []
     monkeypatch.setattr("eli.execution.executor_enhanced.execute",
                         lambda *a, **k: ran.append(a))
     trace = ge.execute_goal(_Goal())
-    assert trace["outcome"] == "low_confidence"
+    assert trace["outcome"] == "needs_approval" and "not sure" in trace["detail"]
     assert trace["executed"] is False and ran == []
+
+
+def test_how_sure_it_is_of_a_step_is_learned_from_how_such_readings_turned_out(tmp_path, monkeypatch):
+    """A fixed 0.75 stood between a plan and the machine, whatever such plans had turned out to be."""
+    from eli.cognition import epistemics
+    from eli.runtime import evidence_ledger
+    monkeypatch.setattr(evidence_ledger, "_default_db_path", lambda: tmp_path / "ledger.sqlite3")
+    epistemics.forget_fits()
+    _plan(monkeypatch, "DATE", confidence=0.7)
+    assert not ge.likely_misread(ge.plan_goal(_Goal()))
+    for n in range(12):
+        epistemics.assess(epistemics.ROUTE, 0.7, request_id=f"route:r{n}", class_="llm_intent", features={"stage_rank": 3})
+        epistemics.settle(f"route:r{n}", False, kind=epistemics.ROUTE)
+    assert ge.likely_misread(ge.plan_goal(_Goal()))
+    epistemics.forget_fits()
 
 
 def test_an_action_needing_approval_is_not_executed(monkeypatch):
@@ -195,6 +239,15 @@ def test_a_failing_action_is_reported_as_failed_not_done(monkeypatch):
     trace = ge.execute_goal(_Goal())
     assert trace["outcome"] == "failed"
     assert "clock unavailable" in trace["detail"]
+
+
+def test_a_step_that_changed_nothing_or_asked_back_is_not_done(monkeypatch):
+    """"ok" alone was read: a step whose handler says it had no effect finished the goal."""
+    _plan(monkeypatch, "DATE")
+    for result in ({"ok": True, "effect": False, "content": "nothing was playing"},
+                   {"ok": True, "needs_input": True, "content": "Which folder?"}):
+        monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args, r=result: dict(r))
+        assert ge.execute_goal(_Goal())["outcome"] == "failed", result
 
 
 def test_a_raising_action_is_caught_and_reported(monkeypatch):
@@ -227,52 +280,55 @@ def test_an_unavailable_approval_engine_refuses(monkeypatch):
     assert trace["executed"] is False and ran == []
 
 
-def test_run_due_goals_is_bounded(monkeypatch):
-    _plan(monkeypatch, "DATE")
-    monkeypatch.setattr("eli.execution.executor_enhanced.execute",
-                        lambda a, args: {"ok": True, "content": "x"})
-    monkeypatch.setattr("eli.planning.goal_store.due_goals",
-                        lambda now=None, limit=5: [_Goal(goal_id=f"g{i}") for i in range(20)])
-    monkeypatch.setattr("eli.planning.goal_store.mark_goal_tick", lambda *a, **k: True)
-    out = ge.run_due_goals(limit=99)
-    assert out["count"] <= ge._MAX_ACTIONS_PER_TICK
-
-
 # --------------------------------------------------------------------------
 # The mode itself
 # --------------------------------------------------------------------------
 
-def test_non_goal_driven_modes_do_not_execute(monkeypatch, tmp_path):
-    """proposal_only stays propose-and-wait — the whole point of the default."""
-    from eli.planning import autonomy_scheduler as sched
-    monkeypatch.setattr(sched, "load_policy", lambda: {"mode": "proposal_only"})
+def _scheduler(monkeypatch, tmp_path, mode):
+    from eli.planning import autonomy_scheduler as sched, goal_store
+    monkeypatch.setenv("ELI_PROPOSAL_QUEUE_PATH", str(tmp_path / "queue.jsonl"))
+    monkeypatch.setattr(goal_store, "goal_store_path", lambda: tmp_path / "goals.json")
+    monkeypatch.setattr("eli.core.full_control.is_full_control", lambda: False)
+    monkeypatch.setattr("eli.execution.operator_policy.load_policy", lambda: {"mode": mode})
+    monkeypatch.setattr(sched, "load_policy", lambda: {"mode": mode})
     monkeypatch.setattr(sched, "load_scheduler_state", lambda: {})
     monkeypatch.setattr(sched, "save_scheduler_state", lambda s: s)
     monkeypatch.setattr(sched, "append_attention", lambda **k: None)
     monkeypatch.setattr(sched, "safe_proposal_summary", lambda: {})
     monkeypatch.setattr(sched, "safe_goal_summary", lambda: {})
-    called = []
-    monkeypatch.setattr("eli.planning.goal_execution.run_due_goals",
-                        lambda **k: called.append(k) or {"count": 0, "items": []})
-    out = sched.scheduler_tick(cooldown_sec=0)
-    assert "execution" not in out
-    assert called == [], "proposal_only must never execute"
+    monkeypatch.setattr(sched, "_maybe_check_self_upgrade", lambda *a, **k: 0)
+    monkeypatch.setattr(sched, "_maybe_check_lora_retrain", lambda *a, **k: 0)
+    _plan(monkeypatch, "DATE")
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda *a, **k: '{"proof": "it is Tuesday", "it_is": "done", "confidence": 0.9}')
+    monkeypatch.setattr("eli.cognition.inference_broker.background_turn", lambda *a: "")
+    ran = []
+    monkeypatch.setattr("eli.execution.executor_enhanced.execute",
+                        lambda a, args: ran.append(a) or {"ok": True, "content": "it is Tuesday"})
+    return sched, goal_store, ran
 
 
-def test_goal_driven_mode_executes(monkeypatch):
-    from eli.planning import autonomy_scheduler as sched
-    monkeypatch.setattr(sched, "load_policy", lambda: {"mode": "goal_driven"})
-    monkeypatch.setattr(sched, "load_scheduler_state", lambda: {})
-    monkeypatch.setattr(sched, "save_scheduler_state", lambda s: s)
-    monkeypatch.setattr(sched, "append_attention", lambda **k: None)
-    monkeypatch.setattr(sched, "safe_proposal_summary", lambda: {})
-    monkeypatch.setattr(sched, "safe_goal_summary", lambda: {})
-    called = []
-    monkeypatch.setattr("eli.planning.goal_execution.run_due_goals",
-                        lambda **k: (called.append(k), {"count": 1, "items": []})[1])
-    out = sched.scheduler_tick(cooldown_sec=0)
-    assert out.get("execution") is not None
-    assert called, "goal_driven must actually run goals"
+def test_by_default_a_goal_is_proposed_and_one_the_owner_approved_is_worked(monkeypatch, tmp_path):
+    sched, goal_store, ran = _scheduler(monkeypatch, tmp_path, "proposal_only")
+    goal_store.upsert_goal({"goal_id": "g1", "title": "asked", "objective": "what is the date"})
+    out = sched.scheduler_tick()
+    assert run_idle_work(10) and ran == [] and out["goal_tick"]["count"] == 1
+    goal_store.upsert_goal({"goal_id": "g2", "title": "approved", "objective": "what is the date", "autonomy_mode": "goal_driven"})
+    sched.scheduler_tick()
+    assert run_idle_work(10) and ran == ["DATE"]
+    assert {g.goal_id: g.status for g in goal_store.load_goals()} == {"g1": "active", "g2": "done"}
+
+
+def test_goal_driven_mode_works_the_owners_goals_and_suggests_its_own(monkeypatch, tmp_path):
+    """The tick asked about every due goal first, which marked it handled, and what should have run the due
+    ones was given none."""
+    sched, goal_store, ran = _scheduler(monkeypatch, tmp_path, "goal_driven")
+    goal_store.upsert_goal({"goal_id": "g1", "title": "the owner's", "objective": "what is the date"})
+    goal_store.upsert_goal({"goal_id": "auto_recurring_error_0123456789ab", "title": "ELI's own", "objective": "x",
+                            "tags": ["autogenerated"], "metadata": {"route": {"action": "DATE"}}})
+    out = sched.scheduler_tick()
+    assert run_idle_work(10) and ran == ["DATE"]
+    assert {g.title: g.status for g in goal_store.load_goals()} == {"the owner's": "done", "ELI's own": "active"}
+    assert [i["title"] for i in out["goal_tick"]["items"]] == ["ELI's own"]
 
 
 def test_observe_only_still_short_circuits(monkeypatch):
@@ -280,7 +336,7 @@ def test_observe_only_still_short_circuits(monkeypatch):
     monkeypatch.setattr(sched, "load_policy", lambda: {"mode": "observe_only"})
     monkeypatch.setattr(sched, "load_scheduler_state", lambda: {})
     monkeypatch.setattr(sched, "save_scheduler_state", lambda s: s)
-    out = sched.scheduler_tick(cooldown_sec=0)
+    out = sched.scheduler_tick()
     assert out["status"] == "observe_only" and "execution" not in out
 
 
@@ -294,11 +350,11 @@ def test_the_daemons_ticks_pass_on_what_ran_and_name_what_failed(monkeypatch):
     def _fails(*a, **k):
         raise RuntimeError("the goal store is locked")
 
-    monkeypatch.setattr(goal_tick, "governed_goal_tick", lambda limit=3: {"ok": True, "ran": limit})
+    monkeypatch.setattr(goal_tick, "governed_goal_tick", lambda: {"ok": True, "ran": 1})
     monkeypatch.setattr(autonomy_scheduler, "scheduler_tick",
-                        lambda limit=3, cooldown_sec=60: {"ok": True, "limit": limit, "cooldown": cooldown_sec})
-    assert ac.safe_goal_tick(limit=2) == {"ok": True, "ran": 2}
-    assert ac.safe_scheduler_tick(limit=4, cooldown_sec=9) == {"ok": True, "limit": 4, "cooldown": 9}
+                        lambda: {"ok": True, "ticked": True})
+    assert ac.safe_goal_tick() == {"ok": True, "ran": 1}
+    assert ac.safe_scheduler_tick() == {"ok": True, "ticked": True}
     monkeypatch.setattr(goal_tick, "governed_goal_tick", _fails)
     monkeypatch.setattr(autonomy_scheduler, "scheduler_tick", _fails)
     for out, kind in ((ac.safe_goal_tick(), "safe_goal_tick"), (ac.safe_scheduler_tick(), "safe_scheduler_tick")):
@@ -314,3 +370,17 @@ def test_the_daemons_ticks_pass_on_what_ran_and_name_what_failed(monkeypatch):
     assert out["ok"] is False and out["errors"] == ["code_monitor:the goal store is locked"]
     assert out["overlay_refresh"] == {"ok": True} and out["proposal_policy_summary"] == {"pending": 1}
     assert out["proposal_drain"] == {"drained": 0} and out["reason"] == "a test"
+
+
+def test_a_line_the_shell_gate_refuses_is_not_put_to_the_owner(monkeypatch):
+    """"echo 378 > total.txt" was asked about, agreed to, and then refused: commands may not write files. The planner is
+    told, and takes the action that may."""
+    monkeypatch.setattr("eli.core.full_control.is_full_control", lambda: False)
+    line = ["echo 378 > /x/total.txt"]
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step",
+                        lambda *a, **k: {"action": "SHELL_EXEC", "args": {"cmd": line[0]}, "confidence": 0.9})
+    out = ge.plan_goal(_Goal(objective="write the total"))
+    assert not out["ok"] and "writes to /x/total.txt" in out["reason"]
+    line[0] = "bash -c 'ls /x'"
+    out = ge.plan_goal(_Goal(objective="write the total"))
+    assert out["ok"] and out["args"]["cmd"] == "ls /x"

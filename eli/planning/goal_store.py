@@ -164,7 +164,7 @@ def list_active_goals() -> List[GoalSpec]:
     ]
 
 
-def due_goals(now: float | None = None, limit: int = 5) -> List[GoalSpec]:
+def due_goals(now: float | None = None) -> List[GoalSpec]:
     now = time.time() if now is None else float(now)
     goals = list_active_goals()
     scored = []
@@ -175,7 +175,13 @@ def due_goals(now: float | None = None, limit: int = 5) -> List[GoalSpec]:
             score = (float(g.priority) * 1000.0) + min(age, 86400.0)
             scored.append((score, g))
     scored.sort(key=lambda x: x[0], reverse=True)
-    return [g for _, g in scored[:max(1, int(limit))]]
+    return [g for _, g in scored]
+
+
+def next_due(now: float) -> float:
+    """When the next goal that is not due yet will be; infinity when there is none."""
+    return min((at for g in list_active_goals() for at in [g.last_tick_at + max(1, int(g.cadence_sec))] if at > now),
+               default=float("inf"))
 
 
 def mark_goal_tick(goal_id: str, when: float | None = None) -> bool:
@@ -201,8 +207,6 @@ def summarize_goals() -> Dict[str, Any]:
 
 _TASK_LISTS = {"decision": "decisions", "artifact": "artifacts", "step_done": "steps_done",
                "question": "open_questions", "constraint": "constraints"}
-_TASK_CAP = 30
-_TASK_IDLE_S = 14 * 86400.0
 
 
 def _notify_world(event_type: str, summary: str, payload: Dict[str, Any]) -> None:
@@ -241,16 +245,28 @@ def close_task(goal_id: str) -> bool:
     return True
 
 
-def current_task(now: float | None = None) -> Optional[GoalSpec]:
-    """The task worked on most recently, if it was touched lately enough to still be the one in hand."""
+def tasks_in_mind(now: float | None = None) -> List[GoalSpec]:
+    """The unfinished tasks that still come to mind, the one touched last first: the more was recorded in one and the
+    later it was touched, the longer it stays, by the rule ELI's memories fade by (memory/policy.base_activation)."""
+    from eli.memory.policy import ACTR_THRESHOLD, DAY, base_activation
     now = time.time() if now is None else float(now)
-    tasks = [g for g in load_goals() if "task" in g.tags and g.status == "active" and now - g.updated_at <= _TASK_IDLE_S]
-    return max(tasks, key=lambda g: g.updated_at) if tasks else None
+
+    def stays(g: GoalSpec) -> bool:
+        uses = 1 + len(g.constraints) + sum(len(g.metadata.get(k) or []) for k in _TASK_LISTS.values() if k != "constraints")
+        ages = [(now - t) / DAY for t in {g.updated_at, g.created_at or g.updated_at}]
+        return base_activation(uses, max(ages), ages) >= ACTR_THRESHOLD
+    return sorted((g for g in load_goals() if "task" in g.tags and g.status == "active" and stays(g)),
+                  key=lambda g: g.updated_at, reverse=True)
+
+
+def current_task(now: float | None = None) -> Optional[GoalSpec]:
+    """The task in hand: the one touched last, while it comes to mind."""
+    return next(iter(tasks_in_mind(now)), None)
 
 
 def record_task_event(goal_id: str, kind: str, text: str) -> bool:
     """Add a decision, artifact, finished step, open question or constraint to a task. A question is closed by resolving it."""
-    text = " ".join(str(text or "").split())[:300]
+    text = " ".join(str(text or "").split())
     if not text or kind not in _TASK_LISTS and kind != "question_resolved":
         return False
     with editing() as goals:
@@ -268,42 +284,43 @@ def record_task_event(goal_id: str, kind: str, text: str) -> bool:
                 lst = meta.setdefault(_TASK_LISTS[kind], [])
                 if text not in lst:
                     lst.append(text)
-                del lst[:-_TASK_CAP]
             g.updated_at = time.time()
             return True
     return False
 
 
-def task_brief_for(g: GoalSpec, *, tail: int = 3) -> str:
-    """One task's line: constraints, decisions, what is done, artifacts, what is still open."""
+def task_brief_for(g: GoalSpec, *, whole: bool = True) -> str:
+    """One task's line: constraints, decisions, what is done, artifacts, what is still open. Not `whole`: what binds it
+    now (its constraints and what is open), and the last of what was decided, done and made."""
     m = g.metadata
     bits = [(label, m.get(k) or (g.constraints if k == "constraints" else [])) for label, k in (
         ("constraints", "constraints"), ("decided", "decisions"), ("done", "steps_done"), ("artifacts", "artifacts"), ("open", "open_questions"))]
-    detail = "; ".join(f"{label}: {', '.join(v[-tail:])}" for label, v in bits if v)
+    detail = "; ".join(f"{label}: {', '.join(v if whole or label in ('constraints', 'open') else v[-1:])}" for label, v in bits if v)
     return f"  Unfinished task: {g.title}" + (f" — {detail}" if detail else "")
 
 
-def task_brief(limit: int = 2, now: float | None = None) -> str:
-    """What is unfinished, for the next session: constraints, decisions, what is done and what is still open."""
-    now = time.time() if now is None else float(now)
-    tasks = sorted((g for g in load_goals() if "task" in g.tags and g.status == "active" and now - g.updated_at <= _TASK_IDLE_S),
-                   key=lambda g: g.updated_at, reverse=True)[:limit]
-    return "\n".join(task_brief_for(g) for g in tasks)
+def task_brief(now: float | None = None) -> str:
+    """What is unfinished and still comes to mind, for the next session."""
+    return "\n".join(task_brief_for(g, whole=False) for g in tasks_in_mind(now))
 
 
-def find_task(query: str, *, include_idle: bool = True) -> Optional[GoalSpec]:
-    """Look up a task by title/objective match, bypassing the idle-freshness gate by default."""
+def goal_named(words: str, goals: Optional[List[GoalSpec]] = None) -> Optional[GoalSpec]:
+    """The goal (the newest of `goals`, every stored one when not given) whose title, objective or id is these words."""
+    said = " ".join(str(words or "").casefold().split())
+    return next((g for g in reversed(load_goals() if goals is None else goals) if said and said in (
+        " ".join(str(t).casefold().split()) for t in (g.goal_id, g.title, g.objective))), None)
+
+
+def find_task(query: str) -> Optional[GoalSpec]:
+    """Look up an unfinished task by title/objective match, also one that no longer comes to mind."""
     from eli.cognition.scoring import term_overlap
     q = str(query or "").strip()
     if not q:
         return None
-    now = time.time()
     best: Optional[GoalSpec] = None
     best_score = 0.0
     for g in load_goals():
         if "task" not in g.tags or g.status != "active":
-            continue
-        if not include_idle and now - g.updated_at > _TASK_IDLE_S:
             continue
         score = max(term_overlap(q, g.title), term_overlap(q, g.objective))
         if score > best_score:

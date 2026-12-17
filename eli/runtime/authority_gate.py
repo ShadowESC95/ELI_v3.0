@@ -10,7 +10,8 @@ point claimed is the owner's (a chat turn, a button, the voice).
   mcp    another app through ELI's MCP server: the read-only actions, and those the owner granted by
          catalogue category or by name (`mcp_grants`). An action that only the owner's own words may ask
          for (the registry's `explicit`), or one in no category, is granted by name only.
-  goal   ELI's own unattended work: approval_engine's class policy; a class it cannot name needs the user's yes.
+  goal   ELI's own unattended work: what the owner said of it before (`own_work`), else approval_engine's
+         class policy; a class it cannot name needs the user's yes.
 
 Decisions go to the signed evidence ledger as "authority" events: every refusal, every decision for a
 caller that is not the owner, and every owner action that changes something. The other authority
@@ -21,12 +22,14 @@ Callers of `check()` keep the contract engine.process() S02 relies on: a dict wi
 """
 from __future__ import annotations
 
+import json
 import os
 import queue
+import re
 import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Dict, Iterator, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, Optional, Tuple
 
 from eli.utils.log import get_logger
 
@@ -121,14 +124,79 @@ def mcp_may(action: str) -> Tuple[bool, str]:
                    f"Extensions ▸ Settings ▸ What MCP clients may do")
 
 
+# ── what the owner said of ELI's own work ─────────────────────────────────────
+
+def kinds_of(action: str, args: Optional[Dict[str, Any]] = None) -> Tuple[str, list]:
+    """(this very thing, the kinds it is of): "SHELL_EXEC git push" of ["SHELL_EXEC git"], "OPEN_APP app:editor"
+    of ["OPEN_APP"]. The owner's "always" is for the one; what they put back counts against the other."""
+    from eli.execution.shell_gate import _command_name, changes_nothing, read_line
+    from eli.runtime.action_outcomes import SHELL_ACTIONS, target_class
+    name = str(action or "").strip().upper()
+    if name not in SHELL_ACTIONS:
+        return f"{name} {target_class(name, args)}".strip(), [name]
+    line = " ".join(str((args or {}).get("cmd") or (args or {}).get("command") or "").split())
+    ran = (read_line(line) or ([], []))[0]
+    return f"SHELL_EXEC {line}", sorted({f"SHELL_EXEC {_command_name(a[0])}" for a in ran if a and not changes_nothing(a)})
+
+
+def own_work() -> list:
+    """What the owner said ELI may always do by itself (kinds_of)."""
+    from eli.core.runtime_settings import load_settings
+    return [str(w) for w in ((load_settings() or {}).get("own_work") or [])]
+
+
+def allow_own_work(this: str, always: bool = True) -> None:
+    """Keep that the owner said so, or with `always` off that they no longer do."""
+    from eli.core.runtime_settings import update_settings
+    update_settings(own_work=[w for w in own_work() if w != this] + ([this] if always else []))
+
+
+def doubted(kinds: Iterable[str]) -> list:
+    """Those of these kinds of work the owner has put back more often than they let it stand."""
+    from eli.cognition.epistemics import ACT, base_rate
+    return [k for k in kinds if base_rate(ACT, class_=k)[0] < 0.5]
+
+
+def _address_it_made(args: Optional[Dict[str, Any]], goal_id: str) -> str:
+    """A web address in `args` that ELI put together itself, "" when each was given to it or found: text in a page
+    or a file could have it send what it read to somebody. Given: in the goal's own words. Found: in what a step
+    gave, up to the first step that wrote something, and in what the web gave at any time."""
+    from eli.execution.effectors.registry import facets_of
+    from eli.execution.route_contracts import changes_something
+    from eli.planning.goal_store import load_goals
+    asked = re.findall(r"https?://[^\s\"'<>\\]+", json.dumps(args or {}, ensure_ascii=False))
+    if not asked:
+        return ""
+    goal = next((g for g in load_goals() if g.goal_id == goal_id), None)
+    known = [goal.title, goal.objective, *goal.success_criteria, *goal.constraints] if goal else []
+    wrote = False
+    for step in (((goal.metadata or {}).get("work") or {}).get("steps") or []) if goal else []:
+        name = str(step.get("action") or "")
+        web = facets_of(name).get("effect") == "external-network"
+        wrote = wrote or (changes_something(name) and not web)
+        if web or not wrote:
+            known.append(str(step.get("detail") or ""))
+    return next((a for a in asked if not any(a in text for text in known)), "")
+
+
 # ── the decision ──────────────────────────────────────────────────────────────
 
-def _goal_may(action: str, confirmed: bool, who: str) -> Dict[str, Any]:
+def _goal_may(action: str, confirmed: bool, who: str, args: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from eli.planning.goal_execution import classify_action
     from eli.planning.proposal_models import ProposalRecord
     from eli.runtime.approval_engine import evaluate_record
+    this, kinds = kinds_of(action, args)
+    known = {"action_class": classify_action(action, args), "needs_confirmation": False, "state": "approved"}
+    if not confirmed:
+        if this in own_work():
+            return {**known, "allowed": True, "reason": "the owner said ELI may always do this"}
+        back = doubted(kinds)
+        why = (f"the owner put back more of what ELI did with {' and '.join(back)} than they let stand" if back
+               else "it goes to a web address ELI put together itself" if _address_it_made(args, who) else "")
+        if why:
+            return {**known, "allowed": False, "needs_confirmation": True, "state": "pending_confirmation", "reason": why}
     rec = evaluate_record(ProposalRecord(kind="goal_execution", payload={"action": action, "goal_id": who},
-                                         source="autonomy_scheduler", action_class=classify_action(action),
+                                         source="autonomy_scheduler", action_class=known["action_class"],
                                          emitter="proactive", requested_by="goal_driven"),
                           user_confirmed=confirmed)
     return {"allowed": rec.approval_state == "approved",
@@ -148,7 +216,7 @@ def authorize(action: str, args: Optional[Dict[str, Any]] = None, *, record: boo
             allowed, why = mcp_may(name)
             out.update(allowed=allowed, reason=why)
         elif kind == GOAL:
-            out.update(_goal_may(name, confirmed, who))
+            out.update(_goal_may(name, confirmed, who, args))
         else:
             out.update(allowed=False, reason=f"'{kind}' is not a caller ELI knows, so nothing runs for it")
     except Exception as exc:
@@ -239,4 +307,4 @@ def status() -> Dict[str, Any]:
 
 
 __all__ = ["acting_for", "serving_as", "caller", "authorize", "check", "refusal", "record", "flush", "status",
-           "mcp_grants", "mcp_grant_categories", "mcp_may", "OWNER", "API", "MCP", "GOAL", "CALLERS"]
+           "mcp_grants", "mcp_grant_categories", "mcp_may", "own_work", "allow_own_work", "doubted", "kinds_of", "OWNER", "API", "MCP", "GOAL", "CALLERS"]

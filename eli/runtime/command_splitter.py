@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ _SPLIT_VERBS = (
 )
 _IMP_START = re.compile(r"^\s*(" + _SPLIT_VERBS + r")\b", re.I)
 # Verbs a command also starts with that do not divide a sentence in two ("save it and tell me when it is done").
-_ALSO_STARTS = "call|delete|describe|forget|give|improve|look|remember|save|store|tell|volume"
+_ALSO_STARTS = "call|delete|describe|forget|give|improve|look|remember|repair|save|store|tell|volume"
 _COMMAND_START = re.compile(r"^\s*(" + _SPLIT_VERBS + "|" + _ALSO_STARTS + r")\b", re.I)
 COMMAND_VERBS = tuple(sorted({v for v in (_SPLIT_VERBS + "|" + _ALSO_STARTS).split("|") if " " not in v}))
 
@@ -171,18 +171,19 @@ def _starts_instruction(text: str) -> bool:
     return not _ASIDE.match(text) and bool(_REQUEST.match(text) or _COMMAND_START.match(text))
 
 
-def _instructions_in(sentence: str) -> List[str]:
+def instructions_in(sentence: str, of_its_own: Callable[[str, str], bool] = lambda before, after: False) -> List[str]:
     """An instruction sentence as the instructions it chains: "open steam, set an alarm for 30
     minutes, and tell me the meaning of life" is three. A comma or "and" divides only where what
     follows starts an instruction, so "open firefox, chrome and steam" and "play tom and jerry"
-    stay whole."""
+    stay whole. `of_its_own(before, after)` is asked where no known verb starts what follows."""
     parts: List[str] = []
     start = 0
     for brk in _NEXT_INSTRUCTION.finditer(sentence):
         # Both sides must be instructions.
-        if (brk.start() > start and _starts_instruction(sentence[brk.end():])
-                and _starts_instruction(sentence[start:brk.start()])
-                and not _same_list(sentence[start:brk.start()], sentence[brk.end():])):
+        before, after = sentence[start:brk.start()], sentence[brk.end():]
+        known = (bool(parts) or _starts_instruction(before)) and _starts_instruction(after)
+        nxt = _NEXT_INSTRUCTION.search(after)
+        if before and not _same_list(before, after) and (known or of_its_own(before, after[:nxt.start()] if nxt else after)):
             parts.append(sentence[start:brk.start()])
             start = brk.end()
     parts.append(sentence[start:])
@@ -285,7 +286,7 @@ def read_message(text: str, *, chains: bool = False) -> List[dict]:
     whole message. Which instructions are commands ELI has is the router's to say; this is only the
     form. A message of one sentence comes back as one entry."""
     parts = [part for s in sentences(text)
-             for part in (_instructions_in(s) if chains and instruction(s) else [s])]
+             for part in (instructions_in(s) if chains and instruction(s) else [s])]
     alone = len(parts) == 1
     return [{"said": p, "tells": "" if _asks_rather_than_tells(p) or not (alone or tells_by_form(p)) else instruction(p)}
             for p in parts]
@@ -428,7 +429,15 @@ def holds_more_than_one(value: str) -> bool:
     return any(brk.start() > 0 and _starts_instruction(value[brk.end():]) for brk in _NEXT_INSTRUCTION.finditer(value))
 
 
-__all__ = ["split_commands", "sentences", "instruction", "read_message", "tells_by_form", "tells_eli_to_do", "holds_more_than_one",
+def up_to_the_next(value: str) -> str:
+    """The value as far as a second instruction starts in it: "git log and tell me what changed" is `git log`. A ";"
+    joins commands of the shell's own."""
+    value = str(value or "")
+    return value[:next((brk.start() for brk in _NEXT_INSTRUCTION.finditer(value)
+                        if brk.start() > 0 and ";" not in brk.group() and _starts_instruction(value[brk.end():])), None)]
+
+
+__all__ = ["split_commands", "sentences", "instruction", "read_message", "tells_by_form", "tells_eli_to_do", "holds_more_than_one", "up_to_the_next",
            "asks_to_be_told",
            "correction", "without_correction_lead", "misspelt_commands",
            "starts_with_command", "after_lead", "is_request", "COMMAND_VERBS"]

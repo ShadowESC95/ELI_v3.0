@@ -118,7 +118,7 @@ def _h_speaker_enroll(a, args):
 
 def _h_list_speakers(a, args):
     try:
-        from eli.perception.speaker_id import list_speakers, get_active_speaker
+        from eli.perception.speaker_id import gate_unknown, list_speakers, get_active_speaker
         speakers = list_speakers()
         active = get_active_speaker()
         if not speakers:
@@ -128,23 +128,11 @@ def _h_list_speakers(a, args):
             for s in speakers:
                 mark = " (active)" if s.get("speaker_id") == active.get("speaker_id") else ""
                 lines.append(f"  • {s.get('name', '?')}{mark}")
+            lines.append("A voice I do not know " + ("gives me no commands." if gate_unknown() else "can give me commands too."))
             msg = "\n".join(lines)
         return {"ok": True, "action": a, "content": msg, "response": msg, "speakers": speakers}
     except Exception as e:
         msg = f"LIST_SPEAKERS failed: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
-
-
-def _h_speaker_status(a, args):
-    try:
-        import json
-        from eli.perception.speaker_id import capabilities, list_speakers
-        caps = capabilities()
-        caps["speakers"] = list_speakers()
-        msg = json.dumps(caps, indent=2)
-        return {"ok": True, "action": a, "content": msg, "response": msg, "capabilities": caps}
-    except Exception as e:
-        msg = f"SPEAKER_STATUS failed: {e}"
         return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
 
 
@@ -155,12 +143,7 @@ for _action, _fn in {
     "WAKE_SET": _h_wake_set,
     "WAKE_TRAIN": _h_wake_train,
     "TRAIN_VOICE": _h_train_voice,
-}.items():
-    _register(_action, _fn)
-
-for _action, _fn in {
     "SPEAKER_ENROLL": _h_speaker_enroll,
     "LIST_SPEAKERS": _h_list_speakers,
-    "SPEAKER_STATUS": _h_speaker_status,
 }.items():
-    _register(_action, _fn, shown="quick")
+    _register(_action, _fn)

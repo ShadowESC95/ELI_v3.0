@@ -182,7 +182,7 @@ class _QABoard(QWidget):
 
     # ── Action execution ──
     def _fire(self, action_name: str):
-        # Empty args: _qa_run_action prompts for each action's args (_QA_ACTION_ARGS); no-arg actions just run.
+        # Empty args: _qa_run_action asks for what the action needs (effectors/registry), the others just run.
         self._execute_fn(action_name, {})
 
 

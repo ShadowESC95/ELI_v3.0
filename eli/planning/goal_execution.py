@@ -9,109 +9,49 @@
 * **approve**: the existing ``approval_engine`` decides.
 * **execute / verify / record**: what actually happened, failures included, is written back.
 
-Nothing here runs unless the operator selected ``goal_driven``; every other mode
-proposes and waits.
+Which goals are worked without asking is planning/work_loop's to say (`may_work_on`): the ones the owner
+approved, and in ``goal_driven`` every goal the owner set.
 """
 from __future__ import annotations
 
 import time
+import uuid
 from typing import Any, Dict, List, Optional
 
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Below this the resolver is guessing, which is no mandate to act unattended.
-_MIN_CONFIDENCE = 0.75
-
-# Ceiling per tick, so a misbehaving goal cannot monopolise the machine between ticks.
-_MAX_ACTIONS_PER_TICK = 3
-
-# Classification is prefix/suffix anchored, never a substring test, and write verbs are checked first.
-
-# Verb prefixes that change something. Checked first; longest match wins.
-_WRITE_PREFIXES: List[tuple[str, str]] = [
-    ("COMPUTER_USE", "shell-exec"),
-    ("SHELL", "shell-exec"),
-    ("RUN_", "shell-exec"),
-    ("EXECUTE", "shell-exec"),
-    ("KEYBOARD", "shell-exec"),
-    ("MOUSE", "shell-exec"),
-    ("GAZE_CLICK", "shell-exec"),
-    ("SMART_HOME", "shell-exec"),
-    ("INSTALL", "shell-exec"),
-    ("UNINSTALL", "shell-exec"),
-    ("MCP_CALL", "shell-exec"),
-    ("RESTORE_", "shell-exec"),
-    ("OPEN_", "shell-exec"),
-    ("CLOSE_", "shell-exec"),
-    ("PLAY_", "shell-exec"),
-    ("SKIP_", "shell-exec"),
-    ("SELF_IMPROVE", "self-modification"),
-    ("SELF_UPGRADE", "self-modification"),
-    ("SELF_PATCH", "self-modification"),
-    ("SELF_MODIFY", "self-modification"),
-    ("CODE_", "self-modification"),
-    ("APPLY_", "self-modification"),
-    ("UPGRADE", "self-modification"),
-    ("PATCH", "self-modification"),
-    ("DELETE_", "local-file-write"),
-    ("REMOVE_", "local-file-write"),
-    ("WRITE", "local-file-write"),
-    ("SAVE", "local-file-write"),
-    ("EXPORT", "local-file-write"),
-    ("CREATE_", "local-file-write"),
-    ("DOC_GENERATE", "local-file-write"),
-    ("GENERATE_", "local-file-write"),
-    ("WEB_", "external-network"),
-    ("SEARCH", "external-network"),
-    ("NEWS", "external-network"),
-    ("GET_WEATHER", "external-network"),
-    ("FETCH", "external-network"),
-    ("SEND_", "external-network"),
-    ("DOWNLOAD", "external-network"),
-    ("REMEMBER", "memory-write"),
-    ("FORGET", "memory-write"),
-    ("STORE_", "memory-write"),
-    ("SET_USER", "memory-write"),
-]
-
-# Read-only shapes, only consulted once every write prefix has been ruled out.
-_READ_PREFIXES = ("LIST_", "EXPLAIN_", "SHOW_", "GET_STATUS", "SCREEN_READ")
-_READ_SUFFIXES = ("_STATUS", "_REPORT", "_AUDIT", "_CAPABILITIES")
-_READ_EXACT = {
-    "DATE", "TIME", "GET_DATE", "GET_TIME", "SCREENSHOT", "MEMORY_RECALL",
-    "USER_INFO_REPORT", "MESSAGE_TIME_QUERY", "RESOLVE_RUNTIME_PATHS",
-    "MORNING_REPORT", "SELF_REPORT",
-}
-
-# The catch-all manual-approval tier for unclassified actions (not a claim that it runs a shell).
+# An action nobody described: approved by hand (not a claim that it runs a shell).
 _UNKNOWN_CLASS = "shell-exec"
 
 
-def classify_action(action: str) -> str:
-    """Map an ELI action to an approval_engine action class, conservatively.
+def classify_action(action: str, args: Optional[Dict[str, Any]] = None) -> str:
+    """The approval_engine class of an action ELI would carry out by itself.
 
-    Write verbs are tested before read shapes, so a mutating action can never be
-    mistaken for a query on the strength of a word buried inside its name.
-    """
+    The action says it itself (the registry's `effect`), else whether it changes anything is route_contracts'
+    to say. A shell command is judged by its line, as in the chat. An action nobody described, and one only
+    the owner's own words may ask for, is approved by hand."""
     name = (action or "").strip().upper()
     if not name:
         return _UNKNOWN_CLASS
+    from eli.runtime.action_outcomes import SHELL_ACTIONS
+    if name in SHELL_ACTIONS:
+        from eli.execution.shell_gate import UNDOABLE, classify, runs_unasked
+        line = _shell_line(name, args)
+        if line and runs_unasked(line):
+            return "observe-only"
+        return "local-file-write" if line and classify(line)[0] == UNDOABLE else _UNKNOWN_CLASS
+    from eli.execution.effectors.registry import facets_of
+    from eli.execution.route_contracts import changes_something
+    held = facets_of(name)
+    effect = held.get("effect") or (_UNKNOWN_CLASS if changes_something(name) else "observe-only")
+    return _UNKNOWN_CLASS if held.get("explicit") and effect != "self-modification" else effect
 
-    best: Optional[tuple[str, str]] = None
-    for prefix, klass in _WRITE_PREFIXES:
-        if name.startswith(prefix) and (best is None or len(prefix) > len(best[0])):
-            best = (prefix, klass)
-    if best is not None:
-        return best[1]
 
-    if (name in _READ_EXACT
-            or name.startswith(_READ_PREFIXES)
-            or name.endswith(_READ_SUFFIXES)):
-        return "observe-only"
-
-    return _UNKNOWN_CLASS
+def _shell_line(action: str, args: Optional[Dict[str, Any]]) -> str:
+    from eli.runtime.action_outcomes import SHELL_ACTIONS
+    return str((args or {}).get("cmd") or (args or {}).get("command") or "") if action in SHELL_ACTIONS else ""
 
 
 # ELI's own goals are routed by their kind and the route written on them, never by the user-intent resolver.
@@ -130,8 +70,9 @@ def own_goal_kind(goal) -> str:
     return next((t for t in _OWN_GOAL_TAGS if t in tags), "")
 
 
-def plan_goal(goal) -> Dict[str, Any]:
-    """Resolve a goal's objective to a concrete action.
+def plan_goal(goal, so_far: str = "", towards: str = "", without: str = "") -> Dict[str, Any]:
+    """Resolve a goal's objective to a concrete action: its next one, when `so_far` tells what its steps gave and
+    `towards` which of the things it asks for is next, `without` an action that has got it nowhere.
 
     The owner's goals go through the grammar-constrained intent resolver, so the planned action is
     always a capability that exists — a goal cannot talk ELI into inventing one. ELI's own goals are
@@ -148,11 +89,11 @@ def plan_goal(goal) -> Dict[str, Any]:
             return {"ok": False, "action": "", "own_kind": kind,
                     "reason": f"ELI's own {kind.replace('_', ' ')} goal: a proposal for the owner, with nothing "
                               f"for ELI to run on its own"}
-        return {"ok": True, "action": action, "args": dict(route.get("args") or {}), "confidence": 1.0,
+        return {"ok": True, "action": action, "args": dict(route.get("args") or {}),
                 "objective": objective, "own_kind": kind}
     try:
-        from eli.cognition.llm_intent import DEFERRED, parse_with_llm
-        parsed = parse_with_llm(objective) or {}
+        from eli.cognition.llm_intent import DEFERRED, next_step
+        parsed = next_step(towards or objective, so_far, without) or {}
     except Exception as e:
         log.debug("goal_execution: planning failed", exc_info=True)
         return {"ok": False, "reason": f"could not plan this goal ({e})"}
@@ -164,29 +105,47 @@ def plan_goal(goal) -> Dict[str, Any]:
     action = str(parsed.get("action") or "").strip().upper()
     if not action or action == "CHAT":
         # CHAT: no capability matches, and acting anyway would invent work.
-        return {"ok": False, "reason": "no concrete capability matches this objective",
-                "action": action or "CHAT"}
-    try:
-        confidence = float(parsed.get("confidence") or 0.0)
-    except Exception:
-        confidence = 0.0
-    return {"ok": True, "action": action, "args": parsed.get("args") or {},
-            "confidence": confidence, "objective": objective}
+        return {"ok": False, "action": action or "CHAT", "reason": "no action of ELI's brings it further"
+                + (f": {parsed['why']}" if parsed.get("why") else "")}
+    from eli.cognition.epistemics import ROUTE, calibrate
+    args = dict(parsed.get("args") or {})
+    if action == "SHELL_EXEC":
+        from eli.execution.effectors.shell import plain_line
+        from eli.execution.shell_gate import REFUSED, classify
+        args["cmd"] = plain_line(args.get("cmd"))
+        # A line the gate refuses whatever the owner says was put to them all the same, and refused after their yes.
+        held, why = classify(args["cmd"])
+        if held == REFUSED:
+            return {"ok": False, "action": action, "args": args, "reason": f"not carried out: {why} Another action may do it."}
+    return {"ok": True, "action": action, "args": args, "objective": objective,
+            "chance": calibrate(ROUTE, float(parsed.get("confidence") or 0.0), class_="llm_intent").p}
 
 
-def _approve(action: str, goal_id: str, user_confirmed: bool = False) -> Dict[str, Any]:
+def likely_misread(plan: Dict[str, Any]) -> bool:
+    """More likely than not this step is not what the goal meant, going by how the resolver's readings turned out."""
+    return plan.get("chance", 1.0) < 0.5
+
+
+def may_run(plan: Dict[str, Any], goal_id: str) -> bool:
+    """Whether a step that waits for the owner may go ahead by now: the net toggle came on, or they said "always"."""
+    return (not likely_misread(plan)
+            and _approve(plan["action"], goal_id, args=plan.get("args"), record=False)["state"] == "approved")
+
+
+def _approve(action: str, goal_id: str, user_confirmed: bool = False,
+             args: Optional[Dict[str, Any]] = None, record: bool = True) -> Dict[str, Any]:
     """Ask the one authority gate as ELI's own unattended work (eli/runtime/authority_gate, which applies the
     approval engine). This module never decides safety itself; a gate that cannot decide refuses."""
     try:
         from eli.runtime import authority_gate as gate
         with gate.acting_for(gate.GOAL, goal_id, confirmed=user_confirmed):
-            decision = gate.check(action)
+            decision = gate.check(action, args)
     except Exception as e:
         log.debug("goal_execution: the authority gate failed", exc_info=True)
         decision = {"allowed": False, "needs_confirmation": False, "reason": f"approval engine unavailable ({e})"}
     state = ("approved" if decision.get("allowed") else
              "pending_confirmation" if decision.get("needs_confirmation") else "blocked")
-    if state != "approved":
+    if state != "approved" and record:
         try:
             gate.record(gate.GOAL, action, state, str(decision.get("reason") or ""), subject=goal_id)
         except Exception:
@@ -195,16 +154,17 @@ def _approve(action: str, goal_id: str, user_confirmed: bool = False) -> Dict[st
             "requires_confirmation": bool(decision.get("needs_confirmation"))}
 
 
-def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -> Dict[str, Any]:
-    """Plan, gate and (if permitted) run one goal. Returns an honest trace. `user_confirmed`: the
-    user said yes to this goal's proposal (eli/planning/goal_tick.confirm_goal_proposal); the
-    approval engine still decides what that yes may allow."""
+def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False,
+                 plan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Plan (unless `plan` is the step already planned), gate and, if permitted, run one step of a goal.
+    Returns an honest trace. `user_confirmed`: the user said yes to this goal's proposal
+    (eli/planning/goal_tick.confirm_goal_proposal); the approval engine still decides what that yes may allow."""
     goal_id = str(getattr(goal, "goal_id", "") or "")
     title = str(getattr(goal, "title", "") or goal_id)
     trace: Dict[str, Any] = {"goal_id": goal_id, "title": title, "at": time.time(),
                              "executed": False}
 
-    plan = plan_goal(goal)
+    plan = plan or plan_goal(goal)
     trace["plan"] = plan
     if not plan.get("ok"):
         trace["outcome"] = "deferred" if plan.get("deferred") else "unplannable"
@@ -212,15 +172,12 @@ def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -
         return trace
 
     action = plan["action"]
-    if plan["confidence"] < _MIN_CONFIDENCE:
-        trace["outcome"] = "low_confidence"
-        trace["detail"] = (f"resolved to {action} at {plan['confidence']:.2f}, "
-                           f"below the {_MIN_CONFIDENCE} bar for acting unattended")
-        return trace
-
-    action_class = classify_action(action)
+    action_class = classify_action(action, plan["args"])
     trace["action_class"] = action_class
-    verdict = _approve(action, goal_id, user_confirmed=user_confirmed)
+    verdict = _approve(action, goal_id, user_confirmed=user_confirmed, args=plan["args"])
+    if verdict["state"] == "approved" and not user_confirmed and likely_misread(plan):
+        verdict = {"state": "pending_confirmation", "requires_confirmation": True,
+                   "reason": f"ELI is not sure this is what was meant (a {plan['chance']:.0%} chance)"}
     trace["approval"] = verdict
     if verdict["state"] != "approved":
         trace["outcome"] = "needs_approval" if verdict["state"] != "blocked" else "blocked"
@@ -234,51 +191,38 @@ def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False) -
 
     try:
         from eli.execution.executor_enhanced import execute
+        from eli.execution.shell_gate import consent
+        from eli.kernel.request_context import request_id_var
         from eli.runtime import authority_gate as gate
-        # Run as the goal: the gate asks again of the action and of every step it takes.
-        with gate.acting_for(gate.GOAL, goal_id, confirmed=user_confirmed):
-            result = execute(action, plan["args"]) or {}
+        turn = f"goal-{uuid.uuid4().hex}"
+        outer = request_id_var.set(turn)                   # its own turn, so the undo record and the act name each other
+        # Run as the goal: the gate asks again of the action and of every step it takes. A shell line runs on the
+        # approval just given, for that line alone.
+        try:
+            with gate.acting_for(gate.GOAL, goal_id, confirmed=user_confirmed), consent(_shell_line(action, plan["args"])):
+                result = execute(action, plan["args"]) or {}
+        finally:
+            request_id_var.reset(outer)
     except Exception as e:
         log.debug("goal_execution: %s failed", action, exc_info=True)
         trace["outcome"] = "error"
         trace["detail"] = f"{action} raised: {e}"
         return trace
 
-    ok = bool(result.get("ok", True))
+    from eli.cognition.context_budget import head_and_tail
+    from eli.runtime.action_outcomes import artifact_in_words
+    from eli.runtime.evidence_ledger import execution_outcome
+    result = artifact_in_words(result)
     trace["executed"] = True
-    trace["outcome"] = "done" if ok else "failed"
-    trace["detail"] = str(result.get("content") or result.get("response")
-                          or result.get("error") or "").strip()[:600]
+    # Done is what the step really did: a song that did not play and a question back to the user are not it.
+    trace["outcome"] = {"ok": "done", "started": "started"}.get(execution_outcome(result), "failed")
+    trace["job"] = result.get("job_id")
+    trace["detail"] = head_and_tail(str(result.get("response") or result.get("content") or result.get("error") or "").strip())
     trace["action"] = action
+    from eli.execution.route_contracts import changes_something
+    if trace["outcome"] != "failed" and changes_something(action):
+        # Whether it stands or is put back is how ELI learns what it may go on doing unasked (authority_gate.doubted).
+        from eli.cognition.epistemics import ACT, assess
+        for kind in gate.kinds_of(action, plan["args"])[1]:
+            assess(ACT, plan.get("chance", 1.0), request_id=f"act:{turn}:{kind}", class_=kind)
     return trace
-
-
-def run_due_goals(limit: int = _MAX_ACTIONS_PER_TICK, *, now: float | None = None,
-                  dry_run: bool = False) -> Dict[str, Any]:
-    """Execute up to ``limit`` due goals. Callers must have checked the policy mode."""
-    limit = max(0, min(int(limit), _MAX_ACTIONS_PER_TICK))
-    out: Dict[str, Any] = {"ok": True, "kind": "goal_execution", "count": 0, "items": []}
-    if limit == 0:
-        return out
-    try:
-        from eli.planning.goal_store import due_goals, mark_goal_tick
-    except Exception as e:
-        return {"ok": False, "kind": "goal_execution", "count": 0, "items": [],
-                "error": f"goal store unavailable ({e})"}
-
-    try:
-        goals = due_goals(now=now, limit=limit) or []
-    except Exception as e:
-        return {"ok": False, "kind": "goal_execution", "count": 0, "items": [],
-                "error": f"could not read due goals ({e})"}
-
-    for goal in goals[:limit]:
-        trace = execute_goal(goal, dry_run=dry_run)
-        out["items"].append(trace)
-        if trace.get("executed"):
-            out["count"] += 1
-            try:
-                mark_goal_tick(trace["goal_id"], when=now)
-            except Exception:
-                log.debug("goal_execution: mark_goal_tick failed", exc_info=True)
-    return out

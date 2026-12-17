@@ -2341,7 +2341,7 @@ def _maybe_background_file_analysis(action, args):
 # The actions the executor answers itself, then every action an effector registers, read live from the action registry.
 from eli.execution.effectors.registry import SupportedActions as _SupportedActions
 SUPPORTED_ACTIONS = _SupportedActions([
-    'SET_COMMUNICATION_STYLE', 'SCHEDULE_TASK', 'CHAT', 'EXECUTE_GOAL', 'EXPLAIN_LAST_RESPONSE',
+    'SET_COMMUNICATION_STYLE', 'SCHEDULE_TASK', 'CHAT', 'EXPLAIN_LAST_RESPONSE',
     'HELP', 'LIST_CAPABILITIES', 'NAME_SOURCE_AUDIT', 'OPEN_APP', 'OPEN_IDE',
     'PERSONAL_MEMORY_DEEP_EXPLAIN', 'PERSONAL_MEMORY_SUMMARY', 'GET_PROPOSALS',
     'REASONING_MODE_STATUS', 'SELF_REPAIR_PLAYBOOK', 'MULTI_COMMAND', 'SELF_UPDATE', 'SEQUENCE',
@@ -3731,8 +3731,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
                 log.debug("waiting goal proposals unread", exc_info=True)
             for w in waiting:
                 _obj = str(w.get("objective") or "").strip()
-                lines.append(f"• [waiting for your yes] {w.get('title') or '(goal)'}" + (f" — {_obj}" if _obj else "")
-                             + (f" ({w['action_class']})" if w.get("action_class") else ""))
+                lines.append(f"• [waiting for your yes] {w.get('title') or '(goal)'}" + (f" — {_obj}" if _obj else ""))
             _asked = {str(w.get("goal_id") or "") for w in waiting} - {""}
             try:
                 from eli.planning.goal_store import load_goals
@@ -3762,10 +3761,12 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
                 log.debug("suppressed exception", exc_info=True)
             if lines:
                 msg = "Proposals I've formed from what I've observed:\n" + "\n".join(lines)
+                if waiting:
+                    msg += "\n\nSay \"yes\" to one, \"always\" to let me take that same step by myself from now on, or \"no\"."
             else:
                 msg = ("No active proposals right now — I form them from your recurring "
                        "behaviour, recurring errors, and my own code health as signals build up.")
-            # Goals waiting for a yes stay open, so a yes confirms them (pending_proposal.goals_agreed).
+            # Goals waiting for a yes stay open, so a yes confirms them (pending_proposal.goals_answered).
             if waiting:
                 try:
                     from eli.runtime.pending_proposal import offer_goal_proposals
@@ -3810,7 +3811,10 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
 
     # MULTI_COMMAND: route and execute each segment in order, combining results.
     if a == "MULTI_COMMAND":
-        cmds = list((args or {}).get("commands") or [])
+        cmds = (args or {}).get("commands") or []
+        if isinstance(cmds, str):                # typed as one line
+            from eli.runtime.command_splitter import split_commands
+            cmds = split_commands(cmds) or [cmds]
         if not cmds:
             # Incomplete input, not a fault: ask (fault=False).
             msg = "I didn't catch any commands in that — what would you like me to run?"
@@ -4009,21 +4013,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             "response": msg,
         }
 
-
-    if a == 'EXECUTE_GOAL':
-        goal = (args or {}).get('goal', '')
-        try:
-            from eli.runtime.pipeline_models import RouteDecision as _RD
-            from eli.execution.execution_planner import build_execution_plan as _build_plan
-            _plan = _build_plan(_RD(user_input=str(goal or ''), action='EXECUTE_GOAL'))
-            _steps = [f"{i + 1}. {s.name} ({s.kind})" for i, s in enumerate(_plan.steps)]
-            _content = (
-                "Execution plan for goal:\n" + "\n".join(_steps)
-                if _steps else "No plan steps produced for goal."
-            )
-            return {'ok': True, 'action': a, 'content': _content, 'response': _content, 'plan': _plan.to_dict()}
-        except Exception as _exc:
-            return {'ok': False, 'action': a, 'error': str(_exc), 'content': str(_exc), 'response': str(_exc)}
 
     # LIST_VOICES: installed voices + what's downloadable.
     if a == "LIST_VOICES":
@@ -4642,7 +4631,9 @@ def execute(action: str, args: Optional[Dict[str, Any]] = None, **kwargs) -> Dic
         if isinstance(args, dict):
             merged.update(args)
         merged.update(kwargs or {})
-        res = _execute_impl(action=str(a), args=merged)
+        from eli.runtime.undo import recording
+        with recording(a, merged) as kept:
+            res = kept.result = _execute_impl(action=str(a), args=merged)
     finally:
         _PRE_AUTHORIZED.reset(token)
     __eli_ret = _normalize_result(res)
@@ -5117,12 +5108,6 @@ def _eli_second_execute(action, args=None, *pargs, **kwargs):
             return {"ok": False, "action": "REASONING_MODE_STATUS", "error": str(_rm_err), "content": msg,
                     "response": msg}
         return {"ok": True, "action": "REASONING_MODE_STATUS", "content": msg, "response": msg}
-
-    if action_name == "TILE_WINDOWS":
-        from eli.system.portable_app_control import tile_windows
-        out = tile_windows()
-        out.setdefault("action", action_name)
-        return out
 
     orig = _ELI_SECOND_ORIG_EXECUTE
     if callable(orig) and orig is not _eli_second_execute:

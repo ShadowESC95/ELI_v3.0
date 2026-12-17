@@ -19,7 +19,7 @@ flowchart TD
     T --> Scr[Screen]
     T --> Fil[Files]
     T --> Cod[Coding]
-    T --> Tsk[Tasks · all background jobs]
+    T --> Tsk[Tasks · what ELI works through by itself, and all background jobs]
     T --> Rep[Report Builder]
     T --> Ide[IDE]
     T --> Ext[Extensions]
@@ -164,6 +164,23 @@ without the model (pause, next, "volume 40%"). Such a command goes through `_run
 engine on its own thread, at once, while a reply is coming, while the model loads, and when no
 model is loaded at all. Anything else with no model loaded gets the "no model is loaded"
 notice.
+
+### Tasks tab (`tabs/tasks_tab.py`)
+
+The upper table lists the tasks ELI works through by itself (`planning/work_loop.py`): how many of the things each asks
+for are done, and the step that waits for an answer.
+
+| Button | What it does |
+|---|---|
+| **Yes** | Go on, with the step that waits when one does. |
+| **Always** | Yes, and ELI may take that same step by itself from now on. |
+| **No** | Not that step: ELI looks for another way. With no step waiting, the task is put away. |
+| **Pause** | Pause the task, or go on with it. |
+| **Undo** | Put back everything the task changed on disk. |
+| **Always allowed…** | The steps ELI takes without asking, and taking that back. |
+
+The same answers can be given in the chat ("yes", "always", "no", "undo that"), and "how is the task going?" shows the
+steps there. The lower table holds background and scheduled jobs.
 
 ## Labs workspace (`labs/`)
 

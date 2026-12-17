@@ -12,7 +12,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
 > **237,158 lines across 638 Python files in `eli/`**, plus `api/server.py` (5,747 lines).
-> 242 capabilities in `capability_manifest.json`, 200 of them routable and 224 in the
+> 242 capabilities in `capability_manifest.json`, 199 of them routable and 224 in the
 > executor's supported list.
 
 ---
@@ -177,7 +177,8 @@ RESPONSE_DELIVERY, S12 LEARNING_STATE_UPDATE. Enable tracing with `ELI_PIPELINE_
   in the action's own words. The atoms are readers that already existed: a web address and a
   path (`routing/_helpers`), a known site (`app_aliases`), a streaming service (`media_runtime`),
   a time of day (`runtime/agenda`); the number words of a duration are read here ("twenty five
-  minutes", "an hour and a half"). A pronoun ("close it", "open it again") is what the last
+  minutes", "an hour and a half"). A line to run ("run the command: ls -la", "run git log and tell me
+  what changed") is read by `shell_line` alone, up to where the next instruction starts. A pronoun ("close it", "open it again") is what the last
   command was about, which the engine puts on the turn's facts. The strict pass, ahead of the
   rules, takes only commands whose object is an atom (an address, a path, a duration, a time of
   day, a browser, the IDE, a pronoun with a referent) and is held to change nothing the rules
@@ -391,9 +392,9 @@ The known weak seam is internal state leaking into spoken output on the plain CH
 ## 10. Execution layer (`eli/execution/executor_enhanced.py`)
 
 - `execute(action, args) -> dict`. The executor's supported list holds **224 actions**; the
-  manifest declares **242 capabilities**, of which **200 are routable** and 224 are in the
+  manifest declares **242 capabilities**, of which **199 are routable** and 224 are in the
   supported list.
-- **Effectors** (`eli/execution/effectors/`): 199 of the supported actions are registered by an
+- **Effectors** (`eli/execution/effectors/`): 200 of the supported actions are registered by an
   effector module and run there; the executor looks an action up in the registry
   (`effectors/registry.py`) before anything of its own. `effectors.load_all()` imports each
   module on its own: one that fails to import is logged and listed by `effectors.failed()`
@@ -479,7 +480,7 @@ recent conversation, merged and reranked (§7).
 
 - `persona.txt` (authored) and `persona.auto.txt` (overlay) hold the voice.
 - `persona_updater.py` updates the overlay, knowledge graph and user profile each turn.
-- `persona.py`, `persona_values.py`, `persona_status.py`, `persona_hygiene.py`.
+- `persona.py`, `persona_values.py`, `persona_hygiene.py`.
 - `tone_analyzer.py` and `tone_adaptor.py` read the user's tone; `emotion_timeline.py` keeps
   a history that lets ELI notice a sustained mood.
 - Generation injects a budget-trimmed persona and situation brief
@@ -491,7 +492,7 @@ recent conversation, merged and reranked (§7).
 ## 14. Daemons and background loops
 
 - **Proactive daemon** (`planning/proactive_daemon.py`): pattern signals (time habit, topic
-  focus, recurring errors, active project); runs an autonomy tick every 30 minutes.
+  focus, recurring errors, active project); runs an autonomy tick after the owner's turns and when a goal falls due.
 - **Self-improvement loop** (`runtime/self_improvement.py`): started at boot, analyses
   failures immediately and then every 24 hours. Repair by the coding agent is opt-in and
   bounded, and starts only with a model the owner loaded, once they are away (quiet for longer than

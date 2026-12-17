@@ -56,6 +56,104 @@ def test_grammar_admits_chat_so_small_talk_stays_routable():
     assert '\\"CHAT\\"' in calls["gbnf"], "CHAT must be an admitted alternative"
 
 
+def _admits(monkeypatch, **how):
+    """admits(action, {args}) by the grammar's own rules for one call, read as a regular expression."""
+    import json
+    import re
+    from llama_cpp import LlamaGrammar
+    seen = []
+    monkeypatch.setattr(li, "_GRAMMAR_CACHE", {})
+    monkeypatch.setattr(LlamaGrammar, "from_string", lambda gbnf, *a, **k: seen.append(gbnf) or object())
+    li._action_grammar(["CREATE_FILE", "NEXT_MEDIA", "READ_FILE"], **how)
+    rules = {name.strip(): body for name, body in (line.split("::=", 1) for line in seen[0].splitlines())}
+    rules.update(ws=r"", value="", object="")
+
+    def pattern(name):
+        if name in ("ws", "value", "object"):
+            return {"ws": r"\s*", "value": r'(?:"[^"]*"|true|false)', "object": r"(?!)"}[name]
+        return "(?:" + "".join(
+            re.escape(json.loads(token)) if token[0] == '"' else pattern(token) if token[0].isalpha() else token
+            for token in re.findall(r'"(?:[^"\\]|\\.)*"|\w+|[()|?]', rules[name])) + ")"
+    call = re.compile(pattern("call"))
+    return lambda action, pairs: bool(call.fullmatch(
+        f'"{action}", "args": {{' + ", ".join(f'"{k}": {json.dumps(v)}' for k, v in pairs) + "}"))
+
+
+def test_an_action_can_only_be_given_arguments_it_takes_each_once(monkeypatch):
+    """The model was told no argument names: it gave a note's text as "content" ("Missing note text.") and a
+    problem to solve as a path ("Missing description"). Told them, it wrote the same one for two and a half minutes."""
+    admits = _admits(monkeypatch)
+    assert admits("NEXT_MEDIA", []) and not admits("NEXT_MEDIA", [("path", "x")]), "it takes nothing"
+    assert admits("READ_FILE", [("path", "x")]) and not admits("READ_FILE", [("content", "x")])
+    assert admits("CREATE_FILE", [("path", "x"), ("content", "y"), ("overwrite", True)])
+    assert admits("CREATE_FILE", [("path", "x")]) and admits("CREATE_FILE", []), "a person is asked for the rest"
+    assert not admits("CREATE_FILE", [("path", "x"), ("path", "x")]) and not admits("CREATE_FILE", [("text", "x")])
+
+
+def test_a_step_of_its_own_work_has_what_the_action_needs(monkeypatch):
+    admits = _admits(monkeypatch, own_step=True)
+    assert admits("CREATE_FILE", [("path", "x"), ("content", "y")]) and admits("CREATE_FILE", [("path", "x"), ("content", "y"), ("overwrite", True)])
+    assert not admits("CREATE_FILE", [("path", "x")]) and not admits("CREATE_FILE", [("path", "x"), ("overwrite", True)])
+
+
+def test_what_an_action_is_said_to_take_is_read_by_its_code():
+    import inspect
+    from pathlib import Path
+    from eli.execution import executor_enhanced
+    from eli.execution.effectors import registry
+    executor = Path(executor_enhanced.__file__).read_text(encoding="utf-8")
+    sources, unread = {}, []
+    for action, takes in registry.facet_values("takes").items():
+        fn = registry.get(action)
+        file = inspect.getsourcefile(inspect.unwrap(fn)) if fn else executor_enhanced.__file__
+        source = sources.setdefault(file, Path(file).read_text(encoding="utf-8"))
+        unread += [(action, name) for name in takes if f'"{name}"' not in source and f"'{name}'" not in source
+                   and f'"{name}"' not in executor]
+        assert set(registry.facets_of(action).get("needs") or ()) <= set(takes), action
+    assert not unread
+
+
+def test_a_step_of_its_own_work_is_one_action_and_may_be_a_command():
+    own, asked = set(li._catalogue(own_step=True)), set(li._catalogue())
+    assert "SHELL_EXEC" in own - asked and {"MULTI_COMMAND", "EXECUTE_GOAL"} <= asked - own
+
+
+def test_a_file_longer_than_a_short_answer_is_not_cut(monkeypatch):
+    """The whole call was held to 200 tokens: a longer file was cut inside its text, and the step was lost."""
+    text = "line one\n" * 120
+    given = {}
+
+    def answer(prompt, **kw):
+        given.update(kw)
+        if "AREAS:" in kw["system"]:
+            return '{"next": "write it", "area": "Files & notes", "confidence": 0.9}'
+        return '{"action": "CREATE_FILE", "args": {"path": "/x/a.txt", "content": "%s"}, "confidence": 0.9}' % text
+    monkeypatch.setattr(li.gguf_inference, "chat_completion", answer)
+    monkeypatch.setattr(li.gguf_inference, "context_window", lambda: 32768)
+    out = li.next_step("write a.txt", "")
+    assert out["args"]["content"] == text, "a real newline inside the text is read too"
+    assert given["max_tokens"] == 4096
+    li.parse_with_llm("write a.txt")
+    assert given["max_tokens"] < 500, "what a person says in a few words needs no more"
+
+
+def test_a_step_is_chosen_by_its_area_first_so_the_list_never_fills_the_window(monkeypatch):
+    """Every action with its arguments was 3,500 tokens of a 4,096 window: the list was cut in its middle, the answer
+    after a few words, and a task ELI could do ended as "no action can"."""
+    seen, answers = [], iter([
+        '{"next": "x", "area": "Media", "confidence": 0.9}', '{"next": "x", "action": "NO_ACTION_CAN", "args": {}, "confidence": 0.9}',
+        '{"next": "x", "area": "Files & notes", "confidence": 0.9}',
+        '{"next": "x", "action": "READ_FILE", "args": {"path": "/x/a.txt"}, "confidence": 0.9}'])
+    monkeypatch.setattr(li.gguf_inference, "chat_completion", lambda prompt, **kw: seen.append(kw["system"]) or next(answers))
+    out = li.next_step("read /x/a.txt", "")
+    assert (out["action"], out["args"]) == ("READ_FILE", {"path": "/x/a.txt"})
+    assert "\nMedia: " in seen[0] and "\nMedia: " not in seen[2], "an area where nothing fits is not looked in again"
+    everything = len(li._catalogue_prompt_lines(li._catalogue(own_step=True), with_args=True))
+    assert max(map(len, seen)) < everything / 2
+    monkeypatch.setattr(li.gguf_inference, "chat_completion", lambda *a, **k: '{"next": "x", "area": "NO_ACTION_CAN", "confidence": 0.9}')
+    assert li.next_step("be happier", "")["action"] == "CHAT"
+
+
 def test_resolver_still_returns_a_valid_shape_without_a_model(monkeypatch):
     # with inference unavailable the resolver must degrade to CHAT, not raise
     monkeypatch.setattr(li.gguf_inference, "chat_completion",

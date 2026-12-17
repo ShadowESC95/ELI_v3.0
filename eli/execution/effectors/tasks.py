@@ -139,7 +139,7 @@ def _h_resume_task(a, args):
             msg = "I don't have a project name to look up — what should I resume?"
             return {"ok": False, "action": a, "content": msg, "response": msg}
         from eli.planning.goal_store import find_task, task_brief_for
-        g = find_task(topic, include_idle=True)
+        g = find_task(topic)
         if g is None:
             msg = f"I don't have a saved task matching \"{topic}\" — nothing to resume."
             return {"ok": True, "action": a, "content": msg, "response": msg, "found": False}
@@ -157,10 +157,5 @@ def _h_resume_task(a, args):
 from eli.execution.effectors.registry import register as _register
 
 _register("RESUME_TASK", _h_resume_task)
-# What is scheduled and what changed is the scheduler's word, in every mode.
-for _action, _fn in {
-    "LIST_TASKS": _h_list_tasks,
-    "CANCEL_TASK": _h_cancel_task,
-    "RESCHEDULE_TASK": _h_reschedule_task,
-}.items():
-    _register(_action, _fn, shown="always")
+for _action, _fn in (("LIST_TASKS", _h_list_tasks), ("CANCEL_TASK", _h_cancel_task), ("RESCHEDULE_TASK", _h_reschedule_task)):
+    _register(_action, _fn)

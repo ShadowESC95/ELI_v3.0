@@ -544,7 +544,7 @@ class ProactiveDaemon:
                 duplicates = {k: v for k, v in line_counts.items() if v > 2}
                 if duplicates:
                     improvements.append({
-                        "file": file_path.name,
+                        "file": file_path.name, "path": str(file_path),
                         "type": "duplicate_code",
                         "count": len(duplicates),
                         "priority": 2,
@@ -560,7 +560,7 @@ class ProactiveDaemon:
                     if line.strip().startswith("def "):
                         if function_line_count > 100:
                             improvements.append({
-                                "file": file_path.name,
+                                "file": file_path.name, "path": str(file_path),
                                 "type": "long_function",
                                 "function": function_name,
                                 "lines": function_line_count,
@@ -577,7 +577,7 @@ class ProactiveDaemon:
                 todos = [line for line in lines if "TODO" in line or "FIXME" in line]
                 if todos:
                     improvements.append({
-                        "file": file_path.name,
+                        "file": file_path.name, "path": str(file_path),
                         "type": "todos",
                         "count": len(todos),
                         "priority": 4,
@@ -622,7 +622,9 @@ class ProactiveDaemon:
         for name, result in ticks.items():
             error = str((result or {}).get("error") or "") if not (result or {}).get("ok") else ""
             if not error:
-                seen.pop(name, None)
+                if seen.pop(name, None):
+                    from eli.planning.attention_queue import no_longer
+                    no_longer(f"tick_failing:{name}")
                 continue
             log.warning("[PROACTIVE] the %s failed: %s", name, error)
             if seen.get(name) == error:
@@ -630,8 +632,7 @@ class ProactiveDaemon:
                     from eli.planning.attention_queue import append_attention
                     append_attention(kind="autonomy_tick_failing", title=f"The {name} keeps failing: {error[:160]}",
                                      state="failed", severity="high", source="proactive_daemon",
-                                     metadata={"tick": name, "error": error[:2000]},
-                                     suppression_key=f"tick_failing:{name}")
+                                     metadata={"tick": name, "error": error[:2000]}, about=f"tick_failing:{name}")
                 except Exception:
                     log.warning("[PROACTIVE] the %s failure could not be filed for attention", name, exc_info=True)
             seen[name] = error
@@ -815,7 +816,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
 
     def _handle_high_priority_world_suggestion(self, action: str, reason: str, priority: float) -> None:
         """A world-awareness signal strong enough to matter (priority >= 0.70). Deferred while the user
-        is mid-turn and not re-raised inside its cooldown (attention_queue's own suppression). Nothing
+        is mid-turn, and said once for as long as it stands (attention_queue). Nothing
         here runs the suggested action, and the suggestion says so."""
         try:
             if _foreground_busy():
@@ -831,14 +832,13 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                 severity="high",
                 source="proactive_daemon.world_awareness",
                 metadata={"action": action, "reason": reason, "priority": priority},
-                suppression_key=f"world_action:{action}",
-                suppression_window_sec=1800,
+                about=f"world_action:{action}", news=action,
             )
             if rec.get("suppressed"):
                 return
         except Exception:
             _SWLOG.debug("suppressed exception", exc_info=True)
-            return   # no cooldown signal available — err toward not interrupting
+            return   # whether it was said already is not known — err toward not interrupting
 
         self.suggestion_queue.put(("world_action", {
             "type": "world_driven_action",
@@ -877,7 +877,10 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
         last_analysis = time.time()
         last_report = datetime.now().date()
         last_news_fetch = 0.0
-        last_autonomy = 0.0
+        from eli.cognition.inference_broker import seconds_since_foreground
+        from eli.planning.goal_store import next_due
+        from eli.planning.work_loop import autonomy_on, keep_working
+        last_autonomy = goal_due = 0.0
         last_model_seen = None
 
         while self.running:
@@ -893,24 +896,24 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     _up = id(_gi_up._llm) if _gi_up.is_loaded() else None
                     if _up is not None and _up != last_model_seen:
                         self._queue_pending_notes()
+                        keep_working()
                     last_model_seen = _up
                 except (ImportError, AttributeError, OSError, ValueError) as _notes_err:
                     log.debug(f"[PROACTIVE] hand-off notes not queued: {_notes_err}")
 
                 # While a user request is generating, the LLM-heavy blocks below wait for a later 5s tick.
 
-                # Autonomy tick (every 30 min), capped by approval_engine; kill switch ELI_AUTONOMY_TICK=0.
-                if (not _foreground_busy()
-                        and time.time() - last_autonomy > 1800
-                        and os.environ.get("ELI_AUTONOMY_TICK", "1").strip().lower()
-                        not in ("0", "false", "no", "off")):
+                # Autonomy tick: after the owner's turns, and when a goal falls due; capped by approval_engine,
+                # off with ELI_AUTONOMY_TICK=0.
+                if (autonomy_on() and not _foreground_busy()
+                        and (time.time() - last_autonomy > seconds_since_foreground() or time.time() >= goal_due)):
                     last_autonomy = time.time()
+                    goal_due = next_due(last_autonomy)
                     try:
-                        from eli.planning.autonomy_controller import (
-                            safe_tick, safe_goal_tick, safe_scheduler_tick)
+                        from eli.planning.autonomy_controller import safe_scheduler_tick, safe_tick
                         _at = safe_tick(reason="proactive_daemon")
-                        _gt = safe_goal_tick(limit=3)
-                        _st = safe_scheduler_tick(limit=3, cooldown_sec=60)
+                        _st = safe_scheduler_tick()
+                        _gt = _st.get("goal_tick") or {"ok": True}
                         log.debug(
                             "[PROACTIVE] autonomy tick: source files changed since last check=%s goal_ok=%s sched_ok=%s",
                             (_at.get("code_monitor") or {}).get("has_changes"),
@@ -1060,6 +1063,8 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     try:
                         from eli.world.local_world_bridge import get_awareness_driven_suggestions as _gads
                         _world_suggs = _gads()
+                        from eli.planning.attention_queue import no_longer as _no_longer
+                        _no_longer("world_action", but=[f"world_action:{w.get('action')}" for w in _world_suggs])
                         for _ws in _world_suggs:
                             _ws_priority = float(_ws.get("priority", 0.0))
                             _ws_action = str(_ws.get("action") or "")
@@ -1090,7 +1095,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     except Exception as _world_loop_err:
                         log.debug(f"[PROACTIVE] World→runtime feedback failed: {_world_loop_err}")
 
-                    # Goal autogenesis: ELI's own signals become proposal_only goals needing approval; deduped and capped.
+                    # Goal autogenesis: ELI's own signals become proposal_only goals needing approval, one of each kind.
                     try:
                         from eli.planning.goal_autogenesis import propose_goals_from_signals
                         _new_goals = propose_goals_from_signals(
@@ -1269,21 +1274,25 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
         log.debug("[PROACTIVE] Daemon stopped")
 
     def tell_job_ended(self, job: Dict[str, Any], record: str) -> str:
-        """A job the person asked to hear about has ended: said in the conversation that asked for
-        it, as ELI's own turn. The words are the model's, from the job manager's record of how it
-        ended (held to that record before they are kept); with no model resident, or nothing the
-        record bears, the record's own line is what is said. Kept as ELI's turn of that conversation
-        and put on the queue the window shows in the chat. Returns what was said."""
+        """A job the person asked to hear about has ended: said in the conversation that asked for it (tell)."""
+        return self.tell(job, record, "that it has ended and what came of it")
+
+    def tell(self, job: Dict[str, Any], record: str, what: str, *, exactly: str = "") -> str:
+        """Tell the person `what` about a job or a task, in the conversation that asked for it, as ELI's own
+        turn. The words are the model's, from the record of it (held to that record before they are kept);
+        with no model resident, nothing the record bears, or words without what has to be said `exactly`, the
+        record's own line is what is said. Kept as ELI's turn of that conversation and put on the queue the
+        window shows in the chat. Returns what was said."""
         said = record
         try:
             from eli.cognition.inference_broker import get_broker
             worded = get_broker().infer(
-                "The job manager's record of a job the person asked you to tell them about:\n- "
-                + record + "\n\nTell them it has ended and what came of it, in your own words, saying "
-                "only what the record says.",
+                "The record of something the person asked you to do and tell them about:\n- "
+                + record + f"\n\nTell them {what}, in your own words, saying only what the record says"
+                + (f", with these words as they are: {exactly}" if exactly else "") + ".",
                 system="You are ELI, telling the user something they asked to be told.", background=True)
             worded = str(worded or "").strip()
-            if worded:
+            if worded and exactly in worded:
                 from eli.cognition.output_governor import govern_output
                 said = str(govern_output(worded, is_grounded=True, evidence=record) or "").strip() or record
         except Exception:
@@ -1332,7 +1341,9 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
         self.paused = True
 
     def resume(self):
+        from eli.planning.work_loop import keep_working
         self.paused = False
+        keep_working()
 
 
 # Singleton instance

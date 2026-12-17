@@ -11,7 +11,7 @@
 > persisted, exhaustive map.
 >
 > **Method.** Action list comes from the live `capability_manifest.json` (**242**
-> entries; 200 routable, 224 in the executor's supported list, 230 in either),
+> entries; 199 routable, 224 in the executor's supported list, 230 in either),
 > verified against the `executor_enhanced.py` dispatch. **The always-current,
 > auto-generated action list with activation phrases is
 > `capabilities_and_actions.md`** — this catalogue is the deeper module-level read.
@@ -161,11 +161,12 @@ families are grouped below so the real surface is visible.
 | `CONFIRM_HABIT`, `DECLINE_HABIT`, `HABIT_STATUS` | Approve/decline a detected habit; report habits. |
 | `MORNING_REPORT` | The consolidated morning brief (news digest + activity + attention). |
 | `PROACTIVE_START`, `PROACTIVE_STOP`, `PROACTIVE_STATUS` | Control the proactive daemon. |
-| `EXECUTE_GOAL` | Execute a mission-layer goal (governed). |
-| `RESUME_TASK` | Explicit "continue/resume the X project" — `goal_store.find_task()` bypasses the passive 14-day idle window, states real staleness, says plainly when nothing matches rather than guessing. |
+| `EXECUTE_GOAL` | Work on a task step by step until each thing it asks for is shown to be done. Taken from the message itself when one part goes by what another finds, or when it changes files no single action handles. |
+| `UNDO` | Put back what ELI's last turn, or a goal, changed on disk. |
+| `RESUME_TASK` | Explicit "continue/resume the X project" — `goal_store.find_task()` finds it also when it no longer comes to mind, says when it was last touched, says plainly when nothing matches rather than guessing. |
 | `BACKGROUND_JOBS`, `CHECK_JOB` | List background tasks / check a job id. |
 | `SCHEDULE_TASK`, `LIST_TASKS`, `CANCEL_TASK`, `RESCHEDULE_TASK` | Schedule overnight/timed work; list, cancel or move a scheduled task (`runtime/task_admin.py`). |
-| `GOAL_PROGRESS` | Report progress on a goal being worked across sessions. |
+| `GOAL_PROGRESS` | "How is the task going?": the steps of every task being worked, and the finished and given-up ones. |
 | `GET_PROPOSALS` | ELI's self-generated proposals/goals from observed signals. |
 
 ## 13. Self-healing remediation (Linux)
@@ -180,12 +181,12 @@ families are grouped below so the real surface is visible.
 |---|---|
 | `DICTATE`, `TRANSCRIBE` | Dictation / transcribe audio (faster-whisper). |
 | `LISTEN_FOR_COMMAND` | One-shot listen. |
-| `STT_DIAGNOSTICS`, `VOICE_DIAGNOSTICS` | Diagnose the STT/voice pipeline (mic, ducking, wake gate). |
+| `STT_DIAGNOSTICS` | Diagnose the STT/voice pipeline (mic, ducking, wake gate). |
 | `SAY` / `SPEAK` *(plugin: tts)* | Speak text (Kokoro; Qwen3-TTS on a GPU). |
 | `LIST_VOICES`, `SET_VOICE`, `DOWNLOAD_VOICE` | List ELI's voices / switch the TTS voice / fetch one of the Kokoro voices. |
 | `CREATE_VOICE`, `DESIGN_VOICE` | Make a voice from a recording (Qwen3-TTS clone) / build a style voice from a base voice with pitch, speed and effects. |
 | `WAKE_SET`, `WAKE_TRAIN`, `WAKE_ENROLL`, `TRAIN_VOICE` | Set the wake word / train the local wake-word model / record the user saying it and retrain / learn the user's voice and tone. |
-| `SPEAKER_ENROLL`, `SPEAKER_STATUS`, `LIST_SPEAKERS` | Speaker identification for shared machines (`perception/speaker_id.py`): enrol a speaker, status, list. |
+| `SPEAKER_ENROLL`, `LIST_SPEAKERS` | Speaker identification for shared machines (`perception/speaker_id.py`): learn a person's voice ("enroll speaker Robin"); who is known, who is speaking, and whether an unknown voice may give commands. |
 
 ## 15. Time, timers & utility
 | Action(s) | What it does |
@@ -366,7 +367,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `persona.py` | 221 | Canonical persona authority — base + auto sections, preferences, compose/refresh. |
 | `persona_updater.py` | 687 | Re-derives the persona overlay from memory/reflection/habits/runtime patterns; KG population; stale-fact aging. |
 | `persona_hygiene.py` | 92 | Cleans/dedups/prunes the auto-persona. |
-| `persona_status.py`, `persona_values.py` | ~110 | Persona status report; values store. |
+| `persona_values.py` | ~50 | Values store. |
 
 ## Output governance (consolidated this session)
 | Module | LOC | Role |
@@ -445,7 +446,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | Module | LOC | Role |
 |---|---|---|
 | `proactive_daemon.py` | 1521 | Background 10-min loop: pattern/code analysis, habit detect+offer, morning report, error tracking. |
-| `autonomy_scheduler.py` | 336 | Policy-gated (observe/proposal/goal-driven) goal scheduler w/ cooldown + attention queue. |
+| `autonomy_scheduler.py` | 252 | One policy-gated tick: due goals, what waits for the owner, and in `goal_driven` mode updates and training. |
 | `habits.py` | 381 | Habit detection (timestamp→HH:MM clustering), offer/pending state, disabled-by-default. |
 | `routine_stats.py` | 120 | Circular clustering, routine shift and lapse detection. |
 | `habits_scheduler.py` | 178 | Fires active habits at their time (self-heals legacy rows, once-per-minute dedupe). |
@@ -742,15 +743,15 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 ## `planning/`
 | Module | Lines | Role |
 |---|---:|---|
-| `goal_autogenesis.py` | 243 | eli.planning.goal_autogenesis |
+| `goal_autogenesis.py` | 192 | ELI's own signals become suggested goals, one of each kind at a time. |
 | `insight_synthesis.py` | 136 | Cached, background-synthesised reflection insight. |
 | `jobqueue.py` | 185 | Durable SQLite-backed job queue for external subprocess jobs; files under `<data>/jobs`. |
 | `jobqueue_cli.py` | 59 | Durable background jobs that run as separate processes and survive a restart. |
 | `proposal_adapters.py` | 126 | Adapters that make proposal execution results look like `subprocess.CompletedProcess`. |
 | `proposal_memory_bridge.py` | 64 | Bridge that records proposal outcomes into memory through safe calls. |
 | `proposal_models.py` | 48 | `ProposalRecord`: kind, payload, source, priority. |
-| `goal_execution.py` | 284 | What makes `goal_driven` drive goals. |
-| `work_loop.py` | 286 | Sustained progress on a goal across sessions. |
+| `goal_execution.py` | 228 | One step of a goal: planned, put to the authority gate, run, recorded. |
+| `work_loop.py` | 658 | Works a goal step by step until each thing it asks for is shown to be done. |
 
 ## `coding/`
 | Module | Lines | Role |

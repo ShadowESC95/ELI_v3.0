@@ -174,7 +174,7 @@ def test_the_resolver_keeps_its_action_list_in_the_fixed_part(monkeypatch):
         return '{"action": "CHAT", "args": {}, "confidence": 0.9}'
     monkeypatch.setattr(llm_intent, "gguf_inference", SimpleNamespace(chat_completion=chat))
     monkeypatch.setattr(llm_intent, "_GRAMMAR_CACHE", {})
-    monkeypatch.setattr(llm_intent, "_action_grammar", lambda catalogue: None)
+    monkeypatch.setattr(llm_intent, "_action_grammar", lambda *a: None)
     llm_intent.parse_with_llm("could you sort my downloads by date")
     assert "ACTIONS (choose exactly one, or CHAT)" in seen["system"] and "EXAMPLES" in seen["system"]
     assert seen["prompt"] == 'USER: "could you sort my downloads by date"\nJSON:'

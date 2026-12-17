@@ -1607,3 +1607,43 @@ layer" read as 8 layers), and for some reports the screen kept sentences its mem
 printed; and for reports told in words it ran only on the stored copy.
 **Fix (3.0.192):** all three are evidence, a time worked out from a speed is arithmetic, and the check runs before the
 reply is shown.
+
+## Only the first part of a request was done
+
+**Symptom:** "read north.txt, south.txt and yard.txt in ~/stock and write the total to total.txt" read one file and
+wrote nothing. "List the files in ~/kite and delete the empty ones" only listed them.
+**Cause:** the first part matched a command and took the message. A later part that depends on what the first one finds
+has no command of its own, so it was left out or done to the word "them".
+**Fix (3.0.193):** such a message is one task (`route_contracts.goes_by_what_was_found`), and ELI works through it by
+itself until each thing it asks for is shown to be done (`planning/work_loop.py`). Parts that stand by themselves are
+run one after the other, as before.
+
+## The words after a command were run as part of it
+
+**Symptom:** "run git log and tell me what changed" ran `git log and tell me what changed`; "run the command: ls -la"
+ran `the : ls -la`; "run nvidia-smi" opened an app that showed nothing.
+**Cause:** three rules read such lines, each in its own way, and none knew where the command ended.
+**Fix (3.0.193):** the parser alone reads them (`command_parser.shell_line`). A line ends where the next instruction
+starts, unless that is inside quotes. A program that no installed app starts is a command, not an app.
+
+## A goal stopped after two steps, or took one step every half hour
+
+**Symptom:** a goal that asked for two things was marked done after one, waiting for a yes counted as a failed try, and
+a goal moved one step per half hour.
+**Cause:** one successful step finished a goal, attempts were counted to a fixed number, and the work hung on a timer.
+**Fix (3.0.193):** each thing a goal asks for is judged by itself, against what the steps gave and what is on disk. ELI
+works in the pauses of the conversation and asks for a yes only where a step could not be put back. When a step fails
+twice the same way, the next is looked for without that action before the task is given up.
+
+## ELI without its window ran on the processor only
+
+**Symptom:** started without a window (the server, an eval), ELI loaded the model without the graphics card, although
+the GPU runtime was installed.
+**Cause:** the model library was loaded before the GPU pack was switched on, and it can be chosen only once.
+**Fix (3.0.193, and v2.5.53):** the pack is switched on first.
+
+## "Enroll speaker Robin" did nothing
+
+**Symptom:** ELI says to say "enroll speaker <your name>", and saying it was answered as talk.
+**Cause:** the action existed, but no sentence led to it.
+**Fix (3.0.193):** the parser reads it, and the actions that had no line in the catalogue have one.

@@ -121,13 +121,13 @@ def test_two_remarks_joined_by_and_are_not_two_commands():
 
 
 def test_the_record_of_a_file_is_not_the_reply():
-    from eli.kernel.engine import _plain_artifact_reply
+    from eli.runtime.action_outcomes import artifact_in_words
     record = '{"event": "artifact_generated", "kind": "script", "path": "/x/y.py", "verified": true}'
-    got = _plain_artifact_reply({"ok": True, "action": "GENERATE_SCRIPT", "content": record, "response": record})
+    got = artifact_in_words({"ok": True, "action": "GENERATE_SCRIPT", "content": record, "response": record})
     assert got["content"] == "Saved the script as /x/y.py. It ran and passed its checks."
     assert got["artifact"]["path"] == "/x/y.py"
     plain = {"ok": True, "content": "{not a record}"}
-    assert _plain_artifact_reply(plain) is plain
+    assert artifact_in_words(plain) is plain
 
 
 @pytest.mark.parametrize("message", [
