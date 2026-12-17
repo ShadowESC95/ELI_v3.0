@@ -11,7 +11,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **237,158 lines across 638 Python files in `eli/`**, plus `api/server.py` (5,747 lines).
+> **239,835 lines across 641 Python files in `eli/`**, plus `api/server.py` (5,774 lines).
 > 242 capabilities in `capability_manifest.json`, 199 of them routable and 224 in the
 > executor's supported list.
 

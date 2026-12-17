@@ -563,6 +563,12 @@ could not put back: sending something, installing something, running a program. 
 "always", which allows that one thing from then on; the **Tasks** tab lists what you allowed and takes it back. Web
 look-ups follow the **net toggle**.
 
+**The model matters.** In our tests a 27B model finished all five tasks it was given. A 7.5B model finished three or
+four, and twice said a repair was done when it was not, so check what a small model reports.
+
+**Look at the report.** A larger model works through a task more reliably than a small one. In our tests a 27B model
+finished all five tasks; a 7.5B model finished three or four, and called a repair done that was not.
+
 **If you do not like the result**, say "undo that". ELI keeps what was there before it changes a file.
 
 **What it thinks of itself it only suggests.** When something keeps failing, or it finds a weak spot in its own code,

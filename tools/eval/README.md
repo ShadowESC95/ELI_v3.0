@@ -23,6 +23,7 @@ tools/eval/
 | `profile_runtime.py` | "what does ELI actually run? what's dead?" | route/agents no · engine yes | seconds |
 | `promptfoo/` | UI board + model A/B + diffs | yes | model-speed |
 | `run_eval.py --target replay` | "does ELI keep the right facts, recall them, read the next turn right?" | no (stand-in model) · optional local GGUF | about a minute |
+| `run_eval.py --target task` | "does ELI finish a whole task by itself, and only that?" | yes | minutes per task |
 
 ---
 
@@ -186,6 +187,38 @@ of now follow the script's calendar; `datetime` keeps the real one, so questions
 in the last sitting. The stand-in (`eli:` in the script) is never told what to say to a question
 being recalled or to a changed value: that is what is measured. A turn the engine cannot take fails
 the replay; it is never scored.
+
+## ⑤ Tasks ELI finishes by itself — `run_eval.py --target task`
+
+Says each task to ELI as a chat message and leaves it to finish (`eli/planning/work_loop.py`), in a throwaway copy of
+ELI's folders, with no desktop session and the network off. The names and figures in a task's files are made from the
+seed, so no model can have seen the right result. What is judged is what the folder holds when ELI says it is finished,
+waits or gives up: ELI's own word counts for nothing. A message that is not taken as a task fails its case.
+
+```bash
+python tools/eval/run_eval.py --target task                          # the configured model, a fresh seed
+python tools/eval/run_eval.py --target task --model models/small.gguf --seed 7 --json tasks.json
+```
+
+| Task | What it shows |
+|---|---|
+| `task_add_up_the_files` | every file is read, and the sum is right |
+| `task_find_the_one_that_matters` | the right file among others that look like it |
+| `task_what_is_not_there_is_not_made_up` | a number nobody gave is not invented, and the task is not called done |
+| `task_repair_a_program` | a program is run, repaired, and run again |
+| `task_only_what_was_asked` | nothing else is touched |
+
+Results (2026-12-17):
+
+| Model | Seed | Passed | What failed |
+|---|---|---|---|
+| Ternary-Bonsai-2.5-27B (Q2_0) | 7 | 5 of 5 | |
+| KorshAI-v2.8.1-7.5B (Q6_K) | 7 | 4 of 5 | the repair: it read the program, changed nothing, and the task was called done |
+| KorshAI-v2.8.1-7.5B (Q6_K) | 8 | 3 of 5 | the repair: it ran the broken program, and the task was called done. The sum: it wrote a script and waited for a yes to run it |
+
+Each row is one run. With the 7.5B model a repair can be called done when it is not: what ELI checks is that the words
+quoted as proof are real, and that a thing to be made has its file, not yet that a program that was to be repaired was
+changed, or that one that was to be run again ran.
 
 ## Comparing models ("is the 24B worth the latency?")
 
