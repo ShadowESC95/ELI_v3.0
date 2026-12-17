@@ -201,7 +201,6 @@ def summarize_goals() -> Dict[str, Any]:
 
 _TASK_LISTS = {"decision": "decisions", "artifact": "artifacts", "step_done": "steps_done",
                "question": "open_questions", "constraint": "constraints"}
-_TASK_CAP = 30
 _TASK_IDLE_S = 14 * 86400.0
 
 
@@ -250,7 +249,7 @@ def current_task(now: float | None = None) -> Optional[GoalSpec]:
 
 def record_task_event(goal_id: str, kind: str, text: str) -> bool:
     """Add a decision, artifact, finished step, open question or constraint to a task. A question is closed by resolving it."""
-    text = " ".join(str(text or "").split())[:300]
+    text = " ".join(str(text or "").split())
     if not text or kind not in _TASK_LISTS and kind != "question_resolved":
         return False
     with editing() as goals:
@@ -268,7 +267,6 @@ def record_task_event(goal_id: str, kind: str, text: str) -> bool:
                 lst = meta.setdefault(_TASK_LISTS[kind], [])
                 if text not in lst:
                     lst.append(text)
-                del lst[:-_TASK_CAP]
             g.updated_at = time.time()
             return True
     return False

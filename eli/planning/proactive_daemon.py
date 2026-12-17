@@ -544,7 +544,7 @@ class ProactiveDaemon:
                 duplicates = {k: v for k, v in line_counts.items() if v > 2}
                 if duplicates:
                     improvements.append({
-                        "file": file_path.name,
+                        "file": file_path.name, "path": str(file_path),
                         "type": "duplicate_code",
                         "count": len(duplicates),
                         "priority": 2,
@@ -560,7 +560,7 @@ class ProactiveDaemon:
                     if line.strip().startswith("def "):
                         if function_line_count > 100:
                             improvements.append({
-                                "file": file_path.name,
+                                "file": file_path.name, "path": str(file_path),
                                 "type": "long_function",
                                 "function": function_name,
                                 "lines": function_line_count,
@@ -577,7 +577,7 @@ class ProactiveDaemon:
                 todos = [line for line in lines if "TODO" in line or "FIXME" in line]
                 if todos:
                     improvements.append({
-                        "file": file_path.name,
+                        "file": file_path.name, "path": str(file_path),
                         "type": "todos",
                         "count": len(todos),
                         "priority": 4,
@@ -1090,7 +1090,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     except Exception as _world_loop_err:
                         log.debug(f"[PROACTIVE] World→runtime feedback failed: {_world_loop_err}")
 
-                    # Goal autogenesis: ELI's own signals become proposal_only goals needing approval; deduped and capped.
+                    # Goal autogenesis: ELI's own signals become proposal_only goals needing approval, one of each kind.
                     try:
                         from eli.planning.goal_autogenesis import propose_goals_from_signals
                         _new_goals = propose_goals_from_signals(

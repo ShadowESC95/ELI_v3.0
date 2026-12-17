@@ -220,9 +220,8 @@ def test_an_action_that_fails_more_than_it_works_goes_to_repair_not_to_an_offer(
         ("frequent_behavior", "SCREENSHOT"), ("frequent_behavior", "OPEN_NEWS")]
     goals = _candidates_from_patterns(found + [{"type": "recurring_error", "error": "x", "count": 1}])
     kinds = sorted((g["kind"], g["key"]) for g in goals)
-    assert ("frequent_behavior", "OPEN_NEWS") in kinds, "the bar he set reaches the goal too, not a second 8"
     assert ("recurring_error", "PLAY_MEDIA fails more often than it works") in kinds
-    assert ("frequent_behavior", "PLAY_MEDIA") not in kinds
+    assert {kind for kind, _ in kinds} == {"recurring_error"}, "a frequent action is the habit offer's, not a goal"
 
 
 def test_every_habit_of_the_window_is_weighed_not_the_first_five(tmp_artifacts):
