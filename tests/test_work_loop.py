@@ -181,8 +181,8 @@ def test_a_step_that_starts_a_job_ends_as_the_job_does(monkeypatch):
     jobs[7] = {"status": "done", "result": {"ok": True, "content": "kites were first flown long ago"}}
     assert wl.advance_goal(g)["status"] == "done"
     assert g.metadata["work"]["steps"][0]["detail"] == "kites were first flown long ago"
-    step = {"action": "RESEARCH", "args": {}, "outcome": "started", "detail": "started", "job": 8}
-    assert wl._settled(step) and step["outcome"] == "failed" and "interrupted" in step["detail"]
+    step = {"at": 0, "action": "RESEARCH", "args": {}, "outcome": "started", "detail": "started", "job": 8}
+    assert wl._settled(g, step) and step["outcome"] == "failed" and "interrupted" in step["detail"]
 
 
 def test_a_step_cut_off_when_eli_closed_is_known_to_have_been(monkeypatch):
@@ -352,28 +352,83 @@ def test_the_restated_step_keeps_what_kind_of_goal_it_is(monkeypatch):
 
 def test_a_step_counts_only_for_what_it_can_have_done(tmp_path, monkeypatch):
     """Asked for a file, the planner wrote a note with the task's own words in it, and "Wrote note to ..." was taken
-    for the file; reading a program was taken for repairing it."""
+    for the file; reading a program was taken for repairing it and for running it, and a debugger that found nothing to
+    change for the repair."""
     import json
     wanted, kind, quoted = tmp_path / "phone.txt", [wl._MAKES], [""]
     monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **kw: json.dumps(
         {"it": kind[0], "confidence": 0.9} if "Something that is asked for" in prompt else
         {"proof": quoted[0], "it_is": wl._DONE, "confidence": 0.9}))
 
-    def met(objective, proof, action="WRITE_NOTE"):
+    def met(objective, proof, action="WRITE_NOTE", changed=True):
         quoted[0] = proof
-        work = {"steps": [{"action": action, "args": {"text": objective}, "outcome": "done", "detail": "Wrote it."}], "met": {}}
+        work = {"steps": [{"action": action, "args": {"text": objective}, "outcome": "done", "detail": "Wrote it.",
+                           "changed": [str(wanted)] if changed else []}], "met": {}}
         assert wl._judge(_Goal(objective=objective), work)
         return bool(work["met"])
     assert not met(f"write the number to {wanted}", "Wrote it."), "nothing is there"
     wanted.write_text("12")
     assert met(f"write the number to {wanted}", "12")
     assert not met(f"write the number to {wanted}", f"write the number to {wanted}"), "what it was told is not what it gave"
-    assert not met(f"write the number to {wanted}", "12", action="READ_FILE"), "reading changes nothing"
+    assert not met(f"write the number to {wanted}", "12", action="READ_FILE", changed=False), "reading changes nothing"
+    assert not met(f"write the number to {wanted}", "12", action="AUTOPILOT_DEBUG", changed=False), "it could have, and did not"
     kind[0] = wl._FINDS
-    assert met(f"read {wanted}", "12", action="READ_FILE")
+    assert met(f"read {wanted}", "12", action="READ_FILE", changed=False)
+    kind[0] = wl._RUNS
+    assert met(f"run {wanted}", "Wrote it.", action="SHELL_EXEC", changed=False)
+    assert not met(f"run {wanted}", "12", action="READ_FILE", changed=False), "reading a program does not run it"
     kind[0] = wl._REMOVES
     wanted.unlink()
     assert met(f"delete {wanted}", "", action="RUN_CMD"), "what is gone leaves no words to quote"
+    assert not met(f"delete {wanted}", "", action="RUN_CMD", changed=False), "a command that removed nothing"
+
+
+def test_what_one_sentence_asks_for_is_done_in_its_order(tmp_path, monkeypatch):
+    """One run of the program it was told to repair was taken for running it, repairing it and running it again, by a
+    model that called each of them done."""
+    import json
+    import re
+    prog = tmp_path / "cost.py"
+    prog.write_text("print(5 * '3')")
+    things = [f"run {prog}", "repair it so that it prints 15", "run it again"]
+    kinds, asked = dict(zip(things, (wl._RUNS, wl._MAKES, wl._RUNS))), []
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **kw: json.dumps(
+        {"it": kinds[re.search(r'asked for: "(.*)"', prompt).group(1)]} if "Something that is asked for" in prompt else
+        asked.append(re.search(r"THE THING ASKED FOR: (.*)", prompt).group(1)) or {"proof": "ran", "it_is": wl._DONE}))
+    run = {"action": "SHELL_EXEC", "args": {"cmd": f"python {prog}"}, "outcome": "done", "detail": "ran", "changed": []}
+    work = {"steps": [dict(run)], "met": {}, "things": things}
+    goal = _Goal(objective=", ".join(things), metadata={"work": work})
+    assert wl._judge(goal, work) and work["met"] == {things[0]: 1}
+    assert asked == things[:2], "what comes after the repair waits for it"
+    work["steps"].append(dict(run))
+    assert wl._judge(goal, work) and work["met"] == {things[0]: 1}, "running it twice repairs nothing"
+    work["steps"].append({"action": "FIX_FILE", "args": {"path": str(prog)}, "outcome": "done", "detail": "fixed", "changed": [str(prog)]})
+    assert wl._judge(goal, work) and work["met"] == {things[0]: 1, things[1]: 3}, "the runs before the repair are not the run after it"
+    work["steps"].append(dict(run))
+    assert wl._judge(goal, work) and work["met"] == {things[0]: 1, things[1]: 3, things[2]: 4}
+    criteria = _Goal(objective="tidy up", success_criteria=["the notes are listed", "the list is saved"])
+    kinds.update(dict.fromkeys(criteria.success_criteria, wl._FINDS))
+    work = {"steps": [dict(run)], "met": {}}
+    assert wl._judge(criteria, work) and work["met"] == dict.fromkeys(criteria.success_criteria, 1), "criteria have no order"
+
+
+def test_what_a_step_changed_is_read_from_the_record_and_the_disk(tmp_path, monkeypatch):
+    """What a program ELI ran wrote is not in the record of changes; the same written again changes nothing."""
+    import time
+    out = tmp_path / "cost.txt"
+    goal = _Goal(objective=f"run {tmp_path / 'cost.py'} and write the cost to {out}")
+    record = []
+    monkeypatch.setattr("eli.runtime.undo.entries", lambda: record)
+    step = {"at": time.time(), "before": wl._state_of(goal)}
+    out.write_text("cost: 15")
+    assert wl._changed(goal, step) == [str(out)] and "before" not in step
+    step = {"at": time.time(), "before": wl._state_of(goal)}
+    out.write_text("cost: 15")
+    assert wl._changed(goal, step) == [], "the same written again"
+    record += [{"goal": "g1", "ended": time.time_ns(), "changes": [{"path": "/x/kept"}]},
+               {"goal": "g2", "ended": time.time_ns(), "changes": [{"path": "/x/another goal's"}]},
+               {"goal": "g1", "ended": 0, "changes": [{"path": "/x/before the step"}]}]
+    assert wl._changed(goal, {"at": time.time() - 1}) == ["/x/kept"]
 
 
 def test_a_task_is_read_once_as_the_things_it_asks_for(tmp_path, monkeypatch):

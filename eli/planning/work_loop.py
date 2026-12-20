@@ -7,7 +7,8 @@ Progress lives in the goal's own ``metadata["work"]``, written through ``goal_st
               ──► execute (gated exactly as goal_execution gates; a job it starts is waited for)
               ──► record ──► judge each thing asked for ──► done / continue / stop
 
-A goal is done when a step has shown each thing it asks for to be so. It stops when it is getting nowhere (_no_way_on).
+A goal is done when a step has shown each thing it asks for to be so, in the order it asks for them. It stops when it is
+getting nowhere (_no_way_on).
 """
 from __future__ import annotations
 
@@ -148,7 +149,8 @@ def _no_way_on(goal, work: Dict[str, Any]) -> str:
 
 
 _DONE, _NOT_DONE = "done", "not done"
-_FINDS, _MAKES, _REMOVES = "reads or finds something out", "makes or changes something", "removes or moves something"
+_FINDS, _MAKES, _REMOVES, _RUNS = ("reads or finds something out", "makes or changes something", "removes or moves something",
+                                  "runs a program or a command")
 
 
 def _named(goal, text: str) -> List[Any]:
@@ -177,16 +179,48 @@ def _there_now(goal, text: str) -> str:
     return "\n".join(lines)
 
 
+def _state_of(goal) -> Dict[str, str]:
+    """What is at each path the task names, as a digest: a file by what it holds, a folder by the files in it."""
+    import hashlib
+    state = {}
+    for path in _named(goal, " ".join([str(goal.objective or goal.title or ""), *map(str, goal.success_criteria or [])])):
+        try:
+            if path.is_file():
+                with path.open("rb") as held:
+                    state[str(path)] = hashlib.file_digest(held, "sha1").hexdigest()
+            elif path.is_dir():
+                inside = sorted((str(f.relative_to(path)), f.stat().st_size, f.stat().st_mtime_ns) for f in path.rglob("*") if f.is_file())
+                state[str(path)] = hashlib.sha1(json.dumps(inside).encode()).hexdigest()
+        except OSError:
+            log.debug("work_loop: %s could not be read", path, exc_info=True)
+    return state
+
+
+def _changed(goal, step: Dict[str, Any]) -> List[str]:
+    """What a step changed on disk: what the record of changes kept for it (eli/runtime/undo.py), and each path the task
+    names that is not as it was before the step, as what a program it ran wrote is not in the record."""
+    from eli.runtime.undo import entries
+    before, since = step.pop("before", None), int(step["at"] * 1e9)
+    kept = {change["path"] for entry in entries() if entry.get("goal") == goal.goal_id and entry.get("ended", 0) >= since
+            for change in entry.get("changes") or []}
+    if before is not None:
+        now = _state_of(goal)
+        kept |= {path for path in {*before, *now} if before.get(path) != now.get(path)}
+    return sorted(kept)
+
+
 def _can_have_done(thing: str, goal, work: Dict[str, Any]) -> List[int]:
     """The steps that succeeded and can be what did the thing, going by what kind of thing it is (read once, from its
-    words alone): what makes or changes something is not done by a step that only read, and leaves every path it names
-    there; what reads something has been at every file it names. A note written somewhere else was taken for the file
-    that was asked for, reading a program for repairing it, and the first of three files for all of them."""
+    words alone): what makes, changes or removes something is done by a step that changed something (_changed), and
+    leaves every path it names there; what runs something by a step that ran a line; what reads or runs something has
+    been at every file it names. A note written somewhere else was taken for the file that was asked for, reading a
+    program for repairing it or for running it, a debugger that found nothing for the repair, and the first of three
+    files for all of them."""
     from eli.cognition import gguf_inference
-    from eli.execution.route_contracts import changes_something
     from eli.memory.document_index import paths_said
+    from eli.runtime.action_outcomes import SHELL_ACTIONS
     if thing not in work.setdefault("kinds", {}):
-        kinds = [_FINDS, _MAKES, _REMOVES]
+        kinds = [_FINDS, _MAKES, _REMOVES, _RUNS]
         grammar = gguf_inference.label_grammar("it", kinds)
         held = {"grammar": grammar} if grammar is not None else {}
         said = str(gguf_inference.chat_completion(
@@ -197,9 +231,9 @@ def _can_have_done(thing: str, goal, work: Dict[str, Any]) -> List[int]:
     kind = work["kinds"][thing]
     if kind == _MAKES and not all(path.exists() for path in paths_said(thing)):
         return []
-    able = [n for n, s in enumerate(work["steps"], 1)
-            if s.get("outcome") == "done" and (kind == _FINDS or changes_something(s.get("action")))]
-    if kind == _FINDS:
+    able = [n for n, s in enumerate(work["steps"], 1) if s.get("outcome") == "done" and (
+        kind == _FINDS or (s.get("action") in SHELL_ACTIONS if kind == _RUNS else bool(s.get("changed"))))]
+    if kind in (_FINDS, _RUNS):
         been = json.dumps([work["steps"][n - 1].get("args") for n in able], ensure_ascii=False, default=str)
         gave = "\n".join(str(work["steps"][n - 1].get("detail")) for n in able)
         if any(str(path) not in been and path.name not in been and not (
@@ -225,8 +259,10 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
     """Mark the things asked for that the steps have shown to be so (work["met"]: thing -> the number of the step that
     completed it). Each is judged by itself: the model first gives the words that show it, which have to be in what the
     steps gave or in what is there now (what is gone leaves no words), and a step has to be able to have done it
-    (_can_have_done). Asked which one step showed it, a model said none when three had done it between them. False when
-    the model could not be asked now."""
+    (_can_have_done). Asked which one step showed it, a model said none when three had done it between them. What the
+    task's words ask for (not criteria it was given) is done in the order they give: each by a later step than the one
+    before it, and judged once that one is done; one run was taken for "run it", "repair it" and "run it again". False
+    when the model could not be asked now."""
     from eli.cognition import gguf_inference
     from eli.cognition.inference_broker import background_turn
     from eli.planning.goal_execution import own_goal_kind
@@ -242,7 +278,11 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
     grammar = gguf_inference.label_grammar("it_is", answers, quoting="proof")
     held = {"grammar": grammar} if grammar is not None else {}
     gave = _what_happened(work)
-    for thing in _left(goal, work):
+    ordered, after = not goal.success_criteria and bool(work.get("things")), 0
+    for thing in _asked_for(goal):
+        if thing in work["met"]:
+            after = work["met"][thing]
+            continue
         now = _there_now(goal, thing)
         try:
             said = str(gguf_inference.chat_completion(
@@ -264,17 +304,19 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
             verdict = json.loads(found.group(), strict=False) if found else {}
         except ValueError:
             verdict = {}
-        if verdict.get("it_is") != _DONE:
-            continue
-        try:
-            able = _can_have_done(thing, goal, work)
-        except Exception:
-            log.debug("work_loop: completion judge unavailable", exc_info=True)
-            return False
-        if able and (work["kinds"][thing] == _REMOVES or _bears(verdict.get("proof"), work, now)):
-            said = [line.strip() for line in str(verdict.get("proof") or "").splitlines() if line.strip()]
-            work["met"][thing] = max((n for n in able if any(line in str(work["steps"][n - 1].get("detail")) for line in said)),
-                                     default=able[-1])
+        if verdict.get("it_is") == _DONE:
+            try:
+                able = [n for n in _can_have_done(thing, goal, work) if n > after or not ordered]
+            except Exception:
+                log.debug("work_loop: completion judge unavailable", exc_info=True)
+                return False
+            if able and (work["kinds"][thing] == _REMOVES or _bears(verdict.get("proof"), work, now)):
+                said = [line.strip() for line in str(verdict.get("proof") or "").splitlines() if line.strip()]
+                work["met"][thing] = max((n for n in able if any(line in str(work["steps"][n - 1].get("detail")) for line in said)),
+                                         default=able[-1])
+        if ordered and thing not in work["met"]:
+            break
+        after = work["met"].get(thing, after)
     return True
 
 
@@ -438,7 +480,7 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
         out.update(outcome=work["status"], detail="already finished")
         return out
 
-    if steps and not _settled(steps[-1]):
+    if steps and not _settled(goal, steps[-1]):
         out.update(outcome="started", action=steps[-1]["action"], detail=steps[-1]["detail"])
         return out
     if steps and work["judged"] < len(steps) and not step_waiting(goal) and steps[-1]["outcome"] != _REFUSED:
@@ -469,7 +511,8 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
         return out
     work.pop("agreed", None)
 
-    step = {"at": time.time(), "action": plan.get("action"), "args": plan.get("args") or {}, "outcome": _RUNNING, "detail": ""}
+    step = {"at": time.time(), "action": plan.get("action"), "args": plan.get("args") or {}, "outcome": _RUNNING, "detail": "",
+            "before": _state_of(goal)}
     if any(s["outcome"] == _REFUSED and (s["action"], s["args"]) == (step["action"], step["args"]) for s in steps):
         work.update(status="stopped", stop_reason="the only way on it finds is one the owner said no to")
         _persist(goal, work)
@@ -483,6 +526,8 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
     step.update(outcome=trace.get("outcome"), detail=trace.get("detail", ""))
     if trace.get("job"):
         step["job"] = trace["job"]
+    if step["outcome"] not in ("started", "needs_approval"):
+        step["changed"] = _changed(goal, step)
     out.update(outcome=step["outcome"], detail=step["detail"], action=step["action"])
     if step["outcome"] == "needs_approval":
         # Waiting for the owner's yes is no failed attempt: the goal was given up after three ticks of it.
@@ -500,11 +545,12 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
     return out
 
 
-def _settled(step: Dict[str, Any]) -> bool:
+def _settled(goal, step: Dict[str, Any]) -> bool:
     """Whether this step has ended. One that was being taken when ELI closed was cut off; one that started a
-    background job ends as the job does, with what the job gave."""
+    background job ends as the job does, with what the job gave and changed."""
     if step["outcome"] == _RUNNING:
-        step.update(outcome="failed", detail="ELI was closed while doing this: it may have been done in part")
+        step.update(outcome="failed", detail="ELI was closed while doing this: it may have been done in part",
+                    changed=_changed(goal, step))
     if step["outcome"] != "started":
         return True
     from eli.cognition.context_budget import head_and_tail
@@ -516,7 +562,8 @@ def _settled(step: Dict[str, Any]) -> bool:
     gave = (result.get("content") or result.get("response")) if isinstance(result, dict) else result
     step.update(outcome="done" if job and job["status"] == "done" else "failed",
                 detail=head_and_tail(str(gave or (job or {}).get("error") or (job or {}).get("note")
-                                         or f"its job {(job or {}).get('status', 'is no longer on record')}").strip()))
+                                         or f"its job {(job or {}).get('status', 'is no longer on record')}").strip()),
+                changed=_changed(goal, step))
     return True
 
 
