@@ -41,7 +41,7 @@ files (`engine.py` ~15k, GUI god-file ~12k); v3 decomposes those into packages.
 | `eli/world/` | 38 | 8,247 | world, building, games, the feed a body reads |
 | `eli/plugins/` | 33 | 6,337 | bundled plugins |
 | `eli/tools/` | 25 | 5,946 | image engine, registry |
-| `eli/planning/` | 22 | 5,260 | proactive, habits |
+| `eli/planning/` | 22 | 5,307 | proactive, habits |
 | `eli/licensing/` | 26 | 4,710 | licence keys, trial, tiers, activation |
 | `eli/learning/` | 14 | 4,111 | LoRA pipeline |
 | `eli/integrations/` | 15 | 4,063 | Ollama, MCP, media |

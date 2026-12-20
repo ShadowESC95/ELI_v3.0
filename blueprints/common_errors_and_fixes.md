@@ -1635,6 +1635,17 @@ a goal moved one step per half hour.
 works in the pauses of the conversation and asks for a yes only where a step could not be put back. When a step fails
 twice the same way, the next is looked for without that action before the task is given up.
 
+## A task was called finished when it was not
+
+**Symptom:** with a 7.5B model, "run cost.py, repair it so that it writes the price times the count to cost.txt, and
+run it again" was called finished after ELI had read the program and run it once, unrepaired; in another run, after it
+had read it and started a debugger that found nothing.
+**Cause:** a step counted for a change when its action could change things, not when it had; a read counted for running
+the program; and one run counted for "run it", "repair it" and "run it again".
+**Fix (3.0.193):** a change needs a step that changed something on disk (the record of changes, or a file the task names
+that is not as it was before the step), a run needs a step that ran a line, and the parts one sentence asks for are done
+in its order, each by a later step than the one before.
+
 ## ELI without its window ran on the processor only
 
 **Symptom:** started without a window (the server, an eval), ELI loaded the model without the graphics card, although

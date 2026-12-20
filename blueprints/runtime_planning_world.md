@@ -142,8 +142,12 @@ goal ─► the things it asks for ─► next step ─► may it? ─► do it 
    what was there is kept. "Undo that" takes back the last turn's changes, or all that a goal did.
 6. **Is it done?** Each thing is judged by itself. The model quotes the words that show it, and ELI checks that those
    words are in what a step gave or in what is on disk at that moment. A thing to be made also needs its file to be
-   there, and a thing to be read needs every file it names to have been read: the first of three is not the three. The
-   model's word alone finishes nothing.
+   there, and a thing to be read needs every file it names to have been read: the first of three is not the three. A
+   thing that makes, changes or removes something is done only by a step that changed something on disk: what the
+   record of changes kept for it, or a file the task names that is no longer as it was (a program ELI ran may have
+   written it). A thing that runs something is done only by a step that ran a line. What one sentence asks for is done
+   in its order, each part by a later step than the part before, so one run is not "run it", "repair it" and "run it
+   again". The model's word alone finishes nothing.
 7. **It stops** when every thing is done, when the same step failed twice in a row for the same reason and the next
    one, looked for without that action, failed too, or when more of its steps failed or gave nothing new than it has
    things to do. There is no fixed number of attempts. The report
