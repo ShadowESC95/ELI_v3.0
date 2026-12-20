@@ -415,6 +415,19 @@ def test_what_one_sentence_asks_for_is_done_in_its_order(tmp_path, monkeypatch):
     kinds.update(dict.fromkeys(criteria.success_criteria, wl._FINDS))
     work = {"steps": [dict(run)], "met": {}}
     assert wl._judge(criteria, work) and work["met"] == dict.fromkeys(criteria.success_criteria, 1), "criteria have no order"
+    found = [f"find the code in the files in {tmp_path}", f"write only that code to {tmp_path / 'code.txt'}"]
+    kinds.update(zip(found, (wl._FINDS, wl._MAKES)))
+    (tmp_path / "code.txt").write_text("4359")
+    steps = [{"action": "LIST_DIR", "args": {"path": str(tmp_path)}, "outcome": "done", "detail": "cost.py, code.txt", "changed": []},
+             {"action": "READ_FILE", "args": {"path": str(prog)}, "outcome": "done", "detail": "the code is 4359", "changed": []},
+             {"action": "CREATE_FILE", "args": {"path": str(tmp_path / "code.txt")}, "outcome": "done",
+              "detail": "Created it. Read back: 4359", "changed": [str(tmp_path / "code.txt")]}]
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **kw: json.dumps(
+        {"it": kinds[re.search(r'asked for: "(.*)"', prompt).group(1)]} if "Something that is asked for" in prompt else
+        {"proof": "4359", "it_is": wl._DONE}))
+    work = {"steps": steps, "met": {}, "things": found}
+    assert wl._judge(_Goal(objective=" and ".join(found), metadata={"work": work}), work) and work["met"] == {found[0]: 2, found[1]: 3}, \
+        "the write read back what was found: it did not find it, and the write is still the step after the finding"
 
 
 def test_what_a_step_changed_is_read_from_the_record_and_the_disk(tmp_path, monkeypatch):
@@ -540,6 +553,18 @@ def test_a_shell_inside_the_shell_is_taken_off():
     assert plain_line("/bin/bash -c 'find /x -name \"*.tmp\"'") == 'find /x -name "*.tmp"'
     for same in ("ls -la", "bash script.sh", "bash -c 'ls' && rm x", "echo 'open"):
         assert plain_line(same) == same
+
+
+def test_a_folder_where_the_program_goes_is_told_to_be_given_to_one(tmp_path):
+    """The model left "find" out of `find <folder> -name '*.tmp' -delete`; told to put the program that runs files of its
+    kind in front, it put bash in front of the folder."""
+    from eli.execution.effectors.shell import _A_FOLDER, _NO_PROGRAM, _not_started
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "plan.txt").write_text("not a program")
+    assert _not_started(f"{tmp_path} -name '*.tmp' -exec rm {{}} \\;", "/") == _A_FOLDER
+    assert _not_started(f"/bin/bash {tmp_path} -name '*.tmp'", "/") == _A_FOLDER, "the script bash was given"
+    assert _not_started(["notes", "-l"], str(tmp_path)) == _A_FOLDER
+    assert _not_started(str(tmp_path / "plan.txt"), "/") == _NO_PROGRAM
 
 
 def test_several_steps_can_do_one_thing_between_them(monkeypatch, tmp_path):

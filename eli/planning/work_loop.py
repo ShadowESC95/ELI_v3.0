@@ -215,7 +215,8 @@ def _can_have_done(thing: str, goal, work: Dict[str, Any]) -> List[int]:
     leaves every path it names there; what runs something by a step that ran a line; what reads or runs something has
     been at every file it names. A note written somewhere else was taken for the file that was asked for, reading a
     program for repairing it or for running it, a debugger that found nothing for the repair, and the first of three
-    files for all of them."""
+    files for all of them. What finds something out is done by a step that changed nothing, where one can be: the
+    write of a code it had found was taken for finding it, as it read the code back, and left the write no later step."""
     from eli.cognition import gguf_inference
     from eli.memory.document_index import paths_said
     from eli.runtime.action_outcomes import SHELL_ACTIONS
@@ -233,6 +234,8 @@ def _can_have_done(thing: str, goal, work: Dict[str, Any]) -> List[int]:
         return []
     able = [n for n, s in enumerate(work["steps"], 1) if s.get("outcome") == "done" and (
         kind == _FINDS or (s.get("action") in SHELL_ACTIONS if kind == _RUNS else bool(s.get("changed"))))]
+    if kind == _FINDS:
+        able = [n for n in able if not work["steps"][n - 1].get("changed")] or able
     if kind == _RUNS:
         able = [n for n in able if all(_runs(work["steps"][n - 1], path) for path in _run_named(thing, goal, work))]
     if kind in (_FINDS, _RUNS):

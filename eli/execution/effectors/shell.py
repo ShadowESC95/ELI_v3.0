@@ -108,6 +108,19 @@ _NOT_STARTED = (126, 127, 9009)
 # "Permission denied" for a program's text said nothing about what to do instead.
 _NO_PROGRAM = ("That file is not one the system starts by itself: the program that runs files of its kind has to stand in front "
                "of it, as an interpreter's name does before a script.")
+# A folder where the program goes was told the same, and bash was put in front of it.
+_A_FOLDER = ("That is a folder, and a folder is not run: the program that is to work on it has to stand in front of it, with the "
+             "folder as what it is given.")
+
+
+def _not_started(line: Any, cwd: str) -> str:
+    """What to do instead when the system could not start a line's program (126, or no right to run it): a folder named
+    where a program, or an interpreter's script, goes is told to be given to a program; anything else is _NO_PROGRAM.
+    `line` is the line, or the words it was split into."""
+    import shlex
+    from eli.execution.shell_gate import runs_files
+    line = shlex.join(line) if isinstance(line, (list, tuple)) else str(line)
+    return _A_FOLDER if any(os.path.isdir(os.path.join(cwd, os.path.expanduser(word))) for word in runs_files(line)) else _NO_PROGRAM
 
 
 def _h_run_cmd(a, args):
@@ -177,12 +190,13 @@ def _h_run_cmd(a, args):
                 out, status, stopped = "".join(so_far), None, f"was stopped after {timeout} s, still running"
         # `ran`: the command was carried out, and its exit status is its own answer (grep's 1 is "no match")
         if status == 126:
-            out = f"{out.rstrip()}\n{_NO_PROGRAM}"
+            out = f"{out.rstrip()}\n{_not_started(_cmd_str, cwd or os.getcwd())}"
         return {"ok": status == 0 and not stopped, "action": a, "code": status, "ran": status not in _NOT_STARTED,
                 "cwd": cwd or "", "content": out, "response": shown_output(_cmd_str.strip(), status, out, cwd or "", stopped)
                 + ("\n\nSay \"undo that\" to have it as it was." if kept and status == 0 else "")}
     except Exception as e:
-        why = _NO_PROGRAM if isinstance(e, OSError) and argv and os.path.isfile(os.path.join(cwd or "", argv[0])) else str(e)
+        why = (_not_started(argv, cwd or os.getcwd()) if isinstance(e, OSError) and argv
+               and os.path.exists(os.path.join(cwd or "", argv[0])) else str(e))
         return {"ok": False, "action": a, "error": why, "content": why, "response": why}
 
 

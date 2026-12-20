@@ -1639,13 +1639,23 @@ twice the same way, the next is looked for without that action before the task i
 
 **Symptom:** with a 7.5B model, "run cost.py, repair it so that it writes the price times the count to cost.txt, and
 run it again" was called finished after ELI had read the program and run it once, unrepaired; in another run, after it
-had read it and started a debugger that found nothing. In a third, `chmod +x cost.py` was listed as having run it.
+had read it and started a debugger that found nothing. In a third, `chmod +x cost.py` was listed as having run it. With a
+27B model, "find the code ... and write only that code to code.txt" was given up after the code had been written.
 **Cause:** a step counted for a change when its action could change things, not when it had; a read counted for running
-the program, and so did any line that named it; and one run counted for "run it", "repair it" and "run it again".
+the program, and so did any line that named it; and one run counted for "run it", "repair it" and "run it again". The
+write read the code back, so it was taken for the step that found it, and the write was left no later step.
 **Fix (3.0.193):** a change needs a step that changed something on disk (the record of changes, or a file the task names
 that is not as it was before the step), a run needs a step whose line runs that program (`shell_gate.runs_files`:
-the program, or the script an interpreter is given), and the parts one sentence asks for are done
-in its order, each by a later step than the one before.
+the program, or the script an interpreter is given), a finding is done by a step that changed nothing where one can be,
+and the parts one sentence asks for are done in its order, each by a later step than the one before.
+
+## A folder was run as a program, and ELI said to put bash in front of it
+
+**Symptom:** a model left `find` out of `find <folder> -name '*.tmp' -delete`. ELI answered that the program that runs
+files of that kind has to stand in front of it, and the model ran `/bin/bash <folder> ...`.
+**Cause:** every line the system could not start (status 126) got the advice meant for a script that is not executable.
+**Fix (3.0.193):** when the program, or the script an interpreter is given, is a folder, ELI says it is a folder and that
+the program that is to work on it goes in front of it (`effectors/shell._not_started`).
 
 ## ELI without its window ran on the processor only
 
