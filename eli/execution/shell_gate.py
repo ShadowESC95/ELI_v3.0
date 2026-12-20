@@ -764,6 +764,34 @@ def runs_unasked(line: str) -> bool:
     return True
 
 
+# Programs that run the file they are handed; what follows -c, -m or -e is code or a module, not a file.
+_INTERPRETER = re.compile(r"(?:ba|z|k|da|fi)?sh|python[\d.]*|pypy[\d.]*|perl|ruby|node|deno|php|lua|pwsh|powershell")
+_GIVES_CODE = frozenset(("-c", "-m", "-e", "--eval", "--command", "-command"))
+_WRAPPER_VALUE = re.compile(r"-.*|\d+(?:\.\d+)?[smhd]?")
+
+
+def runs_files(line: str) -> List[str]:
+    """The files a shell line runs, as written: each command's program, past what runs the rest of its command
+    (``sudo``, ``nice -n 10``, ``timeout 5s``), and the script an interpreter is handed (``python3 cost.py``,
+    ``bash ./fix.sh``). ``chmod +x cost.py`` runs chmod: a program a line only names is not run by it."""
+    out: List[str] = []
+    for argv in (read_line(line) or ([], []))[0]:
+        words = [str(w) for w in argv]
+        at = 0
+        while at < len(words) and _command_name(words[at]) in _RUNS_ANOTHER:
+            at += 1
+            while at < len(words) and (_WRAPPER_VALUE.fullmatch(words[at]) or _ASSIGNMENT_RE.match(words[at])):
+                at += 1
+        if at >= len(words):
+            continue
+        out.append(words[at])
+        if _INTERPRETER.fullmatch(_command_name(words[at])):
+            given = next((w for w in words[at + 1:] if w.lower() in _GIVES_CODE or not w.startswith("-")), "")
+            if given and given.lower() not in _GIVES_CODE:
+                out.append(given)
+    return out
+
+
 # The line the owner's yes is for, while it runs (``consent``). Never read from an action's arguments: those
 # can come from a model, a page or another app.
 _CONSENT: ContextVar[Optional[str]] = ContextVar("eli_shell_consent", default=None)

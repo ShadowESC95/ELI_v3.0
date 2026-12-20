@@ -145,9 +145,10 @@ goal ─► the things it asks for ─► next step ─► may it? ─► do it 
    there, and a thing to be read needs every file it names to have been read: the first of three is not the three. A
    thing that makes, changes or removes something is done only by a step that changed something on disk: what the
    record of changes kept for it, or a file the task names that is no longer as it was (a program ELI ran may have
-   written it). A thing that runs something is done only by a step that ran a line. What one sentence asks for is done
-   in its order, each part by a later step than the part before, so one run is not "run it", "repair it" and "run it
-   again". The model's word alone finishes nothing.
+   written it). A thing that runs something is done only by a step whose line runs what it names, as the program or as
+   the script an interpreter is given (`chmod +x cost.py` names the program and runs chmod); "run it again" means what
+   was run before. What one sentence asks for is done in its order, each part by a later step than the part before, so
+   one run is not "run it", "repair it" and "run it again". The model's word alone finishes nothing.
 7. **It stops** when every thing is done, when the same step failed twice in a row for the same reason and the next
    one, looked for without that action, failed too, or when more of its steps failed or gave nothing new than it has
    things to do. There is no fixed number of attempts. The report

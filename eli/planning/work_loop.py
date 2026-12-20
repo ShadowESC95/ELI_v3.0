@@ -233,6 +233,8 @@ def _can_have_done(thing: str, goal, work: Dict[str, Any]) -> List[int]:
         return []
     able = [n for n, s in enumerate(work["steps"], 1) if s.get("outcome") == "done" and (
         kind == _FINDS or (s.get("action") in SHELL_ACTIONS if kind == _RUNS else bool(s.get("changed"))))]
+    if kind == _RUNS:
+        able = [n for n in able if all(_runs(work["steps"][n - 1], path) for path in _run_named(thing, goal, work))]
     if kind in (_FINDS, _RUNS):
         been = json.dumps([work["steps"][n - 1].get("args") for n in able], ensure_ascii=False, default=str)
         gave = "\n".join(str(work["steps"][n - 1].get("detail")) for n in able)
@@ -240,6 +242,28 @@ def _can_have_done(thing: str, goal, work: Dict[str, Any]) -> List[int]:
                 path.is_file() and path.read_text(encoding="utf-8", errors="replace").strip() in gave) for path in _named(goal, thing)):
             return []
     return able
+
+
+def _run_named(thing: str, goal, work: Dict[str, Any]) -> List[Any]:
+    """The files a thing that runs something runs: those it names, else ("run it again") those the last thing before
+    it that runs something named."""
+    named = _named(goal, thing)
+    if named:
+        return named
+    things = list(work.get("things") or [])
+    for earlier in reversed(things[:things.index(thing)] if thing in things else []):
+        if work.get("kinds", {}).get(earlier) == _RUNS and _named(goal, earlier):
+            return _named(goal, earlier)
+    return []
+
+
+def _runs(step: Dict[str, Any], path: Any) -> bool:
+    """Whether a shell step's line runs the file at `path`, as the program or as the script an interpreter is given
+    (shell_gate.runs_files). `chmod +x cost.py` was taken for running cost.py, as it named the file."""
+    from eli.execution.shell_gate import runs_files
+    args = step.get("args") or {}
+    line = str(args.get("cmd") or args.get("command") or "")
+    return any(word == str(path) or os.path.basename(word) == path.name for word in runs_files(line))
 
 
 def _bears(proof: Any, work: Dict[str, Any], now: str) -> bool:

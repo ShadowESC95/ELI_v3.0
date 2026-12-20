@@ -1639,11 +1639,12 @@ twice the same way, the next is looked for without that action before the task i
 
 **Symptom:** with a 7.5B model, "run cost.py, repair it so that it writes the price times the count to cost.txt, and
 run it again" was called finished after ELI had read the program and run it once, unrepaired; in another run, after it
-had read it and started a debugger that found nothing.
+had read it and started a debugger that found nothing. In a third, `chmod +x cost.py` was listed as having run it.
 **Cause:** a step counted for a change when its action could change things, not when it had; a read counted for running
-the program; and one run counted for "run it", "repair it" and "run it again".
+the program, and so did any line that named it; and one run counted for "run it", "repair it" and "run it again".
 **Fix (3.0.193):** a change needs a step that changed something on disk (the record of changes, or a file the task names
-that is not as it was before the step), a run needs a step that ran a line, and the parts one sentence asks for are done
+that is not as it was before the step), a run needs a step whose line runs that program (`shell_gate.runs_files`:
+the program, or the script an interpreter is given), and the parts one sentence asks for are done
 in its order, each by a later step than the one before.
 
 ## ELI without its window ran on the processor only

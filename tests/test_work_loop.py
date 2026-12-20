@@ -360,9 +360,9 @@ def test_a_step_counts_only_for_what_it_can_have_done(tmp_path, monkeypatch):
         {"it": kind[0], "confidence": 0.9} if "Something that is asked for" in prompt else
         {"proof": quoted[0], "it_is": wl._DONE, "confidence": 0.9}))
 
-    def met(objective, proof, action="WRITE_NOTE", changed=True):
+    def met(objective, proof, action="WRITE_NOTE", changed=True, cmd=""):
         quoted[0] = proof
-        work = {"steps": [{"action": action, "args": {"text": objective}, "outcome": "done", "detail": "Wrote it.",
+        work = {"steps": [{"action": action, "args": {"cmd": cmd} if cmd else {"text": objective}, "outcome": "done", "detail": "Wrote it.",
                            "changed": [str(wanted)] if changed else []}], "met": {}}
         assert wl._judge(_Goal(objective=objective), work)
         return bool(work["met"])
@@ -375,7 +375,10 @@ def test_a_step_counts_only_for_what_it_can_have_done(tmp_path, monkeypatch):
     kind[0] = wl._FINDS
     assert met(f"read {wanted}", "12", action="READ_FILE", changed=False)
     kind[0] = wl._RUNS
-    assert met(f"run {wanted}", "Wrote it.", action="SHELL_EXEC", changed=False)
+    assert met(f"run {wanted}", "Wrote it.", action="SHELL_EXEC", changed=False, cmd=str(wanted))
+    assert met(f"run {wanted}", "Wrote it.", action="SHELL_EXEC", changed=False, cmd=f"nice -n 5 python3 {wanted}")
+    assert not met(f"run {wanted}", "Wrote it.", action="SHELL_EXEC", changed=False, cmd=f"chmod +x {wanted}"), \
+        "a line that names the program and runs another"
     assert not met(f"run {wanted}", "12", action="READ_FILE", changed=False), "reading a program does not run it"
     kind[0] = wl._REMOVES
     wanted.unlink()
@@ -404,8 +407,10 @@ def test_what_one_sentence_asks_for_is_done_in_its_order(tmp_path, monkeypatch):
     assert wl._judge(goal, work) and work["met"] == {things[0]: 1}, "running it twice repairs nothing"
     work["steps"].append({"action": "FIX_FILE", "args": {"path": str(prog)}, "outcome": "done", "detail": "fixed", "changed": [str(prog)]})
     assert wl._judge(goal, work) and work["met"] == {things[0]: 1, things[1]: 3}, "the runs before the repair are not the run after it"
+    work["steps"].append({**run, "args": {"cmd": f"chmod +x {prog}"}})
+    assert wl._judge(goal, work) and things[2] not in work["met"], "run again: the program named first, not a line naming it"
     work["steps"].append(dict(run))
-    assert wl._judge(goal, work) and work["met"] == {things[0]: 1, things[1]: 3, things[2]: 4}
+    assert wl._judge(goal, work) and work["met"] == {things[0]: 1, things[1]: 3, things[2]: 5}
     criteria = _Goal(objective="tidy up", success_criteria=["the notes are listed", "the list is saved"])
     kinds.update(dict.fromkeys(criteria.success_criteria, wl._FINDS))
     work = {"steps": [dict(run)], "met": {}}

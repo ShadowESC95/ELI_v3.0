@@ -377,3 +377,18 @@ def test_the_everyday_readers_only_read():
     from eli.execution import shell_gate
     for line in ("git log --oneline | sort | uniq -c", "cut -f1 notes.txt | tr a b", "tree -L 2", "rg word", "sort -k2 -n notes.txt"):
         assert shell_gate.runs_unasked(line), line
+
+
+@pytest.mark.parametrize("line,runs", [
+    ("chmod +x cost.py", ["chmod"]),
+    ("./cost.py", ["./cost.py"]),
+    ("python3 cost.py --fast", ["python3", "cost.py"]),
+    ("nice -n 10 timeout 5s bash ./fix.sh", ["bash", "./fix.sh"]),
+    ("python -c 'print(1)'", ["python"]),
+    ("python3 -m pytest tests", ["python3"]),
+    ("cd /tmp && sh run.sh | grep ok", ["cd", "sh", "run.sh", "grep"]),
+])
+def test_the_files_a_line_runs_are_its_programs_and_the_scripts_they_are_given(line, runs):
+    """Running a program and naming it are told apart: `chmod +x cost.py` was taken for having run cost.py."""
+    from eli.execution import shell_gate
+    assert shell_gate.runs_files(line) == runs
