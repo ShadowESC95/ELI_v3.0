@@ -428,6 +428,21 @@ def test_what_one_sentence_asks_for_is_done_in_its_order(tmp_path, monkeypatch):
     work = {"steps": steps, "met": {}, "things": found}
     assert wl._judge(_Goal(objective=" and ".join(found), metadata={"work": work}), work) and work["met"] == {found[0]: 2, found[1]: 3}, \
         "the write read back what was found: it did not find it, and the write is still the step after the finding"
+    out = str(tmp_path / "cost.txt")         # the program writes a file: the run after the repair changed it, and showed it
+    writes = {**run, "changed": [out]}
+    for proof, gave in (("cost.txt: cost: 15", "ran"), ("cost: 15", "ran and wrote cost: 15")):
+        steps = [dict(writes), {"action": "FIX_FILE", "args": {"path": str(prog)}, "outcome": "done", "detail": "fixed",
+                                "changed": [str(prog)]}, {**writes, "detail": gave}]
+        monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, _p=proof, **kw: json.dumps(
+            {"it": kinds[re.search(r'asked for: "(.*)"', prompt).group(1)]} if "Something that is asked for" in prompt else
+            {"proof": _p if "repair" in prompt.split("THE THING ASKED FOR:")[1] else "ran", "it_is": wl._DONE}))
+        monkeypatch.setattr(wl, "_bears", lambda *a: True)
+        work = {"steps": steps, "met": {}, "things": things}
+        assert wl._judge(_Goal(objective=", ".join(things), metadata={"work": work}), work) and \
+            work["met"] == {things[0]: 1, things[1]: 2, things[2]: 3}, "the run that showed the repair was left to the repair"
+    work = {"steps": [dict(writes), {**writes, "args": {"cmd": f"cat {prog}"}, "changed": []}, dict(writes)], "met": {}, "things": things}
+    assert wl._judge(_Goal(objective=", ".join(things), metadata={"work": work}), work) and work["met"] == {things[0]: 1, things[1]: 3}, \
+        "with no repair before it, one run is not both the repair and the run again"
 
 
 def test_what_a_step_changed_is_read_from_the_record_and_the_disk(tmp_path, monkeypatch):

@@ -288,8 +288,10 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
     steps gave or in what is there now (what is gone leaves no words), and a step has to be able to have done it
     (_can_have_done). Asked which one step showed it, a model said none when three had done it between them. What the
     task's words ask for (not criteria it was given) is done in the order they give: each by a later step than the one
-    before it, and judged once that one is done; one run was taken for "run it", "repair it" and "run it again". False
-    when the model could not be asked now."""
+    before it, and judged once that one is done; one run was taken for "run it", "repair it" and "run it again". A step
+    can be the next one's only when the one before it was done by an earlier step too, and it is moved there: the run
+    that showed the repair had worked was taken for the repair, and "run it again" was left none. False when the model
+    could not be asked now."""
     from eli.cognition import gguf_inference
     from eli.cognition.inference_broker import background_turn
     from eli.planning.goal_execution import own_goal_kind
@@ -306,9 +308,10 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
     held = {"grammar": grammar} if grammar is not None else {}
     gave = _what_happened(work)
     ordered, after = not goal.success_criteria and bool(work.get("things")), 0
+    last, before_last = None, 0                  # the thing met just before, and the step the one before that was met by
     for thing in _asked_for(goal):
         if thing in work["met"]:
-            after = work["met"][thing]
+            last, before_last, after = thing, after, work["met"][thing]
             continue
         now = _there_now(goal, thing)
         try:
@@ -333,7 +336,11 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
             verdict = {}
         if verdict.get("it_is") == _DONE:
             try:
-                able = [n for n in _can_have_done(thing, goal, work) if n > after or not ordered]
+                could = _can_have_done(thing, goal, work)
+                able, sooner = [n for n in could if n > after or not ordered], []
+                if ordered and not able and last is not None and after in could:
+                    sooner = [n for n in _can_have_done(last, goal, work) if before_last < n < after]
+                    able = [after] if sooner else []
             except Exception:
                 log.debug("work_loop: completion judge unavailable", exc_info=True)
                 return False
@@ -341,9 +348,11 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
                 said = [line.strip() for line in str(verdict.get("proof") or "").splitlines() if line.strip()]
                 work["met"][thing] = max((n for n in able if any(line in str(work["steps"][n - 1].get("detail")) for line in said)),
                                          default=able[-1])
+                if sooner:
+                    work["met"][last] = after = sooner[-1]
         if ordered and thing not in work["met"]:
             break
-        after = work["met"].get(thing, after)
+        last, before_last, after = thing, after, work["met"].get(thing, after)
     return True
 
 
