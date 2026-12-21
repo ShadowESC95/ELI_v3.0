@@ -37,8 +37,8 @@ def test_direct_media_controls_do_not_need_wake_word():
 
 
 def test_words_after_a_comma_said_to_eli_leave_the_command_as_it_is():
-    """"resume, spastic" went to the model, which asked what to resume; "resume, mate" was read as "resume, mute"."""
-    _assert_action("resume, spastic", "PLAY_MEDIA")
+    """"resume, pal" went to the model, which asked what to resume; "resume, mate" was read as "resume, mute"."""
+    _assert_action("resume, pal", "PLAY_MEDIA")
     _assert_action("resume, mate", "PLAY_MEDIA")
     _assert_action("pause, eli", "PAUSE_MEDIA")
     listed = _route("open firefox, chrome")

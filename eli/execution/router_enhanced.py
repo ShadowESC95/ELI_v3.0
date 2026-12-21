@@ -222,7 +222,7 @@ _COURTESY_HEAD = re.compile(
     r"\s*[,.!;:]+\s*)+(?=\w)", re.I)
 
 
-# A command and then one or two words set off by a comma: "resume, spastic", "pause, eli", "open firefox, chrome".
+# A command and then one or two words set off by a comma: "resume, pal", "pause, eli", "open firefox, chrome".
 _ADDRESSED = re.compile(r"^(?P<cmd>.*\w)\s*,\s*(?P<to>[^\W\d_][\w'’-]*(?:\s+[^\W\d_][\w'’-]*)?)[\s.!?]*$")
 
 
@@ -3444,7 +3444,7 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             return _mk("SCREEN_LOCATE", {"query": query}, 0.93,
                        matched_by="screen.locate", entities={"query": query})
     # A click on what the screen shows by its words is the parser's (command_parser: the "click" frame), read before
-    # the rules: "click the play button on youtube" played a search for "button" here.
+    # the rules: "tap the play button on youtube" played a search for "button" here.
     if re.search(r"\b(?:click|tap|press)\s+play\b", low):
         return _mk("MEDIA_CONTROL", {"command": "play", "target": "browser", "type": "browser"},
                    0.92, matched_by="media.click_play_mpris",
@@ -4732,7 +4732,9 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 def _eli_recent_memory_processing_question(text: object) -> bool:
-    low = str(text or "").strip().lower()
+    from eli.runtime.command_splitter import without_statements
+    # what the message asks: "your memories were a mess last spring" says something of them and asks for no report
+    low = without_statements(str(text or "").strip()).lower()
     if not low:
         return False
 
@@ -6635,7 +6637,7 @@ try:
             return bool(words(tells)) and " ".join(words(tells)) in " ".join(words(given))
 
         def _eli_what_it_points_back_at(parts, routed, *args, **kwargs):
-            """"..., and yes- Mark December 21st 2025 as your birthday, remember that": an instruction whose object only
+            """"..., and yes - keep March 3rd as the boiler service day, remember that": an instruction whose object only
             points back ("remember that", "write that down") is about the clause said just before it, when what it then
             routes to keeps words (the catalogue says it takes a text). Read alone, "remember that" asked for ELI's last
             reply, and the birthday was never stored. The clause it takes is no longer talk."""
@@ -6659,7 +6661,7 @@ try:
             return parts, routed
 
         def _eli_said_to_eli(parts, routed):
-            """"WHY DO YOU KEEP RUNNING COMMANDS THAT I AM NOT ASKING FOR?! STOP!!": a verb with nothing to act on, beside
+            """"WHY ARE YOU STILL OPENING THINGS I NEVER ASKED FOR?! STOP!!": a verb with nothing to act on, beside
             talk about what ELI is doing, is said to ELI about that, and is answered with the rest. Read alone, "STOP"
             stopped the film in the browser. Said beside anything else ("ugh, this song. stop") it is carried out."""
             from eli.cognition.self_claims import about_eli
@@ -6756,7 +6758,7 @@ try:
                 if isinstance(out, dict) and str(out.get("action") or "").upper() not in ("", "CHAT"):
                     return out
             out = _eli_priority_route_core(text, *args, **kwargs)
-            # "resume, spastic", "pause, eli": words set off by a comma after a command of one word are said to ELI. It went
+            # "resume, pal", "pause, eli": words set off by a comma after a command of one word are said to ELI. It went
             # to the model, which asked what to resume; "resume, mate" was read as "resume, mute". Taken only when the
             # whole is no command and the word alone is one.
             addressed = _ADDRESSED.match(text)

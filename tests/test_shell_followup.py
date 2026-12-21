@@ -101,8 +101,8 @@ def test_the_ones_that_read_are_run_and_the_rest_wait(turn):
 
 
 @pytest.mark.parametrize("said", [
-    "what?", "Why did you run useless commands? I just told you to remember one thing, that is all!",
-    "WHAT IS HAPPENING?!", "you were young back then haha",
+    "what?", "Why did you open all that? I only asked you to note one thing!",
+    "WHAT IS HAPPENING?!", "you were slower last year haha",
 ])
 def test_talk_and_questions_about_eli_run_nothing_of_the_reply_by_themselves(turn, said):
     """Each was answered with a grep of ELI's own source or a search of the home folder that nobody asked for."""

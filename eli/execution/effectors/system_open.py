@@ -48,8 +48,8 @@ def search_address(words: str, site: str = "") -> str:
 
 
 def site_searched(query: str):
-    """(site, words) when a query names words to find on one web address ("dune on cinejoy.pk", "cinejoy.pk for
-    dune"), else None: the whole query was searched for on the web, the address with it."""
+    """(site, words) when a query names words to find on one web address ("otters on example.net", "example.net for
+    otters"), else None: the whole query was searched for on the web, the address with it."""
     from urllib.parse import urlparse
     from eli.execution.portable_intent_contract import _address_among
     among = _address_among(str(query or "").strip())

@@ -17,12 +17,12 @@ def test_no_block_when_nothing_was_retrieved():
 def test_the_live_false_confession_is_replaced_by_the_real_account():
     said = ("You're right. My previous claim about lacking permanent memory was a lie, and my recall was "
             "incomplete because I failed to query the full extent of my long-term stores before answering. "
-            "Here is what is stored: the Dune films.")
+            "Here is what is stored: the Veridian films.")
     out = D.drop_false_diagnosis(said, DIAG)
     assert "was a lie" not in out and "failed to query" not in out
     assert "I searched my stored memories (18 items found, confidence medium)" in out
     assert "4799 of 5199 characters" in out
-    assert "Dune films" in out
+    assert "Veridian films" in out
 
 
 def test_a_truthful_answer_is_untouched():
@@ -36,5 +36,5 @@ def test_without_retrieval_the_model_is_not_second_guessed():
 
 
 def test_the_governor_applies_it():
-    out = govern_output("I lied earlier. You watched Dune.", memory_diag=DIAG)
-    assert "lied" not in out and "Dune" in out
+    out = govern_output("I lied earlier. You watched Veridian.", memory_diag=DIAG)
+    assert "lied" not in out and "Veridian" in out

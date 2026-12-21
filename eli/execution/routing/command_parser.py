@@ -336,7 +336,7 @@ FRAMES: Tuple[Frame, ...] = (
     # a key or keys held together, by their names: "press ctrl+c", "hit the enter key" (key_said); before the click,
     # as "press" is said of both
     Frame("key", "key", "KEYBOARD", "key", (), strict=True, confidence=0.95),
-    # what is on the screen, by its words: "click the play button on youtube", "tap compose"; or where the pointer is
+    # what is on the screen, by its words: "tap the play button on youtube", "tap compose"; or where the pointer is
     # or goes: "click at 200 300", "right click here" (_control)
     Frame("click", "click", "SCREEN_LOCATE", "control", ("on", "in"), strict=True, confidence=0.94),
     # the volume's own words are atoms: these run before the rules (see also volume_said)
@@ -810,7 +810,7 @@ def _words_to_say(frame: Frame, cmd: Command, entities: Dict[str, Any]) -> Optio
 
 
 def _control(frame: Frame, cmd: Command, obj: str, mods: Dict[str, str], entities: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """What a click names on the screen, by its words without the kind of control: "click the play button on youtube"
+    """What a click names on the screen, by its words without the kind of control: "tap the play button on youtube"
     clicks "play" (it played a search for "button" on YouTube). The kind of control is read before where it is: "the
     sign in button" is no "sign" in "button". The pointer's own words click where it is or goes ("click at 200 300"
     looked for the text "200 300"; "click right" was talk), and "click play" alone is the player's. A key's name was

@@ -62,8 +62,8 @@ def _eli_open_url_action(raw_url=None, *, query=None):
     if not value and query:
         value = search_address(query)
     elif value and query and query.lower() not in unquote_plus(value).lower():      # a search address carries them already
-        # words to find on a site are looked for on that site: "open dune on cinejoy.pk" opened the site and dropped
-        # "dune"; the site's own search is not known here, so the search is the web's, kept to that site
+        # words to find on a site are looked for on that site: "open otters on example.net" opened the site and
+        # dropped "otters"; the site's own search is not known here, so the search is the web's, kept to that site
         host = urlparse(value if "://" in value else "https://" + value).netloc or value
         value, searched = search_address(query, host), f"Searched {host} for “{query}”"
 

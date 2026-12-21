@@ -145,10 +145,10 @@ def test_a_cause_the_record_does_not_show_is_not_served(sentence, fault_turn):
 
 
 def test_what_was_done_in_place_of_what_was_asked_is_no_cause(fault_turn):
-    """Live, 2026-12-18, asked why it ran useless commands: its own account of doing one thing in place of another was cut
+    """Live, 2026-12-18, asked why it had run commands: its own account of doing one thing in place of another was cut
     as a cause the record did not carry, sentence after sentence."""
-    for said in ("And I answered like a sysadmin instead of answering you.",
-                 "Then you said what, and instead of just writing the row I went digging."):
+    for said in ("And I gave you a status report instead of an answer.",
+                 "Then you said what, and instead of just saving the note I went through files."):
         assert said in sc.drop_invented_self_claims(f"You're right, that search was not needed. {said}"), said
 
 
@@ -1904,8 +1904,8 @@ def test_a_reply_that_told_the_period_is_not_written_again(pipeline_turn):
     ("Running it, you'd see the branch name first.", False),
     ("Firing it — same request, but from the right folder.", True),
     ("Running them now.", True),
-    ("I'm running clean and sharp today, so whatever you've got brewing, let's have it.", False),   # how it runs
-    ("The prison cell from late October is starting to look well-argued.", False),                # comes to be
+    ("I'm running smoothly today, so go ahead with whatever you have.", False),                    # how it runs
+    ("The old plan from last spring is starting to look sensible.", False),                       # comes to be
     ("I'm starting to think the log is wrong.", False),
     ("I'm running the scan now.", True),
     ("The download is starting now.", True),

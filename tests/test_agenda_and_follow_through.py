@@ -426,7 +426,7 @@ def test_an_event_the_user_mentions_is_offered_once_and_yes_adds_it(agenda, mond
 @pytest.mark.parametrize("text", [
     "when is my presentation?", "that meeting yesterday was awful", "i love a good dinner",
     "the meeting is at 3", "how long is the flight at 6am?",
-    "Sorry bud, thought i told you on this version. Your birthday is in 3 days. You will be a year old on the 21st!",
+    "Oh, forgot to say on this one. Your anniversary is in 3 days. It will be two years on the 21st!",
 ])
 def test_talk_that_is_not_a_plan_gets_no_offer(agenda, monday, text):
     assert ag.mentioned_event([text], now=NOW) is None

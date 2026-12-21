@@ -254,7 +254,7 @@ _FILE_EXTENSIONS = frozenset({
     "m4a", "mp4", "mkv", "avi", "mov", "webm", "zip", "tar", "gz", "xz", "7z", "rar", "deb",
     "rpm", "appimage", "exe", "msi", "dmg", "iso", "desktop", "html", "htm", "css", "ipynb",
 })
-# "open cinejoy.pk in web" / "... in the browser": says where to open it, not what it is.
+# "open example.pk in web" / "... in the browser": says where to open it, not what it is.
 _IN_WEB_SUFFIX_RE = re.compile(
     r"\s+(?:in|on|with|using)\s+(?:the\s+|a\s+|my\s+)?(?:web(?:\s+browser)?|browser|"
     r"internet|chrome|chromium|firefox|brave)\s*$", re.I)
@@ -287,7 +287,7 @@ def _looks_like_url_target(target: str) -> bool:
     toks = collapsed.split()
     if len(toks) == 2 and toks[1] in _SPOKEN_TLDS and re.fullmatch(r"[a-z0-9\-]+", toks[0]):
         return True
-    # A single dotted name with any real TLD: "github.com", "docs.python.org", "cinejoy.pk".
+    # A single dotted name with any real TLD: "github.com", "docs.python.org", "example.pk".
     m = re.fullmatch(r"(?:www\.)?[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.([a-z]{2,24})/?(?:[/?#]\S*)?", collapsed)
     if m and m.group(1) not in _FILE_EXTENSIONS:
         return True
@@ -297,12 +297,12 @@ def _looks_like_url_target(target: str) -> bool:
     return False
 
 
-# A web address among other words: "dune on cinejoy.pk", "github.com page", "example.org and look up tide tables".
+# A web address among other words: "otters on example.net", "github.com page", "example.org and look up tide tables".
 _ADDRESS_AMONG = re.compile(r"(?<![\w@.\-/])(?P<address>https?://\S+|(?:www\.)?[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.(?P<tld>[a-z]{2,24})"
                             r"(?:/\S*)?)(?![\w\-])", re.I)
 # Words beside an address that only say it is a site.
 _ONLY_THE_SITE = re.compile(r"^(?:the|its|their|that)?\s*(?:(?:home\s*)?page|site|web\s*site|homepage)?$", re.I)
-# Words to find on a site, said before it ("dune on cinejoy.pk") or after it ("cinejoy.pk for dune").
+# Words to find on a site, said before it ("otters on example.net") or after it ("example.net for otters").
 _WORDS_ON_IT = re.compile(r"^(?P<words>.+?)\s+(?:on|at|from)(?:\s+the)?$", re.I)
 _WORDS_FOR = re.compile(r"^(?:and\s+)?(?:search\s+|look\s+)?(?:for|about)\s+(?P<words>.+)$", re.I)
 
@@ -337,7 +337,7 @@ def _address_among(target: str):
 def web_open_target(target: str):
     """(action, args) when an OPEN target is a website or names the browser, else None.
 
-    "cinejoy.pk in web" -> OPEN_URL https://cinejoy.pk; "quantum news in the browser"
+    "example.pk in web" -> OPEN_URL https://example.pk; "quantum news in the browser"
     -> OPEN_BROWSER with that query. Shared by the router's literal pre-empt and the
     portable contract so the two can't disagree."""
     raw = str(target or "").strip()

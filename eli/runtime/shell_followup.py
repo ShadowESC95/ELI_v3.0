@@ -331,7 +331,7 @@ _ASKS_HOW = re.compile(
 
 def asks_of_the_machine(asked: Any) -> bool:
     """Whether the message a reply answers asks for something to be found out or done: a question or a request that
-    is not about ELI itself. "what?", "why did you run useless commands?" and "WHAT IS HAPPENING?!" were answered
+    is not about ELI itself. "what?", "why did you open all that?" and "WHAT IS HAPPENING?!" were answered
     with a grep of ELI's own source and a search of the home folder; what ELI did is in its record, and talk asks
     nothing of the machine."""
     from eli.cognition.llm_intent import is_plain_statement

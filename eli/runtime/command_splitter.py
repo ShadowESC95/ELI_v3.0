@@ -243,7 +243,10 @@ def is_request(sentence: str) -> bool:
 
 # Someone saying something, by how it starts: "i know what day it is", "you can see what i'm watching".
 _SAYS = re.compile(r"^(?:i|i'm|i've|i'll|we|we're|you|you're|he|she|they|they're|it|it's|that|that's|there|there's|"
-                   r"this|don't|dont|do not)\b", re.I)
+                   r"this|don't|dont|do not)\b"
+                   # "your memories/databases were a mess last spring": what is named, then what it is or was
+                   r"|^(?:your|my|our|his|her|their|its|the)\s+(?:[\w/'’-]+\s+){0,3}?"
+                   r"(?:is|are|was|were|has|have|had|seems?|seemed|looks?|looked)\b", re.I)
 _SAYS_WHAT_THEY_WANT = re.compile(
     r"^(?:i|we)\s+(?:want|need|wonder|would\s+like|'d\s+like)\b|^i'd\s+like\b|^you\s+tell\b"
     r"|^(?:i\s+am|i'?m|we\s+are|we'?re)\s+(?:looking\s+for|after|trying\s+to\s+(?:find|get|see))\b"
@@ -271,7 +274,7 @@ _ASKING_LEAD = re.compile(r"^(?:what|which|who|whom|whose|when|where|why|how|is|
 
 def without_statements(text: str) -> str:
     """The message without its sentences that only say something: what a report or a request is read from. "You were
-    young, your memories/databases were not formed properly back then haha" asks for no report on them, and got one,
+    patchy, your memories/databases were a mess last spring haha" asks for no report on them, and got one,
     in place of the instruction later in the same message."""
     kept = []
     for sentence in sentences(text):

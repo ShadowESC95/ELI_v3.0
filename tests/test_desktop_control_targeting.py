@@ -240,8 +240,8 @@ def test_click_named_button_routes_to_screen_locate(phrase, query):
 
 
 def test_a_players_button_said_with_the_player_is_the_players_own_control():
-    """"click the play button on youtube" played a search for "button" on YouTube."""
-    out = _route("click the play button on youtube")
+    """"tap the play button on youtube": a player's button said with the player played a search for "button"."""
+    out = _route("tap the play button on youtube")
     assert out["action"] == "MEDIA_CONTROL" and out["args"]["command"] == "play" and out["args"]["target"] == "youtube"
     assert _route("click the play button")["args"] == {"query": "play", "click": True}, "no player said: the one on screen"
 

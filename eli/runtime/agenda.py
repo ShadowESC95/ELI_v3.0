@@ -898,8 +898,8 @@ def mentioned_event(texts: Sequence[str], *, user_id: str = "", now: Optional[da
         # The hour given to "tonight" is for sorting, not a time the user said.
         if not (_clock_candidates(raw) or _RELATIVE.search(raw)):
             continue
-        # What the event is, from the sentence that gives its time: "Sorry bud, thought i told you ... Your birthday is in
-        # 3 days. You will be a year old on the 21st" was offered whole as the name of an event.
+        # What the event is, from the sentence that gives its time: "Oh, forgot to say ... Your anniversary is in
+        # 3 days. It will be two years on the 21st" was offered whole as the name of an event.
         at = when.spans[0][0]
         begins = max((m.end() for m in re.finditer(r"[.!?]+\s+", raw[:at])), default=0)
         ends = next((m.start() for m in re.finditer(r"[.!?]+(?:\s+|$)", raw[at:])), len(raw) - at) + at

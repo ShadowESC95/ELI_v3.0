@@ -38,7 +38,7 @@ def _of_eli(low: str, topic: str) -> bool:
 
 def classify_diagnostic_action(text: str) -> Optional[str]:
     from eli.runtime.command_splitter import without_statements
-    # what the message asks: "your memories were not formed properly back then" is said, not asked
+    # what the message asks: "your memories were patchy last spring" is said, not asked
     low = without_statements(str(text or "").strip()).lower()
     if not low:
         return None

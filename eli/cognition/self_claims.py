@@ -542,7 +542,7 @@ _BECOMING = r"(?!(?:start|begin|began|begun)\w*\s+to\b)"
 _REPORTS_ACTING = re.compile(
     # "I've opened ...", "I'm scanning ...", "I just ran ...". Not "I opened ..." or "I successfully
     # sent ...": the plain past tells of an earlier turn, and that account is held to the record.
-    # "starting to", "beginning to" says what something comes to be: "the prison cell is starting to look well-argued"
+    # "starting to", "beginning to" says what something comes to be: "the old plan is starting to look sensible"
     r"\bi(?:'ve|’ve| have|'m|’m| am| just)\s+(?:(?:now|just|already|successfully|currently)\s+)*"
     + _BECOMING + _DOING + r"\b"
     # "Spotify is opening now", "the scan is running"
@@ -598,7 +598,7 @@ def _reports_a_thing_done(sentence: str) -> bool:
 # What ELI runs on is where it is, not something it did: "the language model I'm running on was trained
 # by its publisher" was dropped as a claim to have acted.
 # Also what is said of a rate ("my shell path is running at two thirds") and of a want ("what I'm looking for").
-# How ELI runs, not what it runs: where it is hosted, or how well ("I'm running clean and sharp today" was dropped as a
+# How ELI runs, not what it runs: where it is hosted, or how well ("I'm running smoothly today" was dropped as a
 # claim of running something).
 _HOW_IT_RUNS = ("on|locally|inside|from|clean|cleanly|smooth|smoothly|fine|well|hot|cool|warm|fast|slow|slowly|sharp|lean|"
                 "light|heavy|late|low|behind|ahead|strong|steady|stable|quiet|quietly|ok|okay|great|good|better|worse|rough")
@@ -783,7 +783,7 @@ _INTERNALS = re.compile(
 # retrieval score was artificially high"), so on a fault question these must be carried by
 # the record: most of what the sentence says has to be written there.
 # Not "instead of": what was done in place of what was asked is an account of the turn, held to the record of acts.
-# "I answered like a sysadmin instead of answering you" and "instead of just writing the row I went digging" were cut
+# "I gave you a status report instead of an answer" and "instead of just saving the note I went through files" were cut
 # as causes.
 _EXPLAINS = re.compile(
     r"\b(?:because|due to|caused by|as a result|which is why|that(?:'s|’s| is) why|the reason|therefore|hence|"

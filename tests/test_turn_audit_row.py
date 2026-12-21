@@ -73,7 +73,7 @@ def test_the_row_says_what_the_pipeline_did(audit_db):
 
 def test_a_failed_action_and_an_exception_are_both_recorded(audit_db):
     eng = _bare()
-    _run(eng, lambda self, *a, **k: {"ok": False, "action": "OPEN_APP", "error": "not_installed"}, "open cinejoy")
+    _run(eng, lambda self, *a, **k: {"ok": False, "action": "OPEN_APP", "error": "not_installed"}, "open filmhall")
 
     def boom(self, *a, **k):
         raise ValueError("router exploded")
