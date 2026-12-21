@@ -1850,3 +1850,11 @@ with its result in hand. Beside a remark or a thank-you, the reading alone is st
 **Symptom:** `[LOAD_PLAN] ... used again` about twenty times in a session, and `[PENDING_PROPOSAL] stored: ''`.
 **Fix (3.0.195):** a plan used again is only logged at debug level (the search for a plan is still logged), and a
 stored proposal made only of waiting commands names the first of them.
+
+## The startup model window did not fit a smaller screen
+
+**Symptom:** on a smaller monitor the last options of the startup model window, and its OK and Cancel buttons, were
+below the bottom of the screen, with no way to reach them.
+**Fix (3.0.195):** the options scroll, OK and Cancel stay under them, and the window is no taller or wider than the
+screen it opens on. The mouse wheel over a box that was not clicked into scrolls the options instead of changing
+the box's value.
