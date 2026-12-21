@@ -1034,17 +1034,20 @@ def _ensure_spotify_running() -> bool:
 
 
 # Dispatch handlers: registering here adds a media action, no executor edit.
+# The words MEDIA_CONTROL takes as its command, and the action each is.
+TRANSPORT = {
+    "pause": "PAUSE_MEDIA", "stop": "STOP_MEDIA",
+    "play": "PLAY_MEDIA", "resume": "PLAY_MEDIA",
+    "next": "NEXT_MEDIA", "skip": "NEXT_MEDIA",
+    "previous": "PREVIOUS_MEDIA", "prev": "PREVIOUS_MEDIA",
+    "shuffle": "SHUFFLE_MEDIA", "repeat": "REPEAT_MEDIA", "loop": "REPEAT_MEDIA",
+}
+
+
 def _h_media_control(a, args):
     cmd = (args.get("command") or "play-pause").strip().lower()
     target = (args.get("target") or args.get("app") or args.get("player") or "").strip().lower() or None
-    cmd_map = {
-        "pause": "PAUSE_MEDIA", "stop": "STOP_MEDIA",
-        "play": "PLAY_MEDIA", "resume": "PLAY_MEDIA",
-        "next": "NEXT_MEDIA", "skip": "NEXT_MEDIA",
-        "previous": "PREVIOUS_MEDIA", "prev": "PREVIOUS_MEDIA",
-        "shuffle": "SHUFFLE_MEDIA", "repeat": "REPEAT_MEDIA", "loop": "REPEAT_MEDIA",
-    }
-    mapped = cmd_map.get(cmd)
+    mapped = TRANSPORT.get(cmd)
     if mapped:
         _not_started = _start_named_player(target, {"PLAY_MEDIA": "play", "NEXT_MEDIA": "next",
                                                     "PREVIOUS_MEDIA": "previous", "SHUFFLE_MEDIA": "shuffle",

@@ -387,8 +387,9 @@ _AT_THE_POINTER = re.compile(r"^(?:here|there|at\s+(?:the\s+)?(?:cursor|pointer|
 _NAMES_NOTHING = re.compile(r"^(?:it|that|this|them|the\s+same|screen|the\s+screen|mouse|cursor|pointer|at|where)\b", re.I)
 # A label names a thing and says nothing of it: "tap water is fine" clicks nothing.
 _SAYS_WHAT_IS = frozenset(("is", "are", "was", "were", "am", "isn't", "aren't", "wasn't", "weren't"))
-# A player's own controls: "click play" alone, and "the play button on youtube", are the player's (the rules read
-# "play on youtube"), not words on the screen. "click the play button" with no player is on the screen.
+# A player's own controls: "the play button on youtube" is the player's (the rules read "play on youtube"). With no
+# player named, "click play" is the control on the screen, and the player's own when the screen has none: it resumed
+# another tab while the page in front had its own play button.
 _TRANSPORT = frozenset(("play", "pause", "stop", "resume", "next", "previous", "skip", "mute", "unmute"))
 
 # ── keys ──
@@ -813,8 +814,7 @@ def _control(frame: Frame, cmd: Command, obj: str, mods: Dict[str, str], entitie
     """What a click names on the screen, by its words without the kind of control: "tap the play button on youtube"
     clicks "play" (it played a search for "button" on YouTube). The kind of control is read before where it is: "the
     sign in button" is no "sign" in "button". The pointer's own words click where it is or goes ("click at 200 300"
-    looked for the text "200 300"; "click right" was talk), and "click play" alone is the player's. A key's name was
-    read first (the "key" frame)."""
+    looked for the text "200 300"; "click right" was talk). A key's name was read first (the "key" frame)."""
     said = cmd.said.replace("-", " ")
     button = next((b for b in ("right", "middle") if said.startswith(b)), "left")
     double = said.startswith("double")
@@ -830,16 +830,17 @@ def _control(frame: Frame, cmd: Command, obj: str, mods: Dict[str, str], entitie
         words, mods = kind.group("words").strip(" \"'“”"), {kind.group("at").lower(): kind.group("where")} if kind.group("where") else {}
     else:
         words = obj.strip(" \"'“”.!?")
-    if words.lower() in _TRANSPORT and mods:
-        at, where = next(iter(mods.items()))
+    # where it is, when that is somewhere other than the screen: "click play on the page" played a search for "on the page"
+    at, where = next(((k, v) for k, v in mods.items()
+                      if not _SCREEN_OF.match(v) and not re.match(r"^(?:the\s+)?(?:screen|page)$", v, re.I)), ("", ""))
+    if words.lower() in _TRANSPORT and where:
         played = _by_the_rules(frame, cmd, obj, entities, canonical=f"{words} {at} {where}")
         if played is not None:
             return played
-    if not words or _NAMES_NOTHING.match(words) or (not kind and (
-            words.lower() == "play" and not mods or any(w.lower() in _SAYS_WHAT_IS for w in words.split()))):
+    if not words or _NAMES_NOTHING.match(words) or (not kind and any(w.lower() in _SAYS_WHAT_IS for w in words.split())):
         return None
-    where = next((v for v in mods.values() if not _SCREEN_OF.match(v) and not re.match(r"^(?:the\s+)?(?:screen|page)$", v, re.I)), "")
-    return _mk(frame.action, {"query": words, "click": True}, frame.confidence, matched_by=f"parser.{frame.name}",
+    or_player = {"or_player": True} if words.lower() in _TRANSPORT and not where else {}
+    return _mk(frame.action, {"query": words, "click": True, **or_player}, frame.confidence, matched_by=f"parser.{frame.name}",
                entities={**entities, "query": words, **({"where": where} if where else {})})
 
 

@@ -196,3 +196,16 @@ def test_elis_own_window_is_never_what_is_clicked(monkeypatch):
     monkeypatch.setattr("eli.perception.screen_locator.locate_on_screen", lambda query, click=False: located(chat))
     said = screen._h_screen_locate("SCREEN_LOCATE", {"query": "Play", "click": True})["content"]
     assert "this conversation's own text" in said, "the reason was replaced by a plain 'Could not find'"
+
+    # said as the player's control ("press play"), the player is told when the screen has nothing to click
+    told = []
+    monkeypatch.setattr(screen, "_execute_impl", lambda action, args: told.append((action, args)) or {
+        "ok": True, "player": "a player", "content": "▶ Playing — a player (Harbour Lights)"})
+    out = screen._h_screen_locate("SCREEN_LOCATE", {"query": "Play", "click": True, "or_player": True})
+    assert told == [("MEDIA_CONTROL", {"command": "play"})]
+    assert out["ok"] and out["player"] == "a player" and "no 'Play' on the screen" in out["content"]
+    assert "Harbour Lights" in out["content"]
+    told.clear()
+    screen._h_screen_locate("SCREEN_LOCATE", {"query": "Play", "click": True})
+    screen._h_screen_locate("SCREEN_LOCATE", {"query": "Submit", "click": True, "or_player": True})
+    assert told == [], "a click not said as a player's control, or on no control of one, never reaches the player"

@@ -138,6 +138,16 @@ def _h_screen_locate(a, args):
             msg = str(result.get("content") or "").strip() or f"Could not find '{query}' on the screen."
             ok = False
         payload = dict(result)
+        if click and not matches and args.get("or_player"):
+            # "click play" with no player named and no play control on the screen: the player's own control
+            from eli.execution.effectors.media import TRANSPORT
+            if query.lower() in TRANSPORT:
+                told = _execute_impl("MEDIA_CONTROL", {"command": query.lower()})
+                said = str(told.get("content") or told.get("response") or told.get("error") or "").strip()
+                ok = bool(told.get("ok"))
+                msg = (f"There's no '{query}' on the screen to click, so I told the player: {said}" if ok
+                       else f"{msg} The player could not be told either: {said}")
+                payload.update({k: told[k] for k in ("player", "media", "track", "cmd", "cause") if k in told})
         payload.update({"ok": ok, "action": a, "content": msg, "response": msg})
         return payload
     except Exception as e:

@@ -240,16 +240,20 @@ def test_click_named_button_routes_to_screen_locate(phrase, query):
 
 
 def test_a_players_button_said_with_the_player_is_the_players_own_control():
-    """"tap the play button on youtube": a player's button said with the player played a search for "button"."""
+    """"tap the play button on youtube": a player's button said with the player played a search for "button". With no
+    player said it is the one on the screen, and the player's own when the screen has none: "press play" and "click
+    play" resumed another tab while the page just opened had its own play button."""
     out = _route("tap the play button on youtube")
     assert out["action"] == "MEDIA_CONTROL" and out["args"]["command"] == "play" and out["args"]["target"] == "youtube"
-    assert _route("click the play button")["args"] == {"query": "play", "click": True}, "no player said: the one on screen"
+    for said, query in (("click the play button", "play"), ("click play", "play"), ("press play", "play"),
+                        ("press pause", "pause"), ("press next", "next"), ("click play on the page", "play")):
+        assert _route(said)["args"] == {"query": query, "click": True, "or_player": True}, said
 
 
 @pytest.mark.parametrize("phrase,query", [
     ("can you click the sign in button", "sign in"),    # "in button" is not where the sign is
     ("click on the Downloads link", "Downloads"),
-    ("press next", "next"),
+    ("press continue", "continue"),
     ("click the X", "X"),
 ])
 def test_what_a_click_names_is_looked_for_by_its_words(phrase, query):
@@ -448,6 +452,7 @@ def test_a_vendor_name_is_not_the_app():
 def test_click_finds_and_clicks(said, query):
     r = route(said)
     assert r["action"] == "SCREEN_LOCATE" and r["args"]["query"] == query and r["args"].get("click") is True
+    assert not r["args"].get("or_player"), "only a player's control goes to the player when the screen has none"
 
 
 @pytest.mark.parametrize("said,query", [("find the word compose", "compose"),
@@ -457,7 +462,7 @@ def test_find_the_word_looks_on_the_screen(said, query):
     assert r["action"] == "SCREEN_LOCATE" and r["args"]["query"] == query and not r["args"].get("click")
 
 
-@pytest.mark.parametrize("said,action", [("left click", "GAZE_CLICK"), ("click play", "MEDIA_CONTROL"),
+@pytest.mark.parametrize("said,action", [("left click", "GAZE_CLICK"), ("pause", "PAUSE_MEDIA"),
                                          ("press enter", "KEYBOARD"), ("find cheap flights to rome", "OPEN_BROWSER")])
 def test_mouse_media_keys_and_web_are_unchanged(said, action):
     assert route(said)["action"] == action
