@@ -770,10 +770,11 @@ _GIVES_CODE = frozenset(("-c", "-m", "-e", "--eval", "--command", "-command"))
 _WRAPPER_VALUE = re.compile(r"-.*|\d+(?:\.\d+)?[smhd]?")
 
 
-def runs_files(line: str) -> List[str]:
+def runs_files(line: str, scripts: bool = True) -> List[str]:
     """The files a shell line runs, as written: each command's program, past what runs the rest of its command
     (``sudo``, ``nice -n 10``, ``timeout 5s``), and the script an interpreter is handed (``python3 cost.py``,
-    ``bash ./fix.sh``). ``chmod +x cost.py`` runs chmod: a program a line only names is not run by it."""
+    ``bash ./fix.sh``). ``chmod +x cost.py`` runs chmod: a program a line only names is not run by it. With
+    ``scripts`` False, only each command's program."""
     out: List[str] = []
     for argv in (read_line(line) or ([], []))[0]:
         words = [str(w) for w in argv]
@@ -785,7 +786,7 @@ def runs_files(line: str) -> List[str]:
         if at >= len(words):
             continue
         out.append(words[at])
-        if _INTERPRETER.fullmatch(_command_name(words[at])):
+        if scripts and _INTERPRETER.fullmatch(_command_name(words[at])):
             given = next((w for w in words[at + 1:] if w.lower() in _GIVES_CODE or not w.startswith("-")), "")
             if given and given.lower() not in _GIVES_CODE:
                 out.append(given)

@@ -113,14 +113,64 @@ _A_FOLDER = ("That is a folder, and a folder is not run: the program that is to 
              "folder as what it is given.")
 
 
+# A program of a kind the shell does not read, with no first line saying what runs it: the shell read the Python as its own
+# commands, ended with status 2, and the model, told nothing of why, gave the task up.
+_READ_AS_SHELL = ("That file has no first line (#!) naming the program that runs it, so the shell read it as shell commands: "
+                  "the program that runs files of its kind has to stand in front of it.")
+
+
+def _named_first(path: str) -> List[str]:
+    """The program a file's first line names (``#!/usr/bin/env python3`` -> ["python3"]), or []."""
+    try:
+        with open(path, "rb") as fh:
+            first = fh.readline(4096).decode("utf-8", "replace").strip()
+    except OSError:
+        return []
+    words = first[2:].split() if first.startswith("#!") else []
+    if words and os.path.basename(words[0]) == "env":
+        words = [w for w in words[1:] if not w.startswith("-")][:1]
+    return [os.path.basename(words[0]), *words[1:]] if words else []
+
+
+def _for_it(line: str, cwd: str, *, unnamed_only: bool = False) -> str:
+    """" For cost.py that is: python3 cost.py": the line that runs the first program of `line` that is a file here, with
+    the program its first line names or the one for its kind. With `unnamed_only`, only a file whose first line names
+    none and whose kind is not read by a shell. "" when nothing says."""
+    import shlex
+    from eli.coding.sandbox import runner_for
+    from eli.execution.shell_gate import runs_files
+    for word in runs_files(line, scripts=False):
+        path = os.path.join(cwd, os.path.expanduser(word))
+        if not os.path.isfile(path):
+            continue
+        named = _named_first(path)
+        language, runner = runner_for(path)
+        if unnamed_only and (named or language in ("", "bash")):
+            return ""
+        if named or runner:
+            return f" For {word} that is: {shlex.join([*(named or runner), word])}"
+        return ""
+    return ""
+
+
 def _not_started(line: Any, cwd: str) -> str:
     """What to do instead when the system could not start a line's program (126, or no right to run it): a folder named
-    where a program, or an interpreter's script, goes is told to be given to a program; anything else is _NO_PROGRAM.
-    `line` is the line, or the words it was split into."""
+    where a program, or an interpreter's script, goes is told to be given to a program; anything else is _NO_PROGRAM,
+    with the line that runs it where the file says what runs it or is of a kind ELI runs. `line` is the line, or the
+    words it was split into."""
     import shlex
     from eli.execution.shell_gate import runs_files
     line = shlex.join(line) if isinstance(line, (list, tuple)) else str(line)
-    return _A_FOLDER if any(os.path.isdir(os.path.join(cwd, os.path.expanduser(word))) for word in runs_files(line)) else _NO_PROGRAM
+    if any(os.path.isdir(os.path.join(cwd, os.path.expanduser(word))) for word in runs_files(line)):
+        return _A_FOLDER
+    return _NO_PROGRAM + _for_it(line, cwd)
+
+
+def _read_as_shell(line: str, cwd: str) -> str:
+    """After a line ended badly: _READ_AS_SHELL with the line that runs its program, when that program is a file of a kind
+    a shell does not read and its first line names nothing to run it with; else ""."""
+    said = _for_it(line, cwd, unnamed_only=True)
+    return _READ_AS_SHELL + said if said else ""
 
 
 def _h_run_cmd(a, args):
@@ -191,6 +241,8 @@ def _h_run_cmd(a, args):
         # `ran`: the command was carried out, and its exit status is its own answer (grep's 1 is "no match")
         if status == 126:
             out = f"{out.rstrip()}\n{_not_started(_cmd_str, cwd or os.getcwd())}"
+        elif status not in (0, None) and (hint := _read_as_shell(_cmd_str, cwd or os.getcwd())):
+            out = f"{out.rstrip()}\n{hint}"
         return {"ok": status == 0 and not stopped, "action": a, "code": status, "ran": status not in _NOT_STARTED,
                 "cwd": cwd or "", "content": out, "response": shown_output(_cmd_str.strip(), status, out, cwd or "", stopped)
                 + ("\n\nSay \"undo that\" to have it as it was." if kept and status == 0 else "")}

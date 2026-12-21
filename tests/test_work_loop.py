@@ -567,6 +567,23 @@ def test_a_folder_where_the_program_goes_is_told_to_be_given_to_one(tmp_path):
     assert _not_started(str(tmp_path / "plan.txt"), "/") == _NO_PROGRAM
 
 
+def test_a_file_the_system_will_not_start_is_told_what_runs_it(monkeypatch, tmp_path):
+    """Told only to put "the program that runs files of its kind" in front of cost.py, the model made it executable, the
+    shell read the Python as shell commands (status 2), and the task was given up."""
+    from eli.coding import sandbox
+    from eli.execution.effectors.shell import _NO_PROGRAM, _READ_AS_SHELL, _not_started, _read_as_shell
+    monkeypatch.setattr(sandbox.shutil, "which", lambda name: f"/usr/bin/{name}" if name == "python3" else None)
+    cost, tool, plan = tmp_path / "cost.py", tmp_path / "tool.txt", tmp_path / "fix.sh"
+    cost.write_text("price = 57\n")
+    tool.write_text("#!/usr/bin/env ruby\nputs 1\n")
+    plan.write_text("echo hi\n")
+    assert _not_started(str(cost), "/") == f"{_NO_PROGRAM} For {cost} that is: python3 {cost}"
+    assert _not_started(["./tool.txt"], str(tmp_path)) == f"{_NO_PROGRAM} For ./tool.txt that is: ruby ./tool.txt"
+    assert _read_as_shell(str(cost), "/") == f"{_READ_AS_SHELL} For {cost} that is: python3 {cost}"
+    for read_right in (f"python3 {cost}", str(tool), str(plan)):          # handed to python, named by #!, a shell's own
+        assert _read_as_shell(read_right, "/") == "", read_right
+
+
 def test_several_steps_can_do_one_thing_between_them(monkeypatch, tmp_path):
     """Three files were asked for and read one by one; asked which step showed it, the model said none, and read on."""
     import json

@@ -23,6 +23,7 @@ from __future__ import annotations
 import ast
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -61,6 +62,18 @@ _RUNNERS: Dict[str, tuple] = {
     "go": (".go", lambda p: ["go", "run", p]),
     "lua": (".lua", lambda p: ["lua", p]),
 }
+
+def runner_for(path: str) -> tuple:
+    """(language, the words a shell runs a file of that kind with), by its extension, from _RUNNERS: ("python", ["python3"]),
+    ("go", ["go", "run"]); ("", []) for a kind with no runner. Python by the name this machine's shell has for it."""
+    ext = os.path.splitext(str(path))[1].lower()
+    for language, (suffix, build) in _RUNNERS.items():
+        if ext and suffix == ext:
+            if language == "python":
+                return language, [next((n for n in ("python3", "python") if shutil.which(n)), "python3")]
+            return language, list(build(""))[:-1]
+    return "", []
+
 
 # Budget stops, not crashes: the CPU rlimit (SIGXCPU) and the OOM / hard-limit kill (SIGKILL).
 _BUDGET_SIGNALS = frozenset(int(getattr(signal, n)) for n in ("SIGXCPU", "SIGKILL") if hasattr(signal, n))
