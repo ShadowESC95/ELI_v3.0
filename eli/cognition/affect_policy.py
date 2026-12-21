@@ -10,15 +10,18 @@ small number of explicit behavioural decisions, with three constraints:
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, asdict
 from typing import Any, Dict
 
+from eli.cognition.epistemics import Z_SIG
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Below this the detectors are guessing. A guess should not change behaviour.
-_MIN_CONFIDENCE = 0.55
+# Below this the detectors are guessing, and a guess should not change behaviour: the sureness a state needs to stand
+# clear of neutral (eli/cognition/affect_state: |z| at least Z_SIG, the chance 2Φ(Z_SIG) − 1).
+_MIN_CONFIDENCE = math.erf(Z_SIG / math.sqrt(2.0))
 
 # Frustration/anger: the user wants the thing to work, not a discussion about it.
 _FRUSTRATED = {"angry", "irritated", "frustrated", "annoyed"}
