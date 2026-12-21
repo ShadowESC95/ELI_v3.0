@@ -210,9 +210,17 @@ def test_a_file_is_replaced_only_when_the_request_says_so():
 
 
 def test_a_diff_of_two_named_files_names_them():
+    """"compare a.csv and b.csv" and "diff a.txt b.txt" were talk; with what differs to be written down, a task."""
     got = route("show me the changes between a.py and b.py")
     assert got["action"] == "SHOW_DIFF" and got["args"].get("paths") == ["a.py", "b.py"]
     assert route("show the diff")["args"] == {}
+    for said, paths in (("compare a.csv and b.csv", ["a.csv", "b.csv"]), ("diff a.txt b.txt", ["a.txt", "b.txt"]),
+                        ("compare notes.txt with draft.txt", ["notes.txt", "draft.txt"]),
+                        ("compare a.csv and b.csv and tell me which rows differ", ["a.csv", "b.csv"])):
+        got = route(said)
+        assert got["action"] == "SHOW_DIFF" and got["args"]["paths"] == paths, said
+    assert route("compare a.csv and b.csv and write what differs to diff.txt")["action"] == "EXECUTE_GOAL"
+    assert {route(said)["action"] for said in ("compare python and rust", "compare a.csv")} == {"CHAT"}
 
 
 def test_a_diagnostic_report_needs_the_question_to_be_about_eli(monkeypatch):

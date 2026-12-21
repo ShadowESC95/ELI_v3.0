@@ -40,7 +40,7 @@ _SPLIT_VERBS = (
     r"|generate|create|write|build|schedule|update|download|enable|disable|email"
     r"|message|post|analyse|analyze|examine|review|make|give me|tell me to"
     # capability-derived imperatives
-    r"|do|add|cancel|clear|confirm|convert|decline|design|diagnose|dictate"
+    r"|do|add|cancel|clear|compare|confirm|convert|decline|design|diagnose|diff|dictate"
     r"|execute|exit|explain|fix|focus|help|hide|import|list|listen"
     r"|maximise|maximize|minimise|minimize|next|previous|prepare|refresh"
     r"|remove|rename|repeat|resolve|restore|resume|say|shuffle|skip|speak"

@@ -259,6 +259,7 @@ SAID_FOR: Dict[str, Tuple[str, ...]] = {
     "undo": ("undo", "revert", "roll back", "take back", "reverse"),
     "enroll": ("enroll", "enrol"),
     "say": ("say", "speak", "read aloud", "tts"),
+    "compare": ("compare", "diff"),
     "ocr": ("ocr", "read the text in", "read the text from", "read the text on", "read the words in",
             "extract the text from", "get the text from", "pull the text out of", "pull the text from"),
     "click": ("click", "click on", "tap", "tap on", "press", "press on", "left click", "left-click", "right click",
@@ -294,7 +295,7 @@ class Frame:
     name: str                       # names the route: matched_by "parser.<name>"
     verb: str                       # key of SAID_FOR
     action: str
-    kind: str                       # what the object is: url | place | app | text | words | media | duration | clock | screen | volume | image | reply | goal | person | control | key
+    kind: str                       # what the object is: url | place | app | text | words | media | duration | clock | screen | volume | image | files | reply | goal | person | control | key
     modifiers: Tuple[str, ...] = () # prepositions read as modifiers
     strict: bool = False            # a frame whose object is an atom: run before the rules
     confidence: float = 0.9
@@ -324,6 +325,8 @@ FRAMES: Tuple[Frame, ...] = (
     # a picture named by its file is an atom: describe it, or read the text in it
     Frame("describe_image", "describe", "ANALYZE_IMAGE", "image", (), strict=True, confidence=0.93),
     Frame("ocr_image", "ocr", "OCR_IMAGE", "image", (), strict=True, confidence=0.93),
+    # two files named to be compared: "compare a.csv and b.csv", "diff notes.txt with draft.txt" (it was talk)
+    Frame("compare", "compare", "SHOW_DIFF", "files", (), strict=True, confidence=0.93),
     # what ELI just wrote, saved as a document or in the notes: "save that as a document", "put your answer in a
     # file", "save it as report.md", "save that to my notes"
     Frame("save_reply", "save", "DOC_GENERATE", "reply", ("as", "into", "in", "to"), strict=True, confidence=0.93),
@@ -783,6 +786,11 @@ def saves_a_thing(text: str) -> bool:
     return bool(pointed and _where_a_reply_goes(given.group("value")))
 # a picture by its file name ("cat.jpg", "~/Pictures/scan.png")
 _IMAGE_FILE = re.compile(r"\.(?:png|jpe?g|gif|bmp|webp|tiff?|heic)[\"'”]?$", re.I)
+# A file by its name or path, with its kind's ending: "a.csv", "~/notes/draft.txt".
+_A_PATH = re.compile(r"^(?:~|\.{1,2})?/?[\w./-]*[\w-]\.[A-Za-z][A-Za-z0-9]{0,7}$")
+# Two files to compare: "a.csv and b.csv", "a.csv with b.csv", "a.txt b.txt". What follows them is the next instruction
+# ("... and write what differs to diff.txt"), read by the message's own reading.
+_TWO_FILES = re.compile(r"^(?P<a>\S+)\s+(?:(?:and|&|with|to|against)\s+)?(?P<b>\S+)(?:\s+(?:and|then)\s+(?P<rest>\S.*))?$", re.I)
 _BARE_TRANSPORT = frozenset(("next", "skip", "previous", "pause", "stop"))
 
 
@@ -948,6 +956,14 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         path = os.path.abspath(os.path.expanduser(obj.strip("\"'“”")))
         return _mk(frame.action, {"path": path}, frame.confidence, matched_by=f"parser.{frame.name}",
                    entities={**entities, "path": path})
+    if frame.kind == "files":
+        from eli.runtime.command_splitter import starts_with_command
+        pair = _TWO_FILES.match(obj)
+        names = [n.strip(" \"'“”.,!?") for n in (pair.group("a"), pair.group("b"))] if pair else []
+        if not names or not all(_A_PATH.match(n) for n in names) or (pair.group("rest") and not starts_with_command(pair.group("rest"))):
+            return None
+        return _mk(frame.action, {"paths": names}, frame.confidence, matched_by=f"parser.{frame.name}",
+                   entities={**entities, "paths": names})
     if frame.kind == "media":
         # a transport verb said alone ("next.", "skip!", "pause") is the player's: the whole message is the
         # command ("go back" alone is as often the conversation's)

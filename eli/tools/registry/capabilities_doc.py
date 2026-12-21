@@ -197,7 +197,7 @@ _add("Generation (docs/code)", "FIX_FILE", "Find and fix bugs in a file", "“fi
 _add("Generation (docs/code)", "EXAMINE_CODE", "Tiered error scan of named files/codebase", "“examine eli/memory/memory.py for errors”", "“review the codebase for bugs”", shown="always", direct=True, takes={"request": "the files and what to look for"}, needs=("request",))
 _add("Generation (docs/code)", "CONFIRM_CODE_FIX", "Apply the offered code fixes (pending-confirm)", "“yes, fix it”", "“fix the logic ones too”", shown="always", direct=True, offered=False)
 _add("Generation (docs/code)", "CANCEL_CODE_FIX", "Decline the offered code fixes", "“no, leave it”", shown="always", direct=True, offered=False, takes={})
-_add("Generation (docs/code)", "SHOW_DIFF", "Show a code diff", "“show the diff”", takes={"paths": "two files; nothing for ELI's own last changes"})
+_add("Generation (docs/code)", "SHOW_DIFF", "Show a code diff", "“show the diff”", "“compare a.csv and b.csv”", takes={"paths": "two files; nothing for ELI's own last changes"})
 _add("Generation (docs/code)", "OPEN_IN_IDE", "Open a generated artifact in the IDE", "(post-action; auto after generate)", shown="quick", direct=True, takes={"path": "the file or folder"}, needs=("path",))
 
 _add("System status & info", "CPU_USAGE", "Current CPU usage", "“cpu usage”", shown="quick", direct=True, open=True, takes={})
