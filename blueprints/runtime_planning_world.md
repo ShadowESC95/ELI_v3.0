@@ -239,14 +239,9 @@ The substrate behind ELI's emergent self-state (autonomy pressure, awareness,
   Opening a task creates a per-task workbench object (`_create_task_object_action`,
   linked via `WorldObject.links` so it's distinct from the shared template+room-keyed
   object every other `project_workbench` trigger reuses); closing a task retires it.
-- `local_world_bridge.py` — `append_event`, `get_world_state`,
-  `get_awareness_driven_suggestions` (**throttled to once/hour to prevent
-  auto-trigger loops**). Its `priority >= 0.70` consumer in `proactive_daemon.py`
-  (`_handle_high_priority_world_suggestion`, 2026-09-30, ported from v2) defers to
-  an active user turn (via this file's own `_foreground_busy()` wrapper) and is said once
-  for as long as it stands (`attention_queue`). It also no longer
-  claims `"[AUTO] ... triggered"` — nothing in this path calls the executor, so the
-  surfaced text and stored memory note now say "suggested."
+- `local_world_bridge.py` — `append_event`, `get_world_state`. Its own suggestions, and the
+  daemon's handler for them, were removed in 3.0.195: they repeated what ELI's goals already
+  propose (`goal_autogenesis`), from awareness readings nothing grounded.
 - `world_event_bus.py` — `fire_confidence_event(...)` etc.; the engine feeds
   bus-dispatch confidence here (non-blocking world-awareness feed).
 - `core/schemas.py` — `WorldEvent`, `AwarenessState`.

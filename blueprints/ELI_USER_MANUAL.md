@@ -296,7 +296,8 @@ and ELI opens or reports the right thing.
 
 ### 🎵 Music & media
 - "play lo-fi on YouTube" · "play Juicy by Notorious B.I.G. on Spotify"
-- "pause" · "skip" · "next song" · "previous track" · "shuffle" · "repeat this song"
+- "pause" · "skip" · "next song" · "previous track" · "shuffle" · "repeat this song" (with no player named,
+  the button on the screen first, then the player)
 - "what's playing?" · "stop the music" · "skip the ad" (YouTube, when skippable)
 
 ### 🪟 Apps & windows
@@ -313,6 +314,7 @@ and ELI opens or reports the right thing.
 ### 📄 Files & notes
 - "create a file notes.txt" · "make a folder called projects" · "read notes.txt"
 - "list the files in ~/Documents" · "write a note saying buy milk" · "search notes for budget"
+- "compare a.csv and b.csv" · "diff old.txt new.txt" (what differs between two files)
 - What ELI just wrote: "save that as a document" · "save your answer as report.md" · "save that to my notes"
 - "what's in my clipboard?" · "summarise report.docx" · "convert report.md to pdf"
 
@@ -498,9 +500,11 @@ flowchart TD
     G[/Old, abandoned topics<br/>fade over time/] --> E
 ```
 
-**Tell it something to keep:** "remember that my sister's name is Anna" · "my name is Alex"
+**Tell it something to keep:** "remember that my sister's name is Anna" · "my name is Alex" · "store it"
+(what you said just before) · "your name day is the 3rd of May" (kept as ELI's own)
 **Ask what it knows:** "what do you remember about my car?" · "what do you know about me?" ·
-"explain everything you know about me and where it's stored" (a sourced, detailed answer).
+"explain everything you know about me and where it's stored" (a sourced, detailed answer) ·
+"what's special about today?" (also what was said of this date before, in any year).
 
 **It remembers the thread, not just facts:** when a conversation ends, ELI quietly summarises it
 and carries a digest of your recent sessions forward — so it recalls what you've been *working
@@ -1482,8 +1486,9 @@ security layer can't load for any reason, the check **fails closed** — it retu
 are limited to a fixed set of allowed executables.
 
 When ELI's reply gives you a command, you don't have to copy it anywhere. A command that only looks
-(`git status`, `df -h`) runs when the reply ends and you see what it printed. One that changes something
-you can put back waits, listed over the message box: press **Run** or say "run it". One that deletes, stops a
+(`git status`, `df -h`, `sqlite3 notes.sqlite3 ".tables"`) runs when the reply ends and you see what it printed.
+One that changes something you can put back waits, listed over the message box with why it waits in brackets:
+press **Run** or say "run it" or "run the commands". One that deletes, stops a
 program, reaches another computer or runs a script says why it is serious and waits for the word "confirm". Ask
 "how do I …" and ELI just shows you the command. A folder is searched the same way: "search ~/projects/kite
 for licence".

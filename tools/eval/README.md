@@ -69,12 +69,17 @@ quality/latency A-B over time. The nightly `eval` job runs with `--history`.
 ```yaml
 - id: next_track_real
   target: router            # router (fast, model-free) | engine (needs a model)
+  faculty: perception       # which of the ten cognitive faculties it tests (FACULTIES in run_eval.py)
   prompt: "next track"
   network: on               # optional: force net state (non-persisting)
   smoke: true               # optional: include in the fast --smoke board
   assert:
     - {type: action_is, value: [NEXT_MEDIA, MEDIA_CONTROL]}
 ```
+Every case names one of the ten faculties: perception, generation, attention, learning, memory, reasoning,
+metacognition, executive functions, problem solving, social cognition (Google DeepMind's 2026 measure of AGI
+progress). Each run prints how ELI did at each of the ten, and says which faculty no case in the run covered.
+
 Assertion types (`assertions.py`): `contains`, `not_contains`, `regex`,
 `action_is`, `action_not`, `matched_by`, `response_mode`, `grounding_min`,
 `grounding_max`, `hedged`, `max_latency_s`, `arg_equals`/`arg_not_contains`/

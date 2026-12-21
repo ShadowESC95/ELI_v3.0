@@ -191,7 +191,8 @@ unspeakable-fragment guard, local GGUF vision (Moondream fast + primary, hot-swa
 CPU-pinned CLIP), OCR screen-element location, MediaPipe gaze (+ calibration +
 One-Euro smoothing @10Hz), cross-platform OS control.
 
-**Proactivity.** `proactive_daemon.py` 10-minute loop: pattern + code analysis,
+**Proactivity.** `proactive_daemon.py` analysis whenever the owner has said something or a failure has started to
+come back (3.0.195; it ran every 10 minutes before): pattern + code analysis,
 habit detection + *offer* (never silent activation), morning report, error
 tracking. The habit scheduler runs active app-launch habits and self-heals legacy
 malformed rows.

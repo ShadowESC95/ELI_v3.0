@@ -1774,3 +1774,79 @@ run after it. The parts of a task are done in their order, so "run it again" had
 **Fix (3.0.194):** a step can be the next part's when the part before it was also done by an earlier step, and that part
 moves there: the repair is the step that changed the program, and the run after it is "run it again"
 (`planning.work_loop._judge`).
+
+## "Run the commands" and the Run button ran nothing
+
+**Symptom:** ELI listed commands under "Not run yet", and "run the commands", "I confirm: run the commands" or the
+Run button (which says the same) were answered as talk. Nothing ran, however often it was said.
+**Cause:** the router read the word to run them as agreement, but the engine only carried out agreement read by two
+older routes. The route for the word to run ELI's own commands (3.0.192) was never added to the engine's check.
+**Fix (3.0.195):** one list says which routes read agreement (`pending_proposal.AGREED_BY`), and the engine reads it
+(`engine.agreement`). The tests route the message and then ask the engine what it would carry out, so the two cannot
+drift apart again.
+
+## Looking inside a database waited to be confirmed
+
+**Symptom:** `sqlite3 notes.sqlite3 ".tables"`, `".dump"` or a `SELECT` waited for "confirm" with "ELI knows no way
+to undo it", and so did a loop over every database that only counted a word in each.
+**Cause:** sqlite3 was not in the shell gate's table of commands that only read.
+**Fix (3.0.195):** sqlite3 only reads when it is given a database that is there and what it runs only shows: its own
+show commands (`.tables`, `.schema`, `.dump` and the like) or queries (`SELECT`, `WITH`, `EXPLAIN`, `VALUES`) with no
+word that writes. `.shell`, `.output`, `-cmd`, `writefile()` and any change still wait. A name that is not there waits
+too, because sqlite3 makes an empty database for it. A variable in double quotes (`rm "$FOUND"`) is now unknown, as an
+unquoted one was: it had been taken for a file called `$FOUND`.
+
+## The waiting list read the reason as part of the command
+
+**Symptom:** `` - `for db in ...; done`: ELI knows no way to undo it `` looked like one long command.
+**Fix (3.0.195):** the reason is shown in brackets after the command, as the Run bar shows it.
+
+## "Come on, ..." in front of a remark got the memory report
+
+**Symptom:** "Come on, you should have kept that by yourself" was answered with counts of memory rows.
+**Cause:** "come on" was not read as an interjection, so the memory report's words were read in a remark.
+**Fix (3.0.195):** it is one of the leads taken off before a message is read (`command_splitter._LEAD`).
+
+## What the owner told ELI about itself was never kept
+
+**Symptom:** "your name day is the 3rd of May" was said, and later ELI had no record of it.
+**Cause:** a statement became a memory only when the user said it about themselves.
+**Fix (3.0.195):** what the user tells ELI it is or has is kept in ELI's name ("ELI's name day is the 3rd of May")
+when what it says is a date, a number or a name (`salience.said_of_eli`). An opinion ("your answer is wrong"), a
+question or a hedge is not kept.
+
+## "Store it" stored the word "it", and an empty store answered "empty_text"
+
+**Symptom:** "store it properly in the database" after a statement kept nothing, or kept "it". When the model read a
+store with nothing in it, the reply was the bare word `empty_text`.
+**Fix (3.0.195):** a store that only points back keeps what was said before it: the user's last statement, in ELI's
+name when it was about ELI, or ELI's last reply when the user's last message was a question
+(`session_continuity.said_before`). With nothing before it, ELI asks what to remember.
+
+## "What is special about today?" did not find a date named a year before
+
+**Symptom:** a birthday named months earlier was not found when the day came.
+**Cause:** a question about a day read only the memories made on that day.
+**Fix (3.0.195):** for a window of a week or less, the memories that name one of its days, in any year, are read too
+(`Memory.memories_naming_days`), and the search says how many it found that way.
+
+## ELI searched its source folder for its own memories
+
+**Symptom:** asked to check its memories, ELI's commands searched `artifacts/db` in the folder its code came from,
+not the folder where it keeps its databases.
+**Fix (3.0.195):** asked about its memories or data, ELI is told the folder that holds every database it keeps, with
+the paths of the main ones (`self_facts`).
+
+## "How are you? What day is it?" got the date line alone
+
+**Symptom:** the greeting went unanswered; only the date was shown.
+**Cause:** a reading that takes nothing (the date, the time) shows its result as the reply, so the rest of the message
+was dropped.
+**Fix (3.0.195):** beside talk asked of ELI (a greeting asked as a question), the reading runs and the talk is answered
+with its result in hand. Beside a remark or a thank-you, the reading alone is still the answer.
+
+## The log repeated "used again" and stored empty proposals
+
+**Symptom:** `[LOAD_PLAN] ... used again` about twenty times in a session, and `[PENDING_PROPOSAL] stored: ''`.
+**Fix (3.0.195):** a plan used again is only logged at debug level (the search for a plan is still logged), and a
+stored proposal made only of waiting commands names the first of them.
