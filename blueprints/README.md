@@ -7,7 +7,7 @@ package's structure + the algorithm-bearing bodies; claims are grounded in what 
 inspected.
 
 > Cognition unified with the v2 line (gradient orchestrator, shared
-> retrieval, S01–S12 tracing, memory storage policy). **239,835 lines across 641 `.py` files** in `eli/`,
+> retrieval, S01–S12 tracing, memory storage policy). **240,343 lines across 641 `.py` files** in `eli/`,
 > **242** capabilities (**199** routable, **224** in `SUPPORTED_ACTIONS`, **230** in either). See
 > **[docs/ARCHITECTURE_MAP.md](../docs/ARCHITECTURE_MAP.md)**.
 >

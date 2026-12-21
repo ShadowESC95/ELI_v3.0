@@ -37,9 +37,9 @@ def test_direct_media_controls_do_not_need_wake_word():
 
 
 def test_words_after_a_comma_said_to_eli_leave_the_command_as_it_is():
-    """"resume, pal" went to the model, which asked what to resume; "resume, mate" was read as "resume, mute"."""
+    """"resume, pal" went to the model, which asked what to resume. A word a letter from "mute" is no mute."""
     _assert_action("resume, pal", "PLAY_MEDIA")
-    _assert_action("resume, mate", "PLAY_MEDIA")
+    _assert_action("resume, mite", "PLAY_MEDIA")
     _assert_action("pause, eli", "PAUSE_MEDIA")
     listed = _route("open firefox, chrome")
     assert (listed.get("args") or {}).get("name") != "firefox", "a list goes on after a command with an object"

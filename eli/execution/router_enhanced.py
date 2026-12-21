@@ -6759,8 +6759,7 @@ try:
                     return out
             out = _eli_priority_route_core(text, *args, **kwargs)
             # "resume, pal", "pause, eli": words set off by a comma after a command of one word are said to ELI. It went
-            # to the model, which asked what to resume; "resume, mate" was read as "resume, mute". Taken only when the
-            # whole is no command and the word alone is one.
+            # to the model, which asked what to resume. Taken only when the whole is no command and the word alone is one.
             addressed = _ADDRESSED.match(text)
             if addressed and isinstance(out, dict) and str(out.get("action") or "").upper() in ("", "CHAT"):
                 from eli.execution.route_contracts import is_command

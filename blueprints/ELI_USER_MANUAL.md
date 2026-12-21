@@ -308,7 +308,7 @@ and ELI opens or reports the right thing.
 ### 🔊 Volume, typing, mouse
 - "volume up" · "mute" · "set volume to 30"
 - "type hello world" · "press enter" · "press ctrl+c" (keys held together) · "left click" · "move the mouse up"
-- "click 300,400" (that point on the screen) · "click the play button on youtube" (the player's own control)
+- "click 300,400" (that point on the screen) · "click the pause button on youtube" (the player's own control)
 
 ### 📄 Files & notes
 - "create a file notes.txt" · "make a folder called projects" · "read notes.txt"

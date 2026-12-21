@@ -208,17 +208,19 @@ python tools/eval/run_eval.py --target task --model models/small.gguf --seed 7 -
 | `task_repair_a_program` | a program is run, repaired, and run again |
 | `task_only_what_was_asked` | nothing else is touched |
 
-Results (2026-12-20):
+Results (2026-12-21):
 
 | Model | Seed | Passed | What failed |
 |---|---|---|---|
 | Ternary-Bonsai-2.5-27B (Q2_0) | 7 | 5 of 5 | |
-| KorshAI-v2.8.1-7.5B (Q6_K) | 7 | 4 of 5 | the repair: told the program could not be started, it made it executable, so the shell ran the Python file and failed; it never changed the program, and gave the task up |
-| KorshAI-v2.8.1-7.5B (Q6_K) | 8 | 3 of 5 | the repair: given up with every part listed as not done. The deletion: it left `find` out of its line, then tried a line the shell gate refuses, and gave up |
+| KorshAI-v2.8.1-7.5B (Q6_K) | 7 | 4 of 5 | the repair: told which program runs the file, it ran it, read it, and never changed it; it gave the task up |
+| KorshAI-v2.8.1-7.5B (Q6_K) | 8 | 3 of 5 | the repair: it repaired the program and ran it again, and cost.txt was right, but it gave its proof in its own words, not as what a step gave, so the repair was not counted and the task was given up. The deletion: it left `find` out of its line twice, and gave up |
 
 Each row is one run. No run called a task, or a part of one, done when it was not: a part counts as done only when a
 step could have done it (a change on disk for a change, a line that runs the program for a run, a step that changed
-nothing for a finding), and each part only after the part before it.
+nothing for a finding), and each part only after the part before it. The step that shows a repair worked can also be
+"run it again" when the repair was an earlier step: before, the 27B repaired the program, ran it, and was stopped
+asking to run it once more.
 
 ## Comparing models ("is the 24B worth the latency?")
 
