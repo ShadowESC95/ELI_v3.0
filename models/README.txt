@@ -1,6 +1,6 @@
 ELI v3 release artifacts (organised copy)
 
-Use these folders by target platform (<version> is the release, such as 3.0.194):
+Use these folders by target platform (<version> is the release, such as 3.0.195):
 
 Windows/
   ELI-Setup-<version>.exe               Run it (the simplest way)

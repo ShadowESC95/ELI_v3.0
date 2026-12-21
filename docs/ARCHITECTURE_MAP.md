@@ -13,7 +13,7 @@
 
 | | |
 |---|---|
-| `eli/` Python | **240,343 lines** · **641 modules** |
+| `eli/` Python | **240,537 lines** · **641 modules** |
 | `api/server.py` | **5,747 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **242** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **230** |
@@ -30,18 +30,18 @@ files (`engine.py` ~15k, GUI god-file ~12k); v3 decomposes those into packages.
 
 | package | files | lines | notes |
 |---|---:|---:|---|
-| `eli/runtime/` | 106 | 42,215 | grounding, evidence, devices |
-| `eli/execution/` | 76 | 31,527 | router, executor, **40 effector modules** (200 registered actions) |
-| `eli/gui/` | 64 | 28,639 | **`main_window/`** + **`labs/`** |
-| `eli/cognition/` | 57 | 28,307 | bus, orchestrator, inference |
-| `eli/kernel/` | 23 | 18,147 | engine + **`stages/`** + pipeline_trace |
+| `eli/runtime/` | 106 | 42,260 | grounding, evidence, devices |
+| `eli/execution/` | 76 | 31,636 | router, executor, **40 effector modules** (200 registered actions) |
+| `eli/gui/` | 64 | 28,676 | **`main_window/`** + **`labs/`** |
+| `eli/cognition/` | 57 | 28,332 | bus, orchestrator, inference |
+| `eli/kernel/` | 23 | 18,157 | engine + **`stages/`** + pipeline_trace |
 | `eli/perception/` | 36 | 15,429 | STT, TTS, vision, gaze |
-| `eli/core/` | 36 | 14,181 | config, netguard, paths, load plan |
-| `eli/memory/` | 13 | 11,206 | memory.py + **retrieval.py**, claims, document index |
-| `eli/world/` | 38 | 8,247 | world, building, games, the feed a body reads |
+| `eli/core/` | 36 | 14,182 | config, netguard, paths, load plan |
+| `eli/memory/` | 13 | 11,294 | memory.py + **retrieval.py**, claims, document index |
+| `eli/world/` | 38 | 8,185 | world, building, games, the feed a body reads |
 | `eli/plugins/` | 33 | 6,337 | bundled plugins |
 | `eli/tools/` | 25 | 5,946 | image engine, registry |
-| `eli/planning/` | 22 | 5,343 | proactive, habits |
+| `eli/planning/` | 22 | 5,284 | proactive, habits |
 | `eli/licensing/` | 26 | 4,710 | licence keys, trial, tiers, activation |
 | `eli/learning/` | 14 | 4,111 | LoRA pipeline |
 | `eli/integrations/` | 15 | 4,063 | Ollama, MCP, media |
@@ -52,10 +52,10 @@ files (`engine.py` ~15k, GUI god-file ~12k); v3 decomposes those into packages.
 Largest single modules:
 
 ```
- 7,802  eli/kernel/engine.py
+ 7,812  eli/kernel/engine.py
  7,170  eli/execution/executor_enhanced.py
- 6,934  eli/execution/router_enhanced.py
- 5,221  eli/memory/memory.py
+ 6,953  eli/execution/router_enhanced.py
+ 5,258  eli/memory/memory.py
  3,593  eli/cognition/agent_bus.py
  3,457  eli/cognition/gguf_inference.py
 ```
