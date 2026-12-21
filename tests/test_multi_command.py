@@ -171,6 +171,15 @@ def test_a_command_after_a_remark_is_carried_out_and_the_remark_is_answered():
     assert plan["commands"] == ["open spotify"] and plan["tasks"] == ["see, you can do it!"]
 
 
+def test_a_question_one_reading_answers_runs_and_the_talk_beside_it_is_answered():
+    """"Hey Eli, how are you? What day is today bud?" got the date line alone, and the greeting no answer."""
+    plan = route("Hey Eli, how are you? What day is today bud?")["args"]["agreed"]
+    assert plan["commands"] == ["What day is today bud?"] and plan["tasks"] == ["Hey Eli, how are you?"]
+    assert route("you ok? what time is it?")["args"]["agreed"]["commands"] == ["what time is it?"]
+    assert route("what day is it? thanks")["action"] == "DATE", "a thank-you asks for nothing"
+    assert route("what day is it? we can get to the project later")["action"] == "DATE", "nor does a remark"
+
+
 def test_what_remember_that_points_back_at_is_remembered_and_the_rest_is_answered():
     """"..., your memories/databases were a mess last spring haha. It is only one detail Eli, so yes - keep
     March 3rd as the boiler service day, remember that" got the memory system's counts, and nothing was stored."""

@@ -6713,6 +6713,26 @@ try:
                         told_parts.append((tells, told))
                     else:
                         talk.append(part["said"])
+                from eli.execution.effectors.registry import facets_of
+                from eli.execution.route_contracts import changes_something
+                _whole_facets = facets_of(str((whole or {}).get("action") or ""))
+                if (not steps and is_command(whole) and not changes_something(whole.get("action"))
+                        and _whole_facets.get("takes") == {} and _whole_facets.get("direct")):
+                    # A question a reading that takes nothing answers, beside talk asked of ELI ("Hey Eli, how are you?
+                    # What day is today?"): its result is the reply as it is, so the reading runs and the talk is
+                    # answered with it in hand. Taken whole, the date was the reply and the greeting went unanswered.
+                    # A remark asks for nothing, and more of the same question ("tell me about yourself") is the talk
+                    # parser's to leave unread: the reading alone answers those.
+                    from eli.execution.routing.command_parser import talk as _talk
+                    from eli.memory.salience import is_question
+                    asked = [p["said"] for p in parts if not p["tells"] and str(
+                        (_eli_route_with_courtesy(p["said"], *args, **kwargs) or {}).get("action")) == str(whole.get("action"))]
+                    others = [p["said"] for p in parts if p["said"] not in asked]
+                    rest = " ".join(others).strip()
+                    if len(asked) == 1 and any(is_question(o) and _talk(o) for o in others):
+                        return _mk("CHAT", {"message": text, "agreed": {"commands": asked, "tasks": [rest], "offer": "",
+                                                                         "rest_of_message": True}},
+                                   0.95, matched_by="message.instructions_and_talk")
                 if not steps or len(steps) > 5:
                     return None
                 if (is_command(whole) and not _eli_target_took_the_rest(whole)
@@ -6726,7 +6746,6 @@ try:
                 # whole message, as "look up ORBIT" alone is. Shown first as a result and then
                 # replied to, the search was a list of links and the reply saw 600 characters of it.
                 # A read that points back at the rest ("explain whether you recalled this") needs it.
-                from eli.execution.route_contracts import changes_something
                 if (rest and len(told_parts) == 1 and not changes_something(told_parts[0][1].get("action"))
                         and not re.search(r"\b(?:this|that|these|those|it|them)\b", told_parts[0][0], re.I)):
                     out = dict(told_parts[0][1])
