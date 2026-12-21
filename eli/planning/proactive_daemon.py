@@ -814,52 +814,6 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                 lines_out.append(f"🧠 Last memory: {recent_mems[0][0][:80]}")
             return "\n".join(lines_out)
 
-    def _handle_high_priority_world_suggestion(self, action: str, reason: str, priority: float) -> None:
-        """A world-awareness signal strong enough to matter (priority >= 0.70). Deferred while the user
-        is mid-turn, and said once for as long as it stands (attention_queue). Nothing
-        here runs the suggested action, and the suggestion says so."""
-        try:
-            if _foreground_busy():
-                return
-        except Exception:
-            _SWLOG.debug("suppressed exception", exc_info=True)
-
-        try:
-            from eli.planning.attention_queue import append_attention
-            rec = append_attention(
-                kind="world_suggestion",
-                title=f"{action}: {reason[:120]}",
-                severity="high",
-                source="proactive_daemon.world_awareness",
-                metadata={"action": action, "reason": reason, "priority": priority},
-                about=f"world_action:{action}", news=action,
-            )
-            if rec.get("suppressed"):
-                return
-        except Exception:
-            _SWLOG.debug("suppressed exception", exc_info=True)
-            return   # whether it was said already is not known — err toward not interrupting
-
-        self.suggestion_queue.put(("world_action", {
-            "type": "world_driven_action",
-            "action": action,
-            "reason": reason,
-            "priority": priority,
-            "suggestion": f"[suggested] {action}: {reason[:120]}",
-        }))
-        try:
-            _obs_mem = self.agent_mem or self.user_mem
-            if _obs_mem:
-                _obs_mem.store_memory(
-                    f"ELI noticed a pattern worth mentioning: {action} — {reason[:120]}",
-                    tags=["eli_autonomy", "world_action", "suggested"],
-                    kind="insight",
-                    source="eli_world",
-                    importance=0.72,
-                )
-        except Exception:
-            _SWLOG.debug("suppressed exception", exc_info=True)
-
     def run(self):
         """
         Main proactive daemon loop
@@ -1058,42 +1012,6 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                         )
                     except Exception:
                         _SWLOG.debug("suppressed exception", exc_info=True)
-
-                    # Merge high-priority world suggestions into self-improvement memory as proposals.
-                    try:
-                        from eli.world.local_world_bridge import get_awareness_driven_suggestions as _gads
-                        _world_suggs = _gads()
-                        from eli.planning.attention_queue import no_longer as _no_longer
-                        _no_longer("world_action", but=[f"world_action:{w.get('action')}" for w in _world_suggs])
-                        for _ws in _world_suggs:
-                            _ws_priority = float(_ws.get("priority", 0.0))
-                            _ws_action = str(_ws.get("action") or "")
-                            if _ws_priority >= 0.55:
-                                # An observation, not a failure, so repair_pressure does not feed back on itself.
-                                try:
-                                    _obs_target = self.agent_mem or self.user_mem
-                                    if _obs_target:
-                                        _obs_target.add_observation(
-                                            source="world_autonomy",
-                                            category="world_suggestion",
-                                            observation=f"[world_suggestion] {_ws_action}",
-                                            content=_ws.get("reason", "world awareness threshold exceeded"),
-                                        )
-                                except Exception:
-                                    _SWLOG.debug("suppressed exception", exc_info=True)
-
-                            if _ws_priority >= 0.70 and _ws_action:
-                                self._handle_high_priority_world_suggestion(
-                                    _ws_action, _ws.get("reason", ""), _ws_priority)
-
-                            if _ws_priority >= 0.55:
-                                log.debug(
-                                    f"[PROACTIVE] World suggestion: "
-                                    f"action={_ws_action} priority={_ws_priority:.2f} "
-                                    f"reason={_ws.get('reason','')[:80]}"
-                                )
-                    except Exception as _world_loop_err:
-                        log.debug(f"[PROACTIVE] World→runtime feedback failed: {_world_loop_err}")
 
                     # Goal autogenesis: ELI's own signals become proposal_only goals needing approval, one of each kind.
                     try:

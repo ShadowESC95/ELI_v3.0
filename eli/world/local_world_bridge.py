@@ -1,14 +1,10 @@
 from __future__ import annotations
 import threading
-import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
-# Cooldown: autonomy_pressure SELF_IMPROVE suggestion fires at most once per hour
-_SELF_IMPROVE_SUGGEST_COOLDOWN = 3600.0
-_last_self_improve_suggest: float = 0.0
 from eli.world.agency.autonomy_engine import EliWorldAutonomyEngine
 from eli.world.agency.reflection_bridge import load_persona_text
-from eli.world.core.schemas import AwarenessState, EliWorldState, WorldEvent
+from eli.world.core.schemas import WorldEvent
 
 # Singleton: the engine is stateful and caches what it parsed.
 _engine_instance: Optional[EliWorldAutonomyEngine] = None
@@ -40,64 +36,6 @@ def append_event(event_type: str, source: str, summary: str, payload: Optional[D
     if not_saved:
         out["not_saved"] = not_saved
     return out
-
-
-def get_awareness_driven_suggestions() -> List[Dict[str, Any]]:
-    """Turn the current AwarenessState into advisory suggestions for the proactive daemon:
-    [{"action": str, "reason": str, "priority": float}], 1.0 urgent, 0.0 informational."""
-    try:
-        state: EliWorldState = _get_engine().load()
-        a: AwarenessState = state.awareness
-    except Exception:
-        return []
-
-    suggestions: List[Dict[str, Any]] = []
-
-    # High repair pressure → run self-analysis to surface unresolved faults
-    if a.repair_pressure > 0.65:
-        suggestions.append({
-            "action": "SELF_ANALYZE",
-            "reason": f"repair_pressure={a.repair_pressure:.2f} — unresolved faults likely",
-            "priority": min(1.0, a.repair_pressure),
-        })
-
-    # Low memory confidence → run a memory health check
-    if a.memory_confidence < 0.40:
-        suggestions.append({
-            "action": "MEMORY_STATUS",
-            "reason": f"memory_confidence={a.memory_confidence:.2f} — memory layer may be degraded",
-            "priority": round(1.0 - a.memory_confidence, 2),
-        })
-
-    # High autonomy pressure and enough reflection depth suggest self-improvement, at most once per hour.
-    global _last_self_improve_suggest
-    if a.autonomy_pressure > 0.65 and a.reflection_depth > 0.40:
-        _now = time.monotonic()
-        if _now - _last_self_improve_suggest >= _SELF_IMPROVE_SUGGEST_COOLDOWN:
-            _last_self_improve_suggest = _now
-            suggestions.append({
-                "action": "SELF_IMPROVE",
-                "reason": (
-                    f"autonomy_pressure={a.autonomy_pressure:.2f} "
-                    f"reflection_depth={a.reflection_depth:.2f} — "
-                    "self-improvement cycle warranted"
-                ),
-                "priority": round((a.autonomy_pressure + a.reflection_depth) / 2, 2),
-            })
-
-    # High uncertainty + weak evidence → log the state for review (no aggressive action)
-    if a.uncertainty > 0.75 and a.evidence_confidence < 0.45:
-        suggestions.append({
-            "action": "SELF_ANALYZE",
-            "reason": (
-                f"uncertainty={a.uncertainty:.2f} "
-                f"evidence_confidence={a.evidence_confidence:.2f} — "
-                "evidence quality needs review"
-            ),
-            "priority": round((a.uncertainty - a.evidence_confidence) / 2, 2),
-        })
-
-    return suggestions
 
 
 if __name__ == "__main__":

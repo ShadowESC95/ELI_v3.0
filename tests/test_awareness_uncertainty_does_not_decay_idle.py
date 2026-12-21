@@ -1,18 +1,10 @@
 """uncertainty / repair_pressure must not decay away purely from idle time.
 
-`local_world_bridge.get_awareness_driven_suggestions()` raises a real,
-user-facing "evidence quality needs review" proposal when
-`state.awareness.uncertainty > 0.75` -- a genuinely autonomous suggestion fed
-into agent memory. `EliWorldAutonomyEngine._update_awareness_from_event()` used
-to apply a blanket time-based decay to `uncertainty` and `repair_pressure`
-alongside pacing signals (autonomy_pressure/reflection_depth/tool_activity),
-so a real unresolved evidence-quality concern would silently fall back below
-that threshold purely because enough idle time passed -- with zero
-correlation to whether evidence quality had actually improved. For a product
-whose pitch is trustworthy, grounded local intelligence, "ELI stopped
-worrying about it because nobody looked in an hour" is not the same as "ELI
-verified the problem is gone", and presenting the two identically is exactly
-the failure this test locks against.
+`EliWorldAutonomyEngine._update_awareness_from_event()` used to apply a blanket time-based decay to `uncertainty` and
+`repair_pressure` alongside pacing signals (autonomy_pressure/reflection_depth/tool_activity), so a real unresolved
+evidence-quality concern fell away purely because enough idle time passed, with no relation to whether evidence
+quality had improved. "ELI stopped worrying about it because nobody looked in an hour" is not "ELI verified the
+problem is gone", and the world shows the two the same way unless this holds.
 
 Pacing signals (autonomy_pressure, reflection_depth, tool_activity) legitimately
 cool down when idle and must keep decaying -- this is not a blanket "nothing
