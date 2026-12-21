@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import faulthandler
 import importlib
 import inspect
 import json
@@ -168,6 +169,8 @@ def converse(window_module: str) -> dict:
 
 def main(argv: list) -> None:
     what, window_module = argv[0], (argv[1] if len(argv) > 1 else "")
+    if os.environ.get("ELI_GUI_CHECK_SECONDS"):  # the test's time: where every thread is, then out
+        faulthandler.dump_traceback_later(float(os.environ["ELI_GUI_CHECK_SECONDS"]), exit=True)
     try:
         import PySide6.QtWidgets  # noqa: F401
     except Exception as exc:

@@ -35,11 +35,19 @@ def _run(what: str, tmp_path, timeout: int = 300, module: str = WINDOW_MODULE) -
                ELI_OFFLINE="1", ELI_FORCE_CPU="1", QT_QPA_PLATFORM="offscreen",
                # the run's own settings file would take what the window saves (ELI_SETTINGS_FILE wins
                # over ELI_CONFIG_DIR), and every later test would read it
-               ELI_SETTINGS_FILE=str(tmp_path / "config" / "settings.json"))
-    proc = subprocess.run([sys.executable, "-m", "tests._gui_runtime_checks", what, module],
-                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout)
+               ELI_SETTINGS_FILE=str(tmp_path / "config" / "settings.json"),
+               # a build that stalls prints where every thread is when the time is up, and ends: one on Windows
+               # ran out of time and left nothing to say where it had stopped
+               ELI_GUI_CHECK_SECONDS=str(timeout))
+    try:
+        proc = subprocess.run([sys.executable, "-m", "tests._gui_runtime_checks", what, module],
+                              cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout * 2)
+    except subprocess.TimeoutExpired as exc:   # it could not even say where it was
+        pytest.fail(f"no answer in {timeout * 2}s\n{exc.stdout or ''}\n{exc.stderr or ''}")
     lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("RESULT ")]
-    assert lines, f"exit {proc.returncode}\n{proc.stdout[-3000:]}\n{proc.stderr[-3000:]}"
+    stalled = proc.stderr.find("Timeout (")
+    assert lines, f"exit {proc.returncode}\n{proc.stdout[-3000:]}\n" + (
+        proc.stderr[stalled:] if stalled >= 0 else proc.stderr[-3000:])
     result = json.loads(lines[-1][len("RESULT "):])
     if "skip" in result:
         pytest.skip(result["skip"])
