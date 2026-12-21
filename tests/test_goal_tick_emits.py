@@ -169,6 +169,31 @@ def test_what_the_owner_puts_back_is_asked_about_until_such_work_stands_again(ac
     assert acts() == "done", "a yes that stood gives it back"
 
 
+def test_what_the_owner_keeps_putting_back_is_asked_about_though_they_said_always(acts, tmp_path):
+    from eli.execution.executor_enhanced import execute
+    from eli.planning.goal_execution import _approve
+    args = {"path": str(tmp_path / "plan2.txt"), "content": "new"}
+    gate.allow_own_work(gate.kinds_of("CREATE_FILE", args)[0])
+    assert acts() == "done" and execute("UNDO", {})["ok"]
+    asked = _approve("CREATE_FILE", "g1", args=args, record=False)
+    assert asked["state"] == "pending_confirmation" and "though they said it may always" in asked["reason"]
+
+
+def test_work_the_owner_lets_stand_is_offered_to_be_done_by_itself(acts, tmp_path):
+    """The record of a kind of work ELI did by itself counted against it only: what always stood was asked about
+    as often as what never had."""
+    from eli.planning import goal_store, work_loop
+    while not gate.earned(["CREATE_FILE"]):
+        assert acts(stands=True) == "done"
+    (kept, n), = gate.earned(["CREATE_FILE"]).values()
+    assert kept == n and gate.earned(["CREATE_FOLDER"]) == {}, "only that kind of work"
+    _waiting_on(goal_store, "CREATE_FILE", {"path": str(tmp_path / "next.txt"), "content": "new"})
+    said = work_loop.report(goal_store.load_goals()[0])
+    assert f"You let {n} of the {n} times ELI did CREATE_FILE by itself stand: say \"always\"" in said
+    gate.allow_own_work(gate.kinds_of("CREATE_FILE", {"path": str(tmp_path / "next.txt"), "content": "new"})[0])
+    assert "say \"always\"" not in work_loop.report(goal_store.load_goals()[0]), "it is not offered twice"
+
+
 def test_one_thing_put_back_among_many_that_stood_is_not_held_against_it(acts):
     from eli.execution.executor_enhanced import execute
     for _ in range(4):

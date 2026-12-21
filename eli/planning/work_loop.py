@@ -658,6 +658,12 @@ def report(goal) -> str:
            else f"waits for your yes, always or no to this: {_step_words(waits)} ({work['steps'][-1]['detail']})" if waits
            else "is being worked on" if getattr(goal, "enabled", True) else "is paused")
     lines = [f"The task \"{goal.title}\" {how}."]
+    if waits:
+        from eli.runtime.authority_gate import earned, kinds_of, own_work
+        this, kinds = kinds_of(waits["action"], waits.get("args"))
+        stood = earned(kinds) if this not in own_work() else {}
+        lines += [f"- You let {kept} of the {n} times ELI did {kind} by itself stand: say \"always\" and it takes this "
+                  f"step by itself from now on." for kind, (kept, n) in stood.items()]
     for thing in _asked_for(goal):
         n = work["met"].get(thing)
         lines.append(f"- {thing}: " + (f"done by {_step_words(work['steps'][n - 1])}" + (f"\n{gave[n]}" if gave[n] else "")

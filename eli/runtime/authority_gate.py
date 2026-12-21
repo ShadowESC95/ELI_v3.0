@@ -157,6 +157,20 @@ def doubted(kinds: Iterable[str]) -> list:
     return [k for k in kinds if base_rate(ACT, class_=k)[0] < 0.5]
 
 
+def earned(kinds: Iterable[str]) -> Dict[str, Tuple[int, int]]:
+    """Those of these kinds of work the owner has let stand as often as a record with nothing put back, by the test
+    every gate is judged by (epistemics.compare): {kind: (let stand, settled)}. ELI offers to do such a step by
+    itself from then on; it is the owner's "always" that lets it."""
+    from eli.cognition.epistemics import ACT, compare, settled
+    rows = settled(ACT)
+    out: Dict[str, Tuple[int, int]] = {}
+    for kind in kinds:
+        ys = [int(r["y"]) for r in rows if r["class"] == kind]
+        if compare((sum(ys), len(ys)), (len(ys), len(ys))) is False:
+            out[kind] = (sum(ys), len(ys))
+    return out
+
+
 def _address_it_made(args: Optional[Dict[str, Any]], goal_id: str) -> str:
     """A web address in `args` that ELI put together itself, "" when each was given to it or found: text in a page
     or a file could have it send what it read to somebody. Given: in the goal's own words. Found: in what a step
@@ -188,10 +202,12 @@ def _goal_may(action: str, confirmed: bool, who: str, args: Optional[Dict[str, A
     this, kinds = kinds_of(action, args)
     known = {"action_class": classify_action(action, args), "needs_confirmation": False, "state": "approved"}
     if not confirmed:
-        if this in own_work():
+        # what the owner keeps putting back is asked about again, though they said "always" for it
+        back, always = doubted(kinds), this in own_work()
+        if always and not back:
             return {**known, "allowed": True, "reason": "the owner said ELI may always do this"}
-        back = doubted(kinds)
-        why = (f"the owner put back more of what ELI did with {' and '.join(back)} than they let stand" if back
+        why = (f"the owner put back more of what ELI did with {' and '.join(back)} than they let stand"
+               + (", though they said it may always do this" if always else "") if back
                else "it goes to a web address ELI put together itself" if _address_it_made(args, who) else "")
         if why:
             return {**known, "allowed": False, "needs_confirmation": True, "state": "pending_confirmation", "reason": why}
@@ -307,4 +323,4 @@ def status() -> Dict[str, Any]:
 
 
 __all__ = ["acting_for", "serving_as", "caller", "authorize", "check", "refusal", "record", "flush", "status",
-           "mcp_grants", "mcp_grant_categories", "mcp_may", "own_work", "allow_own_work", "doubted", "kinds_of", "OWNER", "API", "MCP", "GOAL", "CALLERS"]
+           "mcp_grants", "mcp_grant_categories", "mcp_may", "own_work", "allow_own_work", "doubted", "earned", "kinds_of", "OWNER", "API", "MCP", "GOAL", "CALLERS"]
