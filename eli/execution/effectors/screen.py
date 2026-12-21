@@ -134,7 +134,8 @@ def _h_screen_locate(a, args):
             else:
                 msg = f"Found '{query}' at ({first.get('cx')}, {first.get('cy')})."
         else:
-            msg = f"Could not find '{query}' on the screen."
+            # the locator's own account says why: the screenshot failed, or the words are only in ELI's own chat
+            msg = str(result.get("content") or "").strip() or f"Could not find '{query}' on the screen."
             ok = False
         payload = dict(result)
         payload.update({"ok": ok, "action": a, "content": msg, "response": msg})

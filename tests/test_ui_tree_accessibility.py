@@ -192,3 +192,7 @@ def test_elis_own_window_is_never_what_is_clicked(monkeypatch):
                                                            "best": found[0] if found else None}, "Play")
     assert located(chat + page)["best"]["cx"] == 420
     assert not located(chat)["ok"], "the only 'Play' on screen is in the conversation"
+    from eli.execution.effectors import screen
+    monkeypatch.setattr("eli.perception.screen_locator.locate_on_screen", lambda query, click=False: located(chat))
+    said = screen._h_screen_locate("SCREEN_LOCATE", {"query": "Play", "click": True})["content"]
+    assert "this conversation's own text" in said, "the reason was replaced by a plain 'Could not find'"
