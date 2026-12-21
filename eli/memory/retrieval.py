@@ -325,8 +325,17 @@ def retrieve_for_turn(
             added = len(timed)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
+        # what was said of the days asked about, whenever it was said: a birthday named a year ago is today's
+        named: List[Dict[str, Any]] = []
+        try:
+            from eli.cognition.query_planner import days_of
+            seen = {h.get("id") for h in raw_hits if h.get("id")}
+            named = [h for h in mem.memories_naming_days(days_of(window), limit=max(int(merge_cap), 24),
+                                                         verified_only=verified_only) if h["id"] not in seen]
+        except Exception:
+            log.debug("suppressed exception", exc_info=True)
         _before_window = list(raw_hits)
-        raw_hits = [h for h in raw_hits if window[0] <= (row_time(h) or 0) < window[1]]
+        raw_hits = [h for h in raw_hits if window[0] <= (row_time(h) or 0) < window[1]] + named
         outside = 0
         if not raw_hits and _before_window:
             # Nothing on the days asked about: keep the closest matches, dated and marked, so the model does not invent dates.
@@ -352,7 +361,8 @@ def retrieve_for_turn(
         except Exception:
             log.debug("presence records unavailable", exc_info=True)
         window_stats = {"since": window[0], "until": window[1], "candidates": candidates,
-                        "added_by_time": added, "in_window": len(raw_hits) - outside,
+                        "added_by_time": added, "naming_the_days": len(named),
+                        "in_window": len(raw_hits) - outside - len(named),
                         "outside_window": outside, "turns": len(conv_hits),
                         "actions": len(actions), "presence": len(presence)}
         log.debug("[RETRIEVAL] time window %s..%s: %d in window (%d of %d semantic candidates + %d found by time), "

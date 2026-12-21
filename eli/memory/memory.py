@@ -12,7 +12,7 @@ import re
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from eli.core import paths as core_paths
 from eli.core.paths import path_get as _path_value
@@ -4079,23 +4079,54 @@ class Memory(metaclass=_MemoryMeta):
     def memories_between(self, since: float, until: float, limit: int = 40,
                          verified_only: bool = True, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """Memories whose event time falls in [since, until), strongest first: the time filter comes before any ranking."""
+        return self._memories_where(lambda when, text: (f"{when} >= ? AND {when} < ?", (float(since), float(until))),
+                                    limit, verified_only, user_id, "window")
+
+    def memories_naming_days(self, days: Sequence[Any], limit: int = 40, verified_only: bool = True,
+                             user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Memories whose words name one of these calendar days, in any year ("ELI's birthday is the 3rd of May 2025"
+        names every 3 May), whenever they were made, strongest first. "What is special about today?" read only what was
+        kept today, and a day the owner had named a year before was not found."""
+        from datetime import datetime
+        from eli.cognition.query_planner import _MONTHS, _explicit_dates
+        wanted = {(d.month, d.day) for d in days}
+        if not wanted:
+            return []
+        # what can hold a date: a month's name (its first three letters begin every spelling), or digits around a slash
+        # or dash; each row is then read for its days
+        months = sorted({_MONTHS[m - 1][:3] for m, _d in wanted})
+
+        def where(when: str, text: str):
+            spelled = " OR ".join(f"LOWER({text}) LIKE ?" for _m in months)
+            return (f"({spelled} OR {text} GLOB '*[0-9]/[0-9]*' OR {text} GLOB '*[0-9]-[0-9][0-9]-[0-9]*')",
+                    tuple(f"%{m}%" for m in months))
+        now = datetime.now()
+        rows = self._memories_where(where, None, verified_only, user_id, "names_the_day")
+        return [r for r in rows if wanted & {(d.month, d.day) for _p, d in _explicit_dates(r["text"].lower(), now)}][:int(limit)]
+
+    def _memories_where(self, condition: Callable[[str, str], Tuple[str, tuple]], limit: Optional[int],
+                        verified_only: bool, user_id: Optional[str], found_by: str) -> List[Dict[str, Any]]:
+        """The user's own memories meeting condition(when, text), less ELI's own record-keeping, strongest first."""
         from eli.core.self_provenance import memory_exclusion_sql
         from eli.runtime.memory_provenance import verification_filter_sql
         conn = self._get_connection()
         try:
             cols = _table_columns(conn, "memories")
             when = "COALESCE(event_ts, timestamp, ts, 0)" if "event_ts" in cols else "COALESCE(timestamp, ts, 0)"
+            text = "COALESCE(text, content, '')"
             imp = "COALESCE(importance, 0.5)" if "importance" in cols else "0.5"
             skip, skip_params = memory_exclusion_sql(cols, alias="")
             ver, ver_params = verification_filter_sql(cols, alias="", verified_only=verified_only)
             mine, mine_params = _memory_scope(cols, "", user_id)
+            cond, cond_params = condition(when, text)
             rows = conn.execute(
-                f"SELECT id, {when}, COALESCE(text, content, ''), COALESCE(tags, ''), COALESCE(weight, 1.0), {imp} "
-                f"FROM memories WHERE {when} >= ? AND {when} < ?{skip}{ver}{mine} "
-                f"ORDER BY {imp} * COALESCE(weight, 1.0) DESC, {when} DESC LIMIT ?",
-                (float(since), float(until), *skip_params, *ver_params, *mine_params, int(limit))).fetchall()
+                f"SELECT id, {when}, {text}, COALESCE(tags, ''), COALESCE(weight, 1.0), {imp} "
+                f"FROM memories WHERE {cond}{skip}{ver}{mine} "
+                f"ORDER BY {imp} * COALESCE(weight, 1.0) DESC, {when} DESC" + (" LIMIT ?" if limit is not None else ""),
+                (*cond_params, *skip_params, *ver_params, *mine_params,
+                 *((int(limit),) if limit is not None else ()))).fetchall()
             return [{"id": r[0], "ts": r[1], "timestamp": r[1], "event_ts": r[1], "text": r[2], "tags": r[3],
-                     "weight": r[4], "importance": r[5], "_source": "window"} for r in rows]
+                     "weight": r[4], "importance": r[5], "_source": found_by} for r in rows]
         finally:
             conn.close()
 

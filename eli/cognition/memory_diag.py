@@ -39,7 +39,9 @@ def _window_text(window: Dict[str, Any]) -> str:
             f"{window['in_window']} memories ({window['added_by_time']} found by date alone, the rest from "
             f"{window['candidates']} topic matches) and {window['turns']} of your turns"
             + (f" and {window['actions']} actions ELI ran" if window.get("actions") else "")
-            + " fall inside it")
+            + " fall inside it"
+            + (f", with {window['naming_the_days']} memories from other days that name its dates"
+               if window.get("naming_the_days") else ""))
     if window.get("outside_window"):
         text += (f". Nothing matched inside those days, so the {window['outside_window']} closest "
                  "matches from other days are shown with their own dates: if the user named the "

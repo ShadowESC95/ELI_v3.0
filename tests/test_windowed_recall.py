@@ -84,6 +84,27 @@ def test_the_date_filter_finds_memories_the_topic_search_cannot(engine):
     assert stats["added_by_time"] >= 1 and stats["in_window"] >= 1
 
 
+def test_a_day_asked_about_finds_what_was_said_of_that_date_in_any_year(engine):
+    """"What is special about today?" read only what was kept today: a birthday named the year before was not found."""
+    from datetime import datetime, timedelta
+    from eli.cognition import memory_diag
+    mem, today = engine.memory, datetime.now()
+    other = today + timedelta(days=40)
+    mem.store_memory(f"ELI's birthday is the {today.day} of {today:%B} {today.year - 1}", kind="fact", importance=0.7)
+    mem.store_memory(f"The kite club meets on {other:%d/%m/%Y}", kind="fact", importance=0.7)
+    c = sqlite3.connect(mem.db_path)
+    c.execute("update memories set event_ts=?, timestamp=?, ts=?", (time.time() - 300 * DAY,) * 3)
+    c.commit()
+    c.close()
+    q = "what is special about today?"
+    kw, sem, tr = orchestrator_retrieve(engine, q, q, _plan(q))
+    found = " ".join(h["text"] for h in kw + sem)
+    assert "ELI's birthday" in found and "kite club" not in found
+    assert tr.window_stats["naming_the_days"] == 1
+    diag = memory_diag.retrieval_record(len(kw), len(sem), 0, len(kw) + len(sem), None, window=tr.window_stats)
+    assert "name its dates" in memory_diag.block(diag)
+
+
 def test_the_search_reports_what_the_window_did(engine):
     from eli.cognition import memory_diag
     q = "what was going on with me over the past week?"

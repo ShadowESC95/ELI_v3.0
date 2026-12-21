@@ -152,6 +152,26 @@ def wrong_day_now(text: str, now: Optional[datetime] = None) -> str:
     return ""
 
 
+# A week and the hour a clock change adds: the longest window whose days are each named (a weekday names one date in it)
+_A_WEEK_S = 7 * 86400 + 3600
+
+
+def days_of(window: Window) -> list:
+    """The calendar days a window of a week or less covers, as datetimes at midnight; [] for a longer one, whose days
+    are no longer what is asked about ("what happened this year" is not about every date in it)."""
+    try:
+        since, until = float(window[0]), float(window[1])
+    except (TypeError, ValueError, IndexError):
+        return []
+    if not 0 < until - since <= _A_WEEK_S:
+        return []
+    day, out = _start_of_day(datetime.fromtimestamp(since)), []
+    while _ts(day) < until:
+        out.append(day)
+        day += timedelta(days=1)
+    return out
+
+
 def days_named(text: str, window: Window) -> list:
     """The dates ("YYYY-MM-DD") inside window that text names: calendar dates as read above, and weekdays
     when the window is a week or less (each weekday then names one date)."""
@@ -169,7 +189,7 @@ def days_named(text: str, window: Window) -> list:
             found.append(d)
     for _pos, day in _explicit_dates(low, last):
         add(day)
-    if until - since <= 7 * 86400 + 3600:
+    if until - since <= _A_WEEK_S:
         sod = _start_of_day(first)
         for i, name in enumerate(_WEEKDAYS):
             if re.search(rf"\b{name}s?\b", low):
