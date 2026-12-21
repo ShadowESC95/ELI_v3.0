@@ -51,13 +51,14 @@ def test_facts_are_populated_from_the_live_system():
 
 
 def test_database_paths_are_real_and_absolute():
-    """Entries are labelled ("user DB: /path"); the path part must be real."""
+    """Entries are labelled ("user DB: /path"); the path part must be real: a store, or the folder that holds them."""
+    from eli.core.paths import db_dir
     entries = get_self_facts()["databases"]
     assert entries, "no databases reported"
     for entry in entries:
         path = entry.split(": ", 1)[-1]
         assert path.startswith("/") or re.match(r"^[A-Za-z]:", path), entry
-        assert path.endswith(".sqlite3"), f"real stores end in .sqlite3, got {entry}"
+        assert path.endswith(".sqlite3") or path == str(db_dir()), f"real stores end in .sqlite3, got {entry}"
 
 
 def test_block_instructs_against_inventing():

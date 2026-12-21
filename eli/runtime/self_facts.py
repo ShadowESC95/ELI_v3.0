@@ -34,14 +34,16 @@ def _version() -> str:
 
 
 def _database_paths() -> List[str]:
-    """The REAL database files, straight from the path resolver."""
+    """The REAL database files, straight from the path resolver, and the folder that holds every one: ELI searched the
+    copies in its source folder for its own memories, which are not where it keeps them."""
     out: List[str] = []
     try:
         from eli.core import paths as _p
-        for label, fn in (("user", getattr(_p, "user_db_path", None)),
-                          ("agent", getattr(_p, "agent_db_path", None))):
+        for label, fn in (("folder of every database ELI keeps (agenda, audit and the rest)", getattr(_p, "db_dir", None)),
+                          ("user DB (memories, conversation)", getattr(_p, "user_db_path", None)),
+                          ("agent DB", getattr(_p, "agent_db_path", None))):
             if callable(fn):
-                out.append(f"{label} DB: {fn()}")
+                out.append(f"{label}: {fn()}")
     except Exception:
         log.debug("db path lookup failed", exc_info=True)
     return out
@@ -187,7 +189,7 @@ def is_self_descriptive(text: str) -> bool:
         or re.search(
             r"\b(what are you|who are you|describe yourself|"
             r"your (?:architecture|internals?|capabilit\w+|components?|design|"
-            r"databases?|storage|memory system|codebase|upgrade path)|"
+            r"databases?|storage|memor(?:y|ies)|data|codebase|upgrade path)|"
             r"how (?:do|are) you (?:built|structured|made|work)|"
             r"how do you (?:upgrade|update) yourself|what do you run on)\b",
             low)

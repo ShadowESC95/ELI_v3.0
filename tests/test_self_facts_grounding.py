@@ -29,6 +29,8 @@ from eli.runtime.self_facts import is_self_descriptive as _is_self_descriptive  
     "how do you upgrade yourself",
     "tell me about your architecture",
     "where are your databases",
+    # it then searched the copies in its source folder for its own memories
+    "check your memories, you know what today is",
     "what operating system are we on?",
     "are we on mac? check properly",
     "do you have full control?",
@@ -55,10 +57,11 @@ def test_ordinary_conversation_is_not_hijacked(question):
 # ── the facts themselves must be real ───────────────────────────────────────
 
 def test_block_states_the_real_database_paths():
-    from eli.core.paths import user_db_path, agent_db_path
+    from eli.core.paths import agent_db_path, db_dir, user_db_path
     block = self_facts.render_self_facts_block()
     assert str(user_db_path()) in block
     assert str(agent_db_path()) in block
+    assert f"folder of every database ELI keeps (agenda, audit and the rest): {db_dir()}" in block
     # The exact fabrications observed live.
     assert "/home/alex" not in block
     assert not re.search(r"agent\.sqlite\b(?!3)", block)
