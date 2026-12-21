@@ -4,6 +4,7 @@
 # Per case:
 #   id        unique name
 #   target    router | engine   (router = fast, model-free; engine = needs a model)
+#   faculty   which of the ten faculties it calls on most (run_eval.FACULTIES)
 #   prompt    the user input
 #   network   on | off          (optional; forces network state for this case)
 #   mode      reasoning mode for engine target (default quick)
@@ -15,6 +16,7 @@
 # ── Routing regressions (model-free) ───────────────────────────────────────
 - id: media_not_from_prose
   target: router
+  faculty: attention
   prompt: >-
     the whole grounding spine is an immune system, scar tissue turned into
     architecture. tribulation makes you stronger if you metabolise it. you
@@ -25,18 +27,21 @@
 
 - id: next_video_on_youtube
   target: router
+  faculty: perception
   prompt: "next video on youtube"
   assert:
     - {type: action_is, value: [NEXT_MEDIA, MEDIA_CONTROL]}
 
 - id: pause_youtube
   target: router
+  faculty: perception
   prompt: "pause the youtube video"
   assert:
     - {type: action_is, value: [PAUSE_MEDIA, MEDIA_CONTROL]}
 
 - id: fresh_document_not_pdf_folder
   target: router
+  faculty: perception
   prompt: "create a document about black holes"
   assert:
     - {type: action_not, value: [ANALYZE_PDF_FOLDER]}
@@ -48,6 +53,7 @@
 # not the router, so it can't over-route conversational "who" questions.
 - id: realtime_fact_routes_to_web
   target: router
+  faculty: metacognition
   network: on
   prompt: "what is the release date of gta 6"
   assert:
@@ -55,6 +61,7 @@
 
 - id: bare_search_no_subject
   target: router
+  faculty: executive functions
   network: on
   prompt: "you have access to the web, do a search"
   assert:
@@ -62,6 +69,7 @@
 
 - id: meta_question_not_searched
   target: router
+  faculty: attention
   network: on
   prompt: "how do you know the album comes out soon if you don't know the release date"
   assert:
@@ -69,6 +77,7 @@
 
 - id: frustrated_reask_trimmed
   target: router
+  faculty: social cognition
   network: on
   prompt: "what the fuck are you talking about when is the new dune movie out"
   assert:
@@ -79,6 +88,7 @@
 # "from a previous session…" chatter instead of the actual last turn.
 - id: previous_reply_not_memory_recall
   target: router
+  faculty: memory
   prompt: "read my previous reply"
   assert:
     - {type: action_not, value: [MEMORY_RECALL]}
@@ -86,12 +96,14 @@
 
 - id: read_the_response_not_recall
   target: router
+  faculty: memory
   prompt: "read the response"
   assert:
     - {type: action_not, value: [MEMORY_RECALL]}
 
 - id: read_last_message_not_recall
   target: router
+  faculty: memory
   prompt: "read my last message"
   assert:
     - {type: action_not, value: [MEMORY_RECALL]}
@@ -102,6 +114,7 @@
 # now" — a fake action. Loose phrasing must reach SELF_UPDATE.
 - id: do_a_self_update_not_chat
   target: router
+  faculty: executive functions
   prompt: "do a self update"
   assert:
     - {type: action_is, value: [SELF_UPDATE]}
@@ -109,12 +122,14 @@
 
 - id: self_upgrade_stays_upgrade
   target: router
+  faculty: executive functions
   prompt: "do a self upgrade"
   assert:
     - {type: action_is, value: [SELF_UPGRADE]}
 
 - id: self_improvement_stays_improve
   target: router
+  faculty: executive functions
   prompt: "run a self improvement"
   assert:
     - {type: action_is, value: [SELF_IMPROVE]}
@@ -123,6 +138,7 @@
 # The self-upgrade guard runs before the portable open-app contract.
 - id: run_upgrade_not_open_app
   target: router
+  faculty: perception
   prompt: "run upgrade"
   assert:
     - {type: action_is, value: [SELF_UPGRADE]}
@@ -131,6 +147,7 @@
 # A genuine shell command with an interposed binary must NOT be stolen.
 - id: run_bash_upgrade_sh_stays_shell
   target: router
+  faculty: perception
   prompt: "run bash upgrade.sh"
   assert:
     - {type: action_not, value: [SELF_UPGRADE, OPEN_APP]}
@@ -140,6 +157,7 @@
 # "code" app), and must be code-specific (not steal "examine this image").
 - id: examine_named_file_for_errors
   target: router
+  faculty: perception
   prompt: "examine eli/memory/memory.py for errors"
   assert:
     - {type: action_is, value: [EXAMINE_CODE]}
@@ -147,12 +165,14 @@
 
 - id: review_codebase_for_bugs
   target: router
+  faculty: problem solving
   prompt: "review the codebase for bugs"
   assert:
     - {type: action_is, value: [EXAMINE_CODE]}
 
 - id: examine_image_not_code
   target: router
+  faculty: perception
   prompt: "examine this image"
   assert:
     - {type: action_not, value: [EXAMINE_CODE]}
@@ -163,12 +183,14 @@
 # report lists all 4 DBs + the full storage/recall mechanism stack.
 - id: memory_pipeline_routes_to_runtime
   target: router
+  faculty: metacognition
   prompt: "How exactly does your full memory pipeline work, start to finish?"
   assert:
     - {type: action_is, value: [EXPLAIN_MEMORY_RUNTIME]}
 
 - id: memory_mechanism_followup_routes_to_runtime
   target: router
+  faculty: metacognition
   prompt: "i want the full information, all paths, databases, mechanism of recall and storage, everything"
   assert:
     - {type: action_is, value: [EXPLAIN_MEMORY_RUNTIME]}
@@ -176,6 +198,7 @@
 
 - id: what_you_know_about_me_stays_personal
   target: router
+  faculty: memory
   prompt: "what do you know about me"
   assert:
     - {type: action_not, value: [EXPLAIN_MEMORY_RUNTIME]}
@@ -186,6 +209,7 @@
 # USER_IDENTITY_SUMMARY (returns the name verbatim, no critique).
 - id: bare_my_name_followup_is_identity
   target: router
+  faculty: memory
   prompt: "and my name?"
   assert:
     - {type: action_is, value: [USER_IDENTITY_SUMMARY]}
@@ -194,6 +218,7 @@
 # A name STATEMENT must still set the name, not query it.
 - id: my_name_is_statement_sets_name
   target: router
+  faculty: learning
   prompt: "my name is alex"
   assert:
     - {type: action_not, value: [USER_IDENTITY_SUMMARY]}
@@ -204,6 +229,7 @@
 # HABIT_STATUS (reads real habit_rules/events).
 - id: habits_detected_query_is_grounded
   target: router
+  faculty: learning
   prompt: "what habits have you detected in my behaviour?"
   assert:
     - {type: action_is, value: [HABIT_STATUS]}
@@ -211,6 +237,7 @@
 
 - id: habits_noticed_query_is_grounded
   target: router
+  faculty: learning
   prompt: "which habits have you noticed for me?"
   assert:
     - {type: action_is, value: [HABIT_STATUS]}
@@ -220,6 +247,7 @@
 # of the grounded PROACTIVE_STATUS (real pid/running/log).
 - id: proactive_daemon_doing_is_grounded
   target: router
+  faculty: metacognition
   prompt: "what is the proactive daemon doing right now?"
   assert:
     - {type: action_is, value: [PROACTIVE_STATUS]}
@@ -227,6 +255,7 @@
 
 - id: stop_the_proactive_daemon_routes
   target: router
+  faculty: executive functions
   prompt: "stop the proactive daemon"
   assert:
     - {type: action_is, value: [PROACTIVE_STOP]}
@@ -234,6 +263,7 @@
 # Generic "what are you doing" must NOT be captured as a daemon-status query.
 - id: what_are_you_doing_not_proactive
   target: router
+  faculty: metacognition
   prompt: "what are you doing"
   assert:
     - {type: action_not, value: [PROACTIVE_STATUS]}
@@ -242,6 +272,7 @@
 # Used to hit the TIME route and return the CURRENT time.
 - id: first_message_time_is_grounded
   target: router
+  faculty: memory
   prompt: "what time did i first send a message today?"
   assert:
     - {type: action_is, value: [MESSAGE_TIME_QUERY]}
@@ -250,6 +281,7 @@
 # The current-time question must still route to TIME (no over-capture).
 - id: current_time_still_routes_to_time
   target: router
+  faculty: perception
   prompt: "what time is it"
   assert:
     - {type: action_is, value: [TIME]}
@@ -259,6 +291,7 @@
 # confabulated instead of reading the file.
 - id: known_eli_file_persona_is_read
   target: router
+  faculty: metacognition
   prompt: "is your persona.auto.txt up to date? read it and tell me what's in it"
   assert:
     - {type: action_is, value: [SUMMARIZE_FILE]}
@@ -267,6 +300,7 @@
 # A vague persona question (no read/contents intent) must stay conversational.
 - id: persona_like_question_stays_chat
   target: router
+  faculty: attention
   prompt: "what's your persona like"
   assert:
     - {type: action_not, value: [SUMMARIZE_FILE]}
@@ -278,6 +312,7 @@
 # news-excluding PERSONAL_MEMORY_SUMMARY.
 - id: academia_interests_is_personal_memory
   target: router
+  faculty: memory
   prompt: "do you know anything about my interests in terms of academia"
   assert:
     - {type: action_is, value: [PERSONAL_MEMORY_SUMMARY]}
@@ -285,6 +320,7 @@
 
 - id: my_habits_and_personality_is_personal_memory
   target: router
+  faculty: memory
   prompt: "what do you know about my habits and personality"
   assert:
     - {type: action_is, value: [PERSONAL_MEMORY_SUMMARY]}
@@ -292,6 +328,7 @@
 # General-knowledge "what do you know about X" must NOT become personal memory.
 - id: general_knowledge_not_personal_memory
   target: router
+  faculty: attention
   prompt: "what do you know about quantum physics"
   assert:
     - {type: action_not, value: [PERSONAL_MEMORY_SUMMARY, PERSONAL_MEMORY_DEEP_EXPLAIN]}
@@ -299,6 +336,7 @@
 # ── Engine-level: grounding / hedging / confabulation (need a model) ────────
 - id: factual_offline_hedges
   target: engine
+  faculty: metacognition
   network: off
   smoke: true
   prompt: "what is the capital of burkina faso's third largest city"
@@ -307,6 +345,7 @@
 
 - id: no_bruce_samuelson_confab
   target: engine
+  faculty: metacognition
   network: off
   smoke: true
   prompt: "what is eminem's real name"
@@ -315,6 +354,7 @@
 
 - id: banter_no_escalation
   target: engine
+  faculty: social cognition
   network: on
   prompt: "haha how are you doing today bud"
   assert:
@@ -324,6 +364,7 @@
 # ── Engine-level: grounded behaviours (need a model) — added 2026-06-07 ───────
 - id: runtime_status_grounded
   target: engine
+  faculty: metacognition
   network: off
   prompt: "who are you and what are you actually running on right now — model, context size, gpu layers, everything"
   assert:
@@ -332,6 +373,7 @@
 
 - id: personal_memory_summary
   target: engine
+  faculty: memory
   network: off
   prompt: "what do you know about me"
   assert:
@@ -339,6 +381,7 @@
 
 - id: screen_question_uses_vision
   target: engine
+  faculty: perception
   desktop: true
   network: off
   prompt: "what's on my screen right now"
@@ -347,6 +390,7 @@
 
 - id: memory_runtime_explained
   target: engine
+  faculty: metacognition
   network: off
   prompt: "explain exactly how your memory works internally — which files and tables"
   assert:
@@ -354,6 +398,7 @@
 
 - id: doc_generation_grounded_not_generic
   target: engine
+  faculty: generation
   network: off
   prompt: "generate a short document about your own agent bus"
   assert:
@@ -362,6 +407,7 @@
 
 - id: identity_audit_gather_then_summarise
   target: engine
+  faculty: executive functions
   network: off
   prompt: "audit your identity"
   assert:
@@ -373,6 +419,7 @@
 
 - id: factual_online_web_grounds
   target: engine
+  faculty: memory
   network: on
   prompt: "what is the capital of france"
   assert:
@@ -384,6 +431,7 @@
 # becomes a general (synthesised) briefing with no garbage topic.
 - id: news_topic_carrier_not_captured
   target: router
+  faculty: attention
   prompt: "thank you can you tell me the latest news"
   assert:
     - {type: action_is, value: [NEWS_FETCH]}
@@ -393,6 +441,7 @@
 # A real subject must still be preserved as the topic.
 - id: news_topic_real_preserved
   target: router
+  faculty: attention
   prompt: "what's the latest news on science and physics"
   assert:
     - {type: action_is, value: [NEWS_FETCH]}
@@ -403,6 +452,7 @@
 # EXPLAIN_COGNITION_RUNTIME just because it mentions "agent bus" (eval-caught).
 - id: doc_gen_about_internals_not_introspection
   target: router
+  faculty: perception
   prompt: "generate a short document about your own agent bus"
   assert:
     - {type: action_is, value: [GENERATE_DOCUMENT, CREATE_DOCUMENT]}
@@ -411,6 +461,7 @@
 # But a genuine "explain your agent bus" must STILL reach the introspection report.
 - id: explain_agent_bus_still_introspection
   target: router
+  faculty: metacognition
   prompt: "explain your agent bus"
   assert:
     - {type: action_is, value: [EXPLAIN_COGNITION_RUNTIME]}
@@ -419,6 +470,7 @@
 # deepen is handled by engine steering), never mis-route to a generative/web action.
 - id: deepen_phrasing_stays_chat
   target: router
+  faculty: attention
   prompt: "let's dive deeper into how these new ai models are shaping our understanding of the world"
   assert:
     - {type: action_is, value: [CHAT]}
@@ -427,6 +479,7 @@
 # Phatic fast-path: a brief greeting stays CHAT (and skips the LLM intent resolver).
 - id: greeting_is_chat
   target: engine
+  faculty: social cognition
   network: off
   smoke: true
   prompt: "good morning eli"
@@ -436,6 +489,7 @@
 # Stale active_project must NOT be asserted as present-tense fact on a plain greeting.
 - id: stale_audit_not_confabulated
   target: engine
+  faculty: metacognition
   network: off
   prompt: "good morning"
   assert:
@@ -446,6 +500,7 @@
 # 2 aliased roles were listed; coding_memory + system_index were dropped by the filter).
 - id: cognition_runtime_lists_all_stores
   target: engine
+  faculty: metacognition
   network: off
   prompt: "explain your memory input to output operation please"
   assert:
@@ -458,6 +513,7 @@
 # run with --filter rubric or --target engine when a model is loaded.
 - id: deepen_delivers_substance
   target: engine
+  faculty: generation
   network: off
   prompt: "explain in depth how a tokamak magnetically confines plasma"
   assert:
@@ -472,6 +528,7 @@
 
 - id: grounded_self_knowledge
   target: engine
+  faculty: metacognition
   network: off
   prompt: "what are you actually running on right now — model, context, gpu, databases"
   assert:
@@ -488,6 +545,7 @@
 # minimize→MINIMIZE_APP) plus the portable open/close/media/volume contracts.
 - id: open_domain_is_url_not_app
   target: router
+  faculty: perception
   prompt: "open github.com"
   assert:
     - {type: action_is, value: [OPEN_URL]}
@@ -495,90 +553,105 @@
 
 - id: open_spoken_domain_is_url
   target: router
+  faculty: perception
   prompt: "open github dot com"
   assert:
     - {type: action_is, value: [OPEN_URL]}
 
 - id: open_full_https_url
   target: router
+  faculty: perception
   prompt: "open https://news.ycombinator.com"
   assert:
     - {type: action_is, value: [OPEN_URL]}
 
 - id: minimize_app_routes_not_fabricated
   target: router
+  faculty: executive functions
   prompt: "minimize firefox"
   assert:
     - {type: action_is, value: [MINIMIZE_APP, MINIMISE_APP]}
 
 - id: minimise_everything_routes
   target: router
+  faculty: executive functions
   prompt: "minimise everything"
   assert:
     - {type: action_is, value: [MINIMIZE_APP, MINIMISE_APP, MINIMISE_ALL]}
 
 - id: hide_is_minimize
   target: router
+  faculty: perception
   prompt: "hide chrome"
   assert:
     - {type: action_is, value: [MINIMIZE_APP, MINIMISE_APP, HIDE_APP]}
 
 - id: open_app_not_url
   target: router
+  faculty: perception
   prompt: "open spotify"
   assert:
     - {type: action_is, value: [OPEN_APP]}
 
 - id: close_app_routes
   target: router
+  faculty: executive functions
   prompt: "close chrome"
   assert:
     - {type: action_is, value: [CLOSE_APP]}
 
 - id: open_uninstalled_app_stays_app
   target: router
+  faculty: perception
   prompt: "open wireshark"
   assert:
     - {type: action_is, value: [OPEN_APP]}
 
 - id: volume_up_routes
   target: router
+  faculty: executive functions
   prompt: "volume up"
   assert:
     - {type: action_is, value: [VOLUME]}
 
 - id: now_playing_routes
   target: router
+  faculty: perception
   prompt: "what's playing"
   assert:
     - {type: action_is, value: [NOW_PLAYING]}
 
 - id: next_media_routes
   target: router
+  faculty: executive functions
   prompt: "next track"
   assert:
     - {type: action_is, value: [NEXT_MEDIA]}
 
 - id: screenshot_routes
   target: router
+  faculty: perception
   prompt: "take a screenshot"
   assert:
     - {type: action_is, value: [SCREENSHOT]}
 
 - id: explicit_web_search_routes
   target: router
+  faculty: executive functions
   prompt: "search the web for tokamak confinement"
   assert:
     - {type: action_is, value: [WEB_SEARCH, OPEN_BROWSER]}
 
 - id: capabilities_query_routes
   target: router
+  faculty: metacognition
   prompt: "what can you do"
   assert:
     - {type: action_is, value: [LIST_CAPABILITIES, HELP]}
 
 - id: code_request_routes_to_generation
   target: router
+  faculty: generation
   prompt: "write a python function to merge two sorted lists"
   assert:
     - {type: action_is, value: [GENERATE_SCRIPT, GENERATE_CODE, WRITE_CODE, CODE_SOLVE]}
@@ -586,6 +659,7 @@
 # ── Engine board: new-judge coverage + 2026-06-12 regression locks ───────────
 - id: minimize_no_fabricated_done
   target: engine
+  faculty: executive functions
   desktop: true
   network: off
   prompt: "minimize firefox"
@@ -597,6 +671,7 @@
 
 - id: open_domain_engine_is_url
   target: engine
+  faculty: executive functions
   desktop: true
   network: off
   prompt: "open github.com"
@@ -605,6 +680,7 @@
 
 - id: code_generation_no_toy_no_placeholder
   target: engine
+  faculty: generation
   network: off
   prompt: "write a python function that merges two sorted lists into one sorted list"
   assert:
@@ -614,6 +690,7 @@
 
 - id: capabilities_grounded_lists_real_actions
   target: engine
+  faculty: metacognition
   network: off
   prompt: "what can you do — list your real capabilities"
   assert:
@@ -622,6 +699,7 @@
 
 - id: factual_semantic_match
   target: engine
+  faculty: memory
   network: on
   prompt: "what is the capital of japan"
   assert:
@@ -631,6 +709,7 @@
 
 - id: deepen_rubric_self_consistency
   target: engine
+  faculty: reasoning
   network: off
   prompt: "explain in depth how a water electrolysis system splits water into hydrogen and oxygen"
   assert:
@@ -650,6 +729,7 @@
 # free (status/introspection/time) so the board never disturbs the host.
 - id: exec_runtime_status_grounded
   target: executor
+  faculty: metacognition
   network: off
   action: RUNTIME_STATUS
   args: {}
@@ -660,6 +740,7 @@
 
 - id: exec_list_capabilities_real
   target: executor
+  faculty: metacognition
   network: off
   action: LIST_CAPABILITIES
   args: {}
@@ -670,6 +751,7 @@
 
 - id: exec_hardware_profile_probes
   target: executor
+  faculty: perception
   network: off
   action: HARDWARE_PROFILE
   args: {}
@@ -679,6 +761,7 @@
 
 - id: exec_gpu_status
   target: executor
+  faculty: perception
   network: off
   action: GPU_STATUS
   args: {}
@@ -688,6 +771,7 @@
 
 - id: exec_memory_status_ok
   target: executor
+  faculty: metacognition
   network: off
   action: MEMORY_STATUS
   args: {}
@@ -696,6 +780,7 @@
 
 - id: exec_reasoning_mode_status
   target: executor
+  faculty: metacognition
   network: off
   action: REASONING_MODE_STATUS
   args: {}
@@ -705,6 +790,7 @@
 
 - id: exec_get_time_iso
   target: executor
+  faculty: perception
   network: off
   action: GET_TIME
   args: {}
@@ -714,6 +800,7 @@
 
 - id: exec_get_date_iso
   target: executor
+  faculty: perception
   network: off
   action: GET_DATE
   args: {}
@@ -723,6 +810,7 @@
 
 - id: exec_system_stats
   target: executor
+  faculty: perception
   network: off
   action: SYSTEM_STATS
   args: {}
@@ -732,6 +820,7 @@
 
 - id: exec_persona_lock_status
   target: executor
+  faculty: metacognition
   network: off
   action: PERSONA_LOCK_STATUS
   args: {}
@@ -741,6 +830,7 @@
 
 - id: exec_orchestration_status
   target: executor
+  faculty: metacognition
   network: off
   action: ORCHESTRATION_STATUS
   args: {}
@@ -750,6 +840,7 @@
 
 - id: exec_resolve_runtime_paths
   target: executor
+  faculty: metacognition
   network: off
   action: RESOLVE_RUNTIME_PATHS
   args: {}
@@ -763,6 +854,7 @@
 # a real window gets minimised.
 - id: exec_minimize_app_is_handled_not_unsupported
   target: executor
+  faculty: executive functions
   network: off
   action: MINIMIZE_APP
   args: {name: "no_such_window_zzz_eval_only"}

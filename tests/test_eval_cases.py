@@ -56,8 +56,15 @@ def test_eval_router_case(case):
 
 def test_eval_harness_has_cases():
     """Guard: the harness must actually discover cases (catches a broken
-    cases.yaml or import path that would otherwise silently skip everything)."""
+    cases.yaml or import path that would otherwise silently skip everything), and every case names
+    the faculty it calls on, so each run's board says how ELI does at each of the ten."""
     assert _ROUTER_CASES, "router eval cases failed to load — check tools/eval/cases.yaml"
+    from tools.eval.run_eval import FACULTIES, _by_faculty, _load_cases
+    for path in (_CASES, _CASES.with_name("coding_cases.yaml")):
+        untagged = [c.get("id") for c in _load_cases(path) if c.get("faculty") not in FACULTIES]
+        assert not untagged, (path.name, untagged)
+    board = _by_faculty([{"faculty": "memory", "status": "pass"}, {"faculty": "memory", "status": "fail"}])
+    assert board["memory"] == (1, 2) and board["reasoning"] == (0, 0) and len(board) == len(FACULTIES)
 
 
 # ── the eval never changes the network or the data for the rest of ELI ─────────

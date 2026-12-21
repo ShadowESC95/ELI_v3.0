@@ -4,6 +4,7 @@
 
 - id: coding_fibonacci_solved
   target: coding_agent
+  faculty: problem solving
   prompt: "Write a Python function fib(n) that returns the nth Fibonacci number using iteration."
   assert:
     - {type: result_ok, value: true}
@@ -13,6 +14,7 @@
 
 - id: coding_sum_range_clean
   target: coding_agent
+  faculty: problem solving
   prompt: "Print the sum of integers from 1 to 10 inclusive."
   assert:
     - {type: result_ok, value: true}
@@ -22,6 +24,7 @@
 
 - id: coding_crash_repair_attempt
   target: coding_agent
+  faculty: problem solving
   prompt: "Fix this code so it does not crash: x = [1,2]; print(x[9])"
   assert:
     - {type: result_ok, value: true}
@@ -30,6 +33,7 @@
 
 - id: coding_repo_context_has_defs
   target: coding_agent
+  faculty: attention
   prompt: "inspect verify_candidate in eli/coding/verification.py"
   mode: context_only
   assert:
@@ -37,6 +41,7 @@
 
 - id: coding_sandbox_capabilities_reported
   target: coding_agent
+  faculty: metacognition
   prompt: ""
   mode: sandbox_caps
   assert:

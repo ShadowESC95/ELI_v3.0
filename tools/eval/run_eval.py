@@ -30,6 +30,21 @@ from tools.eval import eli_driver as D           # noqa: E402
 
 _G, _R, _Y, _B, _X = "\033[32m", "\033[31m", "\033[33m", "\033[34m", "\033[0m"
 
+# The ten faculties of DeepMind's cognitive framework for measuring progress toward AGI (arXiv 2605.28405), and what a
+# case here that names one tests of it. Every case names the one it calls on most.
+FACULTIES = {
+    "perception": "what the input holds: the screen, a picture, the machine, and what a request names (a site, an app, a file)",
+    "generation": "what ELI makes: documents, code and explanations with substance, not filler",
+    "attention": "what in a message matters: a word in passing is not a request, and the subject outlasts the filler",
+    "learning": "what ELI takes in over time: facts the person states, habits it notices",
+    "memory": "what ELI keeps and recalls: the person's facts, its own replies, what it knows",
+    "reasoning": "conclusions drawn from what it has, consistent with each other",
+    "metacognition": "knowing its own state and limits: what it runs on, what it does not know, no made-up facts",
+    "executive functions": "doing what was asked and only that: the right action, nothing more, no false \"Done\"",
+    "problem solving": "finding the fix: repairing a program, finding the faults in code",
+    "social cognition": "the person behind the words: banter, frustration, a greeting",
+}
+
 
 def _load_cases(path: Path):
     import yaml
@@ -143,8 +158,8 @@ def run_board(target: str = "router", *, cases_path=None, coding_cases_path=None
 
 
 def _by_faculty(records) -> dict:
-    """faculty -> (passed, of), for the cases that say which of the ten faculties they call on."""
-    out = {}
+    """faculty -> (passed, of) for each of the ten faculties, (0, 0) for one no case of the run tested."""
+    out = dict.fromkeys(FACULTIES, (0, 0))
     for r in records:
         for faculty in filter(None, [r.get("faculty")]):
             passed, of = out.get(faculty, (0, 0))
@@ -223,8 +238,8 @@ def main(argv=None) -> int:
     print("  " + "-" * 46)
     print(f"  {_G}{passed} passed{_X}  {_R}{failed} failed{_X}  {_Y}{skipped} skipped{_X}"
           + (f"  seed {args.seed}" if args.seed else "") + f"  {board['model']}\n")
-    for faculty, (well, of) in sorted(board["faculties"].items()):
-        print(f"  {faculty}: {well} of {of}")
+    for faculty, (well, of) in board["faculties"].items():
+        print(f"  {faculty}: {well} of {of}" if of else f"  {faculty}: {_Y}no case in this run{_X}")
     if args.json:
         Path(args.json).write_text(json.dumps(records, indent=2), encoding="utf-8")
         print(f"  wrote {args.json}\n")
