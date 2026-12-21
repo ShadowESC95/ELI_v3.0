@@ -22,7 +22,7 @@ _SWLOG = _swlog_logging.getLogger(__name__)
 import sqlite3
 from pathlib import Path
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import threading
 import queue
 from eli.core.paths import get_paths
@@ -174,6 +174,24 @@ class ProactiveDaemon:
                             "suggestion": f"Frequent behaviour: {label} (×{worked}) — offer to streamline"})
         return out
 
+    def _material(self) -> Tuple[Any, Any]:
+        """What the analysis reads that can change by itself: the owner's turns, and the failures that keep coming back
+        (those goal autogenesis takes). A failure seen once more is the same failure; a new one is new. Neither holds
+        what the analysis writes, so its own run is not something new to analyse."""
+        def read(path: Any, sql: str) -> Any:
+            try:
+                con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+                try:
+                    return con.execute(sql).fetchone()
+                finally:
+                    con.close()
+            except (sqlite3.Error, OSError, TypeError, ValueError):
+                return None
+        return (read(getattr(self.user_mem, "db_path", ""), "SELECT MAX(rowid) FROM conversation_turns WHERE role='user'"),
+                read(self.db_path, "SELECT COUNT(*), MAX(rowid) FROM failures WHERE occurrence_count >= 2 "
+                                   "AND COALESCE(source, '') <> 'anomaly' "
+                                   "AND COALESCE(status, 'open') NOT IN ('resolved', 'closed')"))
+
     def analyze_user_patterns(self) -> List[Dict[str, Any]]:
         """Meaningful patterns in the user's memories (reads the user DB): one signal for each thing observed, never
         one for each word pair."""
@@ -245,7 +263,7 @@ class ProactiveDaemon:
             _recent_cut = _now_ts - 7 * 24 * 3600
             for _uts, _utext in _pc.execute(
                 "SELECT timestamp, content FROM conversation_turns "
-                "WHERE role='user' AND timestamp > ? ORDER BY timestamp DESC LIMIT 1500",
+                "WHERE role='user' AND timestamp > ? ORDER BY timestamp DESC",
                 (_cutoff,),
             ).fetchall():
                 _h = _real_hour(_uts)
@@ -824,7 +842,8 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
         except Exception:
             _SWLOG.debug("suppressed exception", exc_info=True)
 
-        last_analysis = time.time()
+        # what was there at start was analysed by the last run: the first analysis waits for something new
+        analysed = self._material()
         last_report = datetime.now().date()
         last_news_fetch = 0.0
         from eli.cognition.inference_broker import seconds_since_foreground
@@ -872,8 +891,10 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     except Exception as _auto_err:
                         log.debug(f"[PROACTIVE] autonomy tick skipped: {_auto_err}")
 
-                # Analysis every 10 minutes, deferred while the user is mid-request.
-                if not _foreground_busy() and time.time() - last_analysis > 600:
+                # Analysis when there is something new to analyse (_material), deferred while the user is mid-request.
+                # It ran every 10 minutes, the same readings over the same rows while nothing had changed.
+                material = None if _foreground_busy() else self._material()
+                if material is not None and material != analysed:
                     patterns = self.analyze_user_patterns()
                     improvements = self.analyze_code_quality()
 
@@ -1025,7 +1046,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     except Exception as _goal_gen_err:
                         log.debug(f"[PROACTIVE] goal autogenesis failed: {_goal_gen_err}")
 
-                    last_analysis = time.time()
+                    analysed = material
 
                     # 3-hour news cycle: a synthesis of each window stored as a news_reflection.
                     _news_net_ok = False

@@ -110,7 +110,7 @@ def test_the_pace_is_the_brokers_and_every_background_wait_reads_it(monkeypatch)
 
 
 def test_the_daemons_tick_never_starts_the_coding_agent(monkeypatch, tmp_path):
-    """With a model loaded the ten-minute tick ran analyze_and_improve(repair=True): the coding agent's
+    """With a model loaded the analysis tick ran analyze_and_improve(repair=True): the coding agent's
     tens of model calls, on its own. The tick analyses only."""
     import eli.runtime.self_improvement as si
     from eli.cognition import gguf_inference as gi
@@ -124,3 +124,32 @@ def test_the_daemons_tick_never_starts_the_coding_agent(monkeypatch, tmp_path):
     daemon.agent_mem = type("M", (), {"log_improvement": lambda self, *a, **k: None})()
     daemon.analyze_code_quality()
     assert asked == [False]
+
+
+def test_the_analysis_runs_when_there_is_something_new_not_on_a_clock(tmp_path):
+    """It ran every ten minutes, the same readings over the same rows. New is a turn of the owner's or a failure that
+    has started to come back; ELI's own reply, or a failure seen once more, is not."""
+    import sqlite3
+    user, agent = tmp_path / "user.sqlite3", tmp_path / "agent.sqlite3"
+    with sqlite3.connect(user) as c:
+        c.execute("CREATE TABLE conversation_turns (role TEXT, content TEXT)")
+    with sqlite3.connect(agent) as c:
+        c.execute("CREATE TABLE failures (error TEXT, occurrence_count INTEGER, source TEXT, status TEXT)")
+    daemon = pd.ProactiveDaemon.__new__(pd.ProactiveDaemon)
+    daemon.user_mem, daemon.db_path = type("M", (), {"db_path": str(user)})(), str(agent)
+
+    def write(db, sql, *args):
+        with sqlite3.connect(db) as c:
+            c.execute(sql, args)
+    before = daemon._material()
+    write(user, "INSERT INTO conversation_turns VALUES ('assistant', 'Here is the kite forecast.')")
+    write(agent, "INSERT INTO failures VALUES ('kite feed timed out', 1, '', 'open')")
+    assert daemon._material() == before, "ELI's own reply and a failure seen once are nothing new"
+    write(user, "INSERT INTO conversation_turns VALUES ('user', 'what about tomorrow?')")
+    after_turn = daemon._material()
+    assert after_turn != before
+    write(agent, "UPDATE failures SET occurrence_count = 2")
+    recurring = daemon._material()
+    assert recurring != after_turn, "a failure that has started to come back is new"
+    write(agent, "UPDATE failures SET occurrence_count = 3")
+    assert daemon._material() == recurring, "the same failure once more is not"
