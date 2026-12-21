@@ -232,7 +232,8 @@ def waiting_line(commands: Sequence[Dict[str, Any]]) -> str:
     from eli.runtime import authority_gate as gate
     if not commands:
         return ""
-    lines = [f"- `{c['command']}`" + (f": {c['why']}" if c.get("why") else "") for c in commands]
+    # the reason in brackets, as the Run bar shows it: after a colon it read as more of the command
+    lines = [f"- `{c['command']}`" + (f" ({c['why']})" if c.get("why") else "") for c in commands]
     word = "confirm" if any(c["class"] == CONFIRM for c in commands) else "run it"
     button = ", or press Run," if gate.caller()[0] == gate.OWNER else ""
     return ("Not run yet, waiting for you:\n" + "\n".join(lines)

@@ -120,7 +120,8 @@ def test_the_ones_that_read_are_run_and_the_rest_wait(turn):
     project = turn("what is the state of it?")
     came = sf.after_reply(REPLY, "what is the state of it?")
     assert "?? notes.txt" in came and str(project) in came, "run, in the folder named in the conversation"
-    assert "Not run yet" in came and "can be put back" in came
+    assert "Not run yet" in came and "- `rm notes.txt` (it changes something that can be put back)" in came, \
+        "why it waits is set apart from the command"
     assert [c["command"] for c in sf.waiting()] == ["git add notes.txt", "rm notes.txt"]
     assert (project / "notes.txt").exists()
 
