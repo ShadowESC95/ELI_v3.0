@@ -384,7 +384,7 @@ def test_the_everyday_readers_only_read():
     ("./cost.py", ["./cost.py"]),
     ("python3 cost.py --fast", ["python3", "cost.py"]),
     ("nice -n 10 timeout 5s bash ./fix.sh", ["bash", "./fix.sh"]),
-    ("python -c 'print(1)'", ["python"]),
+    ('python -c "print(1)"', ["python"]),           # double quotes: cmd.exe has no single ones
     ("python3 -m pytest tests", ["python3"]),
     ("cd /tmp && sh run.sh | grep ok", ["cd", "sh", "run.sh", "grep"]),
 ])
