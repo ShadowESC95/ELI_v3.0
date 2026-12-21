@@ -120,6 +120,26 @@ def test_chitchat_and_questions_not_promoted(mem):
     assert rows == [], f"chit-chat/questions wrongly promoted: {rows}"
 
 
+@pytest.mark.parametrize("text, kept", [
+    ("COME ON, YOU SHOULD HAVE KEPT THAT. Sorry for the caps. your name day is the 3rd of May 2025, happy name day pal",
+     ["ELI's name day is the 3rd of May 2025"]),
+    ("your name is Orbit", ["ELI's name is Orbit"]), ("you were set up in 2025", ["ELI was set up in 2025"]),
+    ("you're 1 year old today!", ["ELI is 1 year old today"]),
+    # what the user thinks of ELI, a question and a hedge tell nothing of what ELI is
+    ("your answer is wrong", []), ("you are useless", []), ("your memory is a mess", []),
+    ("is your name day the 3rd of May?", []), ("maybe your name day is in May", []),
+])
+def test_what_the_user_tells_eli_of_itself_is_kept_in_elis_name(mem, text, kept):
+    """"your birthday is the 21st" was never kept: only what the user said of themselves was."""
+    from eli.memory.salience import said_of_eli
+    assert said_of_eli(text) == kept
+    mem.add_conversation_turn("user", text)
+    conn = sqlite3.connect(mem.db_path)
+    rows = [r[0] for r in conn.execute("SELECT text FROM memories WHERE tags LIKE '%about_eli%'").fetchall()]
+    conn.close()
+    assert rows == ([". ".join(kept) + "."] if kept else [])
+
+
 def test_assistant_turns_not_promoted(mem):
     mem.add_conversation_turn("assistant", "I think your dog Biscuit sounds lovely.")
     conn = sqlite3.connect(mem.db_path)

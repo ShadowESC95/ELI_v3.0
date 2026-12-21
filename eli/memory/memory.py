@@ -3621,11 +3621,12 @@ class Memory(metaclass=_MemoryMeta):
             return rid
 
 
-        # What the user states about themselves becomes a durable memory, with claims and relations read from it.
+        # What the user states about themselves, or tells ELI of itself, becomes a durable memory, with claims and relations
+        # read from it.
         if str(role or "").lower() == "user":
             # facts come from the user's own words, never from text they pasted (split_pasted)
             from eli.cognition.correction_patterns import split_pasted
-            from eli.memory.salience import states_about_user
+            from eli.memory.salience import said_of_eli, states_about_user
             _content_s = split_pasted(str(content or ""))[0]
             # all of it is the turn's user's: a member's statements never become the owner's facts
             from eli.memory import policy as _turn_policy
@@ -3635,6 +3636,11 @@ class Memory(metaclass=_MemoryMeta):
                 if states_about_user(_content_s):
                     self.store_memory(_content_s, tags="conversation,auto_fact", source="conversation",
                                       kind="fact", user_id=_turn_who)
+                # what they tell ELI it is or has, in ELI's name: "your birthday is…" kept as it was said was theirs
+                _of_eli = said_of_eli(_content_s)
+                if _of_eli:
+                    self.store_memory(". ".join(_of_eli) + ".", tags="conversation,auto_fact,about_eli",
+                                      source="conversation", kind="fact", user_id=_turn_who)
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
             try:

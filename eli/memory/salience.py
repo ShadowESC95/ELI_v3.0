@@ -21,6 +21,7 @@ error; the memories that held the failed belief are not raised.
 
     importance_of(text, source, kind, tags, ...)   a new memory's importance, and the evidence for it
     states_about_user(text)                        the user states something about themselves
+    said_of_eli(text)                              what the user tells ELI it is or has, in ELI's name
     stated_facts(text)                             the facts ELI's readers read from it
     is_question(text)                              it asks rather than states
     note_surprise(kind, magnitude, ...)            a prediction missed: the memories that hold the news
@@ -137,6 +138,46 @@ def states_about_user(text: str) -> bool:
     return False
 
 
+# Said to ELI of ELI: the clause's subject is the second person ("your birthday is…", "you were set up in…"), or ELI
+# by name, said of again as kept. What it says ELI is or has runs to the clause's first comma.
+_OF_ELI = re.compile(r"^(?:(?:your|eli['’]s)\s+(?P<what>[a-z][\w'’ -]{0,40}?)\s+(?P<be>is|was|are|were)"
+                     r"|(?:you|eli)\s+(?P<be2>are|is|were|was)|you['’](?P<re>re))\s+(?P<value>[^,;]+)", re.I)
+
+
+def said_of_eli(text: str) -> List[str]:
+    """What the user tells ELI it is or has, each clause in ELI's name: "your birthday is the 3rd of May 2025" is
+    "ELI's birthday is the 3rd of May 2025". Kept only where what is said is a date, a number or a name: "your answer
+    is wrong" is what the user thinks of a reply, not what ELI is. A question or a hedge tells nothing. It was never
+    kept: a fact was a memory only when the user said it of themselves (states_about_user)."""
+    t = str(text or "").strip()
+    out: List[str] = []
+    for clause in _clauses(t):
+        body = _OPENER.sub("", clause).strip()
+        m = _OF_ELI.match(body)
+        if not m or is_question(body) or _hedged(body):
+            continue
+        value = m.group("value").strip(" .!")
+        if not _names_something(value, shouting=body.isupper()):
+            continue
+        if m.group("what"):
+            be = m.group("be").lower()
+            out.append(f"ELI's {m.group('what').strip()} {be} {value}")
+        else:
+            be = (m.group("be2") or "are").lower()
+            out.append(f"ELI {'is' if be in ('are', 'is') else 'was'} {value}")
+    return out
+
+
+def _names_something(value: str, *, shouting: bool) -> bool:
+    """A date, a number, or a name (a capitalised word past the first, where the words are not all capitals)."""
+    from datetime import datetime
+    from eli.cognition.query_planner import _explicit_dates
+    if re.search(r"\d", value) or _explicit_dates(value.lower(), datetime.now()):
+        return True
+    words = value.split()
+    return not shouting and any(w[:1].isupper() for w in words[1:] or words) and not value.isupper()
+
+
 # Novelty: what the statement tells ELI that it did not already hold
 
 def _held_chance(fact: Dict[str, Any], held_claims: List[Dict[str, Any]], graph_holds) -> float:
@@ -180,7 +221,7 @@ def importance_of(text: str, *, source: str = "user", kind: str = "memory", tags
             out["asked"] = True
             evidence += _weight("user_explicit")
         # A fact of a kind ELI's readers read is the user's word (user_explicit); any other statement of theirs is user_passing.
-        if asked or states_about_user(text) or _policy.is_read_from_user(source):
+        if asked or states_about_user(text) or said_of_eli(text) or _policy.is_read_from_user(source):
             out["stated"] = True
             new = novelty(text, held_claims=held_claims, graph_holds=graph_holds)
             if new is None and _policy.is_read_from_user(source):
@@ -262,4 +303,4 @@ def surprise_ref(request_id: str, kind: str = "", about: str = "") -> str:
 
 
 __all__ = ["GAIN", "beta_mean", "importance_gain", "importance_of", "is_question", "note_surprise", "novelty",
-           "stated_facts", "states_about_user", "surprise_ref"]
+           "said_of_eli", "stated_facts", "states_about_user", "surprise_ref"]
