@@ -115,7 +115,7 @@ def split_commands(text: str, *, max_parts: int = 5) -> Optional[List[str]]:
 _LEAD = re.compile(
     r"^\s*(?:(?:and|but|so|then|also|now|ok|okay|alright|right(?![\s-]+click)|well|hey|hi|hello|yo|eli|please|pls|kindly|"
     r"just|quickly|buddy|bud|mate|man|good|great|nice|cool|thanks|thank you|cheers|yes|yeah|yep|yup|sure|fine|"
-    r"go on|go ahead|no+|nope|nah|wait|hold on|hang on|actually|sorry|oops|oh|hmm+|um+|uh+)\b[\s,.!:;-]*"
+    r"go on|go ahead|come on|no+|nope|nah|wait|hold on|hang on|actually|sorry|oops|oh|hmm+|um+|uh+)\b[\s,.!:;-]*"
     # "see, ..." and "look, ..." call for attention; "see if ..." and "look up ..." are verbs
     r"|(?:see|look|listen)\s*[,.!:;-]+\s*)*",
     re.I)

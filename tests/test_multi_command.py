@@ -196,10 +196,13 @@ def test_a_sentence_that_only_says_something_of_elis_memory_asks_for_no_report()
     from eli.runtime.deterministic_introspection import classify_diagnostic_action
     for said in ("You were patchy, your memories/databases were a mess last spring haha.",
                  "your memories/databases were a mess last spring haha.", "I think your memories are fine",
-                 "my notes from last week were stored twice, no big deal"):
+                 "my notes from last week were stored twice, no big deal",
+                 # an interjection in front is no question: this got a count of memory rows in place of an answer
+                 "COME ON, YOU SHOULD HAVE BEEN ABLE TO KEEP THAT BY YOURSELF. Your name day is the 3rd of May!"):
         assert route(said)["action"] not in ("EXPLAIN_MEMORY_RUNTIME", "MEMORY_STATUS") and not classify_diagnostic_action(said)
     for asked in ("how does your memory system work internally?", "your memory database seems broken, show me the tables"):
         assert route(asked)["action"] == "EXPLAIN_MEMORY_RUNTIME"
+    assert route("come on, open spotify")["action"] == "OPEN_APP", "it was a script to write, from 'code on, open spotify'"
 
 
 def test_a_sentence_of_explanation_is_not_a_command_and_is_not_kept_as_an_offered_step():
