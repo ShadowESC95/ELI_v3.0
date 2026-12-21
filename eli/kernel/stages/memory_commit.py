@@ -350,6 +350,7 @@ class MemoryCommitMixin:
                         "ok": ok,
                         "matched_by": meta.get("matched_by"),
                         "source": "cognitive_engine",
+                        **({"found": False} if (result or {}).get("found") is False else {}),
                     },
                 )
             except Exception:

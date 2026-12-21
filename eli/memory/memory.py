@@ -4385,7 +4385,8 @@ class Memory(metaclass=_MemoryMeta):
 
         A habit is what the user did and what worked, lately: the non-failed uses of each action by
         this user (policy.owner_key) within one of their memory half-lives (adaptive_half_life). Each
-        habit also says how often it failed in that window ("failed")."""
+        habit also says how often it failed in that window ("failed"); a use whose target was not there ("found": False,
+        "open commands yourself") is neither."""
         out = []
         try:
             days = self.adaptive_half_life()
@@ -4401,6 +4402,8 @@ class Memory(metaclass=_MemoryMeta):
                 if not name:
                     continue
                 outcome = details.get("ok", details.get("success")) if isinstance(details, dict) else None
+                if isinstance(details, dict) and details.get("found") is False:
+                    continue                 # what it was told to act on is not here: no use of the action, and no fault of it
                 if name not in command:
                     order.append(name)
                     command[name] = str(cmd or "")

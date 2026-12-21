@@ -117,10 +117,11 @@ def _is_likely_url(s: str) -> bool:
     if s.startswith(("http://", "https://", "www.")):
         return True
 
-    # domain.tld[/...]
-    # conservative but broad enough for practical routing
-    if re.match(r"^(?:[a-z0-9-]+\.)+[a-z]{2,24}(?:[:/].*)?$", s):
-        return True
+    # domain.tld[/...], where the last part is no file's: "open notes.txt" opened https://notes.txt
+    m = re.match(r"^(?:[a-z0-9-]+\.)+(?P<tld>[a-z]{2,24})(?:[:/].*)?$", s)
+    if m:
+        from eli.execution.portable_intent_contract import _FILE_EXTENSIONS
+        return m.group("tld") not in _FILE_EXTENSIONS
 
     return False
 

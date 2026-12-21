@@ -221,6 +221,14 @@ def test_saying_how_it_went_redoes_nothing_on_those_words(said):
     assert corrected_action(said, dict(_OPENED, ts=_t.time())) is None
 
 
+@pytest.mark.parametrize("said", ["no you did not!", "no, you clicked the wrong thing", "no that's wrong"])
+def test_a_sentence_about_what_happened_names_nothing_to_act_on(said):
+    """"no you did not!" after a click on 'Play' clicked the words "you did not" on the screen."""
+    import time as _t
+    clicked = {"action": "SCREEN_LOCATE", "args": {"query": "Play", "click": True}, "ts": _t.time()}
+    assert corrected_action(said, clicked) is None
+
+
 @pytest.mark.parametrize("said, named", [("no, onboard", "onboard"), ("not that one, the blue one", "the blue one"),
                                          ("no dude, ORBIT and Northwind", "ORBIT and Northwind"),
                                          ("no, Not Afraid by Eminem", "Not Afraid by Eminem")])

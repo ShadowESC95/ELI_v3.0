@@ -148,7 +148,7 @@ def corrected_action(text: str, last_cmd: Optional[Dict[str, Any]],
     a correction naming something (not a question, not an instruction of its own) and the last
     action, recent, acted on one named thing (route_contracts.TARGET_ARGS)."""
     from eli.execution.route_contracts import TARGET_ARGS
-    from eli.runtime.command_splitter import correction, starts_with_command
+    from eli.runtime.command_splitter import correction, instruction, starts_with_command
     from eli.runtime.pending_proposal import declines
     from eli.cognition.correction_patterns import SAYS_HOW_IT_WENT_RE
     if declines(text):
@@ -166,6 +166,8 @@ def corrected_action(text: str, last_cmd: Optional[Dict[str, Any]],
         return None
     if SAYS_HOW_IT_WENT_RE.search(named):
         return None                     # "no still not opened" opened a web address "still not opened"
+    if not instruction(named):
+        return None                     # "no you did not!": a sentence about what happened; its words were clicked on screen
     if not [w for w in re.findall(r"[a-z0-9']+", named.lower()) if w not in _POINTS_BACK]:
         return None                     # "the other one" points back; it names nothing new
     args = dict(last_cmd.get("args") or {})

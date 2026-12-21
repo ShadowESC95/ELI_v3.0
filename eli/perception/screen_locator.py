@@ -357,6 +357,40 @@ def locate_in_image(
     }
 
 
+def _without_this_conversation(result: Dict[str, Any], query: str) -> Dict[str, Any]:
+    """The matches that are not in a line of this conversation's own text: ELI's chat shows the words the person asked
+    to be clicked. "press the play button" clicked 'Play' in it, and "no you did not!" the words "you did not"."""
+    try:
+        from eli.kernel.request_context import turn_facts_var
+        from eli.runtime.shell_followup import said_in_talk
+        said = [*said_in_talk("user", "assistant", "eli"), str((turn_facts_var.get() or {}).get("user_input") or "")]
+    except Exception:
+        log.debug("screen_locator: the conversation could not be read", exc_info=True)
+        return result
+    said = [t for t in map(_norm, said) if t]
+    if not said:
+        return result
+    lines = [(_union_box(items), _norm(" ".join(str(i.get("text") or "") for i in sorted(items, key=lambda i: _int(i.get("x"))))))
+             for items in _line_groups(result.get("boxes") or []).values()]
+
+    def in_talk(match: Mapping[str, Any]) -> bool:
+        cx, cy = _int(match.get("cx")), _int(match.get("cy"))
+        for (x, y, w, h), line in lines:
+            if x <= cx <= x + w and y <= cy <= y + h:
+                return len(line.split()) >= 2 and any(line in t for t in said)
+        return False
+
+    matches = result.get("matches") or []
+    kept = [m for m in matches if not in_talk(m)]
+    if len(kept) == len(matches):
+        return result
+    best = kept[0] if kept else None
+    content = (f"Located '{query}' on screen. Best match: '{best.get('text')}' at ({best.get('cx')}, {best.get('cy')}); "
+               f"score={best.get('score')}." if best else
+               f"Could not locate '{query}' on screen: where it is written, it is in this conversation's own text.")
+    return dict(result, ok=bool(best), matches=kept, best=best, content=content, response=content)
+
+
 def locate_on_screen(
     query: str,
     *,
@@ -460,6 +494,7 @@ def locate_on_screen(
             "response": f"Screenshot failed before locating '{query}': {error}",
         }
     result = locate_in_image(path, query, lang=lang, psm=psm, max_matches=max_matches, min_score=min_score)
+    result = _without_this_conversation(result, query)
     # Optionally CLICK the top match; clicked=True only if the click actually ran.
     if click:
         matches = result.get("matches") or []

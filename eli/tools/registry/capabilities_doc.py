@@ -97,7 +97,7 @@ _add("App & window control", "OPEN_APP", "Launch an application (installs it if 
 _add("App & window control", "CLOSE_APP", "Close an application", "“close spotify”", "“quit chrome”", shown="quick", takes={"name": "the app", "tab": "only this browser tab", "force": "true to end it without asking it to close"}, needs=("name",))
 _add("App & window control", "FOCUS_APP", "Bring an app's window to the front", "“focus firefox”", "“switch to the browser”", shown="quick", takes={"name": "the app"}, needs=("name",))
 _add("App & window control", "OPEN_BROWSER", "Open the default web browser", "“open the browser”", shown="quick", direct=True, takes={"url": "the address", "query": "what to search for"})
-_add("App & window control", "OPEN_URL", "Open a URL in the browser", "“open github.com”", "“go to youtube.com”", shown="quick", direct=True, takes={"url": "the address"}, needs=("url",))
+_add("App & window control", "OPEN_URL", "Open a URL in the browser", "“open github.com”", "“go to youtube.com”", shown="quick", direct=True, takes={"url": "the address", "query": "words to look for on that site"}, needs=("url",))
 _add("App & window control", "OPEN_IDE", "Open the code IDE", "“open the IDE”", shown="quick", direct=True, takes={"name": "the editor"})
 _add("App & window control", "OPEN_FILE_SYSTEM", "Open the file manager", "“open files”", "“open the file manager”", shown="quick", direct=True, takes={"path": "the folder"})
 _add("App & window control", "OPEN_SYSTEM_SETTINGS", "Open OS settings", "“open system settings”", shown="quick", direct=True, takes={})
@@ -141,7 +141,7 @@ _add("Media", "MEDIA_CONTROL", "Generic transport control (MPRIS)", "“play/pau
 _add("Media", "SKIP_YOUTUBE_AD", "Skip a YouTube ad when skippable", "“skip the ad”", shown="quick", takes={})
 
 _add("Vision & screen", "SCREEN_READ_ANALYZE", "Screenshot → vision model + OCR; answers questions about on-screen content", "“what's on my screen”", "“can you see this”", "“what season is on the screen”", shown="quick", direct=True, takes={"query": "what to find out from the screen", "region": "the part of the screen"})
-_add("Vision & screen", "SCREEN_LOCATE", "Find on-screen UI text/element", "“find the submit button on screen”", shown="quick", direct=True, takes={"query": "the text or element", "click": "true to click it"}, needs=("query",))
+_add("Vision & screen", "SCREEN_LOCATE", "Find on-screen UI text/element", "“find the submit button on screen”", "“click the submit button”", shown="quick", direct=True, takes={"query": "the text or element", "click": "true to click it"}, needs=("query",))
 _add("Vision & screen", "SCREENSHOT", "Capture a screenshot", "“take a screenshot”", shown="quick", direct=True, takes={"region": "the part of the screen"})
 _add("Vision & screen", "OCR_IMAGE", "Extract text from an image file", "“ocr photo.png”", "“read the text in image.jpg”", shown="quick", takes={"path": "the image file"}, needs=("path",))
 _add("Vision & screen", "ANALYZE_IMAGE", "Describe/analyse an image file (VLM)", "“describe cat.jpg”", "“analyse this image”", shown="quick", takes={"path": "the image file", "prompt": "what to find out from it"}, needs=("path",))

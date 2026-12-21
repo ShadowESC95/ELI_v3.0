@@ -49,15 +49,23 @@ def _eli_open_url_action(raw_url=None, *, query=None):
     - Blocks unsupported schemes such as file:, javascript:, data:, ftp:, etc.
     - Uses xdg-open without shell=True.
     """
-    from urllib.parse import urlparse, quote_plus
+    from urllib.parse import urlparse, unquote_plus
     import shutil
     import subprocess
     import webbrowser
 
     value = str(raw_url or "").strip()
+    query = str(query or "").strip()
+    searched = ""
 
+    from eli.execution.effectors.system_open import search_address
     if not value and query:
-        value = "https://duckduckgo.com/?q=" + quote_plus(str(query).strip())
+        value = search_address(query)
+    elif value and query and query.lower() not in unquote_plus(value).lower():      # a search address carries them already
+        # words to find on a site are looked for on that site: "open dune on cinejoy.pk" opened the site and dropped
+        # "dune"; the site's own search is not known here, so the search is the web's, kept to that site
+        host = urlparse(value if "://" in value else "https://" + value).netloc or value
+        value, searched = search_address(query, host), f"Searched {host} for “{query}”"
 
     if not value:
         msg = "No URL was provided."
@@ -119,7 +127,7 @@ def _eli_open_url_action(raw_url=None, *, query=None):
         else:
             webbrowser.open(value, new=2)
 
-        msg = f"Opened URL: {value}"
+        msg = f"{searched}: {value}" if searched else f"Opened URL: {value}"
         return {
             "ok": True,
             "action": "OPEN_URL",

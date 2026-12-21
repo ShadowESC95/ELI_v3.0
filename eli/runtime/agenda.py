@@ -154,12 +154,15 @@ def parse_when(text: Any, now: Optional[datetime] = None) -> Optional[When]:
                 n_txt, float(n_txt) if n_txt.isdigit() else 1.0)
             delta = (timedelta(minutes=n) if unit.startswith("min") else timedelta(hours=n) if unit.startswith(("hour", "hr"))
                      else timedelta(days=n) if unit.startswith("day") else timedelta(weeks=n))
-        return When((now + delta).replace(second=0, microsecond=0), True, True, [rel.span()])
+        if not unit.startswith(("day", "week")):
+            return When((now + delta).replace(second=0, microsecond=0), True, True, [rel.span()])
+        # "in 3 days" names a day and no time of day: it was given the clock's time now, and "in 2 weeks at 3pm" lost its 3pm
+        spans.append(rel.span())
 
-    day: Optional[datetime] = None
+    day: Optional[datetime] = (now + delta) if rel else None
     part_hour: Optional[int] = None
     weekday_named = False
-    m = _DAY_WORD.search(raw)
+    m = _DAY_WORD.search(raw) if day is None else None
     if m:
         w = m.group("w").lower()
         day = now + timedelta(days=2 if "after" in w else 1 if w in ("tomorrow", "tmrw", "tomoz") else 0)
@@ -280,9 +283,17 @@ def title_from(text: Any, when: Optional[When] = None) -> str:
     remind = _REMIND.search(cut)
     if remind:
         return _tidy(_TRAIL_GLUE.sub("", _LEAD_CMD.sub("", remind.group("body").strip(" ,.;:!?"))))
+    return _event_name(cut) or _tidy(_TRAIL_GLUE.sub("", _LEAD_CMD.sub("", cut.strip(" ,.;:!?"))))
+
+
+def _event_name(cut: str) -> str:
+    """The event a sentence names by its noun ("the ORBIT presentation", "your birthday"), "" when none: "call the bank"
+    has the word as a verb. "Your birthday" was passed over, and the whole message became the event's name."""
     for m in _EVENT_PHRASE.finditer(cut):
         lead = m.group(0)[:m.start("noun") - m.start()].split()
-        article = any(w.lower() in ("a", "an", "my", "the", "our", "that", "this") for w in lead)
+        before = cut[:m.start()].split()[-1:]
+        whose = next((w.lower() for w in [*before, *lead] if w.lower() in ("your", "his", "her", "their")), "")
+        article = bool(whose) or any(w.lower() in ("a", "an", "my", "the", "our", "that", "this") for w in lead)
         # the name is what sits directly on the noun ("ORBIT presentation"), not words further back
         pre_words = (m.group("pre") or "").split()
         while pre_words and any(w.lower() in _NOT_NAME for w in pre_words):
@@ -293,6 +304,8 @@ def title_from(text: Any, when: Optional[When] = None) -> str:
         obj = "" if obj.lower() in ("the", "a", "an", "my") else obj
         noun = m.group("noun")
         more = re.match(rf"\s+({_EVENT_NOUN})\b", cut[m.end("noun"):], re.I)
+        # the calendar is the user's: what is said to be ELI's ("your birthday") is ELI's there
+        pre = f"ELI's {pre}" if whose == "your" else pre
         if more and not obj:
             return _tidy(f"{pre} {noun} {more.group(1)}")
         if not (pre or obj or article):
@@ -300,7 +313,7 @@ def title_from(text: Any, when: Optional[When] = None) -> str:
         if obj and (m.group("prep") or "").lower() == "for" and len(obj.split()) <= 3:
             return _tidy(f"{obj} {pre} {noun}")
         return _tidy(f"{pre} {noun} {m.group('prep')} {obj}" if obj else f"{pre} {noun}")
-    return _tidy(_TRAIL_GLUE.sub("", _LEAD_CMD.sub("", cut.strip(" ,.;:!?"))))
+    return ""
 
 
 def generic_label(title: Any) -> bool:
@@ -885,7 +898,12 @@ def mentioned_event(texts: Sequence[str], *, user_id: str = "", now: Optional[da
         # The hour given to "tonight" is for sorting, not a time the user said.
         if not (_clock_candidates(raw) or _RELATIVE.search(raw)):
             continue
-        title = title_from(raw, when)
+        # What the event is, from the sentence that gives its time: "Sorry bud, thought i told you ... Your birthday is in
+        # 3 days. You will be a year old on the 21st" was offered whole as the name of an event.
+        at = when.spans[0][0]
+        begins = max((m.end() for m in re.finditer(r"[.!?]+\s+", raw[:at])), default=0)
+        ends = next((m.start() for m in re.finditer(r"[.!?]+(?:\s+|$)", raw[at:])), len(raw) - at) + at
+        title = _event_name(_CAL_TARGET.sub(" ", _without_when(raw[begins:ends], parse_when(raw[begins:ends], now))))
         if not title or generic_label(title):
             continue
         start = when.start.timestamp()

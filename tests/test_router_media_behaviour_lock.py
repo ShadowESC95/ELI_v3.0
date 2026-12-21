@@ -36,6 +36,15 @@ def test_direct_media_controls_do_not_need_wake_word():
     _assert_action("vol down", "VOLUME")
 
 
+def test_words_after_a_comma_said_to_eli_leave_the_command_as_it_is():
+    """"resume, spastic" went to the model, which asked what to resume; "resume, mate" was read as "resume, mute"."""
+    _assert_action("resume, spastic", "PLAY_MEDIA")
+    _assert_action("resume, mate", "PLAY_MEDIA")
+    _assert_action("pause, eli", "PAUSE_MEDIA")
+    listed = _route("open firefox, chrome")
+    assert (listed.get("args") or {}).get("name") != "firefox", "a list goes on after a command with an object"
+
+
 def test_bare_or_incomplete_play_does_not_launch_garbage():
     """
     Lock the important behaviour:
@@ -78,6 +87,13 @@ def test_app_open_close_routes_are_preserved():
 
     _assert_arg("vera close youtube", "name", "youtube")
     _assert_action("vera close youtube", "CLOSE_APP")
+
+
+def test_where_it_plays_is_what_follows_on_or_in():
+    """"pause on netflix" and "pause the video on netflix" paused players called "on netflix" and "video on netflix"."""
+    _assert_arg("pause on netflix", "target", "netflix")
+    _assert_arg("pause the video on netflix", "target", "netflix")
+    _assert_arg("pause in vlc", "target", "vlc")
 
 
 def test_targeted_youtube_mpv_controls_are_preserved():

@@ -174,6 +174,26 @@ def test_a_frequent_behaviour_counts_the_uses_that_worked_lately(tmp_path):
     assert "OPEN_NEWS" not in loose, "uses long past the user's own window still counted"
 
 
+def test_a_use_whose_target_was_not_there_is_no_failure_of_the_action(tmp_path):
+    """"open app failed 9 of its 11 recent uses": the nine were "commands yourself", "thank you" and paths read as apps."""
+    mem = Memory(db_path=tmp_path / "user.sqlite3")
+    _uses(mem, "OPEN_APP", True, 2)
+    for name in ("commands yourself", "thank you"):
+        mem.log_habit_event("command_result", {"action": "OPEN_APP", "args": {"name": name}, "ok": False, "found": False,
+                                               "source": "cognitive_engine"})
+    found = {h["name"]: h for h in mem.get_detected_habits(min_count=1, limit=10)}
+    assert found["OPEN_APP"]["count"] == 2 and found["OPEN_APP"]["failed"] == 0
+
+
+def test_an_app_that_is_not_here_is_said_to_be_not_here(monkeypatch):
+    from eli.system import portable_app_control as pac
+    monkeypatch.setattr(pac, "_system", lambda: "linux")
+    monkeypatch.setattr(pac.shutil, "which", lambda name: None)
+    monkeypatch.setattr(pac, "_app_running", lambda *a, **k: False)
+    out = pac.open_app("commands yourself")
+    assert out["ok"] is False and out["found"] is False and "No app called commands yourself is installed" in out["content"]
+
+
 # ── the offer bar comes from his answers; a broken action goes to repair ─────────────────────────────
 class _Rules:
     """A memory whose habit rules were offered and answered: `answers` maps rule id -> enabled."""

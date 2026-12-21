@@ -147,3 +147,48 @@ def test_a_frozen_build_never_takes_the_systems_pygobject(tmp_path, monkeypatch)
     monkeypatch.setattr(ui_tree, "_system_gi_bases", lambda: (mine,))
     monkeypatch.setattr("eli.core.paths.is_frozen", lambda: True)
     assert ui_tree._system_gi_path() is None
+
+
+def test_elis_own_window_is_never_what_is_clicked(monkeypatch):
+    """"press the play button" clicked 'Play' in ELI's own chat, and "no you did not!" the words "you did not"."""
+    import os
+    from eli.perception import screen_locator
+
+    class _App:
+        def __init__(self, pid):
+            self.pid = pid
+
+        def get_process_id(self):
+            return self.pid
+
+    class _Desktop:
+        apps = [_App(os.getpid()), _App(os.getpid() + 1)]
+
+        def get_child_count(self):
+            return len(self.apps)
+
+        def get_child_at_index(self, i):
+            return self.apps[i]
+
+    class _Atspi:
+        def get_desktop(self, _n):
+            return _Desktop()
+
+    monkeypatch.setattr(ui_tree, "_atspi", lambda: _Atspi())
+    monkeypatch.setattr(ui_tree, "_walk", lambda app, q, out, seen: out.append(
+        {"text": "Play", "role": "push button", "score": 1.0, "pid": app.pid}))
+    assert [b["pid"] for b in ui_tree.find("Play")] == [os.getpid() + 1]
+
+    def word(text, x, y, block, n):
+        return {"text": text, "x": x, "y": y, "w": 40, "h": 20, "conf": 90, "page": 1, "block": block, "paragraph": 1,
+                "line": 1, "word": n}
+    chat = [word(w, 1800 + 50 * n, 1480, 1, n) for n, w in enumerate("press the play button".split())]
+    page = [word("Play", 400, 300, 2, 0)]
+    monkeypatch.setattr("eli.runtime.shell_followup.said_in_talk", lambda *roles: ["press the play button"])
+
+    def located(boxes):
+        found = screen_locator._find_matches("Play", boxes)
+        return screen_locator._without_this_conversation({"ok": bool(found), "matches": found, "boxes": boxes,
+                                                           "best": found[0] if found else None}, "Play")
+    assert located(chat + page)["best"]["cx"] == 420
+    assert not located(chat)["ok"], "the only 'Play' on screen is in the conversation"

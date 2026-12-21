@@ -55,9 +55,10 @@ a = json.loads(sys.argv[1])
 if a["op"] == "probe":
     r = {"available": u.available(), "reason": u.unavailable_reason()}
 elif a["op"] == "find":
-    r = u.public_matches(u.find(a["query"], actionable_only=a["actionable_only"], max_matches=a["max_matches"], min_score=a["min_score"]))
+    r = u.public_matches(u.find(a["query"], actionable_only=a["actionable_only"], max_matches=a["max_matches"], min_score=a["min_score"],
+                                not_of=a.get("not_of")))
 else:
-    boxes = u.find(a["text"], actionable_only=False, max_matches=20, min_score=0.5)
+    boxes = u.find(a["text"], actionable_only=False, max_matches=20, min_score=0.5, not_of=a.get("not_of"))
     want = (a.get("cx"), a.get("cy"))
     boxes = [b for b in boxes if b.get("role") == a.get("role")] or boxes
     boxes.sort(key=lambda b: abs(b.get("cx", 0) - (want[0] or 0)) + abs(b.get("cy", 0) - (want[1] or 0)))
@@ -272,15 +273,17 @@ def _walk(node, query: str, out: List[Box], seen: List[int], depth: int = 0) -> 
 
 
 def find(query: str, *, actionable_only: bool = True, max_matches: int = 8,
-         min_score: float = 0.5) -> List[Box]:
+         min_score: float = 0.5, not_of: Optional[int] = None) -> List[Box]:
     """Accessible widgets whose name matches `query`, best first. `actionable_only` keeps the result
-    to things a click means something for (a label reading "Save" is not the Save button)."""
+    to things a click means something for (a label reading "Save" is not the Save button). The widgets of
+    the program `not_of` (ELI's own, by default) are never one: the words asked to be clicked are in its chat."""
+    not_of = os.getpid() if not_of is None else int(not_of)
     atspi = _atspi()
     if atspi is None:
         if not _system_available():
             return []
         res = _via_system_python({"op": "find", "query": query, "actionable_only": actionable_only,
-                                  "max_matches": max_matches, "min_score": min_score})
+                                  "max_matches": max_matches, "min_score": min_score, "not_of": not_of})
         return [dict(b, _via="system-python") for b in res] if isinstance(res, list) else []
     q = _norm(query)
     if not q:
@@ -292,6 +295,8 @@ def find(query: str, *, actionable_only: bool = True, max_matches: int = 8,
         for i in range(min(desktop.get_child_count(), 64)):
             try:
                 app = desktop.get_child_at_index(i)
+                if app is not None and app.get_process_id() == not_of:
+                    continue
             except Exception:
                 continue
             if app is not None:
@@ -314,7 +319,7 @@ def invoke(box: Box) -> Dict[str, Any]:
     targets the widget itself and says whether it ran."""
     node = box.get("_node") if isinstance(box, dict) else None
     if node is None and isinstance(box, dict) and box.get("_via") == "system-python":
-        res = _via_system_python({"op": "invoke", "text": box.get("text"), "role": box.get("role"),
+        res = _via_system_python({"op": "invoke", "not_of": os.getpid(), "text": box.get("text"), "role": box.get("role"),
                                   "cx": box.get("cx"), "cy": box.get("cy")})
         return res if isinstance(res, dict) else {"ok": False, "error": "the accessibility helper did not answer"}
     if node is None:

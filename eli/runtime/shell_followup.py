@@ -3,7 +3,8 @@
 A command ELI writes in a reply is one ELI can run: it is never handed back to be copied into a terminal.
 What happens to it goes by its class (eli.execution.shell_gate.classify):
 
-    reads       ELI runs it after the reply, unless the owner asked how it is done (shell_gate.runs_unasked)
+    reads       ELI runs it after the reply when the message asked something of the machine (asks_of_the_machine),
+                unless the owner asked how it is done (shell_gate.runs_unasked); otherwise shown, as undoable ones are
     undoable    shown, and run on "run it", "yes" or the chat's Run button
     confirm     shown with what makes it serious, and run only on the word "confirm" or the button's own question
     refused     never offered; why is said
@@ -152,7 +153,7 @@ def _turns() -> List[Dict[str, Any]]:
         return []
 
 
-def _said(*roles: str) -> List[str]:
+def said_in_talk(*roles: str) -> List[str]:
     """What was said in this conversation by these roles, newest first."""
     said = [(str(t.get("role") or "").lower(), str(t.get("content") or "").strip()) for t in reversed(_turns())]
     return [words for role, words in said if role in roles and words]
@@ -174,7 +175,7 @@ def printed_in_talk() -> str:
 
 
 def _last_assistant_text() -> str:
-    return next(iter(_said("assistant", "eli")), "")
+    return next(iter(said_in_talk("assistant", "eli")), "")
 
 
 def folder_in_talk() -> str:
@@ -185,7 +186,7 @@ def folder_in_talk() -> str:
     facts = rc.turn_facts_var.get()
     if not isinstance(facts, dict):
         return ""
-    for text in [str(facts.get("user_input") or ""), *_said("user")]:
+    for text in [str(facts.get("user_input") or ""), *said_in_talk("user")]:
         for at in reversed(named_paths(text)):
             folder = at if at.is_dir() else at.parent
             if folder.is_dir() and folder != folder.parent:
@@ -328,17 +329,29 @@ _ASKS_HOW = re.compile(
     r"|\bexplain\b|\bwhat\s+(?:does|do)\b.*`", re.I)
 
 
+def asks_of_the_machine(asked: Any) -> bool:
+    """Whether the message a reply answers asks for something to be found out or done: a question or a request that
+    is not about ELI itself. "what?", "why did you run useless commands?" and "WHAT IS HAPPENING?!" were answered
+    with a grep of ELI's own source and a search of the home folder; what ELI did is in its record, and talk asks
+    nothing of the machine."""
+    from eli.cognition.llm_intent import is_plain_statement
+    from eli.cognition.self_claims import asks_about_own_behaviour
+    said = str(asked or "")
+    return bool(said.strip()) and not is_plain_statement(said) and not asks_about_own_behaviour(said)
+
+
 def after_reply(reply: Any, asked: Any) -> str:
     """What follows a reply that gives commands: the ones that only read are run, from the first up to one that
-    is not, and the rest wait. "" when the reply gives none, or the owner asked for the command and not for what
-    it tells (it still waits for "run it")."""
+    is not, and the rest wait; all of them wait when the message asked nothing of the machine (asks_of_the_machine).
+    "" when the reply gives none, or the owner asked for the command and not for what it tells (it still waits for
+    "run it")."""
     from eli.execution.shell_gate import UNDOABLE, REFUSED, _full_control, runs_unasked
     commands = proposed(reply)
     blocks = [c for c in commands if c["block"]]
     if not blocks or _ASKS_HOW.search(str(asked or "")) or not may_approve():
         return ""
     ready = 0
-    while ready < len(blocks) and (runs_unasked(blocks[ready]["command"])
+    while asks_of_the_machine(asked) and ready < len(blocks) and (runs_unasked(blocks[ready]["command"])
                                    or (blocks[ready]["class"] == UNDOABLE and _full_control())):
         ready += 1
     shown = [run(blocks[:ready])] if ready else []
@@ -354,4 +367,4 @@ def after_reply(reply: Any, asked: Any) -> str:
 
 
 __all__ = ["proposed", "gives_commands", "as_offers", "may_approve", "folder_in_talk", "given", "picked", "confirms", "waiting_line",
-           "ask_first", "run", "after_reply", "printed_in_talk", "on_the_desktop", "waiting", "dismiss"]
+           "ask_first", "run", "asks_of_the_machine", "after_reply", "said_in_talk", "printed_in_talk", "on_the_desktop", "waiting", "dismiss"]

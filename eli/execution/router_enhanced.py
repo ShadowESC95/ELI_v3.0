@@ -222,6 +222,10 @@ _COURTESY_HEAD = re.compile(
     r"\s*[,.!;:]+\s*)+(?=\w)", re.I)
 
 
+# A command and then one or two words set off by a comma: "resume, spastic", "pause, eli", "open firefox, chrome".
+_ADDRESSED = re.compile(r"^(?P<cmd>.*\w)\s*,\s*(?P<to>[^\W\d_][\w'’-]*(?:\s+[^\W\d_][\w'’-]*)?)[\s.!?]*$")
+
+
 def _without_courtesy(text: str) -> str:
     """`text` without the please / thanks / for me / now / mate after it, or the "good." / "ok," before
     it, when what is left still names something (a bare "play" is kept as said: "play thank you" is a song)."""
@@ -3348,9 +3352,13 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         raw_sites = _multi_m.group(1).lower()
         parts = re.split(r"\s+and\s+|\s*,\s*|\s+one\s+for\s+|;", raw_sites)
         urls = []
+        from eli.execution.portable_intent_contract import web_open_target as _web_target
         for p in parts:
             key = p.strip().split()[0] if p.strip() else ""
-            if key in _BROWSER_SITES:
+            _addr = _web_target(p.strip()) if p.strip() else None       # "open github.com and gitlab.com" glued the two
+            if _addr is not None and _addr[0] == "OPEN_URL" and _addr[1].get("url") and not _addr[1].get("query"):
+                urls.append(_addr[1]["url"])
+            elif key in _BROWSER_SITES:
                 urls.append(_BROWSER_SITES[key])
         if len(urls) > 1:
             return _mk("OPEN_BROWSER", {"url": urls[0], "urls": urls},
@@ -3435,39 +3443,8 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         if query:
             return _mk("SCREEN_LOCATE", {"query": query}, 0.93,
                        matched_by="screen.locate", entities={"query": query})
-    if re.search(r"\b(?:click|tap|press)\s+(?:on\s+)?(?:the\s+)?play\s+button\b", low):
-        return _mk("SCREEN_LOCATE", {"query": "Play", "click": True}, 0.95,
-                   matched_by="screen.click_play_button", entities={"query": "Play"})
-    m = re.search(
-        r"\b(?:click|tap|press)\s+(?:on\s+)?(?:the\s+)?(.+?)\s+button\b", low
-    )
-    if m:
-        query = (m.group(1) or "").strip(" .,:;-")
-        if query and query.lower() not in {"play", "a", "the"}:
-            return _mk("SCREEN_LOCATE", {"query": query, "click": True}, 0.94,
-                       matched_by="screen.click_named_button", entities={"query": query})
-    m = re.search(
-        r"\b(?:click|tap|press)\s+(?:on\s+)?(?:the\s+)?(.+?)\s+on\s+(?:the\s+)?screen\b", low
-    )
-    if m:
-        query = m.group(1).strip()
-        if query:
-            return _mk("SCREEN_LOCATE", {"query": query, "click": True}, 0.94,
-                       matched_by="screen.locate_click", entities={"query": query})
-    # Also bare "click compose" / "tap send" (it went to the model's guess: dictation, and a raw
-    # "<click> compose </click>" as the reply). "press" alone stays with the keyboard.
-    m = re.search(
-        r"\b(?:click|tap|press)\s+(?:on\s+)?(?:the\s+)?(.+?)\s+(?:link|tab|icon|menu|item)\b",
-        low,
-    ) or re.match(r"^(?:please\s+|can\s+you\s+|eli,?\s+)?(?:click|tap)\s+(?:on\s+)?(?:the\s+)?"
-                  r"(\S+(?:\s+\S+){0,4}?)[\s.!]*$", low)
-    if m:
-        query = (m.group(1) or "").strip(" .,:;-")
-        if query and len(query) >= 2 and not re.match(
-                r"^(?:the\s+)?(?:left|right|middle|double|it|that|this|here|there|screen|mouse|cursor|at|where|"
-                r"play|pause|stop|next|previous|\d)\b", query):
-            return _mk("SCREEN_LOCATE", {"query": query, "click": True}, 0.91,
-                       matched_by="screen.click_ui_element", entities={"query": query})
+    # A click on what the screen shows by its words is the parser's (command_parser: the "click" frame), read before
+    # the rules: "click the play button on youtube" played a search for "button" here.
     if re.search(r"\b(?:click|tap|press)\s+play\b", low):
         return _mk("MEDIA_CONTROL", {"command": "play", "target": "browser", "type": "browser"},
                    0.92, matched_by="media.click_play_mpris",
@@ -3481,42 +3458,7 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             return _mk("KEYBOARD", {
                        "type": typed}, 0.95, matched_by="io.keyboard_type", entities={"text": typed})
 
-    m = re.search(r"\b(press|hit)\s+(enter|return)\b", raw, re.I)
-    if m:
-        return _mk("KEYBOARD", {"key": "Return"}, 0.95,
-                   matched_by="io.keyboard_enter")
-
-    m = re.search(r"\b(press|hit)\s+([a-zA-Z0-9_\-]+)\b", raw, re.I)
-    if m:
-        key = m.group(2)
-        # Guard: only fire KEYBOARD when the captured word is actually a
-        # recognised key name.  "hit me with it", "hit that button" etc. must
-        # NOT route here — "me", "that", "it" are not keys.
-        _KNOWN_KEYS = frozenset({
-            # navigation / control
-            "enter", "return", "space", "tab", "escape", "esc", "backspace",
-            "delete", "del", "insert", "ins", "home", "end",
-            "pageup", "pagedown", "page_up", "page_down",
-            # arrows
-            "up", "down", "left", "right",
-            # function keys
-            "f1", "f2", "f3", "f4", "f5", "f6",
-            "f7", "f8", "f9", "f10", "f11", "f12",
-            # modifiers (used alone or named in combos)
-            "ctrl", "control", "alt", "shift", "super", "win", "meta",
-            # punctuation / symbol names
-            "comma", "period", "dot", "slash", "backslash",
-            "minus", "plus", "equals", "semicolon", "quote",
-            "bracketleft", "bracketright",
-            # single alpha keys a-z
-            "a","b","c","d","e","f","g","h","i","j","k","l","m",
-            "n","o","p","q","r","s","t","u","v","w","x","y","z",
-            # digits 0-9
-            "0","1","2","3","4","5","6","7","8","9",
-        })
-        if key.lower() in _KNOWN_KEYS:
-            return _mk("KEYBOARD", {"key": key}, 0.9,
-                       matched_by="io.keyboard_key", entities={"key": key})
+    # A key pressed by its name, or keys held together ("press ctrl+c"), is the parser's (command_parser.key_said).
 
     # ------------------------------------------------------------
     # 9) CALENDAR shortcuts before generic read/show
@@ -5488,7 +5430,10 @@ def _eli_media_contract_post(raw, result):
         text = re.sub(r"^(?:eli|vera|computer|assistant|buddy)\s+", "", low).strip()
 
         def _target(value: str) -> str:
-            target = re.sub(r"^(?:the|a|an)\s+", "", str(value or "").strip(" .,!?:;"))
+            # where it plays is what is said after "on", "in" or "at": "pause on netflix" and "pause the video on netflix"
+            # paused a player called "on netflix" and "video on netflix"
+            target = re.sub(r"^(?:.*?\s)?(?:on|in|at)\s+(?=\S)", "", str(value or "").strip(" .,!?:;"), count=1, flags=re.I)
+            target = re.sub(r"^(?:the|a|an)\s+", "", target)
             target = re.sub(r"(?:\s+com|\.com)\s*$", "", target, flags=re.I).strip()
             target = target.replace("prime video", "primevideo")
             target = target.replace("disney plus", "disneyplus")
@@ -6139,6 +6084,9 @@ try:
                 _first_tok = low2.split()[0] if low2.split() else ""
                 if _first_tok not in _CREATION_VERBS:
                     return None
+                from eli.execution.routing.command_parser import says_a_note
+                if says_a_note(raw2):
+                    return None
                 # Reject negated generation: "not generate...", "don't write..."
                 if _rgs.search(
                     r"\b(?:not|don'?t|never|no|stop|without|rather\s+than|instead\s+of)\b\s+\w*\s*"
@@ -6686,6 +6634,46 @@ try:
             given = " ".join(str(v) for v in whole_args.values() if isinstance(v, str))
             return bool(words(tells)) and " ".join(words(tells)) in " ".join(words(given))
 
+        def _eli_what_it_points_back_at(parts, routed, *args, **kwargs):
+            """"..., and yes- Mark December 21st 2025 as your birthday, remember that": an instruction whose object only
+            points back ("remember that", "write that down") is about the clause said just before it, when what it then
+            routes to keeps words (the catalogue says it takes a text). Read alone, "remember that" asked for ELI's last
+            reply, and the birthday was never stored. The clause it takes is no longer talk."""
+            from eli.execution.effectors.registry import facets_of
+            from eli.execution.route_contracts import is_command
+            from eli.runtime.command_splitter import _CLAUSE_END, _LEAD, POINTS_BACK_ONLY
+            parts, routed = [dict(p) for p in parts], list(routed)
+            for at in range(1, len(parts)):
+                ask = POINTS_BACK_ONLY.match(_without_courtesy(parts[at]["tells"] or ""))
+                if not ask or parts[at - 1]["tells"] or not parts[at - 1]["said"].strip():
+                    continue
+                clause = _LEAD.sub("", _CLAUSE_END.split(parts[at - 1]["said"].strip(" ,;.!"))[-1], count=1).strip(" ,;.!")
+                if not clause:
+                    continue
+                filled = f"{ask.group('verb')}{ask.group('down') or ''} that {clause}"
+                told = _eli_route_with_courtesy(filled, *args, **kwargs)
+                if is_command(told) and "text" in (facets_of(str(told.get("action") or "")).get("takes") or {}):
+                    routed[at] = (filled, told)
+                    parts[at] = {"said": f"{parts[at - 1]['said']} {parts[at]['said']}", "tells": filled}
+                    parts[at - 1] = {"said": "", "tells": ""}
+            return parts, routed
+
+        def _eli_said_to_eli(parts, routed):
+            """"WHY DO YOU KEEP RUNNING COMMANDS THAT I AM NOT ASKING FOR?! STOP!!": a verb with nothing to act on, beside
+            talk about what ELI is doing, is said to ELI about that, and is answered with the rest. Read alone, "STOP"
+            stopped the film in the browser. Said beside anything else ("ugh, this song. stop") it is carried out."""
+            from eli.cognition.self_claims import about_eli
+            from eli.execution.route_contracts import is_command
+            from eli.execution.routing.command_parser import read as read_command
+            talk = " ".join(p["said"] for p, (t, o) in zip(parts, routed) if not (t and is_command(o))).strip()
+            if not talk or not about_eli(talk):
+                return routed
+            out = []
+            for tells, told in routed:
+                said = read_command(_without_courtesy(tells)) if tells and is_command(told) else None
+                out.append((tells, None) if said is not None and not said.object and not said.modifiers else (tells, told))
+            return out
+
         def _eli_instructions_and_talk(text, whole, *args, **kwargs):
             """A message of several sentences or instructions that is not one command: the ones that
             tell ELI to do something are carried out, and the rest is talk to be answered.
@@ -6713,6 +6701,8 @@ try:
                 steps, talk, told_parts = [], [], []
                 routed = [(part["tells"], _eli_route_with_courtesy(part["tells"], *args, **kwargs) if part["tells"] else None)
                           for part in parts]
+                parts, routed = _eli_what_it_points_back_at(parts, routed, *args, **kwargs)
+                routed = _eli_said_to_eli(parts, routed)
                 if goes_by_what_was_found(routed):
                     return _mk("EXECUTE_GOAL", {"goal": own_words}, 0.92, matched_by="message.task")
                 for part, (tells, told) in zip(parts, routed):
@@ -6765,7 +6755,19 @@ try:
                 out = _eli_priority_route_core(clean, *args, **kwargs)
                 if isinstance(out, dict) and str(out.get("action") or "").upper() not in ("", "CHAT"):
                     return out
-            return _eli_priority_route_core(text, *args, **kwargs)
+            out = _eli_priority_route_core(text, *args, **kwargs)
+            # "resume, spastic", "pause, eli": words set off by a comma after a command of one word are said to ELI. It went
+            # to the model, which asked what to resume; "resume, mate" was read as "resume, mute". Taken only when the
+            # whole is no command and the word alone is one.
+            addressed = _ADDRESSED.match(text)
+            if addressed and isinstance(out, dict) and str(out.get("action") or "").upper() in ("", "CHAT"):
+                from eli.execution.route_contracts import is_command
+                if len(addressed.group("cmd").split()) > 1:
+                    return out                      # "open firefox, chrome" goes on with a list, not Chrome spoken to
+                alone = _eli_priority_route_core(addressed.group("cmd"), *args, **kwargs)
+                if is_command(alone):
+                    return alone
+            return out
 
         def _eli_misspelt_command(text, whole, *args, **kwargs):
             """A short message that is a command with a letter wrong ("vol don"): the one reading

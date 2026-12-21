@@ -65,14 +65,15 @@ def _not_asking_about_the_memory_machinery(text) -> bool:
 
 def _eli_memory_runtime_route_lock_should_trigger(text):
     import re as _re
+    from eli.runtime.command_splitter import without_statements
 
-    raw = str(text or "").strip()
+    if _not_asking_about_the_memory_machinery(str(text or "").strip()):
+        return False
+    # what the message asks: a sentence that only says something of ELI's memory asks for no report on it
+    raw = without_statements(str(text or "").strip())
     low = raw.lower()
 
     if not low:
-        return False
-
-    if _not_asking_about_the_memory_machinery(raw):
         return False
     # "GPU memory", "VRAM temperature": hardware, not the memory subsystem, unless it also names the machinery.
     if _re.search(r"\b(?:gpu|vram|cuda|nvidia|graphics|thermal|temperature|temp)\b", low) and not _re.search(

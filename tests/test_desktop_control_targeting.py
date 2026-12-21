@@ -239,6 +239,51 @@ def test_click_named_button_routes_to_screen_locate(phrase, query):
     assert query in str(args.get("query") or "").lower()
 
 
+def test_a_players_button_said_with_the_player_is_the_players_own_control():
+    """"click the play button on youtube" played a search for "button" on YouTube."""
+    out = _route("click the play button on youtube")
+    assert out["action"] == "MEDIA_CONTROL" and out["args"]["command"] == "play" and out["args"]["target"] == "youtube"
+    assert _route("click the play button")["args"] == {"query": "play", "click": True}, "no player said: the one on screen"
+
+
+@pytest.mark.parametrize("phrase,query", [
+    ("can you click the sign in button", "sign in"),    # "in button" is not where the sign is
+    ("click on the Downloads link", "Downloads"),
+    ("press next", "next"),
+    ("click the X", "X"),
+])
+def test_what_a_click_names_is_looked_for_by_its_words(phrase, query):
+    out = _route(phrase)
+    assert out["action"] == "SCREEN_LOCATE" and out["args"] == {"query": query, "click": True}, f"{phrase!r} -> {out!r}"
+
+
+@pytest.mark.parametrize("phrase,args", [
+    ("click at 200 300", {"x": 200, "y": 300, "button": "left"}),
+    ("click 300,400", {"x": 300, "y": 400, "button": "left"}),       # it looked for the text "300,400"
+    ("left click at 10, 10", {"x": 10, "y": 10, "button": "left"}),
+    ("click right", {"button": "right"}),
+    ("right click here", {"button": "right"}),
+])
+def test_the_pointers_own_words_click_where_it_is_or_goes(phrase, args):
+    out = _route(phrase)
+    assert out["action"] == "MOUSE_CONTROL" and out["args"]["action"] == "click", f"{phrase!r} -> {out!r}"
+    assert {k: out["args"].get(k) for k in args} == args
+
+
+@pytest.mark.parametrize("phrase,key", [
+    ("press alt f4", "alt+f4"), ("press ctrl c", "ctrl+c"), ("press control+shift+t", "ctrl+shift+t"),  # one key was pressed
+    ("hit the enter key", "enter"), ("press the up arrow", "up"), ("press page down", "pagedown"), ("press the space bar", "space"),
+])
+def test_keys_are_pressed_by_their_names_and_held_together(phrase, key):
+    out = _route(phrase)
+    assert out["action"] == "KEYBOARD" and out["args"] == {"key": key}, f"{phrase!r} -> {out!r}"
+
+
+@pytest.mark.parametrize("phrase", ["tap water is fine", "hit me with it", "click it"])
+def test_a_sentence_or_a_pronoun_is_nothing_to_click(phrase):
+    assert _route(phrase)["action"] not in ("SCREEN_LOCATE", "KEYBOARD", "MOUSE_CONTROL")
+
+
 def test_click_at_cursor_routes_mouse_control():
     out = _route("click at cursor")
     assert out["action"] == "MOUSE_CONTROL"

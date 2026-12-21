@@ -83,6 +83,9 @@ def proposals(tmp_path, monkeypatch):
     ("add team stand-up every monday at 9", "Mon 12 Oct at 09:00", "Team stand-up"),
     ("book a table for dinner with Aoife on saturday at 8pm", "Sat 10 Oct at 20:00", "Dinner with Aoife"),
     ("add 'Board review' to my calendar for friday 3pm", "Fri 9 Oct at 15:00", "Board review"),
+    # a number of days names a day: it was given the clock's time now, and the 3pm said with it was dropped
+    ("the party is in 3 days", "Thu 8 Oct, all day", "Party"),
+    ("my sister's wedding is in 2 weeks at 3pm", "Mon 19 Oct at 15:00", "Sister's wedding"),
 ])
 def test_a_day_a_time_and_a_title_are_read_from_the_sentence(text, when, title):
     parsed = ag.parse_when(text, NOW)
@@ -423,9 +426,16 @@ def test_an_event_the_user_mentions_is_offered_once_and_yes_adds_it(agenda, mond
 @pytest.mark.parametrize("text", [
     "when is my presentation?", "that meeting yesterday was awful", "i love a good dinner",
     "the meeting is at 3", "how long is the flight at 6am?",
+    "Sorry bud, thought i told you on this version. Your birthday is in 3 days. You will be a year old on the 21st!",
 ])
 def test_talk_that_is_not_a_plan_gets_no_offer(agenda, monday, text):
     assert ag.mentioned_event([text], now=NOW) is None
+
+
+def test_an_offered_event_is_named_from_its_own_sentence():
+    """"Your birthday is ..." was passed over as having no article, and the whole message became the event's name."""
+    found = ag.mentioned_event(["Ha, thought I told you. Your interview is in 2 days at 10am. Good luck with it!"], now=NOW)
+    assert found["title"] == "ELI's interview" and "Wed 7 Oct at 10:00" in found["sentence"]
 
 
 def test_listing_an_empty_calendar_points_out_what_was_just_mentioned(agenda, monday):

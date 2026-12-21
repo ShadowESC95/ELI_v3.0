@@ -98,3 +98,44 @@ def test_the_address_found_is_opened_and_the_reply_says_where_it_came_from(monke
     res = ex._eli_open_named_site({"site": "nasa"})
     assert res["url"] == "https://www.nasa.gov/"
     assert res["content"] == "Opened URL: https://www.nasa.gov/ (the nasa site, from a web search)"
+
+
+# ── an address among other words ─────────────────────────────────────────────
+
+def test_words_to_find_on_a_site_are_searched_for_on_that_site(monkeypatch):
+    """"open dune on cinejoy.pk" opened the site and dropped "dune"."""
+    ex = importlib.import_module("eli.execution.effectors.apps_windows")
+    opened = []
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setattr("webbrowser.open", lambda url, new=2: opened.append(url) or True)
+    res = ex._eli_open_url_action("cinejoy.pk", query="dune")
+    assert res["ok"] and "dune+site%3Acinejoy.pk" in opened[-1] and res["content"].startswith("Searched cinejoy.pk for “dune”")
+    ex._eli_open_url_action("https://www.google.com/search?q=funny+cats", query="funny cats")
+    assert opened[-1] == "https://www.google.com/search?q=funny+cats", "a search address that carries the words is opened as it is"
+
+
+def test_the_browsers_search_of_words_on_a_site_is_kept_to_that_site(monkeypatch):
+    so = importlib.import_module("eli.execution.effectors.system_open")
+    opened = []
+    monkeypatch.setattr(so, "open_browser", lambda url, **k: opened.append(url) or {"ok": True, "content": f"Opened {url}"})
+    assert so._h_open_browser("OPEN_BROWSER", {"query": "cinejoy.pk for dune"})["content"].startswith("Searched cinejoy.pk for “dune”")
+    assert "dune+site%3Acinejoy.pk" in opened[-1]
+    so._h_open_browser("OPEN_BROWSER", {"query": "tide tables"})
+    assert "site%3A" not in opened[-1]
+
+
+def test_an_address_is_never_glued_to_the_words_around_it():
+    from eli.execution.portable_intent_contract import web_open_target
+    assert web_open_target("dune on cinejoy.pk") == ("OPEN_URL", {"url": "https://cinejoy.pk", "query": "dune"})
+    assert web_open_target("github.com page") == ("OPEN_URL", {"url": "https://github.com"})
+    assert web_open_target("example.org and look up tide tables") == ("OPEN_URL", {"url": "https://example.org"}), \
+        "the instruction after it is read by the chained reading"
+    assert (web_open_target("notes.txt") or ("", {}))[1].get("url") != "https://notes.txt"
+
+
+def test_sentences_with_addresses_route_to_what_they_say():
+    from eli.execution.router_enhanced import route
+    assert route("go to example.org and look up tide tables")["args"]["commands"] == ["go to example.org", "look up tide tables"]
+    assert route("open github.com and gitlab.com")["args"]["urls"] == ["https://github.com", "https://gitlab.com"]
+    assert route("open dune on cinejoy.pk")["args"] == {"url": "https://cinejoy.pk", "query": "dune"}
+    assert route("open notes.txt")["action"] != "OPEN_URL"

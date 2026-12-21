@@ -428,9 +428,11 @@ def open_app(name: str) -> dict:
     if not target.name:
         return _result(False, "OPEN_APP", "No app name supplied.")
 
+    found = None                     # whether anything by that name is on this machine, where that can be told
     if sysname == "linux":
         needles = _process_needles(target)
         was_running = _app_running(needles, loose=False)
+        found = bool(target.desktop_id or (target.command and shutil.which(target.command[0])) or shutil.which(target.name))
         launched = False
         launcher = shutil.which("gtk-launch")
         if launcher and target.desktop_id and _popen([launcher, target.desktop_id]):
@@ -478,6 +480,10 @@ def open_app(name: str) -> dict:
             if cp.returncode == 0:
                 return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__)
 
+    if found is False:
+        # nothing called that is here: what was named is no app, not a failure of opening apps ("open app failed 9 of
+        # its 11 recent uses" counted "commands yourself" and "thank you")
+        return _result(False, "OPEN_APP", f"No app called {name} is installed here.", resolved=target.__dict__, found=False)
     return _result(False, "OPEN_APP", f"Could not open app: {name}", resolved=target.__dict__)
 
 

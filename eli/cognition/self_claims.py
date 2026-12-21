@@ -538,13 +538,15 @@ def _doing_forms() -> str:
 
 _DOING = _doing_forms()
 _SAYS_NOTHING_IS = re.compile(r"\s*(?:nothing|none|no\s+\w+)\b", re.I)
+_BECOMING = r"(?!(?:start|begin|began|begun)\w*\s+to\b)"
 _REPORTS_ACTING = re.compile(
     # "I've opened ...", "I'm scanning ...", "I just ran ...". Not "I opened ..." or "I successfully
     # sent ...": the plain past tells of an earlier turn, and that account is held to the record.
+    # "starting to", "beginning to" says what something comes to be: "the prison cell is starting to look well-argued"
     r"\bi(?:'ve|’ve| have|'m|’m| am| just)\s+(?:(?:now|just|already|successfully|currently)\s+)*"
-    + _DOING + r"\b"
+    + _BECOMING + _DOING + r"\b"
     # "Spotify is opening now", "the scan is running"
-    r"|\b[\w`'\"&.-]+(?:\s+[\w`'\"&.-]+){0,3}\s+(?:is|are)\s+(?:now\s+|currently\s+)?"
+    r"|\b[\w`'\"&.-]+(?:\s+[\w`'\"&.-]+){0,3}\s+(?:is|are)\s+(?:now\s+|currently\s+)?" + _BECOMING +
     r"(?:open|launch|start|play|load|run|download|install|scan|execut|search|fetch|pull|process|index|analys|analyz)"
     r"\w{0,2}ing\b"
     # "The three directories are now queued", "as we speak", "Validation update in progress", "Logic patch drafted"
@@ -596,8 +598,12 @@ def _reports_a_thing_done(sentence: str) -> bool:
 # What ELI runs on is where it is, not something it did: "the language model I'm running on was trained
 # by its publisher" was dropped as a claim to have acted.
 # Also what is said of a rate ("my shell path is running at two thirds") and of a want ("what I'm looking for").
+# How ELI runs, not what it runs: where it is hosted, or how well ("I'm running clean and sharp today" was dropped as a
+# claim of running something).
+_HOW_IT_RUNS = ("on|locally|inside|from|clean|cleanly|smooth|smoothly|fine|well|hot|cool|warm|fast|slow|slowly|sharp|lean|"
+                "light|heavy|late|low|behind|ahead|strong|steady|stable|quiet|quietly|ok|okay|great|good|better|worse|rough")
 _HOSTED_ON = re.compile(
-    r"\bi(?:'m|’m| am)\s+(?:\w+ly\s+)?running\s+(?:on|locally|inside|from)\b"
+    r"\bi(?:'m|’m| am)\s+(?:\w+ly\s+)?running\s+(?:" + _HOW_IT_RUNS + r")\b"
     r"|\b(?:is|are|['’]s)\s+running\s+at\b|\bwhat\s+i(?:['’]m|\s+am)\s+\w+ing\s+for\b", re.I)
 # "Firing it, same request but from the right folder": the act with nothing named but "it". Not "Running it, you'd see ...".
 _ACTING_ON_IT = re.compile(

@@ -1896,6 +1896,11 @@ def test_a_reply_that_told_the_period_is_not_written_again(pipeline_turn):
     ("Running it, you'd see the branch name first.", False),
     ("Firing it — same request, but from the right folder.", True),
     ("Running them now.", True),
+    ("I'm running clean and sharp today, so whatever you've got brewing, let's have it.", False),   # how it runs
+    ("The prison cell from late October is starting to look well-argued.", False),                # comes to be
+    ("I'm starting to think the log is wrong.", False),
+    ("I'm running the scan now.", True),
+    ("The download is starting now.", True),
 ])
 def test_a_want_and_a_rate_are_not_acts_and_firing_it_is(said, acts):
     assert sc._says_it_acted(said) is acts

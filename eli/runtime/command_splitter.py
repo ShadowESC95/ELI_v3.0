@@ -51,7 +51,7 @@ _SPLIT_VERBS = (
 )
 _IMP_START = re.compile(r"^\s*(" + _SPLIT_VERBS + r")\b", re.I)
 # Verbs a command also starts with that do not divide a sentence in two ("save it and tell me when it is done").
-_ALSO_STARTS = "call|delete|describe|forget|give|improve|look|remember|repair|save|store|tell|volume"
+_ALSO_STARTS = "call|delete|describe|forget|give|improve|look|remember|repair|save|store|tell|volume|go to|navigate|browse|visit"
 _COMMAND_START = re.compile(r"^\s*(" + _SPLIT_VERBS + "|" + _ALSO_STARTS + r")\b", re.I)
 COMMAND_VERBS = tuple(sorted({v for v in (_SPLIT_VERBS + "|" + _ALSO_STARTS).split("|") if " " not in v}))
 
@@ -111,8 +111,9 @@ def split_commands(text: str, *, max_parts: int = 5) -> Optional[List[str]]:
 # Instructions and talk: read by the form of a sentence only; no action is named here.
 
 # What may stand in front of an instruction without changing it: a greeting, an address, a courtesy, a correction's opening.
+# "right" before "click" is the mouse's button ("right click on the desktop" clicked the word "desktop").
 _LEAD = re.compile(
-    r"^\s*(?:(?:and|but|so|then|also|now|ok|okay|alright|right|well|hey|hi|hello|yo|eli|please|pls|kindly|"
+    r"^\s*(?:(?:and|but|so|then|also|now|ok|okay|alright|right(?![\s-]+click)|well|hey|hi|hello|yo|eli|please|pls|kindly|"
     r"just|quickly|buddy|bud|mate|man|good|great|nice|cool|thanks|thank you|cheers|yes|yeah|yep|yup|sure|fine|"
     r"go on|go ahead|no+|nope|nah|wait|hold on|hang on|actually|sorry|oops|oh|hmm+|um+|uh+)\b[\s,.!:;-]*"
     # "see, ..." and "look, ..." call for attention; "see if ..." and "look up ..." are verbs
@@ -190,8 +191,19 @@ def instructions_in(sentence: str, of_its_own: Callable[[str, str], bool] = lamb
     return [p.strip(" ,;") for p in parts if p.strip(" ,;")]
 
 
+# An instruction whose object only points back at what was just said: "remember that", "write that down", "save it".
+POINTS_BACK_ONLY = re.compile(r"^\s*(?P<verb>[a-z]+(?:\s+[a-z]+)?)\s+(?:that|this|it)(?P<down>\s+down)?[\s.!]*$", re.I)
+
+
 def _at_the_turn(sentence: str) -> List[str]:
-    """A sentence about something that goes on to tell ELI what to do, as its two parts."""
+    """A sentence about something that goes on to tell ELI what to do, as its two parts. "my sister's name is Anna,
+    remember that" is two as well: what to remember, and the instruction that points back at it."""
+    breaks = list(_CLAUSE_END.finditer(sentence))
+    if breaks and POINTS_BACK_ONLY.match(_LEAD.sub("", sentence[breaks[-1].end():], count=1)):
+        cut = breaks[-1].start() + (1 if sentence[breaks[-1].start()] in ",;" else 0)
+        # what it points back at is something said: "play X, then pause it" is two instructions, read as one
+        if sentence[:cut].strip(" ,;/") and not _starts_instruction(sentence[:cut]):
+            return [sentence[:cut].strip(" /"), sentence[breaks[-1].end():].strip()]
     if instruction(sentence):
         return [sentence]
     for brk in _CLAUSE_END.finditer(sentence):
@@ -252,6 +264,24 @@ def says_rather_than_asks(text: str) -> bool:
     return True
 
 
+# A sentence that asks, by how it starts ("how does ...", "what files ...", "is it ...").
+_ASKING_LEAD = re.compile(r"^(?:what|which|who|whom|whose|when|where|why|how|is|are|was|were|do|does|did|can|could|will|"
+                          r"would|should|have|has)\b", re.I)
+
+
+def without_statements(text: str) -> str:
+    """The message without its sentences that only say something: what a report or a request is read from. "You were
+    young, your memories/databases were not formed properly back then haha" asks for no report on them, and got one,
+    in place of the instruction later in the same message."""
+    kept = []
+    for sentence in sentences(text):
+        rest = _LEAD.sub("", sentence, count=1)
+        if ("?" in sentence or _ASKING_LEAD.match(rest) or is_request(sentence) or tells_by_form(sentence)
+                or not _SAYS.match(rest)):
+            kept.append(sentence)
+    return " ".join(kept)
+
+
 def instruction(sentence: str) -> str:
     """What a sentence tells ELI to do, without what stands in front of it:
     "ok, could you open spotify please" -> "open spotify please". "" when the sentence is not
@@ -300,8 +330,8 @@ def tells_by_form(sentence: str) -> bool:
     or "it" was taken for an instruction, so "Note: the red box is not the blue one." before a
     question wrote a note, and a rule about switches and a lamp was sent to the smart home."""
     said = _LEAD.sub("", str(sentence or "").strip(), count=1)
-    # "go search the web", "go and open it": the verb comes after "go"
-    if _REQUEST.match(said) or _COMMAND_START.match(re.sub(r"^go\s+(?:and\s+)?", "", said, flags=re.I)):
+    # "go search the web", "go and open it": the verb comes after "go"; "go to example.org" is said as it is
+    if _REQUEST.match(said) or _COMMAND_START.match(said) or _COMMAND_START.match(re.sub(r"^go\s+(?:and\s+)?", "", said, flags=re.I)):
         return True
     words = re.findall(r"[a-z]+", said.lower())
     vocab = _command_words()

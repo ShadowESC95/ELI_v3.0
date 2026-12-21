@@ -297,6 +297,43 @@ def _looks_like_url_target(target: str) -> bool:
     return False
 
 
+# A web address among other words: "dune on cinejoy.pk", "github.com page", "example.org and look up tide tables".
+_ADDRESS_AMONG = re.compile(r"(?<![\w@.\-/])(?P<address>https?://\S+|(?:www\.)?[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.(?P<tld>[a-z]{2,24})"
+                            r"(?:/\S*)?)(?![\w\-])", re.I)
+# Words beside an address that only say it is a site.
+_ONLY_THE_SITE = re.compile(r"^(?:the|its|their|that)?\s*(?:(?:home\s*)?page|site|web\s*site|homepage)?$", re.I)
+# Words to find on a site, said before it ("dune on cinejoy.pk") or after it ("cinejoy.pk for dune").
+_WORDS_ON_IT = re.compile(r"^(?P<words>.+?)\s+(?:on|at|from)(?:\s+the)?$", re.I)
+_WORDS_FOR = re.compile(r"^(?:and\s+)?(?:search\s+|look\s+)?(?:for|about)\s+(?P<words>.+)$", re.I)
+
+
+def _addresses(text: str) -> list:
+    """The web addresses written in `text`: a scheme, or a dotted name whose last part is no file's ("notes.txt")."""
+    return [m for m in _ADDRESS_AMONG.finditer(text) if m.group("address").lower().startswith("http")
+            or (m.group("tld") or "").lower() not in _FILE_EXTENSIONS]
+
+
+def _address_among(target: str):
+    """(address, words to find on it) for a target that holds one web address among other words: the words are ""
+    when the others only say it is a site ("github.com page"). None when there is no address, more than one, or the
+    other words say something else. The address had every word glued into it, https://example.organdlookuptidetables:
+    an instruction after it ("and look up tide tables") leaves the address alone, for the chained reading to find."""
+    found = _addresses(target)
+    if len(found) != 1:
+        return None
+    at = found[0]
+    before, after = target[:at.start()].strip(" ,"), target[at.end():].strip(" ,.!?")
+    if _ONLY_THE_SITE.match(before) and _ONLY_THE_SITE.match(after):
+        return at.group("address"), ""
+    from eli.runtime.command_splitter import starts_with_command
+    goes_on = re.match(r"^(?:and|then|,)\s*(?:then\s+|also\s+)?(?P<next>\S.*)$", after, re.I)
+    if _ONLY_THE_SITE.match(before) and goes_on and starts_with_command(goes_on.group("next")):
+        return at.group("address"), ""          # another instruction follows it: what reads chained instructions has it
+    words = (_WORDS_ON_IT.match(before) if _ONLY_THE_SITE.match(after) else None) or \
+            (_WORDS_FOR.match(after) if _ONLY_THE_SITE.match(before) else None)
+    return (at.group("address"), words.group("words").strip(" \"'“”")) if words else None
+
+
 def web_open_target(target: str):
     """(action, args) when an OPEN target is a website or names the browser, else None.
 
@@ -304,7 +341,12 @@ def web_open_target(target: str):
     -> OPEN_BROWSER with that query. Shared by the router's literal pre-empt and the
     portable contract so the two can't disagree."""
     raw = str(target or "").strip()
-    if _looks_like_url_target(raw):
+    bare = _IN_WEB_SUFFIX_RE.sub("", raw).strip(" .,")
+    among = _address_among(bare)
+    if among is not None:
+        address, words = among
+        return "OPEN_URL", {"url": _build_url(address), **({"query": words} if words else {})}
+    if not _addresses(bare) and _looks_like_url_target(raw):           # said, not written: "github dot com"
         return "OPEN_URL", {"url": _build_url(raw)}
     rest = _IN_WEB_SUFFIX_RE.sub("", _AFTERTHOUGHT_RE.sub("", raw)).strip(" .,")
     rest = _AFTERTHOUGHT_RE.sub("", rest).strip(" .,")
@@ -517,11 +559,11 @@ def try_route(text: str) -> Optional[dict]:
         ):
             # File-manager and "<x> folder" requests fall through to fs.open_home (OPEN_FILE_SYSTEM).
             pass
-        elif _looks_like_url_target(target):
-            # "open github com" is a web address: route to the browser.
+        elif (web := web_open_target(target)) is not None and web[0] == "OPEN_URL" and web[1].get("url"):
+            # "open github com" is a web address: route to the browser; "open github.com page" glued the words into it
             return {
                 "action": "OPEN_URL",
-                "args": {"url": _build_url(target)},
+                "args": dict(web[1]),
                 "confidence": 0.97,
                 "meta": {"matched_by": "portable_intent_contract.open_url"},
             }
@@ -698,8 +740,10 @@ def try_route(text: str) -> Optional[dict]:
         and re.search(r"\b(?:noticed|seen|the|your|their|my|our|its|this|that|"
                       r"existing|current|latest)\s+(?:own\s+)?(?:code|script|program)\b", norm)
     )
+    from eli.execution.routing.command_parser import says_a_note
     if (wants_generation and wants_code
             and not _is_question
+            and not says_a_note(raw)
             and not _looks_like_generation_complaint(norm)
             and not _negated_generation
             and not _subordinate_generation

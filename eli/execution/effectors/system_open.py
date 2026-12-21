@@ -34,6 +34,31 @@ def _h_open_audio_settings(a, args):
     return open_settings_panel(a, "sound settings", "sound settings")
 
 
+def search_address(words: str, site: str = "") -> str:
+    """The address of a search for `words`, kept to `site` when one is said, with safe search as it is set (kp=1 is
+    DuckDuckGo's strict setting): the one search page ELI opens."""
+    import urllib.parse as _up
+    try:
+        from eli.plugins.web.plugin import _safe_search_enabled as _sse
+        kp = "&kp=1" if _sse() else ""
+    except Exception:
+        kp = "&kp=1"
+    said = f"{words} site:{site}" if site else str(words)
+    return "https://duckduckgo.com/?q=" + _up.quote_plus(said.strip()) + kp
+
+
+def site_searched(query: str):
+    """(site, words) when a query names words to find on one web address ("dune on cinejoy.pk", "cinejoy.pk for
+    dune"), else None: the whole query was searched for on the web, the address with it."""
+    from urllib.parse import urlparse
+    from eli.execution.portable_intent_contract import _address_among
+    among = _address_among(str(query or "").strip())
+    if among is None or not among[1]:
+        return None
+    address, words = among
+    return urlparse(address if "://" in address else "https://" + address).netloc or address, words
+
+
 def _h_open_browser(a, args):
     import re as _re2
     raw_q = (args.get("query") or args.get("url") or args.get("link") or "").lower()
@@ -59,17 +84,15 @@ def _h_open_browser(a, args):
     url = str(args.get("url") or args.get("link") or "")
     if not url or not url.startswith("http"):
         q = (args.get("query") or "").strip()
-        if q:
-            import urllib.parse as _up
-            # Safe search applies to the opened page too: kp=1 is DuckDuckGo's strict setting.
-            try:
-                from eli.plugins.web.plugin import _safe_search_enabled as _sse
-                _kp = "&kp=1" if _sse() else ""
-            except Exception:
-                _kp = "&kp=1"
-            url = "https://duckduckgo.com/?q=" + _up.quote_plus(q) + _kp
-        else:
-            url = "https://duckduckgo.com"
+        site = site_searched(q) if q else None
+        if site is not None:
+            url = search_address(site[1], site[0])
+            opened = open_browser(url)
+            if isinstance(opened, dict) and opened.get("ok"):
+                msg = f"Searched {site[0]} for “{site[1]}”: {url}"
+                opened = {**opened, "content": msg, "response": msg}
+            return opened
+        url = search_address(q) if q else "https://duckduckgo.com"
     return open_browser(url)
 
 

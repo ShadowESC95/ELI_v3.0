@@ -734,6 +734,14 @@ def test_a_reply_saved_under_a_file_name_keeps_the_name(said, title, fmt):
     assert (got["action"], got["args"]) == ("DOC_GENERATE", {"referent": "last_reply", "title": title, "format": fmt})
 
 
+def test_writing_something_down_is_a_note_whatever_it_names():
+    """"write down that the boiler code is 4471" generated a script: "write" and "code" were heard anywhere."""
+    from eli.execution.router_enhanced import route
+    assert cp.says_a_note("write down that the boiler code is 4471") and not cp.says_a_note("write a script that counts lines")
+    assert route("write down that the boiler code is 4471")["args"] == {"text": "the boiler code is 4471"}
+    assert route("write code to parse csv")["action"] == "GENERATE_SCRIPT"
+
+
 @pytest.mark.parametrize("said", ["save that to my notes", "save that as a note", "save your answer in my notes"])
 def test_a_reply_saved_to_the_notes_is_a_note(said):
     """"save that to my notes" was stored as a memory reading "to my notes"."""

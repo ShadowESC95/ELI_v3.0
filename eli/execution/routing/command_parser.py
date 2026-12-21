@@ -261,6 +261,9 @@ SAID_FOR: Dict[str, Tuple[str, ...]] = {
     "say": ("say", "speak", "read aloud", "tts"),
     "ocr": ("ocr", "read the text in", "read the text from", "read the text on", "read the words in",
             "extract the text from", "get the text from", "pull the text out of", "pull the text from"),
+    "click": ("click", "click on", "tap", "tap on", "press", "press on", "left click", "left-click", "right click",
+              "right-click", "middle click", "double click", "double-click", "double tap"),
+    "key": ("press", "hit", "press down", "push"),
 }
 
 # Verbs ELI reads but never carries out from a reading of form (the module docstring): a deletion, a copy, move or
@@ -291,7 +294,7 @@ class Frame:
     name: str                       # names the route: matched_by "parser.<name>"
     verb: str                       # key of SAID_FOR
     action: str
-    kind: str                       # what the object is: url | place | app | text | words | media | duration | clock | screen | volume | image | reply | goal | person
+    kind: str                       # what the object is: url | place | app | text | words | media | duration | clock | screen | volume | image | reply | goal | person | control | key
     modifiers: Tuple[str, ...] = () # prepositions read as modifiers
     strict: bool = False            # a frame whose object is an atom: run before the rules
     confidence: float = 0.9
@@ -330,6 +333,12 @@ FRAMES: Tuple[Frame, ...] = (
     # words to say aloud: "say good morning", 'speak "dinner is ready"' (_words_to_say)
     Frame("speaker", "enroll", "SPEAKER_ENROLL", "person", (), strict=True, confidence=0.95),
     Frame("say", "say", "SPEAK", "words", (), strict=True, confidence=0.95),
+    # a key or keys held together, by their names: "press ctrl+c", "hit the enter key" (key_said); before the click,
+    # as "press" is said of both
+    Frame("key", "key", "KEYBOARD", "key", (), strict=True, confidence=0.95),
+    # what is on the screen, by its words: "click the play button on youtube", "tap compose"; or where the pointer is
+    # or goes: "click at 200 300", "right click here" (_control)
+    Frame("click", "click", "SCREEN_LOCATE", "control", ("on", "in"), strict=True, confidence=0.94),
     # the volume's own words are atoms: these run before the rules (see also volume_said)
     Frame("volume_up", "turn up", "VOLUME", "volume", (), strict=True, confidence=0.9),
     Frame("volume_down", "turn down", "VOLUME", "volume", (), strict=True, confidence=0.9),
@@ -367,6 +376,50 @@ _UNFINISHED = re.compile(r"\b(?:by|on|at|to|from|with|for|in|of|and)$", re.I)
 _FOLDER = re.compile(r"\b(?:folder|directory|dir)$", re.I)
 _SCRIPT = re.compile(r"^(?:bash|sh|zsh|python3?|node|perl|ruby)\b|\.(?:sh|py|js|rb|pl|ps1|bat|exe)$", re.I)
 _ON_THE_WEB = re.compile(r"\b(?:online|on\s+(?:the\s+)?(?:web|internet)|on\s+google)\b", re.I)
+# What is clicked: its words, then the kind of control they are on ("the play button", "the Downloads link").
+_CONTROL = re.compile(r"^(?P<words>.+?)\s+(?:button|link|tab|icon|menu|item|option|check\s*box|box|toggle|switch|field|label)"
+                      r"(?:\s+(?P<at>on|in|at)\s+(?P<where>.+))?$", re.I)
+# Where the pointer goes rather than what is there: the mouse's own words. "click at 200 300", "click 300,400";
+# "click right", "click here", "click at the cursor"; a pronoun or the screen itself names nothing to look for.
+_AT_POINT = re.compile(r"^(?:at\s+)?(?P<x>\d+)(?:\s*[,x]\s*|\s+)(?P<y>\d+)$", re.I)
+_BUTTON = re.compile(r"^(?:with\s+)?(?:the\s+)?(?P<button>left|right|middle)(?:\s+(?:button|mouse\s+button))?$", re.I)
+_AT_THE_POINTER = re.compile(r"^(?:here|there|at\s+(?:the\s+)?(?:cursor|pointer|mouse))$", re.I)
+_NAMES_NOTHING = re.compile(r"^(?:it|that|this|them|the\s+same|screen|the\s+screen|mouse|cursor|pointer|at|where)\b", re.I)
+# A label names a thing and says nothing of it: "tap water is fine" clicks nothing.
+_SAYS_WHAT_IS = frozenset(("is", "are", "was", "were", "am", "isn't", "aren't", "wasn't", "weren't"))
+# A player's own controls: "click play" alone, and "the play button on youtube", are the player's (the rules read
+# "play on youtube"), not words on the screen. "click the play button" with no player is on the screen.
+_TRANSPORT = frozenset(("play", "pause", "stop", "resume", "next", "previous", "skip", "mute", "unmute"))
+
+# ── keys ──
+# Every key ELI presses by its name (os_controller.press_key names them for this system); the names of more than
+# one word, and the other names said for one, are said for the one name here.
+KEYS = frozenset((
+    "enter", "return", "space", "tab", "escape", "esc", "backspace", "delete", "del", "insert", "ins", "home", "end",
+    "pageup", "pagedown", "capslock", "print", "up", "down", "left", "right", "menu",
+    *(f"f{n}" for n in range(1, 13)), "ctrl", "alt", "shift", "super", "meta", "command",
+    "comma", "period", "dot", "slash", "backslash", "minus", "plus", "equals", "semicolon", "quote",
+    "bracketleft", "bracketright", *"abcdefghijklmnopqrstuvwxyz0123456789"))
+MODIFIER_KEYS = frozenset(("ctrl", "alt", "shift", "super", "meta", "command"))
+_KEY_SAID_AS = {"space bar": "space", "spacebar": "space", "page up": "pageup", "page down": "pagedown",
+                "caps lock": "capslock", "print screen": "print", "up arrow": "up", "down arrow": "down",
+                "left arrow": "left", "right arrow": "right", "arrow up": "up", "arrow down": "down", "arrow left": "left",
+                "arrow right": "right", "control": "ctrl", "cmd": "command", "win": "super", "windows": "super",
+                "option": "alt", "page_up": "pageup", "page_down": "pagedown"}
+_KEY_NAME = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(_KEY_SAID_AS, key=len, reverse=True))) + r")\b", re.I)
+
+
+def key_said(obj: str) -> str:
+    """The key, or the keys held together, an object names, as press_key takes them ("ctrl+c"); "" when it names none:
+    "ctrl c", "control+shift+t", "alt and f4", "the up arrow", "the enter key". Keys held together are modifiers and
+    one key: "a b" is two presses. It pressed ctrl alone for "press ctrl+c", and alt alone for "press alt f4"."""
+    said = re.sub(r"^(?:the\s+)?", "", str(obj or "").strip(" .!\"'").lower())
+    said = re.sub(r"\s+(?:keys?|button)$", "", said)
+    said = _KEY_NAME.sub(lambda m: _KEY_SAID_AS[m.group(0).lower()], said)
+    keys = [k for k in re.split(r"\s*\+\s*|\s+(?:plus|and|then)\s+|\s+", said) if k]
+    if not keys or any(k not in KEYS for k in keys) or any(k not in MODIFIER_KEYS for k in keys[:-1]):
+        return ""
+    return "+".join(keys)
 
 
 def names_an_app(obj: str) -> bool:
@@ -651,12 +704,12 @@ def asking_the_rules() -> bool:
     return _ASKING_THE_RULES.get()
 
 
-def _by_the_rules(frame: Frame, cmd: Command, obj: str, entities: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The command said in the catalogue's words ("fire up spotify" as "open spotify"), put to the
+def _by_the_rules(frame: Frame, cmd: Command, obj: str, entities: Dict[str, Any], canonical: str = "") -> Optional[Dict[str, Any]]:
+    """The command said in the catalogue's words ("fire up spotify" as "open spotify"), or as `canonical`, put to the
     rules, which know more of objects than a frame does (a file manager, a site said by name, a
     browser with a query). Their route when they give a command; None when they do not, or when
     the words are the ones already read (the rules had them)."""
-    canonical = f"{frame.verb} {obj}".strip()
+    canonical = canonical or f"{frame.verb} {obj}".strip()
     if canonical.lower() == cmd.text.lower():
         return None
     from eli.execution.route_contracts import is_command
@@ -695,6 +748,13 @@ _GIVEN_A_VALUE = re.compile(r"^(?P<what>.+?)(?:\s*:\s*|\s+(?:as|is|are|was|were)
 
 def _where_a_reply_goes(where: str) -> bool:
     return bool(_A_DOCUMENT.match(where) or _A_FILE_NAME.match(where) or _THE_NOTES.match(where))
+
+
+def says_a_note(text: str) -> bool:
+    """Whether a sentence asks for a note by the way it starts ("write down that the boiler code is 4471", "jot down
+    ..."): the rules that hear "write" and "code" anywhere took it for a script to generate. A plain "write" is not."""
+    said = read(text)
+    return said is not None and "note" in said.verbs and said.said != "write"
 
 
 def saves_a_thing(text: str) -> bool:
@@ -738,6 +798,40 @@ def _words_to_say(frame: Frame, cmd: Command, entities: Dict[str, Any]) -> Optio
         return None
     return _mk(frame.action, {"text": words}, frame.confidence, matched_by=f"parser.{frame.name}",
                entities={**entities, "text": words})
+
+
+def _control(frame: Frame, cmd: Command, obj: str, mods: Dict[str, str], entities: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """What a click names on the screen, by its words without the kind of control: "click the play button on youtube"
+    clicks "play" (it played a search for "button" on YouTube). The kind of control is read before where it is: "the
+    sign in button" is no "sign" in "button". The pointer's own words click where it is or goes ("click at 200 300"
+    looked for the text "200 300"; "click right" was talk), and "click play" alone is the player's. A key's name was
+    read first (the "key" frame)."""
+    said = cmd.said.replace("-", " ")
+    button = next((b for b in ("right", "middle") if said.startswith(b)), "left")
+    double = said.startswith("double")
+    point, named_button = _AT_POINT.match(obj), _BUTTON.match(obj)
+    if point or named_button or _AT_THE_POINTER.match(obj):
+        args = {"action": "click", "button": named_button.group("button").lower() if named_button else button, "double": double,
+                **({"x": int(point.group("x")), "y": int(point.group("y"))} if point else {})}
+        return _mk("MOUSE_CONTROL", args, frame.confidence, matched_by="parser.pointer", entities={**entities, **args})
+    if button != "left" or double:
+        return None                      # "right click on the desktop": the pointer's rules (GAZE_CLICK)
+    kind = _CONTROL.match(_ARTICLE.sub("", cmd.object).strip(" \"'“”.!?"))
+    if kind:
+        words, mods = kind.group("words").strip(" \"'“”"), {kind.group("at").lower(): kind.group("where")} if kind.group("where") else {}
+    else:
+        words = obj.strip(" \"'“”.!?")
+    if words.lower() in _TRANSPORT and mods:
+        at, where = next(iter(mods.items()))
+        played = _by_the_rules(frame, cmd, obj, entities, canonical=f"{words} {at} {where}")
+        if played is not None:
+            return played
+    if not words or _NAMES_NOTHING.match(words) or (not kind and (
+            words.lower() == "play" and not mods or any(w.lower() in _SAYS_WHAT_IS for w in words.split()))):
+        return None
+    where = next((v for v in mods.values() if not _SCREEN_OF.match(v) and not re.match(r"^(?:the\s+)?(?:screen|page)$", v, re.I)), "")
+    return _mk(frame.action, {"query": words, "click": True}, frame.confidence, matched_by=f"parser.{frame.name}",
+               entities={**entities, "query": words, **({"where": where} if where else {})})
 
 
 def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, Any]]:
@@ -871,6 +965,12 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         return _mk(frame.action, args, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
     if frame.kind == "words":
         return _words_to_say(frame, cmd, entities)
+    if frame.kind == "control":
+        return _control(frame, cmd, obj, mods, entities)
+    if frame.kind == "key":
+        key = key_said(obj)
+        return _mk(frame.action, {"key": key}, frame.confidence, matched_by=f"parser.{frame.name}",
+                   entities={**entities, "key": key}) if key else None
     if frame.kind == "text":
         if strict:
             return None

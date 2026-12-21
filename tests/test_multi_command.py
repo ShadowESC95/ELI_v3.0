@@ -171,6 +171,36 @@ def test_a_command_after_a_remark_is_carried_out_and_the_remark_is_answered():
     assert plan["commands"] == ["open spotify"] and plan["tasks"] == ["see, you can do it!"]
 
 
+def test_what_remember_that_points_back_at_is_remembered_and_the_rest_is_answered():
+    """"..., your memories/databases were not formed properly back then haha. It is just one fact Eli, and yes- Mark
+    December 21st 2025 as your birthday, remember that" got the memory system's counts, and nothing was stored."""
+    got = route("Very appreciative of you.. You were young, your memories/databases were not formed properly back then "
+                "haha. It is just one fact Eli, and yes- Mark December 21st 2025 as your birthday, remember that")
+    plan = got["args"]["agreed"]
+    assert plan["commands"] == ["remember that Mark December 21st 2025 as your birthday"]
+    assert "formed properly" in plan["tasks"][0] and "December" not in plan["tasks"][0]
+    stored = route("my sister's name is Anna, remember that")
+    assert stored["action"] == "MEMORY_STORE" and stored["args"]["text"] == "my sister's name is Anna"
+    assert route("play some jazz, then pause it")["action"] != "MEMORY_STORE", "what it points at must be something said"
+
+
+def test_a_verb_with_nothing_to_act_on_beside_talk_about_eli_is_said_to_eli():
+    """"WHY DO YOU KEEP RUNNING COMMANDS THAT I AM NOT ASKING FOR?! STOP!!" stopped the film in the browser."""
+    got = route("WHY THE FUCK DO YOU KEEP RUNNING COMMANDS THAT I AM NOT FUCKING ASKING FOR?! STOP!!")
+    assert got["action"] == "CHAT" and not (got["args"].get("agreed") or {}).get("commands")
+    assert route("ugh this song is awful. stop")["args"]["agreed"]["commands"] == ["stop"], "about the song: it stops"
+    assert route("STOP!!")["action"] == "STOP_MEDIA"
+
+
+def test_a_sentence_that_only_says_something_of_elis_memory_asks_for_no_report():
+    from eli.runtime.deterministic_introspection import classify_diagnostic_action
+    for said in ("You were young, your memories/databases were not formed properly back then haha.",
+                 "I think your memories are fine"):
+        assert route(said)["action"] not in ("EXPLAIN_MEMORY_RUNTIME", "MEMORY_STATUS") and not classify_diagnostic_action(said)
+    for asked in ("how does your memory system work internally?", "your memory database seems broken, show me the tables"):
+        assert route(asked)["action"] == "EXPLAIN_MEMORY_RUNTIME"
+
+
 def test_a_sentence_of_explanation_is_not_a_command_and_is_not_kept_as_an_offered_step():
     assert route(NARRATIVE)["action"] == "CHAT"
     from eli.runtime.pending_proposal import read_reply

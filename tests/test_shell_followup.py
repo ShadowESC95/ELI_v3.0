@@ -100,6 +100,18 @@ def test_the_ones_that_read_are_run_and_the_rest_wait(turn):
     assert (project / "notes.txt").exists()
 
 
+@pytest.mark.parametrize("said", [
+    "what?", "Why did you run useless commands? I just told you to remember one thing, that is all!",
+    "WHAT IS HAPPENING?!", "you were young back then haha",
+])
+def test_talk_and_questions_about_eli_run_nothing_of_the_reply_by_themselves(turn, said):
+    """Each was answered with a grep of ELI's own source or a search of the home folder that nobody asked for."""
+    turn(said)
+    came = sf.after_reply(REPLY, said)
+    assert "?? notes.txt" not in came and "Not run yet" in came
+    assert [c["command"] for c in sf.waiting()] == ["git status --short", "git add notes.txt", "rm notes.txt"]
+
+
 def test_asked_how_to_do_something_the_command_is_the_answer(turn):
     turn("how do i see the state of it?")
     assert sf.after_reply(REPLY, "how do i see the state of it?") == ""
