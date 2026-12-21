@@ -850,6 +850,12 @@ def destination(step: str) -> str:
     return m.group("path") if m and "." in m.group("path").rsplit("/", 1)[-1].strip(".") else ""
 
 
+# The routes whose "agreed" the engine carries out: a yes to what ELI offered, commands given with talk, and the word to
+# run the commands in ELI's reply. Any other route's args are no agreement (what a model reads into a message could carry
+# one). The third was missing, and "I confirm: run the commands" was answered six times without running anything.
+AGREED_BY = frozenset(("pending_proposal.confirm", "message.instructions_and_talk", "shell.commands_given"))
+
+
 def agreed(chosen: List[Dict[str, Any]], *, offer: str = "", written: str = "") -> Dict[str, Any]:
     """The steps a "yes" covers, sorted by how each is carried out. A step that saves what ELI
     wrote is a save: of what the other steps write, or else of the reply that offered it."""

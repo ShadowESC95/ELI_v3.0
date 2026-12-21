@@ -41,7 +41,10 @@ def _commands(reply, **k):
 
 
 def _agreed(text):
-    return ((route(text) or {}).get("args") or {}).get("agreed") or {}
+    """What the engine carries out of the message as routed: "I confirm: run the commands" was read as agreement by the
+    router and answered as talk by the engine, six times in one conversation."""
+    from eli.kernel.engine import agreement
+    return agreement(route(text)) or {}
 
 
 # ── what a command is ─────────────────────────────────────────────────────────────────────────────

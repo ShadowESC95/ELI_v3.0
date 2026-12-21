@@ -1215,6 +1215,17 @@ def _audit_result_outcome(result: Any) -> tuple:
     return bool(text), ("ok" if text else "empty_reply")
 
 
+def agreement(intent: Any) -> Optional[Dict[str, Any]]:
+    """What the user agreed to ELI doing, when the message was read by a route that reads agreements
+    (pending_proposal.AGREED_BY); None for any other reading, whatever its args hold."""
+    from eli.runtime.pending_proposal import AGREED_BY
+    intent = intent if isinstance(intent, dict) else {}
+    if str(intent.get("action") or "").upper() != "CHAT" or (intent.get("meta") or {}).get("matched_by") not in AGREED_BY:
+        return None
+    agreed = (intent.get("args") or {}).get("agreed")
+    return agreed if isinstance(agreed, dict) else None
+
+
 def _visible_reply_text(result: Any) -> str:
     """The reply text a non-streamed turn showed the user."""
     if isinstance(result, dict):
@@ -5257,9 +5268,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if not _is_autonomous_source(source):
             self._assess_route(intent, user_input)
 
-        _agreed = ((intent.get("args") or {}).get("agreed")
-                   if _pipe_matched in ("pending_proposal.confirm", "message.instructions_and_talk") else None)
-        if _pipe_action == "CHAT" and isinstance(_agreed, dict):
+        _agreed = agreement(intent)
+        if _agreed is not None:
             return self._carry_out_agreed(user_input, _agreed, source=source, stream=stream,
                                           reasoning_mode=reasoning_mode, **kwargs)
         if _pipe_action == "CHAT" and _pipe_matched != "pending_proposal.task":
