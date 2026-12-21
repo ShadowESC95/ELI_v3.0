@@ -1764,3 +1764,13 @@ kind (`coding.sandbox.runner_for`).
 **Cause:** "go to" opened only web addresses and folders.
 **Fix (3.0.194):** it also opens an app ELI knows by that name: an alias, or one the system's app table has a place
 for (settings, sound settings, the terminal). "go to sleep" is still talk.
+
+## A repaired program was never counted as run again
+
+**Symptom:** "run cost.py, repair it so that it writes the price times the count to cost.txt, and run it again" fixed
+the program and ran it again, and cost.txt was right; ELI then kept asking to run it once more and gave the task up.
+**Cause:** the repair was proved by what cost.txt held, and was put down to the last step that changed something, the
+run after it. The parts of a task are done in their order, so "run it again" had no later step left.
+**Fix (3.0.194):** a step can be the next part's when the part before it was also done by an earlier step, and that part
+moves there: the repair is the step that changed the program, and the run after it is "run it again"
+(`planning.work_loop._judge`).
