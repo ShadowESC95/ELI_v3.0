@@ -1669,3 +1669,98 @@ the GPU runtime was installed.
 **Symptom:** ELI says to say "enroll speaker <your name>", and saying it was answered as talk.
 **Cause:** the action existed, but no sentence led to it.
 **Fix (3.0.193):** the parser reads it, and the actions that had no line in the catalogue have one.
+
+## A remark about ELI's memory got the memory report, and "remember that" stored nothing
+
+**Symptom:** "You were patchy, your memories/databases were a mess last spring haha. It is only one detail Eli, so yes -
+keep March 3rd as the boiler service day, remember that" got the memory system's counts, and nothing was stored.
+**Cause:** the three rules that give a memory report read the whole message, its statements too, and "remember that"
+at the end of a sentence pointed back at nothing.
+**Fix (3.0.194):** those rules read what a message asks (`command_splitter.without_statements`): a sentence that says
+what something is or was, whether it starts with "you" or with what it names ("your memories were ..."), is talk. "X,
+remember that" remembers X, and the rest of the message is answered.
+
+## The calendar offer named the event with the whole message
+
+**Symptom:** "Ha, thought I told you. Your interview is in 2 days at 10am. Good luck with it!" offered to add an
+event named with the whole message, at the time it was said rather than at 10am.
+**Cause:** an event's name was taken only after "a", "the" or "my", so "Your interview" was passed over; and "in 2
+days" was given the clock's time now.
+**Fix (3.0.194):** the name comes from the sentence that gives the time, and what is said to be ELI's ("your
+interview") is named as ELI's. "In 2 days" names a day, and the time said with it is kept.
+
+## Commands in ELI's reply ran when nothing was asked
+
+**Symptom:** after "what?" or "why did you open all that?", the commands written in ELI's reply were run.
+**Cause:** a reply's commands were run after any message.
+**Fix (3.0.194):** they run only when the message asks something of the machine (`shell_followup.asks_of_the_machine`):
+not for talk, and not for a question about ELI itself.
+
+## STOP in a complaint stopped the film, and "resume, pal" was not resumed
+
+**Symptom:** "WHY ARE YOU STILL OPENING THINGS I NEVER ASKED FOR?! STOP!!" stopped the film in the browser.
+"resume, pal" was answered with a question about what to resume, and "pause on netflix" looked for a player called
+"on netflix".
+**Cause:** a verb with nothing to act on was taken for a command, even next to talk about ELI; the words after a comma
+were read as what to act on; the place a player is in kept its "on".
+**Fix (3.0.194):** a bare verb beside talk about ELI is said to ELI ("ugh this song is awful. stop" still stops the
+song, and "STOP!!" alone stops it). One or two words after a comma that follows a one-word command are said to ELI,
+and what follows "on" or "in" names where it plays.
+
+## A click went to ELI's own chat, or played a search for "button"
+
+**Symptom:** "press the play button" clicked "Play" in ELI's own chat; "tap the play button on youtube" played a
+search for "button"; "no you did not!" clicked the words "you did not" on the screen; "press ctrl c" pressed only
+ctrl; "click 300,400" looked for the text "300,400".
+**Cause:** four regex rules read clicks, each in its own way; the screen was read with ELI's window on it; a correction
+that named nothing was taken for an instruction.
+**Fix (3.0.194):** the parser reads clicks and keys (`command_parser`, the "click" and "key" frames). A click names
+what is on the screen by its words, a point, or where the pointer is; a player's button said with the player goes to
+the player; keys held together are kept together. ELI's own window is never clicked, words on the screen that are
+lines of this conversation are not clicked, and a click that found its words only there says so. A sentence about what
+happened names nothing to act on.
+
+## Words to find on a site were dropped, or glued into its address
+
+**Symptom:** "open otters on example.net" opened the site without looking for "otters"; "go to example.org and look up
+tide tables" opened an address with the rest of the sentence in it; "open notes.txt" opened https://notes.txt; "open
+github.com and gitlab.com" opened one address made of both.
+**Cause:** the address was built from all the words after the verb.
+**Fix (3.0.194):** a written address is found among the words; what is said to be found on it is searched for on that
+site; a following instruction is left to itself; a file name is not an address, and two addresses open two tabs.
+
+## Sentences of ELI's were cut as claims of acting, or as causes
+
+**Symptom:** "I'm running smoothly today" and "the old plan is starting to look sensible" were cut as claims that
+ELI was doing something; "I gave you a status report instead of an answer" was cut as a cause the record did not carry.
+**Cause:** "running" was read as running something, "starting to" as starting something, and "instead of" as a cause.
+**Fix (3.0.194):** how ELI runs and what something comes to be are no acts, and what was done in place of what was
+asked is ELI's account of the turn. A fault named as an error, or one thing triggering another, is still a cause.
+
+## Things that were not apps counted as failures of opening apps
+
+**Symptom:** ELI said opening apps "failed 9 of its 11 recent uses"; most of the nine were words that are not apps.
+**Cause:** every failed open was counted against the action, whether or not what it was told to open was there.
+**Fix (3.0.194):** an app or a folder that is not on the machine is said to be not there, and that use is neither a
+success nor a failure of the action.
+
+## Writing something down generated a script
+
+**Symptom:** "write down that the boiler code is 4471" opened the code editor with a script.
+**Cause:** two rules took "write" and "code" anywhere in a sentence for a request for code.
+**Fix (3.0.194):** both ask the parser whether the sentence asks for a note (`command_parser.says_a_note`).
+
+## A Python file was run as shell commands
+
+**Symptom:** told that cost.py is not a file the system starts by itself, a model made it executable; the shell read
+the Python as its own commands, ended with status 2, and the task was given up.
+**Cause:** the advice named no program, and a failure of that kind said nothing about why.
+**Fix (3.0.194):** both say the line that runs the file: with the program its first line names, or the one for its
+kind (`coding.sandbox.runner_for`).
+
+## "go to settings" was talked to
+
+**Symptom:** "go to settings" got a reply, while "open settings" opened them.
+**Cause:** "go to" opened only web addresses and folders.
+**Fix (3.0.194):** it also opens an app ELI knows by that name: an alias, or one the system's app table has a place
+for (settings, sound settings, the terminal). "go to sleep" is still talk.
