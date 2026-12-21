@@ -53,7 +53,8 @@ def _agreed(text):
     ("git status", READS), ("git log --oneline | grep -i fix", READS), ("df -h", READS),
     ("ruff check eli", UNDOABLE), ("mkdir notes", UNDOABLE), ("git add notes.txt", UNDOABLE), ("git commit -m one", UNDOABLE),
     ("rm notes.txt", UNDOABLE), ("mv a b", UNDOABLE), ("cd kite && rm -r drafts", UNDOABLE),
-    ("rm $FOUND", CONFIRM), ("rm $(ls)", CONFIRM), ("shred notes.txt", CONFIRM), ("git rm notes.txt", CONFIRM),
+    ("rm $FOUND", CONFIRM), ('rm "$FOUND"', CONFIRM), ('mv "$A" b', CONFIRM), ("rm $(ls)", CONFIRM),
+    ("shred notes.txt", CONFIRM), ("git rm notes.txt", CONFIRM),
     ("ruff check --fix eli", CONFIRM), ("git push", CONFIRM), ("pkill editor", CONFIRM),
     ("rm -rf /srv/x", REFUSED), ("python -c 'print(1)'", REFUSED), ("echo hi > notes.txt", REFUSED),
 ])
@@ -61,6 +62,27 @@ def test_a_command_is_classed_by_what_it_can_do(line, kind, monkeypatch):
     monkeypatch.setattr("eli.execution.shell_gate._full_control", lambda: False)
     assert classify(line)[0] == kind
     assert (kind == READS) or classify(line)[1], "one that is not just run says why"
+
+
+@pytest.mark.parametrize("line,kind", [
+    ('for db in {dbs}; do sqlite3 "$db" ".tables"; done', READS),
+    ('for db in {dbs}; do printf "%s %s" "$db" "$(sqlite3 "$db" .dump | grep -ic kite)"; done', READS),
+    ('for db in {dbs}; do sqlite3 -header "$db" "SELECT id FROM notes LIMIT 3;"; done', READS),
+    ('sqlite3 {there} ".tables"', READS),
+    ('sqlite3 {missing} ".tables"', CONFIRM), ('sqlite3 {none} ".tables"', CONFIRM),
+    ('sqlite3 notes.sqlite3 ".tables"', CONFIRM), ('sqlite3 {there}', CONFIRM),
+    ('sqlite3 {there} "DELETE FROM notes"', CONFIRM), ('sqlite3 {there} "SELECT 1; DROP TABLE notes"', CONFIRM),
+    ('sqlite3 {there} ".shell rm x"', CONFIRM), ('sqlite3 {there} ".output x"', CONFIRM),
+    ("sqlite3 {there} \"SELECT writefile('x', 'y')\"", CONFIRM), ('sqlite3 -cmd ".output x" {there} "SELECT 1"', CONFIRM),
+])
+def test_a_database_is_read_by_what_it_is_told_and_only_where_it_is_there(tmp_path, monkeypatch, line, kind):
+    """Its own commands that show it and its queries only read, where the database is there: it was asked to be
+    confirmed six times in one conversation. sqlite3 makes an empty database for a name that is not there."""
+    monkeypatch.setattr("eli.execution.shell_gate._full_control", lambda: False)
+    (tmp_path / "notes.sqlite3").write_bytes(b"")
+    line = line.format(dbs=tmp_path / "*.sqlite3", there=tmp_path / "notes.sqlite3", missing=tmp_path / "gone.sqlite3",
+                       none=tmp_path / "*.db")
+    assert classify(line)[0] == kind
 
 
 # ── reading them out of a reply ───────────────────────────────────────────────────────────────────

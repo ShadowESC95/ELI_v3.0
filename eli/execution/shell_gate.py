@@ -84,7 +84,8 @@ _DENIED_EXECUTABLES = {
 # The one table of what runs without Full Control or the owner's allowlist. A command not named here changes something,
 # or might. Each entry says how the command is read (``_rule``):
 #   acting   options that make it change something (``-x`` / ``--long`` / ``--long=value``)
-#   operands "any", or "none": an operand makes it act (``hostname box``, ``git branch new``)
+#   operands "any", or "none": an operand makes it act (``hostname box``, ``git branch new``); or "sql": the first
+#            is a database and every other is what is run on it, each of which must only read (``_sql_reads``)
 #   listing  options under which operands are only patterns to list (``git branch --list 'f*'``)
 #   needs    it reads only with one of these (``git config --get``, ``dpkg -l``)
 #   options  options whose value is the next word (so the value is not taken for an operand)
@@ -278,6 +279,10 @@ _READ_ONLY_COMMANDS.update({
     "lspci": _rule(acting={"-q", "-Q"}),                              # they ask a server by DNS
     "ifconfig": _rule(operands="none"),
     "netstat": _LEAF,
+    # -cmd and -init run what they are given before the rest; the rest is read by _sql_reads
+    "sqlite3": _rule(acting={"-cmd", "-init", "-A", "-archive", "-append", "-zip", "-deserialize"},
+                     options={"-separator", "-newline", "-nullvalue", "-vfs", "-maxsize", "-mmap", "-lookaside",
+                              "-pagecache", "-heap", "-memtrace"}, operands="sql", long1=True),
     "find": _rule(acting={"-delete", "-exec", "-execdir", "-ok", "-okdir",
                           "-fprint", "-fprint0", "-fprintf", "-fls"}, long1=True),
     # ``hostname box`` renames the machine
@@ -495,6 +500,11 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
                         if k is None:
                             return None
                         i = k
+                    elif d == "$":
+                        # quoted, a variable is no more known: rm "$FOUND" was put back as a file called $FOUND
+                        add(_UNKNOWN)
+                        add(d)
+                        i += 1
                     elif d == "`":
                         k = sub(i + 1, "`")
                         if k is None:
@@ -605,6 +615,40 @@ def _named(rule: Dict[str, Any], word: str) -> str:
     return next((name for name in rule["order"] if name.startswith(word)), "")
 
 
+# What sqlite3 is given that only reads: its own commands that show the database, and queries.
+_SQL_SHOWS = frozenset((".tables", ".schema", ".fullschema", ".dump", ".indexes", ".indices", ".databases", ".dbinfo",
+                        ".headers", ".header", ".mode", ".show", ".width", ".separator", ".nullvalue", ".print", ".help"))
+_SQL_QUERY = re.compile(r"^\s*(?:select|with|explain|values)\b", re.I)
+# A word that makes a query write, reach another file or run something: the statements that change a database, and
+# the shell's own functions that write a file or open an editor. One inside a quoted string counts too: it waits.
+_SQL_CHANGES = re.compile(r"\b(?:insert|update|delete|replace|upsert|create|drop|alter|attach|detach|vacuum|reindex|"
+                          r"analyze|into|writefile|edit|load_extension|fts3_tokenizer)\b", re.I)
+
+
+def _sql_reads(text: str) -> bool:
+    """Whether what sqlite3 is told to run only reads: each line one of its commands that shows something, or else
+    queries and nothing that writes ("sqlite3 db .tables", "sqlite3 db 'SELECT id FROM t'")."""
+    if _UNKNOWN in text or not text.strip():
+        return False
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if any(line.startswith(".") and line.split()[0].lower() not in _SQL_SHOWS for line in lines):
+        return False
+    query = " ".join(line for line in lines if not line.startswith("."))
+    statements = [s for s in query.split(";") if s.strip()]
+    return not _SQL_CHANGES.search(query) and all(_SQL_QUERY.match(s) for s in statements)
+
+
+def _a_database_there(name: str) -> bool:
+    """Whether sqlite3 opens a database that is there: it makes an empty one for a name that is not. A name the line
+    sets itself (a loop's "$db") is taken as found, though a loop over a pattern that finds nothing hands on the
+    pattern; a relative name is not known here, where the folder it runs in is not."""
+    if _UNKNOWN in name or name == ":memory:":
+        return True
+    path = os.path.expanduser(name)
+    found = glob.glob(path) if re.search(r"[*?[]", path) else [path]
+    return os.path.isabs(path) and bool(found) and all(os.path.isfile(p) for p in found)
+
+
 def _reads(rule: Dict[str, Any], words: Sequence[str]) -> bool:
     flags: List[str] = []
     operands: List[str] = []
@@ -631,6 +675,8 @@ def _reads(rule: Dict[str, Any], words: Sequence[str]) -> bool:
         return False
     if operands and rule["operands"] == "none" and not any(f in rule["listing"] for f in flags):
         return False
+    if rule["operands"] == "sql":           # with nothing to run it waits for typing; that is not a read
+        return len(operands) >= 2 and _a_database_there(operands[0]) and all(_sql_reads(op) for op in operands[1:])
     return True
 
 
