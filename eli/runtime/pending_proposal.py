@@ -134,7 +134,7 @@ def set_pending_proposal(command: str, summary: str = "", *, items: Optional[Lis
                         "written": written if any(destination(i["command"]) for i in items) else ""}),
             encoding="utf-8",
         )
-        log.debug("[PENDING_PROPOSAL] stored: %r%s%s%s", (command or question)[:120],
+        log.debug("[PENDING_PROPOSAL] stored: %r%s%s%s", (command or question or (items[0]["command"] if items else ""))[:120],
                   f" ({len(items)} steps)" if len(items) > 1 else "", " (awaiting a detail)" if awaiting else "",
                   " (a listing)" if listed and not (command or question) else "")
         if not from_reply:

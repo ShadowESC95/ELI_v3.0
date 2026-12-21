@@ -1204,7 +1204,8 @@ def plan(req: Request) -> Optional[Plan]:
         with _plans_lock:
             made = _plans.get(key)
         if made is not None and _still_planned(made):
-            log.info("[LOAD_PLAN] the plan made for this request still fits the memory free now: used again")
+            # each reader of the plan asks again: said once per search (below), not at every reuse
+            log.debug("[LOAD_PLAN] the plan made for this request still fits the memory free now: used again")
             return replace(made, notes=list(made.notes))
     if key is not None:
         # said when a search starts, with what it is for
