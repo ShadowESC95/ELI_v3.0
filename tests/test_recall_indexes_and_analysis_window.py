@@ -327,3 +327,42 @@ def test_the_last_resort_memory_write_says_when_nothing_was_stored(monkeypatch):
     monkeypatch.setattr("eli.memory.memory.get_memory", lambda *a, **k: Refusing())
     out = memory_ops._h_memory_store("MEMORY_STORE", {"text": "where did I put the kettle?"})
     assert out["ok"] is False and out["skipped"] is True and "persistence_gate" in out["content"]
+
+
+@pytest.mark.parametrize("args, before, kept", [
+    ({"text": "it"}, [("user", "your name day is the 3rd of May 2025, happy name day pal"), ("assistant", "Noted.")],
+     "ELI's name day is the 3rd of May 2025."),
+    ({}, [("user", "the spare key is under the blue pot"), ("assistant", "Got it.")], "the spare key is under the blue pot"),
+    ({"text": "that properly in the database"}, [("user", "when is the bin day?"), ("assistant", "Bin day is Tuesday.")],
+     "Bin day is Tuesday."),
+])
+def test_a_store_that_only_points_back_keeps_what_was_said_before(monkeypatch, args, before, kept):
+    """"well then store it properly in the database?" was read as a store with nothing in it and answered "empty_text";
+    "store it" kept the word "it"."""
+    from eli.execution.effectors import memory_ops
+    from eli.kernel.request_context import turn_facts_var
+
+    class Mem:
+        def get_recent_conversation(self, limit=6, session_id=None):
+            return [{"role": r, "content": c} for r, c in [*before, ("user", "store it")]]
+
+    stored = []
+    monkeypatch.setattr("eli.memory.memory.get_memory", lambda *a, **k: Mem())
+    monkeypatch.setattr(memory_ops, "memory_store", lambda text, tags=None: stored.append(text) or {"ok": True})
+    token = turn_facts_var.set({"user_input": "store it"})
+    try:
+        memory_ops._h_memory_store("MEMORY_STORE", args)
+    finally:
+        turn_facts_var.reset(token)
+    assert stored == [kept]
+
+
+def test_a_store_with_nothing_before_it_asks_what_to_keep(monkeypatch):
+    from eli.execution.effectors import memory_ops
+
+    class Mem:
+        def get_recent_conversation(self, limit=6, session_id=None):
+            return []
+    monkeypatch.setattr("eli.memory.memory.get_memory", lambda *a, **k: Mem())
+    out = memory_ops._h_memory_store("MEMORY_STORE", {})
+    assert out["ok"] is False and "empty_text" not in out["content"] and "what to remember" in out["content"]

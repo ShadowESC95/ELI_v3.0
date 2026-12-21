@@ -61,6 +61,26 @@ def elis_last_reply(mem: Any = None) -> str:
         return ""
 
 
+def said_before(mem: Any = None) -> str:
+    """What "it" or "that" in this message points back at when it names nothing ("store it"): the user's message before
+    this one when it stated something, otherwise ELI's last reply; "" when there is neither."""
+    from eli.kernel.request_context import turn_facts_var, turn_session
+    from eli.memory.salience import is_question
+    try:
+        if mem is None:
+            from eli.memory.memory import get_memory
+            mem = get_memory()
+        rows = mem.get_recent_conversation(limit=6, session_id=turn_session()) or []
+    except Exception:
+        return ""
+    now_said = str((turn_facts_var.get() or {}).get("user_input") or "")
+    turns = prior_turns_excluding_current(rows, now_said)
+    told = next((t["content"] for t in reversed(turns) if t["role"] == "user"), "")
+    if told and not is_question(told):
+        return told
+    return next((t["content"] for t in reversed(turns) if t["role"] in ("assistant", "eli")), "")
+
+
 def prior_turns_excluding_current(turns: Any, user_input: str = "") -> List[dict]:
     """Chronological turns before the current user message (for injection)."""
     _key = str(user_input or "").strip()[:80]

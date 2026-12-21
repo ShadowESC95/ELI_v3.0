@@ -124,13 +124,27 @@ def _eli_user_info_report(*a, **k):
     return _f(*a, **k)
 
 
+# What to keep that only points back, with where to keep it: "it", "that properly in the database".
+_POINTS_BACK = re.compile(r"^(?:it|that|this|them|those)(?:\s+(?:properly|permanently|please|now|again|for\s+good|"
+                          r"in|into|to|the|your|my|long[- ]term|database|db|memory|memories))*\W*$", re.I)
+
+
 def _h_memory_store(a, args):
     txt = str(args.get("text") or args.get("content") or args.get("message") or "").strip()
     # Remove common prefixes like "memory: " and quotes
     txt = re.sub(r'^memory:\s*', '', txt, flags=re.IGNORECASE)
     txt = re.sub(r'^"(.+)"$', r'\1', txt)
+    if not txt or _POINTS_BACK.match(txt):
+        # "store it": what was said before, what it tells of ELI in ELI's name. "it" itself was kept, and a store the
+        # model read with nothing in it answered "empty_text"
+        from eli.cognition.correction_patterns import split_pasted
+        from eli.memory.salience import said_of_eli
+        from eli.runtime.session_continuity import said_before
+        before = split_pasted(said_before())[0].strip()
+        txt = (". ".join(said_of_eli(before)) + ".") if said_of_eli(before) else before
     if not txt:
-        return {"ok": False, "action": a, "error": "empty_text", "content": "empty_text", "response": "empty_text"}
+        msg = "Nothing was said before this for me to keep: tell me what to remember."
+        return {"ok": False, "action": a, "error": "nothing to keep", "content": msg, "response": msg}
 
     tags = args.get("tags", [])
     if isinstance(tags, str):
