@@ -184,6 +184,14 @@ def test_go_to_is_not_always_an_address(phrase):
     assert _route(phrase)["action"] != "OPEN_URL"
 
 
+@pytest.mark.parametrize("phrase", ["go to settings", "go to the calendar", "go to sound settings"])
+def test_go_to_an_app_known_by_that_name_opens_it_as_open_does(phrase):
+    """"go to settings" was talked to: "go to" opened only addresses and folders."""
+    out, opened = _route(phrase), _route(phrase.replace("go to", "open", 1))
+    assert (out["action"], out["args"]) == (opened["action"], opened["args"]) and out["action"] == "OPEN_APP", out
+    assert _route("go to work")["action"] == "CHAT"
+
+
 def test_one_table_of_site_names():
     from eli.execution import app_aliases, portable_intent_contract
     assert router.WEBSITE_ALIASES is app_aliases.WEBSITE_ALIASES is portable_intent_contract.WEBSITE_ALIASES

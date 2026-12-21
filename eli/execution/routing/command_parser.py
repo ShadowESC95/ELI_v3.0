@@ -434,8 +434,17 @@ def names_an_app(obj: str) -> bool:
 # "start with the outline", "run through it again": the verb opens nothing (app_launch has the same test)
 _NOT_AN_OBJECT = re.compile(r"^(?:with|by|from|on|at|in|to|through|over|again|now|off|out|as|for|into|away|around|"
                             r"ahead|here|there|up|down)\b", re.I)
-# "go to youtube.com" opens an address; "go to sleep" opens nothing
+# "go to youtube.com" opens an address; "go to sleep" opens nothing; "go to settings" opens an app known by that name
 _ADDRESS_ONLY = frozenset(("go to",))
+
+
+def _known_by_name(obj: str) -> bool:
+    """Whether what is named is an app ELI knows by that name: an alias, or a role any OS's app table has ("settings",
+    "sound settings", "terminal"). "go to" opens no other app: "go to sleep", "go to work"."""
+    from eli.execution.app_aliases import APP_ALIASES
+    from eli.utils.platform_compat import APP_CANDIDATES_BY_PLATFORM
+    name = re.sub(r"^(?:the|my)\s+", "", str(obj or "").strip().lower())
+    return name in APP_ALIASES or any(name in roles for roles in APP_CANDIDATES_BY_PLATFORM.values())
 # "turn it down a bit", "turn the volume up": the verb's particle comes after its object
 _PHRASAL = re.compile(r"^turn\s+(.+?)\s+(up|down)(?:\s+(.*))?$", re.I)
 # A verb with this particle anywhere after it is another verb: "shut the fuck up eli" is "be quiet", not
@@ -676,7 +685,7 @@ def app_to_open(text: str) -> Optional[str]:
     of those findings" point at things. "open up spotify" opens spotify and "open firefox in a new
     window" firefox. The rules that open an app by any name ask this."""
     cmd = read(text)
-    if cmd is None or "open" not in cmd.verbs or cmd.said in _ADDRESS_ONLY:
+    if cmd is None or "open" not in cmd.verbs or (cmd.said in _ADDRESS_ONLY and not _known_by_name(cmd.object)):
         return None
     obj = _split_modifiers(cmd.object, ("in",))[0]
     # "open steam and chill": what follows is talk, not a second instruction (an instruction beside
@@ -894,7 +903,7 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         if kind != frame.kind:
             return None
         if kind == "app":
-            if _NOT_AN_APP.match(obj) or (strict and not pronoun) or cmd.said in _ADDRESS_ONLY:
+            if _NOT_AN_APP.match(obj) or (strict and not pronoun) or (cmd.said in _ADDRESS_ONLY and not _known_by_name(obj)):
                 return None
             if not pronoun and not names_an_app(obj):
                 return None
@@ -1202,7 +1211,7 @@ def _only_elis_own_words(obj: str) -> bool:
     from eli.execution.route_contracts import _same_word
     words = [w for w in re.findall(r"[a-z]+", obj.lower()) if w not in _FUNCTION_WORDS]
     vocab = _action_vocabulary()
-    return (bool(words) and obj.lower().strip() not in APP_ALIASES
+    return (bool(words) and obj.lower().strip() not in APP_ALIASES and not _known_by_name(obj)
             and all(w in vocab or any(_same_word(w, v) for v in vocab) for w in words))
 
 
