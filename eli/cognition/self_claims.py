@@ -782,10 +782,13 @@ _INTERNALS = re.compile(
 # cannot hold every mechanism a model can invent ("has no concept of concurrency", "the
 # retrieval score was artificially high"), so on a fault question these must be carried by
 # the record: most of what the sentence says has to be written there.
+# Not "instead of": what was done in place of what was asked is an account of the turn, held to the record of acts.
+# "I answered like a sysadmin instead of answering you" and "instead of just writing the row I went digging" were cut
+# as causes.
 _EXPLAINS = re.compile(
     r"\b(?:because|due to|caused by|as a result|which is why|that(?:'s|’s| is) why|the reason|therefore|hence|"
-    r"leading to|led to|causing|resulting in|this (?:indicates|suggests|means|implies)|which (?:means|indicates|caused)|"
-    r"instead of|so that|root cause|failure mode|the (?:issue|problem|fault|bug) (?:is|was|lies)|"
+    r"leading to|led to|causing|resulting in|trigger(?:s|ed|ing)|(?:was|is)\s+an?\s+(?:\w+\s+){0,2}(?:error|fault|bug|glitch|misfire)|this (?:indicates|suggests|means|implies)|which (?:means|indicates|caused)|"
+    r"so that|root cause|failure mode|the (?:issue|problem|fault|bug) (?:is|was|lies)|"
     r"stem(?:s|med|ming)? from|comes? down to|boils? down to|(?:failure|breakdown|gap|flaw) in (?:how|the|my)|"
     r"(?:core|underlying|real|actual) (?:issue|problem|cause|fault)|broke down|breaks down|"
     r"(?:the\s+)?(?:result|product|fault|work)\s+of|(?:was|is)\s+down\s+to|masked|swallowed|failed\s+(?:silently|to))\b"

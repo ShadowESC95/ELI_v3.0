@@ -144,6 +144,14 @@ def test_a_cause_the_record_does_not_show_is_not_served(sentence, fault_turn):
     assert "that search was not needed" in out and "grounding was 0.26" in out
 
 
+def test_what_was_done_in_place_of_what_was_asked_is_no_cause(fault_turn):
+    """Live, 2026-12-18, asked why it ran useless commands: its own account of doing one thing in place of another was cut
+    as a cause the record did not carry, sentence after sentence."""
+    for said in ("And I answered like a sysadmin instead of answering you.",
+                 "Then you said what, and instead of just writing the row I went digging."):
+        assert said in sc.drop_invented_self_claims(f"You're right, that search was not needed. {said}"), said
+
+
 def test_a_question_an_offer_and_a_cause_in_no_part_of_eli_are_served(fault_turn):
     """Live, 2026-12-01, after a runtime dump the owner asked "what the fuck is that?!?!": the check cut the
     reply's own account of the dump and its offer as causes the record did not carry, kept a false figure,
