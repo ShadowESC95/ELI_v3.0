@@ -192,6 +192,8 @@ def test_an_app_that_is_not_here_is_said_to_be_not_here(monkeypatch):
     monkeypatch.setattr(pac, "_app_running", lambda *a, **k: False)
     out = pac.open_app("commands yourself")
     assert out["ok"] is False and out["found"] is False and "No app called commands yourself is installed" in out["content"]
+    from eli.execution.effectors.system_open import _h_open_file_system
+    assert _h_open_file_system("OPEN_FILE_SYSTEM", {"path": "a folder that is not here"})["found"] is False
 
 
 # ── the offer bar comes from his answers; a broken action goes to repair ─────────────────────────────

@@ -48,8 +48,8 @@ def open_file_system(path: str = "~") -> Dict[str, Any]:
             return {"ok": True, "action": "OPEN_FILE_SYSTEM", "path": target,
                     "content": msg, "response": msg}
         msg = f"Could not open folder: {target}"
-        return {"ok": False, "action": "OPEN_FILE_SYSTEM", "path": target,
-                "content": msg, "response": msg}
+        return {"ok": False, "action": "OPEN_FILE_SYSTEM", "path": target, "content": msg, "response": msg,
+                **({} if os.path.exists(target) else {"found": False})}
     except Exception as e:
         msg = "Failed to open file system."
         return {"ok": False, "action": "OPEN_FILE_SYSTEM", "error": repr(e),

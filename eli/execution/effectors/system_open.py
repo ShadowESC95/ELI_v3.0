@@ -179,7 +179,7 @@ def _h_open_file_system(a, args):
 
             if not resolved:
                 msg = f"Could not open folder: {raw_target}"
-                return {"ok": False, "action": a, "error": "path_not_found", "content": msg, "response": msg}
+                return {"ok": False, "action": a, "error": "path_not_found", "found": False, "content": msg, "response": msg}
 
         # Cross-platform folder open via platform_compat.
         from eli.utils.platform_compat import open_file as _open_file
