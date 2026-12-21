@@ -175,10 +175,8 @@ class ProactiveDaemon:
         return out
 
     def analyze_user_patterns(self) -> List[Dict[str, Any]]:
-        """
-        Analyze user-facing memories for MEANINGFUL patterns (READ USER DB).
-        Produces at most ~5 concise signals per cycle — no bi-gram spam.
-        """
+        """Meaningful patterns in the user's memories (reads the user DB): one signal for each thing observed, never
+        one for each word pair."""
         patterns: List[Dict[str, Any]] = []
 
         user_db = Path(self.user_mem.db_path)
@@ -338,29 +336,27 @@ class ProactiveDaemon:
                 os.environ.get("ELI_RECURRING_ERROR_WINDOW_S", str(48 * 3600))
             )
             # Rows noted from turns that went wrong (source 'anomaly') are calibration evidence, never failures to fix.
+            # Every one, the most frequent first: goal autogenesis takes the strongest, and the three latest of ten
+            # could leave it out.
             cur.execute(
                 "SELECT error, occurrence_count FROM failures "
                 "WHERE occurrence_count >= 2 "
                 "AND COALESCE(source, '') <> 'anomaly' "
                 "AND COALESCE(status, 'open') NOT IN ('resolved', 'closed') "
                 "AND COALESCE(last_seen, timestamp, ts, 0) >= ? "
-                "ORDER BY COALESCE(last_seen, timestamp, ts, 0) DESC LIMIT 10",
+                "ORDER BY occurrence_count DESC, COALESCE(last_seen, timestamp, ts, 0) DESC",
                 (_recent_cutoff,),
             )
-            _added = 0
             for err, cnt in (cur.fetchall() or []):
                 err_str = str(err or "").strip()
                 if _AWARENESS_METRIC_RE.search(err_str):
                     continue
-                if _added >= 3:
-                    break
                 patterns.append({
                     "type": "recurring_error",
                     "error": err_str[:80],
                     "count": int(cnt or 1),
                     "suggestion": f"Recurring error (×{cnt}): {err_str[:80]}"
                 })
-                _added += 1
             con.close()
         except Exception:
             _SWLOG.debug("suppressed exception", exc_info=True)

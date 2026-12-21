@@ -150,7 +150,8 @@ def test_a_failure_goal_says_what_serves_it(monkeypatch, tmp_path):
 
 def test_the_persons_own_words_are_never_a_recurring_failure(monkeypatch, tmp_path):
     """Turns that went wrong without anything raising are noted with the person's words (source
-    'anomaly'). Read as recurring errors, an angry sentence of the owner's became a goal to fix."""
+    'anomaly'). Read as recurring errors, an angry sentence of the owner's became a goal to fix. Every recurring
+    error goes on, the most frequent first: the three latest of ten left out the one that came most often."""
     import sqlite3
     from eli.planning.proactive_daemon import ProactiveDaemon
     db = tmp_path / "agent.sqlite3"
@@ -161,8 +162,10 @@ def test_the_persons_own_words_are_never_a_recurring_failure(monkeypatch, tmp_pa
     now = time.time()
     con.execute("INSERT INTO failures (error, occurrence_count, status, source, last_seen) VALUES (?,?,?,?,?)",
                 ("anomaly (rejected): the person rejected the reply to the turn before", 9, "open", "anomaly", now))
-    con.execute("INSERT INTO failures (error, occurrence_count, status, source, last_seen) VALUES (?,?,?,?,?)",
-                ("index rebuild timed out", 6, "open", "manual", now))
+    for error, count, ago in (("index rebuild timed out", 6, 30), ("export broke", 4, 20), ("voice died", 3, 10),
+                              ("search failed", 2, 0)):
+        con.execute("INSERT INTO failures (error, occurrence_count, status, source, last_seen) VALUES (?,?,?,?,?)",
+                    (error, count, "open", "manual", now - ago))
     con.commit()
     con.close()
     from types import SimpleNamespace
@@ -177,4 +180,4 @@ def test_the_persons_own_words_are_never_a_recurring_failure(monkeypatch, tmp_pa
     daemon.user_mem = SimpleNamespace(db_path=str(user_db))
     daemon.agent_mem = SimpleNamespace(db_path=str(db))
     errors = [p["error"] for p in daemon.analyze_user_patterns() if p.get("type") == "recurring_error"]
-    assert errors == ["index rebuild timed out"]
+    assert errors == ["index rebuild timed out", "export broke", "voice died", "search failed"]
