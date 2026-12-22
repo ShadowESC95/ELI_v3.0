@@ -735,9 +735,13 @@ NATIVE_LIBRARIES: Tuple[NativeFamily, ...] = (
     NativeFamily(r"^(?:lib)?Qt[56](?!Core)\w*(?:[-.]|$)", "LGPL-3.0-only", PERMISSIVE, "Qt", words=("qt",),
                  notice=("LGPL-3.0-only.txt", "GPL-3.0-only.txt"),
                  note="the rest of Qt's libraries beside its core, whose line in LGPL_SOURCES.md covers them"),
+    # GCC's own mirror on GitHub beside gcc.gnu.org, which answered the release's runners "429 Too Many Requests"
     NativeFamily(r"^(?:lib)?quadmath[-.]", "LGPL-2.1-or-later", WEAK, "libquadmath (GCC)", "",
-                 ("https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libquadmath",), words=("quadmath",),
-                 notice=("LGPL-2.1-only.txt",)),
+                 ("https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libquadmath",
+                  "https://github.com/gcc-mirror/gcc/tree/master/libquadmath"), words=("quadmath",),
+                 notice=("LGPL-2.1-only.txt",),
+                 note="the version is the library's own number, not GCC's: the copies wheels carry are stripped of "
+                      "the GCC release that built them, so the source given is libquadmath's in GCC's repository"),
     # What wheel tools copy in from other projects (auditwheel, delocate, delvewheel) and the build machines bring.
     NativeFamily(r"^(?:lib)?(?:gcc_s|gomp|gfortran|stdc\+\+|atomic)[-.]", "GPL-3.0-or-later WITH GCC-exception-3.1",
                  PERMISSIVE, "GCC runtime", words=("gfortran", "libgomp", "gcc runtime library exception"),

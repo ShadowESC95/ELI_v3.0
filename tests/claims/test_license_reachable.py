@@ -376,14 +376,15 @@ def test_the_release_says_where_the_source_of_each_native_lgpl_library_it_carrie
     bundle = tmp_path / "ELI" / "_internal"
     for rel in ("example_video.libs/libavutil-0a1b.so.60.8.100", "example_video.libs/libavcodec-0a1b.so.62.11.100",
                 "example_video.libs/libQt5Core-0a1b.so.5.15.18", "_example_data/libsndfile_x86_64.so",
-                "libglib-2.0.so.0", "libz.so.1", "PySide6/Qt/lib/libQt6Core.so.6", "examplemod.cpython-312.so"):
+                "libglib-2.0.so.0", "libz.so.1", "PySide6/Qt/lib/libQt6Core.so.6", "examplemod.cpython-312.so",
+                "example_math.libs/libquadmath-0a1b.so.0.0.0"):
         (bundle / rel).parent.mkdir(parents=True, exist_ok=True)
         (bundle / rel).write_bytes(b"\x7fELF")
     probed = {"av_version_info": "8.0.1", "sf_version_string": "1.2.2"}
     monkeypatch.setattr(gs, "_probe_version", lambda path, function: probed[function] if "avcodec" not in path.name else "")
     native = {lib["name"]: lib for lib in gs.native_lgpl([p for p in bundle.rglob("*") if p.is_file()], bundle.parent,
                                                          skip={"libQt6Core.so.6"})}
-    assert sorted(native) == ["FFmpeg", "Qt", "libsndfile"]
+    assert sorted(native) == ["FFmpeg", "Qt", "libquadmath (GCC)", "libsndfile"]
     assert native["FFmpeg"]["version"] == "8.0.1" and len(native["FFmpeg"]["files"]) == 2
     assert native["FFmpeg"]["sources"] == ["https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz"]
     assert native["Qt"]["version"] == "5.15.18" and "/5.15/5.15.18/" in native["Qt"]["sources"][0]
@@ -419,6 +420,12 @@ def test_the_release_says_where_the_source_of_each_native_lgpl_library_it_carrie
     monkeypatch.setattr(gs, "_answers", lambda url: "launchpad.net" in url)
     lines_old, failed_old = gs.lgpl_listing([], hosts)
     assert not failed_old and any("launchpad.net/ubuntu/+source/glib2.0/" in line for line in lines_old)
+
+    # gcc.gnu.org answered the release's runners "429 Too Many Requests": GCC's own mirror is asked next
+    monkeypatch.setattr(gs, "_answers", lambda url: "gcc.gnu.org" not in url)
+    quadmath_lines, failed = gs.lgpl_listing([], [native["libquadmath (GCC)"]])
+    assert not failed and "github.com/gcc-mirror/gcc/tree/master/libquadmath" in quadmath_lines[-1]
+    assert "the library's own number, not GCC's" in quadmath_lines[-1]   # 0.0.0 is not a GCC release
 
     monkeypatch.setattr(gs, "first_answering", lambda urls: urls[0] if urls else None)
     lines, failed = gs.lgpl_listing([], list(native.values()) + hosts)

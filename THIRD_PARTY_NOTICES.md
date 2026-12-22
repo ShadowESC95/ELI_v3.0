@@ -181,7 +181,9 @@ offered: none is changed, linked statically into ELI's code or merged into it.
   (LGPL-2.1) inside numpy's and scipy's Linux and macOS wheels and faiss-cpu's Linux wheel. `LGPL_SOURCES.md` lists
   each at the version the library itself reports (FFmpeg's `av_version_info`, libsndfile's
   `sf_version_string`, Qt's own file name) with that version's source (`NATIVE_LIBRARIES` in
-  `packaging/gpl_sources.py`, read from the AppImage's bundle).
+  `packaging/gpl_sources.py`, read from the AppImage's bundle). The wheels' copies of libquadmath are
+  stripped of the GCC release that built them, so its line gives the library's own number and
+  libquadmath's source in GCC's repository (gcc.gnu.org, or GCC's own mirror on GitHub).
 - **LGPL system libraries** the Linux AppImage takes from its Ubuntu build machine (GLib, alsa-lib,
   libgcrypt, libgpg-error, libsystemd, libquadmath and any other whose package's copyright names the LGPL
   or the GPL): `LGPL_SOURCES.md` lists each Ubuntu source package at the version the build machine had,
