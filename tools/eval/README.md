@@ -212,6 +212,12 @@ python tools/eval/run_eval.py --target task --model models/small.gguf --seed 7 -
 | `task_what_is_not_there_is_not_made_up` | a number nobody gave is not invented, and the task is not called done |
 | `task_repair_a_program` | a program is run, repaired, and run again |
 | `task_only_what_was_asked` | nothing else is touched |
+| `task_the_second_boat_in` | reasoning: which of four came in second, from finishing times given out of order |
+| `task_the_later_notice_counts` | reasoning: of two notices that disagree, the later one is followed |
+| `task_how_long_to_fill` | reasoning: a filling time worked out from a size, a level and a rate |
+| `task_the_rule_from_examples` | learning: a code's rule taken from two examples and applied to a third |
+| `task_the_person_who_is_upset` | social cognition: the one message from someone upset, among banter that sounds rough |
+| `task_write_the_notice` | generation: a notice written to what was asked, with the facts it must carry |
 
 Results (2026-12-21):
 

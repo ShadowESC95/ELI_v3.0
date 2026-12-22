@@ -1858,3 +1858,57 @@ below the bottom of the screen, with no way to reach them.
 **Fix (3.0.195):** the options scroll, OK and Cancel stay under them, and the window is no taller or wider than the
 screen it opens on. The mouse wheel over a box that was not clicked into scrolls the options instead of changing
 the box's value.
+
+## A Bluetooth headset is not heard while another microphone is plugged in
+
+**Symptom:** with a Bluetooth headset connected (and set as the input in the system's sound settings), the web page
+heard it but the desktop window heard nothing of what was said, while a USB microphone (a VR headset's, a webcam's)
+was still plugged in.
+**Cause:** ELI ranked microphones by name: anything with "USB" in its name was tried first, and one sitting in the
+room delivers sound, so it passed the check. The choice was also kept for the whole session, so a headset connected
+after the first Mic press was never tried.
+**Fix (3.0.196):** the input the system is set to is tried first, as a browser uses it; a loopback of the speakers
+(a `.monitor`, Stereo Mix) is never taken as that choice. The other devices follow in the order they had. The choice
+is made again when the devices offered change, and the microphone is let go at Mic off: connect the headset, then
+press Mic. To use another microphone, choose it in Settings ▸ Audio or in the system's sound settings.
+
+## Talking to ELI through a headset from another room needed a button
+
+**Symptom:** with a headset on, away from the computer, nothing ELI heard was acted on unless a button was
+pressed: the window's Mic had to be turned on at every start, a running server never listened at all, and the
+answer to something said aloud was shown on a screen nobody was in front of.
+**Cause:** the "Microphone / wake word" setting was read by nothing, so a server without the window never started
+ELI's listener, and the window started with Mic off every time. Replies were spoken only with Auto-Speak on.
+**Fix (3.0.196):** the window's Mic button is that setting: left on, it is on at the next start. A server with no
+window running ELI starts ELI's own listener when the setting is on, or when it is switched on in the web page's
+settings, and runs what it hears as the owner's spoken turn. A turn said aloud is answered aloud, in the window and
+from the server, on this computer's output (the headset, while the system uses it). Say the wake word ("computer"
+unless changed: "change the wake word to eli"), then the request. A headset's own buttons are not read.
+
+## The web page kept recording after the command was said
+
+**Symptom:** the web page's mic turned speech into text, but only after the mic (or Send) was tapped again; it
+never knew a command had ended.
+**Fix (3.0.196):** while it records, the page sends the levels of what it hears to ELI (`/v1/voice/heard`), which
+judges them by the desktop listener's own rule, and the recording stops a short pause after the voice does, then is
+transcribed and sent as before. A tap still stops it at once. A television talking as loud as the person at the
+phone's microphone can start and end a phrase; music loud in the first second can keep it waiting for the tap.
+
+## The microphone was opened at every start, and on Windows the window sometimes never opened
+
+**Symptom:** the microphone came on (a privacy light, a busy device) each time the window opened, before Mic was
+pressed; on Windows, about one start in forty, the window build stopped inside the sound system and never finished.
+**Cause:** the Settings page asked for the listener to show its state, and asking made one: it found and opened a
+microphone on the window's thread.
+**Fix (3.0.196):** the page shows the listener's state only when it runs, and the listener finds its microphone on
+its own thread when Mic is pressed, so the window never waits on a device. With no microphone, Mic turns itself off
+and the status bar says why.
+
+## "Using the files in ~/folder, work out ..." was answered in the chat and nothing was done
+
+**Symptom:** a message that first says what to use, or sets the scene in a sentence, and then asks for something
+to be worked out, calculated or drafted got an answer in the chat; nothing was read or written.
+**Fix (3.0.196):** an instruction after a phrase saying what to use ("using …,", "from …,", "with …,") or after a
+sentence that sets it up is read as the task; "work out", "figure out", "calculate", "compute" and "draft" start
+a command like any other verb. A message that only names a folder is still talk.
+

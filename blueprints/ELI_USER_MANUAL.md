@@ -601,6 +601,12 @@ flowchart LR
 - **Wake word:** say **"computer"** then your request. Change it: "change the wake word to athena".
   ELI trains its listener on the new word automatically — works even over background music.
 - **Personalise to your voice:** "enroll my wake word" (records you saying it and adapts).
+- **Hands-free with a Bluetooth headset, from any room:** connect the headset (the system makes it the
+  input; ELI listens on the input the system is set to), press **🎤 Mic** once, and talk: the wake
+  word, then the request. What you say aloud is answered aloud, in the headset. Mic stays on across
+  restarts until you turn it off. Running only the server (no window)? Turn on **Settings ▸ Voice ▸
+  Microphone / wake word** in the web page and the server listens on this computer's microphone the
+  same way. A headset's own buttons are not read: the wake word is what wakes ELI.
 - **Dictation:** "start dictation" / "stop dictating" — speak and ELI types into the active field.
 - **Transcribe a recording:** "transcribe audio.wav"
 - **ELI speaking back:** "say good morning", or words in quotes after "speak" (*speak "dinner is ready"*).

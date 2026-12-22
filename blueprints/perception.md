@@ -101,13 +101,42 @@ See `docs/CROSS_PLATFORM.md` for the full matrix and install commands per OS.
 
 ## Speech-to-text (`audio_stt.py`, `local_whisper_stt.py`, `mic_resolver.py`)
 
-**Microphone selection (`mic_resolver.py`, v2.3.44).** On every OS, ELI builds a ranked list of
-PortAudio inputs — USB and headset/Bluetooth (AirPods, Turtle Beach Chat, Trust USB, …) before
-built-in, webcam, and virtual loopback routes — and probes each in an isolated subprocess at the
-device's native sample rate until one delivers live audio. Linux additionally tries
-PipeWire/Pulse sources with a process-local `PULSE_SOURCE` pin after direct hardware. Honours
-`ELI_MIC_DEVICE_INDEX` (explicit override) and `ELI_MIC_AUTORESOLVE=0` (OS default only).
-Diagnostic: `python -m eli.tools.mic_diag`.
+**Microphone selection (`mic_resolver.py`, v2.3.44; 3.0.196).** On every OS, ELI first tries the
+input the system is set to (`_chosen_input`: on Linux the PipeWire/Pulse default source, by its own
+PortAudio device where PortAudio lists sources, a Bluetooth headset once it connects; elsewhere
+PortAudio's default input), unless it is a loopback of the speakers. Ranked by name instead, a USB
+microphone left in the room came before the headset being worn. Then a ranked list of PortAudio
+inputs — USB and headset/Bluetooth (AirPods, Turtle Beach Chat, Trust USB, …) before built-in,
+webcam, and virtual loopback routes — then on Linux the PipeWire/Pulse sources with a process-local
+`PULSE_SOURCE` pin. Each is probed in an isolated subprocess at the device's native sample rate until
+one delivers live audio. The choice is kept while the mic settings and the devices offered stay the
+same. Honours `ELI_MIC_DEVICE_INDEX` (explicit override) and `ELI_MIC_AUTORESOLVE=0` (OS default
+only). Diagnostic: `python -m eli.tools.mic_diag` (the same choice ELI makes).
+
+**When the microphone opens (3.0.196).** The listener (`ELIAudioSTT`) finds and opens its microphone
+when it is first used, on the thread that uses it (`microphone`: the listener's own at Mic, or one
+asking for a phrase), and lets it go at Mic off, so a headset connected meanwhile is found at the
+next start. Made with the listener, it was found on the window's thread: the Settings page asked for
+the listener to show its state, which opened the microphone at every start with the Mic off, and on
+Windows the window build could wait inside PortAudio for good. With no microphone the listener ends
+and says why (`on_unavailable`: the window unchecks Mic and shows it).
+
+**Where a phrase ends (`noise_floor.PhraseEnd`, `HeardStream`; `audio_stt.direct_capture_rule`).**
+One rule for the listener's own capture (`_listen_adaptive_pause`) and a browser's microphone
+(`/v1/voice/heard`): a chunk over the gate starts a phrase; it ends after the short pause (in
+conversation the person's own), the long one once it has gone on, or at the cap; one too short to be
+a phrase is a noise and forgotten. `direct_capture_rule` is the one place those timings are read. A
+browser hears the room only for a moment before the person speaks, so its gate is the level the room
+does not reach by chance (median and Z robust deviations); a television talking as loud as the person
+can still start and end a phrase there.
+
+**ELI's own listener, for the server too (3.0.196).** `mic_enabled` ("Microphone / wake word") was
+read by nothing. The window's Mic button now saves it and turns Mic back on at start; a server with no
+window (`ELI_WINDOW_LISTENS` marks a window's process and a server it starts) starts the listener when
+it is on and when it is switched on in the web page's settings. What the server's listener hears runs
+as the owner's spoken turn on its own thread (`api.server._heard_here`), and the reply is said on this
+computer's output. In the window too, a turn said aloud is answered aloud (`speech_stream.spoken_reply`
+prepares a reply for the voice in both).
 
 A large, feature-dense STT module:
 - Mic capture + Whisper transcription (`local_whisper_stt`).

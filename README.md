@@ -385,8 +385,8 @@ sidebar, and lets you recolour the chat to taste.
   corpora, internet access, audit integrity and a recent-activity feed that refreshes on its own.
 - **Chat** — talk to ELI from any device; inference stays on the host. Streams replies token-by-token,
   renders **markdown + code** (with copy), keeps **multiple sessions/history**, and has **stop** and
-  **regenerate**. Plus **"Talk to ELI"** voice: tap the mic to speak (your phone's audio is transcribed
-  by ELI's *local* whisper model), and tick **Speak replies** to have answers read back in ELI's *local*
+  **regenerate**. Plus **"Talk to ELI"** voice: tap the mic and speak; it stops when you do (your phone's
+  audio is transcribed by ELI's *local* whisper model), and tick **Speak replies** to have answers read back in ELI's *local*
   voice — no cloud STT/TTS, the audio never leaves your machine.
 - **Commands** — a searchable catalogue of every documented action (with descriptions and example
   phrases). Tap a phrase to drop it into the chat box.

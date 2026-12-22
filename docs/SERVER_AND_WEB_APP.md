@@ -22,6 +22,10 @@ phone); the launchers below run it without the desktop app.
 - A **REST API**: `POST /v1/chat`, `POST /v1/execute`, `GET /v1/status/{user_id}`, `GET /health` and the
   rest in the table below.
 - The **world protocol** for clients that give ELI a body, such as ELI VR: its room, avatar, awareness and objects (`GET /v1/world/state`, `WS /v1/world/ws`), with versions agreed on connecting; and in version 2 the scene the user is in, sentences from inside the world, and ELI building in its rooms (`/v1/world/scene`, `/say`, `/edit`, `/compose`, `/undo`). See [EMBODIMENT.md](EMBODIMENT.md).
+- **ELI's own microphone, with no window open:** with **Settings ▸ Voice ▸ Microphone / wake word** on, the
+  server listens on this computer's input (a Bluetooth headset once the system uses it) for the wake word,
+  runs what it hears as your spoken turn and says the reply on this computer's output. When the desktop
+  window runs ELI, its **🎤 Mic** button is that listener and the server leaves it alone.
 - **Auto API docs** at `/docs` (OpenAPI/Swagger).
 - **Inference on the host** — the phone is just a thin client; your GPU/CPU does the work.
 
@@ -102,6 +106,7 @@ in a window so the phone URL + token are visible).
 | GET/POST | `/v1/research/*` | **token** | Shared, collaborative corpora: `corpora`, `ingest`, `note`, `documents`, `activity`, `remove`, `query` (grounded, cited, attributed) |
 | GET/POST/WS | `/v1/world/*` | **token** | The world protocol for a body such as ELI VR ([EMBODIMENT.md](EMBODIMENT.md)). The owner's message carries ELI's records; a member's carries the house, the models and their own thoughts, and the owner's pictures and books are not found for them. |
 | GET  | `/v1/voice/voices` | **token** | List local voices (Kokoro, styles, clones, natural) + the active one |
+| POST | `/v1/voice/heard` | **token** | The levels of what the page's mic is recording; answers `waiting`, `phrase` or `ended`, by the desktop listener's own rule, and the page stops recording at `ended` |
 | POST | `/v1/voice/stt` | **token** | Transcribe an audio clip (raw body) with the local whisper model |
 | POST | `/v1/voice/tts` | **token** | Render text to WAV with the local voice (returned, not played on host) |
 | GET/POST | `/v1/settings` | **token** | ELI's settings, in groups (the Settings tab) |
