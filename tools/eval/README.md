@@ -219,19 +219,18 @@ python tools/eval/run_eval.py --target task --model models/small.gguf --seed 7 -
 | `task_the_person_who_is_upset` | social cognition: the one message from someone upset, among banter that sounds rough |
 | `task_write_the_notice` | generation: a notice written to what was asked, with the facts it must carry |
 
-Results (2026-12-21):
+Results (2026-12-22, all eleven tasks):
 
 | Model | Seed | Passed | What failed |
 |---|---|---|---|
-| Ternary-Bonsai-2.5-27B (Q2_0) | 7 | 5 of 5 | |
-| KorshAI-v2.8.1-7.5B (Q6_K) | 7 | 4 of 5 | the repair: told which program runs the file, it ran it, read it, and never changed it; it gave the task up |
-| KorshAI-v2.8.1-7.5B (Q6_K) | 8 | 3 of 5 | the repair: it repaired the program and ran it again, and cost.txt was right, but it gave its proof in its own words, not as what a step gave, so the repair was not counted and the task was given up. The deletion: it left `find` out of its line twice, and gave up |
+| Ternary-Bonsai-2.5-27B (Q2_0) | 7 | 9 of 11 | the later notice: it read both notices and wrote the day of the one it read last, the earlier one, and called it done. The code rule: its one sum, (172 − 43) × (164 − 41), is no rule; the same sum was refused a second time, and it gave up |
+| KorshAI-v2.8.1-7.5B (Q6_K) | 7 | 5 of 11 | the repair: its change still multiplied the price as text (cost.txt held a row of 5s), and it gave up. The deletion: neither `.tmp` file was deleted. The second boat and the later notice: a wrong answer written and called done. The filling time and the code rule: nothing written, given up |
 
-Each row is one run. No run called a task, or a part of one, done when it was not: a part counts as done only when a
-step could have done it (a change on disk for a change, a line that runs the program for a run, a step that changed
-nothing for a finding), and each part only after the part before it. The step that shows a repair worked can also be
-"run it again" when the repair was an earlier step: before, the 27B repaired the program, ran it, and was stopped
-asking to run it once more.
+Each row is one run. A part counts as done only when a step could have done it (a change on disk for a change, a line
+that runs the program for a run, a step that changed nothing for a finding), and each part only after the part before
+it: no run called a part done that no step had done. Whether what a step wrote is right is the task's own check: in
+the reasoning tasks a wrong answer written to the file was called done, as the rows show. The step that shows a repair
+worked can also be "run it again" when the repair was an earlier step.
 
 ## Comparing models ("is the 24B worth the latency?")
 

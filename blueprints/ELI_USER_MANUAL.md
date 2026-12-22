@@ -569,9 +569,10 @@ could not put back: sending something, installing something, running a program. 
 "always", which allows that one thing from then on; the **Tasks** tab lists what you allowed and takes it back. Web
 look-ups follow the **net toggle**.
 
-**The model matters, and the report says how it went.** In our tests a 27B model finished all five tasks it was
-given; a 7.5B model finished three or four, and where it could not finish, it said so. The report lists what was done
-with the step that shows it, and what was not done and why.
+**The model matters, and the report says how it went.** In our tests a 27B model finished nine of the eleven tasks it
+was given and a 7.5B model five; where one could not finish, it said so. A sum or a rule it got wrong is written as it
+got it, so check what it worked out. The report lists what was done with the step that shows it, and what was not
+done and why.
 
 **If you do not like the result**, say "undo that". ELI keeps what was there before it changes a file.
 
