@@ -1195,8 +1195,12 @@ def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, mon
     build collects is traced to what it belongs to; each component goes with its own licence files, else its
     source's, else the published text of a licence that names no holder; a library copied in that its
     package's notices do not cover goes with its family's stored texts, else the build machine's copyright
-    file for it; anything else stops the build. Invented packages; the network, dpkg and the runtime's
+    file for it; anything else stops the build. As 3.0.197's first dry run met it on the build machines: a
+    namespace package PyInstaller lists with no file ('-'), ELI's own egg-info in the checkout (pip install .),
+    a package whose RECORD names a file beside the runtime's own, a library name two packages ship (Chrome's
+    libvulkan.so.1), PortAudio built into /usr/local. Invented packages; the network, dpkg and the runtime's
     licence replaced."""
+    import glob
     import os
     import subprocess
     gs = _gpl_sources()
@@ -1229,7 +1233,21 @@ def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, mon
     for name in ("libexampleaudio.so.2", "stray.dat"):
         (usr / name).write_bytes(b"\x7fELF")
     (repo / "eli.py").write_text("", encoding="utf-8")
-    installed = gs.installed_distributions([str(site)])
+    (repo / "example_app.egg-info").mkdir()     # left by building ELI's own wheel in the checkout
+    (repo / "example_app.egg-info" / "PKG-INFO").write_text("Metadata-Version: 2.1\nName: example-app\nVersion: 1.0\n",
+                                                           encoding="utf-8")
+    runtime_lib = os.path.dirname(os.__file__)
+    stray = site / "example_stray-1.0.dist-info"   # its RECORD names a file beside the runtime's own (none written)
+    stray.mkdir()
+    (stray / "METADATA").write_text("Metadata-Version: 2.1\nName: example-stray\nVersion: 1.0\nLicense-Expression: MIT\n",
+                                    encoding="utf-8")
+    (stray / "RECORD").write_text(f"{os.path.relpath(os.path.join(runtime_lib, 'example_stray.py'), site)},,\n"
+                                  f"{stray.name}/METADATA,,\n{stray.name}/RECORD,,\n", encoding="utf-8")
+    beside_runtime = sorted(glob.glob(os.path.join(runtime_lib, "*", "*.so")) + glob.glob(os.path.join(runtime_lib, "*", "*.pyd")))[:1]
+    local = tmp_path / "local" / "lib"
+    local.mkdir(parents=True)
+    (local / "libportaudio.so.2").write_bytes(b"\x7fELF")   # built from PortAudio's archive, in no package
+    installed = gs.installed_distributions([str(site), str(repo)])
 
     def fetch(name, version, home):
         if name == "example-bare":
@@ -1238,9 +1256,11 @@ def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, mon
 
     def dpkg(cmd, capture_output, text):
         if cmd[:2] == ["dpkg", "-S"]:
-            owned = {"libexamplecodec.so.1.2": "libexamplecodec1", "libexampleaudio.so.2": "libexampleaudio2"}
-            lines = [f"{owned[Path(n).name]}:amd64: /usr/lib/{Path(n).name}" for n in (a[2:] for a in cmd[2:])
-                     if Path(n).name in owned]
+            names = [Path(a[2:]).name for a in cmd[2:]]
+            lines = ["libexamplecodec1:amd64: /usr/lib/libexamplecodec.so.1.2"] * ("libexamplecodec.so.1.2" in names)
+            if "libexampleaudio.so.2" in names:     # a browser's own copy first, the system's own after
+                lines += ["example-browser: /opt/example-browser/libexampleaudio.so.2",
+                          f"libexampleaudio2:amd64: {usr / 'libexampleaudio.so.2'}"]
             return subprocess.CompletedProcess(cmd, 0, "\n".join(lines) + "\n", "")
         return subprocess.CompletedProcess(cmd, 0, f"{cmd[-1].split(':')[0]}-src\t1.0-1\n", "")
     monkeypatch.setattr(gs.shutil, "which", lambda name: "/usr/bin/dpkg")
@@ -1254,7 +1274,9 @@ def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, mon
         ("examplesilent/__init__.py", str(site / "examplesilent" / "__init__.py")),
         ("examplemath/__pycache__/core.cpython-312.pyc", str(site / "examplemath" / "__pycache__" / "core.cpython-312.pyc")),
         ("os.py", os.__file__), ("libexampleaudio.so.2", str(usr / "libexampleaudio.so.2")),
-        ("stray.dat", str(usr / "stray.dat")), ("eli.py", str(repo / "eli.py"))]
+        ("stray.dat", str(usr / "stray.dat")), ("eli.py", str(repo / "eli.py")), ("examplens", "-"),
+        ("libportaudio.so.2", str(local / "libportaudio.so.2"))] + [
+        (f"lib-dynload/{os.path.basename(f)}", f) for f in beside_runtime]
     components, problems = gs.carried_components(collected, installed, root=repo, fetch=fetch, run=dpkg,
                                                  also={"example-starter": "its bootloader"})
     by_name = {(c.name, c.kind): c for c in components}
@@ -1270,8 +1292,11 @@ def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, mon
     codec = by_name[("examplecodec", "inside example-math")]
     assert "libexamplecodec1 (its copyright file)" in codec.origin and codec.licence == "Expat"
     assert not any(c.name == "namedthing" for c in components)                        # its package's notice names it
-    assert by_name[("Python", "runtime")].files == ("os.py",)
+    assert by_name[("Python", "runtime")].files == tuple(sorted(["os.py", *(f"lib-dynload/{os.path.basename(f)}" for f in beside_runtime)]))
+    assert not any(c.name == "example-stray" for c in components)                      # the walk did not reach it
     assert by_name[("libexampleaudio2", "system")].notices[0][0] == "libexampleaudio2/copyright"
+    portaudio = by_name[("PortAudio", "system")]
+    assert [n for n, _ in portaudio.notices] == ["portaudio/LICENSE.txt"] and portaudio.licence == "MIT"
     assert not any("eli.py" in f for c in components for f in c.files)                 # ELI's own
     assert len(problems) == 3, problems
     assert any(p.startswith("example-silent 0.1") and "no licence text in the package" in p for p in problems)

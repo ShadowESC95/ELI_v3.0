@@ -743,6 +743,7 @@ NATIVE_LIBRARIES: Tuple[NativeFamily, ...] = (
                  PERMISSIVE, "GCC runtime", words=("gfortran", "libgomp", "gcc runtime library exception"),
                  notice=("GPL-3.0-only.txt", "gcc-runtime/COPYING.RUNTIME")),
     NativeFamily(r"^(?:lib)?(?:scipy_)?openblas", "BSD-3-Clause", PERMISSIVE, "OpenBLAS", notice=("openblas/LICENSE",)),
+    NativeFamily(r"^libportaudio(?:[-.]|$)", "MIT", PERMISSIVE, "PortAudio", notice=("portaudio/LICENSE.txt",)),
     NativeFamily(r"^lib(?:crypto|ssl)(?:-[0-9a-f]{8})?(?:\.so)?[-.]1[._]1", "OpenSSL AND SSLeay", PERMISSIVE,
                  "OpenSSL", notice=("openssl-1.1/LICENSE",)),
     NativeFamily(r"^lib(?:crypto|ssl)(?:-[0-9a-f]{8})?(?:\.so)?[-.]3(?:[-.]|$)", "Apache-2.0", PERMISSIVE, "OpenSSL",
@@ -1131,16 +1132,22 @@ def distro_pool_sources(distro: str, source: str, version: str) -> List[str]:
     return [f"{base}/pool/{component}/{prefix}/{source}/{filename}" for component in components]
 
 
-def dpkg_owners(names: Iterable[str], run: Callable = subprocess.run) -> Dict[str, set]:
-    """{Debian package: the file names among `names` it installed}, on a Debian or Ubuntu machine (none elsewhere)."""
+def dpkg_owners(names: Iterable[str], run: Callable = subprocess.run,
+                files: Optional[Dict[str, str]] = None) -> Dict[str, set]:
+    """{Debian package: the file names among `names` it installed}, on a Debian or Ubuntu machine (none elsewhere).
+    `files`: {name: the file itself}; for those names only the package that installed that very file counts (two
+    packages can each ship a library of one name: Ubuntu's libvulkan1 and Chrome's own copy of libvulkan.so.1)."""
     names = sorted(set(names))
+    files = files or {}
     if not names or not shutil.which("dpkg"):
         return {}
     owners = run(["dpkg", "-S", *[f"*/{n}" for n in names]], capture_output=True, text=True)
     by_package: Dict[str, set] = {}
     for line in (owners.stdout or "").splitlines():
         package, _, path = line.partition(": ")
-        if path and Path(path.strip()).name in names:
+        name = Path(path.strip()).name
+        if path and name in names and (name not in files or
+                                       os.path.realpath(path.strip()) == os.path.realpath(files[name])):
             for pkg in package.split(", "):
                 by_package.setdefault(pkg.strip(), set()).add(Path(path.strip()).name)
     return by_package
@@ -1607,7 +1614,10 @@ def carried_components(collected: Iterable[Tuple[str, str]], installed: Optional
     norm = lambda p: os.path.normcase(os.path.abspath(str(p)))  # noqa: E731
     owner_of: Dict[str, str] = {}
     folder_of: Dict[str, Optional[str]] = {}   # a folder one distribution's files are in (None: more than one's)
-    sites = {norm(dist.locate_file("")) for dist in installed.values()}    # site-packages, dist-packages...
+    # site-packages, dist-packages...: not ELI's own folder, which building ELI's wheel there (pip install .) leaves
+    # eli_v3.egg-info in, so that the checkout itself reads as where an installed ELI is
+    sites = {norm(dist.locate_file("")) for key, dist in installed.items() if key != project}
+    own = {norm(_path_of(installed[project], rel)) for rel, _ in _record(installed[project])} if project in installed else set()
     in_site = lambda path: any(path.startswith(site + os.sep) for site in sites)  # noqa: E731
     for key, dist in installed.items():
         if key != project and key not in LEFT_OUT:
@@ -1634,16 +1644,19 @@ def carried_components(collected: Iterable[Tuple[str, str]], installed: Optional
     system: List[Tuple[str, str]] = []
     problems: List[str] = []
     for dest, src in collected:
-        if not src:
-            continue
+        if not src or src == "-":
+            continue                       # no file: a namespace package (google, mpl_toolkits), a frozen-in module
         path = norm(src)
-        key = owner(path)
+        recorded = owner_of.get(path) or owner_of.get(norm(os.path.realpath(path)))
+        outside_sites = not in_site(path)
+        if not recorded and (path in own or any(path.startswith(r + os.sep) for r in skip_roots) and outside_sites):
+            continue                       # ELI's own files and what the build wrote itself (the models' licences)
+        if not recorded and any(path.startswith(r + os.sep) for r in runtime_roots) and outside_sites:
+            runtime.append((str(dest), path))   # before the walk up its folders, which can reach another's files
+            continue
+        key = recorded or owner(path)
         if key:
             by_dist.setdefault(key, []).append((str(dest), path))
-        elif any(path.startswith(r + os.sep) for r in skip_roots) and not in_site(path):
-            continue                       # ELI's own files and what the build wrote itself (the models' licences)
-        elif any(path.startswith(r + os.sep) for r in runtime_roots) and not in_site(path):
-            runtime.append((str(dest), path))
         elif _NATIVE_FILE.search(path):
             system.append((str(dest), path))
         else:
@@ -1671,7 +1684,9 @@ def carried_components(collected: Iterable[Tuple[str, str]], installed: Optional
             components += [python] + _libraries_inside(python, runtime, run, problems)
     found: Dict[str, Dict[str, object]] = {}
     bases = {dest: re.split(r"[\\/]", dest)[-1] for dest, _ in system}
-    debian = {base: package for package, names in (dpkg_owners(bases.values(), run) if run else {}).items() for base in names}
+    debian = {base: package for package, names in
+              (dpkg_owners(bases.values(), run, {bases[dest]: path for dest, path in system}) if run else {}).items()
+              for base in names}
     for dest, path in system:
         base = bases[dest]
         family = native_family(base)
