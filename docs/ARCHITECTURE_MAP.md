@@ -13,8 +13,8 @@
 
 | | |
 |---|---|
-| `eli/` Python | **240,537 lines** · **641 modules** |
-| `api/server.py` | **5,747 lines** (FastAPI web app + dashboard) |
+| `eli/` Python | **240,666 lines** · **641 modules** |
+| `api/server.py` | **5,889 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **242** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **230** |
 | Executor `SUPPORTED_ACTIONS` | **224** |

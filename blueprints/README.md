@@ -7,7 +7,7 @@ package's structure + the algorithm-bearing bodies; claims are grounded in what 
 inspected.
 
 > Cognition unified with the v2 line (gradient orchestrator, shared
-> retrieval, S01–S12 tracing, memory storage policy). **240,537 lines across 641 `.py` files** in `eli/`,
+> retrieval, S01–S12 tracing, memory storage policy). **240,666 lines across 641 `.py` files** in `eli/`,
 > **242** capabilities (**199** routable, **224** in `SUPPORTED_ACTIONS`, **230** in either). See
 > **[docs/ARCHITECTURE_MAP.md](../docs/ARCHITECTURE_MAP.md)**.
 >
@@ -150,9 +150,9 @@ inspected.
    integrated multimodality.
 2. **The dominant weakness is engineering discipline, not vision:**
    - **God-files (largely dismantled in v3)** — the two GUI monoliths are gone
-     (`gui/main_window/`, `gui/labs/`), `engine.py` is 7,795 LOC with 8,646 more in the
-     `kernel/stages/` mixins, `router_enhanced.py` 7,196 (intent families in
-     `routing/intents/`), `executor_enhanced.py` 7,588 (registered actions run in
+     (`gui/main_window/`, `gui/labs/`), `engine.py` (7,812 LOC, with 8,671 more in the
+     `kernel/stages/` mixins), `router_enhanced.py` (6,953: intent families in
+     `routing/intents/`), `executor_enhanced.py` (7,170: registered actions run in
      `effectors/`). See `MONOLITH_DECOMPOSITION_MAP.md` for how they were taken apart.
    - **Over-fragmentation / "added beside, not folded in"** — ~15 overlapping
      `runtime/` response surfaces, two image engines, seven stacked

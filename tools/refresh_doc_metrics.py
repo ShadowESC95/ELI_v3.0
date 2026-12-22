@@ -254,18 +254,43 @@ def _refresh_totals(text: str, loc: dict) -> str:
     return "\n".join(out)
 
 
+def _lines_of(name: str):
+    """The line count of the one file a doc names (a path from the repository root or from eli/, or a file
+    name only one file under eli/ has), else None."""
+    cands = [c for c in (ROOT / name, ROOT / "eli" / name) if c.is_file()][:1] if "/" in name \
+        else list((ROOT / "eli").rglob(name))
+    if len(cands) != 1 or not cands[0].is_file():
+        return None
+    with open(cands[0], encoding="utf-8", errors="replace") as fh:
+        return sum(1 for _ in fh)
+
+
+def _written_like(n: int, written: str) -> str:
+    """n as the figure it replaces was written: 5.3k, 5,774 or 5774."""
+    if written.endswith("k"):
+        return f"{n / 1000:.1f}k"
+    return f"{n:,}" if "," in written else str(n)
+
+
 def _refresh_file_rows(text: str) -> str:
     """'| `path.py` | 4301 |' rows carry the file's real line count."""
     def _row(m: "re.Match[str]") -> str:
-        name = m.group(2)
-        cands = [ROOT / name] if "/" in name else list((ROOT / "eli").rglob(name))
-        if len(cands) != 1 or not cands[0].is_file():
-            return m.group(0)
-        with open(cands[0], encoding="utf-8", errors="replace") as fh:
-            n = sum(1 for _ in fh)
-        return f"{m.group(1)}{name}{m.group(3)}{n:,}{m.group(5)}" if "," in m.group(4) else \
-            f"{m.group(1)}{name}{m.group(3)}{n}{m.group(5)}"
+        n = _lines_of(m.group(2))
+        return m.group(0) if n is None else f"{m.group(1)}{m.group(2)}{m.group(3)}{_written_like(n, m.group(4))}{m.group(5)}"
     return _ROW.sub(_row, text)
+
+
+# A size written after a file's name in prose or a two-column table: "`api/server.py` (5,774 lines",
+# "`memory.py` (5.7k)", "`api/server.py` | **5,747 lines**". Only the table rows were refreshed, so the
+# same file had a different size in each document.
+_NAMED = re.compile(r"(`(?P<path>[\w/]+\.py)`\s*(?:\|\s*\*\*|\())(?P<n>\d{1,3}(?:,\d{3})+|\d+\.\dk|\d{4,})(?=[\s)*,:])")
+
+
+def _refresh_named_sizes(text: str) -> str:
+    def _named(m: "re.Match[str]") -> str:
+        n = _lines_of(m.group("path"))
+        return m.group(0) if n is None else m.group(1) + _written_like(n, m.group("n"))
+    return _NAMED.sub(_named, text)
 
 
 def refresh_file(path: Path, replacements: list[tuple[str, str]]) -> bool:
@@ -284,7 +309,7 @@ def refresh_file(path: Path, replacements: list[tuple[str, str]]) -> bool:
         text = re.sub(re.escape(old) + r"(?![0-9])", lambda _m, _n=new: _n, text)
     if path.suffix == ".md":
         if path.name in _LIVING:
-            text = _refresh_totals(text, _loc_stats())
+            text = _refresh_named_sizes(_refresh_totals(text, _loc_stats()))
         if "SILENT_EXCEPTION" not in path.name and path.name in _LIVING | {"capability_catalogue.md", "learning.md", "memory.md", "perception.md", "gui.md"}:      # there the column is a handler count, not lines
             text = _refresh_file_rows(text)
     if text != orig:

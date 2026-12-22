@@ -25,8 +25,8 @@ subsystem, and OS control. All local, no APIs, no third-party accounts.
 | `voice_fx.py` | 236 | **voice styles** (calm / robotic / energetic / synthetic / refined) — base voice + ffmpeg effect chain; user preset store |
 | `tts_xtts.py` | ~150 | the **cloned-voice registry** (`add_clone()` keeps a reference clip); Qwen3-TTS speaks a clone, and where it cannot the default voice speaks — **loudly**, not silently, which was a live fault. The Coqui XTTS-v2 engine it once held is gone: its model is non-commercial, and ELI had agreed to that licence on the user's behalf |
 | `vision.py` | 664 |
-| `os_controller.py` | 1087 |
-| `screen_locator.py` | 490 | locate UI elements on screen (AT-SPI → local VL-ground → OCR) |
+| `os_controller.py` | 1106 |
+| `screen_locator.py` | 525 | locate UI elements on screen (AT-SPI → local VL-ground → OCR) |
 | `screen_analysis.py` | ~190 | depth modes, prior-screen memory, research-context prompts |
 | `ui_ground.py` | ~320 | local GGUF precision click + computer-use agent (no HTTP) |
 | `desktop_capabilities.py` | ~180 | cross-OS input/screenshot/locate probe; feeds the awareness briefing and SELF_TEST |
