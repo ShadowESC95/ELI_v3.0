@@ -6,9 +6,8 @@
 > ELI bundles. The binding version is the one presented at purchase. Purchase date and receipt govern
 > your grant.
 >
-> **Open items before launch** (marked **[to confirm]** below): governing law and courts (§17), the
-> security-support window after the next major version (§4.4), and review of the warranty and
-> liability wording for each country ELI is sold in (§§13–14).
+> **Open item before launch** (marked **[to confirm]** below): review of the warranty and liability
+> wording for each country ELI is sold in (§§13–14).
 
 ---
 
@@ -112,7 +111,7 @@ long as you want to, including after a later major version is released.
 
 4.4 **Security fixes.** We will publish the support status of each Major Version Line. After the first
 release of the next major version, we will continue to issue fixes for serious security
-vulnerabilities in the previous line for at least **[to confirm: 12 months]**.
+vulnerabilities in the previous line for at least 12 months.
 
 4.5 **Bundle compatibility.** Within a Major Version Line of ELI v3 we will aim to keep the bundle
 and plugin interfaces compatible, and to announce any unavoidable change in advance.
@@ -161,6 +160,11 @@ Except as this agreement or your Tier Supplement expressly permits, you may not:
 to the extent the law where you live gives you a right to do so that cannot be excluded by contract
 (for example for interoperability). Nothing in this agreement removes such a right.
 
+**Components under the GNU LGPL.** Nothing in this section limits what the LGPL gives you for the
+components the Software carries under it (§9.1): you may change those components, replace them with
+your own versions in your copy of the Software, and reverse-engineer the Software as far as you need to
+debug such changes.
+
 ## 8. Your data and privacy
 
 8.1 **Ownership.** You own or control Your Data. We claim no ownership of it and no licence to it.
@@ -179,8 +183,9 @@ use of any personal data you process with the Software.
 ## 9. Third-party components and models
 
 9.1 The Software includes third-party components under their own licences, listed in
-`THIRD_PARTY_NOTICES.md`. Those licences govern those components, and nothing in this agreement
-limits your rights under them.
+`THIRD_PARTY_NOTICES.md`; each build of the Software carries every component's own licence and notice
+files in its `THIRD_PARTY_LICENSES` folder, listed in `THIRD_PARTY_LICENSES/INDEX.md`. Those licences
+govern those components, and nothing in this agreement limits your rights under them.
 
 9.2 AI models that you download or supply, including any suggested by the Software, are licensed by
 their own authors under their own terms (see `models/MODEL_LICENSES.md`). You are responsible for
@@ -244,10 +249,9 @@ This agreement, your Tier Supplement, any applicable Product Schedule and your o
 the whole agreement between you and us about the ELI Product. If any part is found unenforceable, the
 rest continues to apply.
 
-## 17. Governing law
+## 17. Your local law
 
-**[to confirm: governing law and courts.]** If you are a consumer, you also keep the protection of
-the mandatory laws of the country where you live.
+If you are a consumer, you keep the protection of the mandatory laws of the country where you live.
 
 ## 18. Purchasing and contact
 
