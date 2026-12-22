@@ -122,7 +122,7 @@ def window():
         status_signal = Signal(str)
         chat_response_signal = Signal(str)
         chat_stream_signal = Signal(str)
-        _ran_now_sig = Signal(str)
+        _ran_now_sig = Signal(str, bool)
         _mem_refresh_sig = Signal()
         _conf_meta_update_sig = Signal()
         _generated_artifact_open_sig = Signal(object)
@@ -361,8 +361,7 @@ def test_a_command_said_while_eli_answers_runs_at_once_like_a_typed_one(window, 
 
 
 def test_what_is_read_aloud_leaves_out_scripts_and_reads_headlines_as_lines():
-    from eli.gui.main_window._mixins.conversation import ConversationMixin
-    said = ConversationMixin._spoken_part
+    from eli.perception.speech_stream import spoken_part as said
     assert said("I can repair it. Exact command:\nsudo apt install x\nConfirm?") == "I can repair it."
     assert said("Here it is:\n```bash\nrm -rf build\n```") == "Here it is:"
     assert said("Headlines (3 fetched):\n• [Example News] Rivers rise\n• [Sample Post] (2h) New bridge…") == \

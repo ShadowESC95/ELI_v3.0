@@ -330,6 +330,9 @@ WAKE_WORDS = [
 ]
 
 
+# One microphone is found and opened at a time (ELIAudioSTT.microphone); re-entered by its own check read.
+_MICROPHONE_LOCK = threading.RLock()
+
 # Echo cancellation: a private PipeWire client runs the webrtc canceller in monitor mode and publishes one clean source for ELI alone; the desktop is unchanged and it ends with ELI.
 AEC_SOURCE = "eli_echo_cancelled"
 _AEC = {"proc": None, "reason": "", "pinned": False}
@@ -528,6 +531,26 @@ ELI_DISABLE_WAKE_WORD = os.environ.get("ELI_DISABLE_WAKE_WORD", "0").lower() in 
 def _allow_direct_chat() -> bool:
     """Runtime check so the GUI can flip ELI_STT_ALLOW_DIRECT_CHAT without a restart."""
     return os.environ.get("ELI_STT_ALLOW_DIRECT_CHAT", "0").lower() in ("1", "true", "yes", "on")
+
+
+def direct_capture_rule(voice_gate: Optional["VoiceGate"] = None) -> dict:
+    """How a capture in direct talk starts and ends, read where the owner sets it: the room heard before its gate is
+    trusted (room_s), the sound that makes a phrase (phrase_s), the silence that ends one (short_pause; in
+    conversation the person's own, VoiceGate.end_of_phrase_pause), the longer one once it has gone on for long_after,
+    the cap (limit) and the gate before the room has been heard (start_gate). The listener's own captures and a
+    browser's microphone (/v1/voice/heard) run under it."""
+    short = float(os.environ.get("ELI_STT_SHORT_PAUSE", "0.5"))
+    return {
+        "room_s": float(os.environ.get("ELI_STT_NON_SPEAKING_DURATION", "0.35")),
+        "phrase_s": float(os.environ.get("ELI_STT_PHRASE_THRESHOLD", "0.2")),
+        "short_pause": voice_gate.end_of_phrase_pause(short) if voice_gate is not None else short,
+        "long_pause": float(os.environ.get("ELI_STT_LONG_PAUSE", "2.0")),
+        "long_after": float(os.environ.get("ELI_STT_LONG_AFTER", "12.0")),
+        "limit": max(float(os.environ.get("ELI_STT_DIRECT_PHRASE_LIMIT", "20.0")),
+                     float(os.environ.get("ELI_STT_ADAPTIVE_PHRASE_LIMIT", "45.0"))),
+        "start_gate": float(os.environ.get("ELI_STT_ENERGY_THRESHOLD", "1200")),
+    }
+
 
 ALLOW_DIRECT_CHAT_WITHOUT_WAKE = _allow_direct_chat()  # kept for backwards compat
 MIN_DIRECT_CHAT_WORDS = int(os.environ.get("ELI_STT_MIN_DIRECT_CHAT_WORDS", "2"))
@@ -1678,40 +1701,23 @@ class ELIAudioSTT:
         global _ACTIVE_STT
         _ACTIVE_STT = self
         _merge_custom_wake_words()
-        # Before any device is resolved: AEC publishes its cleaned source, which the resolver must find.
-        ensure_echo_cancel()
 
         # The energy gate is the room's (noise_floor, every chunk); the configured start holds only until the room has been heard.
-        self.recognizer.energy_threshold = float(os.environ.get("ELI_STT_ENERGY_THRESHOLD", "1200"))
+        # The minimum sustained above-gate sound for a phrase (0.2s) tells a word from a transient without dropping "next".
+        rule = direct_capture_rule()
+        self.recognizer.energy_threshold = rule["start_gate"]
         self.recognizer.dynamic_energy_threshold = False
         self.recognizer.pause_threshold = float(os.environ.get("ELI_STT_PAUSE_THRESHOLD", "1.20"))
-        self.recognizer.non_speaking_duration = float(
-            os.environ.get("ELI_STT_NON_SPEAKING_DURATION", "0.35")
-        )
-        # Minimum sustained above-threshold audio for a phrase: 0.2s tells a word from a transient without dropping "next".
-        self.recognizer.phrase_threshold = float(os.environ.get("ELI_STT_PHRASE_THRESHOLD", "0.2"))
+        self.recognizer.non_speaking_duration = rule["room_s"]
+        self.recognizer.phrase_threshold = rule["phrase_s"]
         from eli.perception.noise_floor import NoiseFloor
         self._floor = NoiseFloor()
         self._gate_manual = _manual_gate()
 
-        device_index = _resolve_input_device_index()
-        # Every sr.Microphone() builds a PyAudio instance and PortAudio prints its ALSA/JACK probe noise: fd 2 silenced for the construction only.
-        _suppress_alsa()
-        try:
-            if device_index is not None:
-                try:
-                    self.microphone = sr.Microphone(device_index=device_index)
-                    log.info(f"[AUDIO] Using microphone device index {device_index}")
-                except Exception as e:
-                    log.debug(f"[AUDIO] Failed to use device {device_index}: {e}. Falling back to default mic.")
-                    self.microphone = sr.Microphone()
-            else:
-                self.microphone = sr.Microphone()
-        finally:
-            _restore_stderr()
-
         self.is_listening = False
         self.callback: Optional[Callable[[str], None]] = None
+        # told why when the listener ends because no microphone could be opened
+        self.on_unavailable: Optional[Callable[[str], None]] = None
         self.audio_queue: queue.Queue[str] = queue.Queue()
         self.last_transcript = ""
         self._state_lock = threading.Lock()
@@ -1725,6 +1731,40 @@ class ELIAudioSTT:
         # Voice profile: the level and length of the owner's speech (diagnostics, and the level wake clips are checked against).
         self._voice_profile = self._load_voice_profile()
         self._voice_profile_uid = self._voice_profile_user_id()
+
+    @property
+    def microphone(self):
+        """The capture device, found and opened when it is first used, on the thread that uses it (the listener's
+        own, or the one asking for a phrase). Opened with the listener, it was found on the window's thread: each
+        candidate is tried for seconds, and on Windows starting the sound system could wait for good."""
+        with _MICROPHONE_LOCK:
+            if getattr(self, "_microphone", None) is None:
+                self._open_microphone()
+            return self._microphone
+
+    @microphone.setter
+    def microphone(self, value) -> None:
+        self._microphone = value
+
+    def _open_microphone(self) -> None:
+        """Echo cancellation first when chosen (it publishes the source the resolver must find), then the device the
+        resolver found to deliver sound, or the OS default, checked with one read."""
+        ensure_echo_cancel()
+        device_index = _resolve_input_device_index()
+        # Every sr.Microphone() builds a PyAudio instance and PortAudio prints its ALSA/JACK probe noise: fd 2 silenced for the construction only.
+        _suppress_alsa()
+        try:
+            if device_index is not None:
+                try:
+                    self._microphone = sr.Microphone(device_index=device_index)
+                    log.info(f"[AUDIO] Using microphone device index {device_index}")
+                except Exception as e:
+                    log.debug(f"[AUDIO] Failed to use device {device_index}: {e}. Falling back to default mic.")
+                    self._microphone = sr.Microphone()
+            else:
+                self._microphone = sr.Microphone()
+        finally:
+            _restore_stderr()
         log.debug(
             f"[AUDIO] Microphone ready "
             f"(gate {'set by hand at ' + str(self._gate_manual) if self._gate_manual else 'automatic'}, "
@@ -2155,11 +2195,8 @@ class ELIAudioSTT:
         """(phrase_s, gap_s): how long a phrase is, and the silence that ends one, as the listener
         will take them on the next capture."""
         rec = self.recognizer
-        gate = getattr(self, "_voice_gate", None)
-        gap = float(os.environ.get("ELI_STT_SHORT_PAUSE", "0.5"))
-        if gate is not None:
-            gap = gate.end_of_phrase_pause(gap)
-        return float(getattr(rec, "phrase_threshold", 0.2) or 0.2), gap
+        return (float(getattr(rec, "phrase_threshold", 0.2) or 0.2),
+                direct_capture_rule(getattr(self, "_voice_gate", None))["short_pause"])
 
     def set_sensitivity(self, automatic: bool, threshold: Optional[float] = None) -> None:
         """The Settings ▸ Audio choice, at once: the room's gate, or the owner's number."""
@@ -2249,11 +2286,14 @@ class ELIAudioSTT:
         with self._state_lock:
             if self._thread is thread and thread and not thread.is_alive():
                 self._thread = None
+        with _MICROPHONE_LOCK:
+            # found again at the next start: a headset connected meanwhile is the system's input, and indices move
+            self._microphone = None
         log.debug("[AUDIO] Stopped listening")
 
     def _listen_adaptive_pause(self, source, timeout, phrase_time_limit,
                                short_pause, long_pause, long_after):
-        """speech_recognition's listen() with a DURATION-ADAPTIVE end-of-phrase pause.
+        """speech_recognition's listen() with a DURATION-ADAPTIVE end-of-phrase pause (noise_floor.PhraseEnd).
 
         A copy of sr.Recognizer._listen (sr 3.16) without its dynamic threshold (the room's gate is set
         before each capture), with ONE change: the silence needed to END a phrase grows once the
@@ -2263,63 +2303,31 @@ class ELIAudioSTT:
         """
         import audioop as _audioop, collections as _collections, math as _math
         import speech_recognition as _sr
+        from eli.perception.noise_floor import PhraseEnd
         rec = self.recognizer
         seconds_per_buffer = float(source.CHUNK) / source.SAMPLE_RATE
-        phrase_buffer_count = int(_math.ceil(rec.phrase_threshold / seconds_per_buffer))
         non_speaking_buffer_count = int(_math.ceil(rec.non_speaking_duration / seconds_per_buffer))
-        short_count = int(_math.ceil(max(0.05, short_pause) / seconds_per_buffer))
-        long_count = int(_math.ceil(max(short_pause, long_pause) / seconds_per_buffer))
-
-        elapsed_time = 0
-        buffer = b""
+        phrase = PhraseEnd(seconds_per_buffer, phrase_s=rec.phrase_threshold, short_pause=short_pause,
+                           long_pause=long_pause, long_after=long_after, limit=phrase_time_limit,
+                           on_inner_pause=self._voice_gate.note_inner_pause)
+        elapsed_time = 0.0
+        frames = _collections.deque()
         while True:
-            frames = _collections.deque()
-            # store audio input until the phrase starts
-            while True:
-                elapsed_time += seconds_per_buffer
-                if timeout and elapsed_time > timeout:
-                    raise _sr.WaitTimeoutError("listening timed out while waiting for phrase to start")
-                buffer = source.stream.read(source.CHUNK)
-                if len(buffer) == 0:
-                    break
-                frames.append(buffer)
-                if len(frames) > non_speaking_buffer_count:
-                    frames.popleft()
-                energy = _audioop.rms(buffer, source.SAMPLE_WIDTH)
-                if energy > rec.energy_threshold:
-                    break
-
-            # read audio input until the phrase ends
-            pause_count, phrase_count = 0, 0
-            phrase_start_time = elapsed_time
-            while True:
-                elapsed_time += seconds_per_buffer
-                if phrase_time_limit and elapsed_time - phrase_start_time > phrase_time_limit:
-                    break
-                buffer = source.stream.read(source.CHUNK)
-                if len(buffer) == 0:
-                    break
-                frames.append(buffer)
-                phrase_count += 1
-                energy = _audioop.rms(buffer, source.SAMPLE_WIDTH)
-                if energy > rec.energy_threshold:
-                    if pause_count:
-                        # the user paused and went on: how long this person pauses inside a turn
-                        self._voice_gate.note_inner_pause(pause_count * seconds_per_buffer)
-                    pause_count = 0
-                else:
-                    pause_count += 1
-                # ── the only behavioural change from sr: the pause that ENDS the phrase depends on how long the user has spoken ──
-                speech_elapsed = elapsed_time - phrase_start_time
-                cur_pause_count = long_count if speech_elapsed >= long_after else short_count
-                if pause_count > cur_pause_count:
-                    break
-
-            phrase_count -= pause_count
-            if phrase_count >= phrase_buffer_count or len(buffer) == 0:
+            elapsed_time += seconds_per_buffer
+            if not phrase.started and timeout and elapsed_time > timeout:
+                raise _sr.WaitTimeoutError("listening timed out while waiting for phrase to start")
+            buffer = source.stream.read(source.CHUNK)
+            if len(buffer) == 0:
                 break
-
-        for _ in range(max(0, pause_count - non_speaking_buffer_count)):
+            frames.append(buffer)
+            said = phrase.chunk(_audioop.rms(buffer, source.SAMPLE_WIDTH), rec.energy_threshold)
+            if said in ("waiting", "start") and len(frames) > non_speaking_buffer_count:
+                frames.popleft()   # what came just before the phrase is kept with it
+            elif said == "noise":
+                frames.clear()
+            elif said == "ended":
+                break
+        for _ in range(max(0, phrase.pause - non_speaking_buffer_count)):
             if frames:
                 frames.pop()
         return _sr.AudioData(b"".join(frames), source.SAMPLE_RATE, source.SAMPLE_WIDTH)
@@ -2565,8 +2573,19 @@ class ELIAudioSTT:
 
     def _listen_loop(self):
         try:
+            microphone = self.microphone
+        except Exception as exc:
+            log.warning(f"[AUDIO] No microphone to listen with: {exc}")
+            with self._state_lock:
+                self.is_listening = False
+                self._thread = None
+            told = getattr(self, "on_unavailable", None)
+            if callable(told):
+                told(str(exc))
+            return
+        try:
             _suppress_alsa()
-            with self.microphone as source:
+            with microphone as source:
                 _restore_stderr()
                 log.debug("[AUDIO] Microphone ready")
                 self._start_near_speech()
@@ -2633,24 +2652,21 @@ class ELIAudioSTT:
                         self._listen_count = getattr(self, '_listen_count', 0) + 1
                         if self._listen_count <= 1 or self._listen_count % 20 == 0:
                             _vprint(f"👂 [AUDIO] Listening... (cycle {self._listen_count})")
+                        _rule = direct_capture_rule(self._voice_gate)
                         # Wider pause window while armed (multi-word command); the default pause_threshold is set in __init__.
                         if self._voice_gate.armed():
                             # natural pauses ("play ... on spotify") must not cut the phrase short
                             self.recognizer.pause_threshold = float(
                                 os.environ.get("ELI_STT_ARMED_PAUSE", "1.4")
                             )
-                            self.recognizer.non_speaking_duration = float(
-                                os.environ.get("ELI_STT_NON_SPEAKING_DURATION", "0.35")
-                            )
+                            self.recognizer.non_speaking_duration = _rule["room_s"]
                             _active_phrase_limit = PHRASE_TIME_LIMIT
                         elif _allow_direct_chat():
                             # Direct listen mode: 1.5s of silence ends a phrase; a 20s cap submits even when noise hides the silence.
                             self.recognizer.pause_threshold = float(
                                 os.environ.get("ELI_STT_DIRECT_PAUSE", "1.5")
                             )
-                            self.recognizer.non_speaking_duration = float(
-                                os.environ.get("ELI_STT_NON_SPEAKING_DURATION", "0.35")
-                            )
+                            self.recognizer.non_speaking_duration = _rule["room_s"]
                             _active_phrase_limit = float(
                                 os.environ.get("ELI_STT_DIRECT_PHRASE_LIMIT", "20.0")
                             )
@@ -2672,19 +2688,17 @@ class ELIAudioSTT:
                             ARMED_MAIN_TIMEOUT if self._voice_gate.armed() and self._barge_keep_from() is None
                             else MAIN_TIMEOUT
                         )
-                        # Duration-adaptive end-of-phrase pause: ELI_STT_SHORT_PAUSE (0.5s), past ELI_STT_LONG_AFTER (12s) ELI_STT_LONG_PAUSE (2s); stock listen() on error.
+                        # Duration-adaptive end-of-phrase pause (direct_capture_rule); stock listen() on error.
                         _adaptive = os.environ.get("ELI_STT_ADAPTIVE_PAUSE", "1").lower() not in {"0", "false", "no", "off"}
                         _adaptive_state = self._voice_gate.armed() or _allow_direct_chat()
                         _used_limit = _active_phrase_limit   # cap the capture ran under
                         if _adaptive and _adaptive_state:
-                            _ad_limit = max(_active_phrase_limit, float(os.environ.get("ELI_STT_ADAPTIVE_PHRASE_LIMIT", "45.0")))
+                            _ad_limit = max(_active_phrase_limit, _rule["limit"])
                             try:
                                 audio = self._listen_adaptive_pause(
                                     source, timeout=_active_main_timeout, phrase_time_limit=_ad_limit,
-                                    short_pause=self._voice_gate.end_of_phrase_pause(
-                                        float(os.environ.get("ELI_STT_SHORT_PAUSE", "0.5"))),
-                                    long_pause=float(os.environ.get("ELI_STT_LONG_PAUSE", "2.0")),
-                                    long_after=float(os.environ.get("ELI_STT_LONG_AFTER", "12.0")),
+                                    short_pause=_rule["short_pause"], long_pause=_rule["long_pause"],
+                                    long_after=_rule["long_after"],
                                 )
                                 _used_limit = _ad_limit
                             except sr.WaitTimeoutError:

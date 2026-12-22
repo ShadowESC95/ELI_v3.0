@@ -400,6 +400,60 @@ def test_the_page_draws_the_controls_each_driver_declares(tokenless_client):
 # --------------------------------------------------------------------------- #
 # Static / PWA routes (no auth)
 # --------------------------------------------------------------------------- #
+def test_the_page_is_told_when_the_phrase_its_mic_records_has_ended(tokenless_client):
+    """The page recorded until its mic was tapped again; now it sends the levels and stops at "ended"."""
+    seconds = 1024 / 48000
+    post = lambda rec, levels: tokenless_client.post(  # noqa: E731
+        "/v1/voice/heard", json={"id": rec, "seconds": seconds, "samples": 1024, "levels": levels}).json()
+    assert post("a", [20.0] * 40)["state"] == "waiting"
+    assert post("a", [3000.0] * 40)["state"] == "phrase"
+    assert post("b", [20.0] * 40)["state"] == "waiting", "each recording is judged on its own"
+    assert post("a", [20.0] * 60)["state"] == "ended"
+    assert post("a", [3000.0] * 40)["state"] == "phrase", "an ended recording was forgotten: this one starts afresh"
+    assert not tokenless_client.post("/v1/voice/heard", json={"id": "c", "seconds": 0, "levels": [1]}).json()["ok"]
+    page = tokenless_client.get("/").text
+    assert "/v1/voice/heard" in page and "hearStop()" in page
+
+
+def test_the_microphone_setting_starts_elis_own_listener_when_no_window_runs_eli(tokenless_client, monkeypatch):
+    """"Microphone / wake word" was read by nothing: a server run on its own never listened, so a headset's wake word
+    reached no one. A window running ELI owns the listener (its Mic button)."""
+    from eli.core import config
+    from eli.perception import audio_stt
+    started, stopped = [], []
+    monkeypatch.setattr(config, "set", lambda key, value: True)       # applied, not written to this machine
+    monkeypatch.setattr(audio_stt, "get_audio_stt", lambda: type("Listener", (), {})())
+    monkeypatch.setattr(audio_stt, "start_audio_listening", lambda callback: started.append(callback) or True)
+    monkeypatch.setattr(audio_stt, "stop_audio_listening", lambda: stopped.append(True))
+    monkeypatch.delenv("ELI_WINDOW_LISTENS", raising=False)
+    set_mic = lambda on: tokenless_client.post("/v1/settings", json={"settings": {"mic_enabled": on}})  # noqa: E731
+    assert set_mic(True).json()["applied"] == {"mic_enabled": True}
+    assert len(started) == 1 and callable(started[0])
+    set_mic(False)
+    assert stopped == [True]
+    monkeypatch.setenv("ELI_WINDOW_LISTENS", "1")
+    set_mic(True)
+    assert len(started) == 1, "the window's listener, not a second one on the same microphone"
+
+
+def test_what_elis_own_listener_heard_is_the_owners_spoken_turn_and_the_reply_is_said(monkeypatch):
+    from eli.kernel.request_context import input_channel_var
+    from eli.perception import tts_router
+    turns, said = [], []
+
+    class Engine:
+        def process(self, text, **kw):
+            turns.append((text, kw.get("source"), input_channel_var.get()))
+            return {"response": "The hall lights are off.\n```bash\nlights off hall\n```"}
+
+    monkeypatch.setattr(srv, "get_engine", lambda: Engine())
+    monkeypatch.setattr(tts_router, "speak", lambda text, voice_name=None: said.append(text) or True)
+    srv._heard_here("turn off the hall lights")
+    assert turns == [("turn off the hall lights", "voice", "spoken")]
+    assert said == ["The hall lights are off."], "said as the window says a reply: no script read aloud"
+    assert input_channel_var.get() is None, "the spoken mark ended with the turn"
+
+
 def test_health_is_tokenless(monkeypatch):
     # Health must answer even in fully-secured LAN mode (used by the PWA self-heal).
     monkeypatch.delenv("ELI_API_ALLOW_TOKENLESS", raising=False)

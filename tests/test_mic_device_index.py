@@ -113,3 +113,28 @@ def test_a_device_chosen_after_a_pulse_source_is_not_overridden_by_it(monkeypatc
     assert env["ELI_MIC_DEVICE_INDEX"] == "2"
     assert "ELI_MIC_PULSE_SOURCE" not in env and "PULSE_SOURCE" not in env
     assert forced == [], "restoring the saved choice at start-up opens no microphone"
+
+
+def test_the_listener_finds_its_microphone_when_it_starts_and_says_when_there_is_none(monkeypatch):
+    """Found when the listener was made, on the window's thread: each candidate was tried for seconds there, and a
+    headset connected later was never used. Now on the listener's own thread, at each start."""
+    import threading
+    from eli.perception import audio_stt
+    stt = audio_stt.ELIAudioSTT.__new__(audio_stt.ELIAudioSTT)
+    stt._state_lock, stt._thread, stt.is_listening, stt._stop_event = threading.Lock(), None, True, threading.Event()
+    told, opened_on = [], []
+
+    def _no_device():
+        opened_on.append(threading.current_thread())
+        raise OSError("no input device")
+
+    monkeypatch.setattr(stt, "_open_microphone", _no_device)
+    stt.on_unavailable = told.append
+    listener = threading.Thread(target=stt._listen_loop)
+    listener.start()
+    listener.join()
+    assert opened_on == [listener], "found on the listener's thread"
+    assert told == ["no input device"] and not stt.is_listening
+    stt.microphone = object()
+    stt.stop_listening()
+    assert stt._microphone is None, "let go at Mic off: found again at the next start"

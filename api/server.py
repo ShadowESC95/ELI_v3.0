@@ -297,6 +297,12 @@ def _eli_startup_hooks():
         note_seen()
     except Exception:
         print("[ELI] the version could not be noted")
+    try:
+        from eli.core.runtime_settings import load_settings as _settings
+        if (_settings() or {}).get("mic_enabled"):
+            _listen_here(True)
+    except Exception:
+        print("[ELI] ELI's own microphone did not start")
     # Preload whisper when cached so web mic (/v1/voice/stt) works offline. Do it in a
     # BACKGROUND thread — loading the model on CPU takes ~20s and would otherwise block
     # uvicorn's startup event, delaying the HTTP/HTTPS port bind (and the Connect page).
@@ -1366,7 +1372,31 @@ _WEB_UI = """<!doctype html>
   spk.checked=localStorage.getItem('eli_speak')==='1';
   spk.onchange=()=>localStorage.setItem('eli_speak',spk.checked?'1':'0');
   function vmsg(m){vstat.textContent=m||'';}
-  let mediaRec=null,vchunks=[],recording=false,vstream=null;
+  let mediaRec=null,vchunks=[],recording=false,vstream=null,hearing=null;
+  /* The levels of what the mic records go to ELI (/v1/voice/heard), which judges them as it judges its own
+     microphone and says when the phrase has ended: the recording stops then, as a tap did. */
+  function hear(stream){
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)return;
+    const ctx=new AC(),node=ctx.createScriptProcessor(0,1,1),mute=ctx.createGain();
+    const h={ctx:ctx,id:Date.now().toString(36)+Math.random().toString(36).slice(2),levels:[],busy:false};
+    node.onaudioprocess=e=>{
+      const x=e.inputBuffer.getChannelData(0);let sum=0;
+      for(let i=0;i<x.length;i++)sum+=x[i]*x[i];
+      h.levels.push(Math.sqrt(sum/x.length)*32768);   // in 16-bit units, as ELI measures its own
+      if(h.busy||hearing!==h)return;
+      h.busy=true;const levels=h.levels;h.levels=[];
+      fetch('/v1/voice/heard',{method:'POST',headers:H(),body:JSON.stringify({id:h.id,seconds:x.length/ctx.sampleRate,samples:x.length,levels:levels})})
+        .then(r=>r.json()).then(j=>{h.busy=false;
+          if(!j||!j.ok){if(hearing===h)hearStop();return;}   // an ELI that cannot judge: the tap ends it
+          if(j.state==='ended'&&hearing===h&&recording){try{mediaRec.stop();}catch(_e){}}})
+        .catch(()=>{h.busy=false;});
+    };
+    mute.gain.value=0;   // the node runs only when connected through; nothing is played
+    ctx.createMediaStreamSource(stream).connect(node);node.connect(mute);mute.connect(ctx.destination);
+    hearing=h;
+  }
+  function hearStop(){if(hearing){try{hearing.ctx.close();}catch(_e){}hearing=null;}}
   // The clip as a 16 kHz mono WAV, decoded by the browser that recorded it: ELI carries no FFmpeg
   // (PyAV's holds x264, under the GPL), and a WAV it reads itself. Null where the browser cannot.
   async function wavOf(blob){
@@ -1398,7 +1428,7 @@ _WEB_UI = """<!doctype html>
     mediaRec=mt?new MediaRecorder(vstream,{mimeType:mt}):new MediaRecorder(vstream);
     mediaRec.ondataavailable=e=>{if(e.data&&e.data.size)vchunks.push(e.data);};
     mediaRec.onstop=async()=>{
-      recording=false;mic.classList.remove('rec');
+      recording=false;mic.classList.remove('rec');hearStop();
       if(vstream){vstream.getTracks().forEach(t=>t.stop());vstream=null;}
       const type=(mediaRec.mimeType||mt||'audio/webm').split(';')[0];
       const ext=type.indexOf('mp4')>=0?'mp4':type.indexOf('ogg')>=0?'ogg':'webm';
@@ -1417,7 +1447,8 @@ _WEB_UI = """<!doctype html>
         await streamChat(text);   // streamChat speaks the reply itself when Speak-replies is on
       }catch(e){vmsg('Voice error: '+e);}
     };
-    recording=true;mic.classList.add('rec');vmsg('Listening… tap mic to stop');mediaRec.start();
+    recording=true;mic.classList.add('rec');vmsg('Listening… it stops when you do, or tap the mic');mediaRec.start();
+    hear(vstream);
   }
   let _ttsAudio=null;
   async function speakReply(text){
@@ -4991,6 +5022,8 @@ def set_settings(req: SettingsUpdate, principal: Principal = Depends(require_adm
         _audit("settings_update", user_id=principal.user_id, action="UPDATE",
                subject=",".join(sorted(applied)), outcome="applied",
                payload={"applied": applied})
+    if "mic_enabled" in applied:
+        _listen_here(applied["mic_enabled"])
     return {"ok": True, "applied": applied}
 
 
@@ -5396,6 +5429,87 @@ def _as_said(user_id: str, message: str):
         yield
     finally:
         input_channel_var.reset(token)
+
+
+# ── ELI's own listener on this computer, for a server that is ELI here ──
+def _heard_here(text: str) -> None:
+    """A command ELI's own listener heard on this computer (after its wake word, or in direct talk): the owner's
+    turn, spoken (no entry point claims it, so it is authority_gate's owner, as the window's voice is), and its
+    reply said on this computer's output, a headset's while the system uses it."""
+    from eli.kernel.request_context import input_channel_var
+    from eli.perception.speech_stream import spoken_reply
+    from eli.perception.tts_router import get_active_voice, speak
+    token = input_channel_var.set("spoken")
+    try:
+        result = get_engine().process(text, source="voice", stream=False)
+    finally:
+        input_channel_var.reset(token)
+    said = spoken_reply(_extract_response_text(result))
+    if said:
+        speak(said, voice_name=get_active_voice())
+
+
+def _listen_here(on: bool) -> bool:
+    """ELI's own listener on this computer, on or off as the "Microphone / wake word" setting (mic_enabled) says.
+    The setting was read by nothing: a server run on its own never listened, so a headset's wake word reached no
+    one. A window running ELI owns the listener (its Mic button), in its process or in a server it started
+    (ELI_WINDOW_LISTENS, which that server inherits). True when this server is listening now. What is heard runs
+    on its own thread: the listener goes on hearing while a turn is answered."""
+    if os.environ.get("ELI_WINDOW_LISTENS") or "eli.gui.main_window.window" in _sys.modules:
+        return False
+    from eli.perception import audio_stt
+    if not on:
+        audio_stt.stop_audio_listening()
+        return False
+    import logging as _logging
+    _log = _logging.getLogger("eli.api.server")
+    stt = audio_stt.get_audio_stt()
+    stt.on_unavailable = lambda why: _log.warning("[VOICE] no microphone to listen with on this computer: %s", why)
+
+    def _heard(text: str) -> None:
+        if str(text or "").strip():
+            threading.Thread(target=_heard_here, args=(str(text).strip(),), daemon=True, name="eli-heard-here").start()
+
+    return bool(audio_stt.start_audio_listening(callback=_heard))
+
+
+# The page's microphone, judged as ELI's own (noise_floor.HeardStream): each caller's recordings, by the page's id for
+# one, with when it was last heard from and the longest a phrase may run (no page sends nothing for longer).
+_HEARING: dict = {}
+_HEARING_LOCK = threading.Lock()
+
+
+@app.post("/v1/voice/heard", tags=["Voice"])
+async def voice_heard(request: Request, principal: Principal = Depends(require_member)):
+    """The levels of what the page's microphone records: {"id", "seconds" (one chunk's), "samples" (in one chunk),
+    "levels": [RMS, 16-bit units]}. Answers {"state": "waiting" | "phrase" | "ended"}, by the rule ELI's own
+    listener runs under in direct talk (audio_stt.direct_capture_rule); at "ended" the page stops recording and
+    sends it to /v1/voice/stt, as a tap on its mic did. Without it the page waited for the tap."""
+    from eli.perception.audio_stt import direct_capture_rule
+    from eli.perception.noise_floor import HeardStream
+    try:
+        body = await request.json()
+        seconds = float(body.get("seconds") or 0)
+        levels = [float(v) for v in body.get("levels") or []]
+        samples = int(body.get("samples") or 0)
+    except (TypeError, ValueError, AttributeError) as exc:
+        return {"ok": False, "error": f"levels, seconds and samples are numbers ({exc})"}
+    if seconds <= 0:
+        return {"ok": False, "error": "the seconds in one chunk are needed"}
+    key = (principal.user_id, str(body.get("id") or ""))
+    now = time.monotonic()
+    with _HEARING_LOCK:
+        for gone in [k for k, (_s, seen, cap) in _HEARING.items() if now - seen > cap]:
+            del _HEARING[gone]
+        entry = _HEARING.get(key)
+        if entry is None:
+            rule = direct_capture_rule()
+            entry = _HEARING[key] = [HeardStream(seconds, rule, samples), now, rule["limit"]]
+        entry[1] = now
+        state = entry[0].levels(levels)
+        if state == "ended":
+            del _HEARING[key]
+    return {"ok": True, "state": state}
 
 
 @app.post("/v1/voice/stt", tags=["Voice"])

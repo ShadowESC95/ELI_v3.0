@@ -72,3 +72,4 @@ def test_the_window_builds_with_every_tab(tmp_path):
     # the settings page made the listener to show its state: every start opened the microphone with the Mic off,
     # and on Windows the build waited on it past five minutes about one time in forty
     assert not built["microphone"], "building the window opened or probed a microphone"
+    assert built["listener_owned"], "a server in the window's process (or one it starts) would open a second listener"

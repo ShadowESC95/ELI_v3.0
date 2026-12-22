@@ -122,7 +122,8 @@ def build_window(window_module: str) -> dict:
     window = importlib.import_module(window_module).EliMainWindow()
     from eli.perception import audio_stt, mic_resolver
     return {"tabs": [window.tabs.tabText(i) for i in range(window.tabs.count())], "failed": failed,
-            "microphone": audio_stt._AUDIO_STT is not None or mic_resolver._CACHED is not None, "window": window}
+            "microphone": audio_stt._AUDIO_STT is not None or mic_resolver._CACHED is not None, "window": window,
+            "listener_owned": os.environ.get("ELI_WINDOW_LISTENS") == "1"}
 
 
 def converse(window_module: str) -> dict:

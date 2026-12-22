@@ -35,7 +35,7 @@ from eli.plugins.sandbox import entry_point
 log = get_logger(__name__)
 
 # What of a reply is not read aloud: from the first block of code or command listing on (a repair's
-# script read word by word). ConversationMixin._spoken_part cuts a finished reply at the same marks.
+# script read word by word).
 SPOKEN_CUT_MARKERS = ("```", "Exact command", "## Command", "Command(s):", "Commands:")
 _MARKUP = re.compile(r"[*_`#>|\[\]~]")
 _SENTENCE_END = re.compile(r"[.!?…]+[\"')\]]*(?=\s)")
@@ -46,14 +46,52 @@ _ABBREVIATIONS = {"mr", "mrs", "ms", "dr", "st", "vs", "etc", "e.g", "i.e", "no"
 _FADE_S = 1.0 / 60.0
 
 
+def spoken_part(text: str) -> str:
+    """What of a reply is read aloud: a list of headlines ("• [Source] Title") as "Source: Title" lines, and nothing
+    from the first block of code or command listing on."""
+    text = str(text or "")
+    if "• [" in text:
+        heads = re.findall(r"•\s+\[([^\]]+)\](?:\s+\([^)]+\))?\s+(.+)", text)
+        if heads:
+            count = re.search(r"\((\d+\s+fetched[^)]*)\)", text, re.I)
+            text = ". ".join(([count.group(1)] if count else [])
+                             + [f"{src}: {title.strip().rstrip('…')}" for src, title in heads])
+    cuts = [i for i in (text.find(m) for m in SPOKEN_CUT_MARKERS) if i >= 0]
+    return text[:min(cuts)].strip() if cuts else text
+
+
 def speakable(text: str) -> str:
-    """The part of `text` that is read aloud, without its markup and with its spaces collapsed."""
+    """The part of `text` that is read aloud, without its markup and with its spaces collapsed (a trailing one kept:
+    Clauses tells a sentence's end by it)."""
     text = str(text or "")
     cuts = [i for i in (text.find(m) for m in SPOKEN_CUT_MARKERS) if i >= 0]
     if cuts:
         text = text[:min(cuts)]
     text = re.sub(r"^\s*(?:As\s+ELI|ELI)\s*:\s*", "", text, flags=re.I)
     return re.sub(r"\s+", " ", _MARKUP.sub("", text))
+
+
+def spoken_reply(text: str) -> str:
+    """A finished reply as the voice says it, wherever it is said (the window, a turn ELI's own microphone heard for
+    the server): nothing of one that is mostly not text, without the reasoning the final contract cuts
+    (reasoning_modes), speakable, and no longer than ELI_TTS_MAX_RESPONSE_CHARS (0: whole), cut at a word."""
+    import unicodedata
+    text = str(text or "")
+    if not text or sum(1 for c in text if unicodedata.category(c)[0] != "C") / len(text) < 0.8:
+        return ""
+    try:
+        from eli.cognition.reasoning_modes import apply_final_reasoning_contract
+        text = apply_final_reasoning_contract(text)
+    except Exception:
+        log.debug("the reasoning contract was not applied to the spoken reply", exc_info=True)
+    clean = speakable(spoken_part(text)).strip()
+    try:
+        cap = int(os.environ.get("ELI_TTS_MAX_RESPONSE_CHARS", "12000") or "12000")
+    except ValueError:
+        cap = 12000
+    if cap > 0 and len(clean) > cap:
+        clean = clean[:cap].rsplit(" ", 1)[0].rstrip() or clean[:cap].rstrip()
+    return clean
 
 
 class Clauses:

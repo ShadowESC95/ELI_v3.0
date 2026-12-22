@@ -162,6 +162,7 @@ from eli.gui.main_window._mixins.tabs import TabsMixin
 
 class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin, ImageMixin, QuickActionsMixin, ScreenCaptureMixin, SelfImproveMixin, SettingsModelMixin, TabsMixin):
     stt_transcript = pyqtSignal(str)
+    mic_unavailable_signal = pyqtSignal(str)   # the listener could open no microphone: why
 
     log_signal = pyqtSignal(str)
 
@@ -200,7 +201,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
     _conf_meta_update_sig = pyqtSignal()
 
     # A command run at once while ELI answers or the model loads: its reply (worker → main thread)
-    _ran_now_sig = pyqtSignal(str)
+    _ran_now_sig = pyqtSignal(str, bool)   # the reply, and whether it answers something said aloud
 
     # Conversation mode's state (listening / thinking / speaking / paused / off), from any thread
     conversation_state_signal = pyqtSignal(str)
@@ -211,6 +212,8 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
 
     def __init__(self):
         super().__init__()
+        # ELI's own listener is this window's (its Mic button): a server in this process, or one it starts, leaves it
+        os.environ["ELI_WINDOW_LISTENS"] = "1"
         app = QApplication.instance()
         if app:
             _f = app.font()
@@ -713,6 +716,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.stt_btn.setToolTip("Toggle voice input on/off")
         self.stt_btn.setStyleSheet(design.switch("#fb923c"))
         self.stt_btn.toggled.connect(self._stt_toggle)
+        self.mic_unavailable_signal.connect(self._mic_unavailable)
         btn_layout.addWidget(self.stt_btn)
 
         # Conversation mode: talk with no wake word for each turn, speak over ELI, pause it

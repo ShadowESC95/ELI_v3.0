@@ -2593,6 +2593,9 @@ class SettingsModelMixin:
                 self.wake_word_btn.setChecked(not _direct)
                 self.wake_word_btn.setText("Wake: ON" if not _direct else "Wake: OFF")
                 self.wake_word_btn.blockSignals(False)
+            # Mic left on stays on: a headset's wake word reaches ELI after a restart, with nothing pressed
+            if bool(s.get("mic_enabled")) and not self.stt_btn.isChecked():
+                QTimer.singleShot(0, lambda: self.stt_btn.setChecked(True))
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
@@ -2764,6 +2767,7 @@ class SettingsModelMixin:
             "image_use_chat_context": bool(self.image_use_chat_context_checkbox.isChecked()),
             "image_use_proactive_context": bool(self.image_use_proactive_context_checkbox.isChecked()),
             "allow_direct_chat_without_wake": bool(self.allow_direct_chat_checkbox.isChecked()),
+            "mic_enabled": bool(self.stt_btn.isChecked()),
             "mic_device": list(self.mic_device_combo.currentData()) if self.mic_device_combo.currentData() else None,
             "stt_sensitivity_auto": bool(self.dynamic_energy_checkbox.isChecked()),
             "stt_echo_cancel": bool(self.echo_cancel_checkbox.isChecked()),

@@ -54,6 +54,8 @@ _AUTH_DRIVER = textwrap.dedent(
     # device control (POST) also denied
     assert c.post("/v1/devices/control",
                   json={"device_id": "x", "command": "on"}).status_code == 401
+    # what a microphone records denied
+    assert c.post("/v1/voice/heard", json={"id": "x", "seconds": 0.02, "levels": [1.0]}).status_code == 401
     # research ingest (the file-read primitive) denied
     assert c.post("/v1/research/ingest", json={"corpus": "x", "path": "/etc"}).status_code == 401
 

@@ -198,3 +198,84 @@ class LevelOnset:
         self._run, self._in = [], False
         self._bg.append(log_level)
         return False
+
+
+class PhraseEnd:
+    """Where a phrase starts and ends in a stream of chunk levels, by the listener's rule (SpeechRecognition's
+    listen(), with one change: the silence that ends a phrase grows once the phrase is long). A chunk over the gate
+    starts a phrase and one under it is a pause; the phrase ends after more than `short_pause` of pause, more than
+    `long_pause` once it has gone on for `long_after`, or past `limit`. One with less than `phrase_s` of sound once
+    its closing pause is taken off was a noise: forgotten, and the next waited for. The listener's own capture
+    (audio_stt._listen_adaptive_pause) and a browser's microphone (HeardStream) are judged by it alike."""
+
+    def __init__(self, seconds: float, *, phrase_s: float, short_pause: float, long_pause: float, long_after: float,
+                 limit: float = 0.0, on_inner_pause=None):
+        self.seconds = float(seconds)
+        self._need = math.ceil(float(phrase_s) / self.seconds)
+        self._short = math.ceil(max(0.05, float(short_pause)) / self.seconds)
+        self._long = math.ceil(max(float(short_pause), float(long_pause)) / self.seconds)
+        self._long_after = float(long_after)
+        self._limit = float(limit or 0.0)
+        self._on_inner_pause = on_inner_pause
+        self.started = False
+        self.pause = 0          # chunks under the gate since the last one over it
+        self._count = 0         # chunks since the phrase started
+
+    def chunk(self, level: float, gate: float) -> str:
+        """'waiting' (no phrase yet), 'start' (this chunk began one), 'phrase', 'noise' (it ended too short to be
+        one: waiting again) or 'ended'."""
+        if not self.started:
+            if level > gate:
+                self.started, self.pause, self._count = True, 0, 0
+                return "start"
+            return "waiting"
+        self._count += 1
+        heard_s = self._count * self.seconds
+        if level > gate:
+            if self.pause and self._on_inner_pause is not None:
+                self._on_inner_pause(self.pause * self.seconds)   # the person paused and went on
+            self.pause = 0
+        else:
+            self.pause += 1
+        over = bool(self._limit) and heard_s > self._limit
+        if not over and self.pause <= (self._long if heard_s >= self._long_after else self._short):
+            return "phrase"
+        self.started = False
+        return "ended" if self._count - self.pause >= self._need else "noise"
+
+
+class HeardStream:
+    """Chunk levels from a microphone ELI does not open itself (a browser's), judged as the listener judges its own
+    in direct talk (audio_stt.direct_capture_rule): PhraseEnd says where a phrase ends, over a gate set before each
+    phrase and kept while it is heard. The room is heard only for the moments before the person speaks, too few for
+    the room's own phrase rule (NoiseFloor.threshold, over LEARN_S): from a fraction of a second it set a gate the
+    room crossed every few chunks, and the pause that ends a phrase never came. So the gate is the level the room
+    does not reach by chance, its median and Z robust deviations (as near_speech and LevelOnset judge a frame) and
+    the chance error of one chunk's level, once it has been heard for `room_s`; the configured start until then.
+    A television as loud at the microphone as the person is not told from them by level (test_the_gate_in_each_room):
+    it can start and end a phrase. A headset's or a phone's microphone hears the person far louder than the room."""
+
+    def __init__(self, seconds: float, rule: dict, samples: int = 0):
+        self._rule = rule
+        self._samples = int(samples)
+        self.floor = NoiseFloor()
+        self.phrase = PhraseEnd(seconds, phrase_s=rule["phrase_s"], short_pause=rule["short_pause"],
+                                long_pause=rule["long_pause"], long_after=rule["long_after"], limit=rule["limit"])
+        self.gate = float(rule["start_gate"])
+        self._t = 0.0
+        self.state = "waiting"
+
+    def levels(self, levels) -> str:
+        """Takes the next chunks' RMS levels (16-bit units); 'waiting', 'phrase' or 'ended'."""
+        room = None if self.phrase.started else self.floor.stats(self._rule["room_s"])
+        if room is not None:
+            chance = Z / math.sqrt(2.0 * self._samples) if self._samples else 0.0
+            self.gate = math.exp(room[0] + Z * room[1] + chance)
+        for rms in levels:
+            self._t += self.phrase.seconds
+            self.floor.push(float(rms), self.phrase.seconds, self._t, samples=self._samples)
+            if self.phrase.chunk(float(rms), self.gate) == "ended":
+                self.state = "ended"
+                return self.state
+        self.state = "phrase" if self.phrase.started else "waiting"
+        return self.state

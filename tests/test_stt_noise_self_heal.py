@@ -829,3 +829,106 @@ def test_while_eli_listens_the_session_is_read_again_one_listener_interval_apart
     audio_stt._OS_MEDIA._keep_reading()
     assert slept == [ww.LIVE_STEP_N / ww.SR, 2.0 / audio_stt._SESSION_READ_SHARE - 2.0]
     assert len(os_session.reads) == 2, "a read was made after ELI stopped listening"
+
+
+# ── where a phrase ends (noise_floor.PhraseEnd), for the listener's capture and a browser's microphone ──
+class _Levels:
+    """A microphone stream whose every chunk is one level (16-bit units)."""
+
+    def __init__(self, levels):
+        self._levels = list(levels)
+
+    def read(self, n):
+        return np.full(n, self._levels.pop(0), dtype=np.int16).tobytes() if self._levels else b""
+
+
+_ROOM, _WORD = 100, 3000
+
+
+def _captured(levels):
+    """How many chunks the listener's capture kept of `levels`, and its voice gate."""
+    stt = audio_stt.ELIAudioSTT.__new__(audio_stt.ELIAudioSTT)
+    stt.recognizer = types.SimpleNamespace(energy_threshold=1200.0, phrase_threshold=0.2, non_speaking_duration=0.35)
+    stt._voice_gate = audio_stt.VoiceGate()
+    source = types.SimpleNamespace(CHUNK=_CHUNK, SAMPLE_RATE=fx.SR, SAMPLE_WIDTH=2, stream=_Levels(levels))
+    audio = stt._listen_adaptive_pause(source, timeout=None, phrase_time_limit=45.0,
+                                       short_pause=0.5, long_pause=2.0, long_after=12.0)
+    return len(audio.get_raw_data()) // (2 * _CHUNK), stt._voice_gate
+
+
+def test_the_capture_ends_at_the_pause_and_keeps_what_came_just_before_and_after():
+    # 64 ms chunks: 6 make the 0.35 s kept either side, a pause of more than 8 (0.5 s) ends the phrase
+    kept, _ = _captured([_ROOM] * 20 + [_WORD] * 10 + [_ROOM] * 20)
+    assert kept == 5 + 10 + 6
+    kept, _ = _captured([_ROOM] * 20 + [_WORD] * 2 + [_ROOM] * 20 + [_WORD] * 10 + [_ROOM] * 20)
+    assert kept == 5 + 10 + 6, "a noise shorter than a phrase was forgotten and the phrase after it kept"
+    kept, gate = _captured([_ROOM] * 20 + [_WORD] * 10 + [_ROOM] * 5 + [_WORD] * 10 + [_ROOM] * 20)
+    assert kept == 5 + 10 + 5 + 10 + 6 and gate._inner == [pytest.approx(5 * _CHUNK_S)], "the pause gone on from"
+    kept, _ = _captured([_ROOM] * 10 + [_WORD] * 200 + [_ROOM] * 16 + [_WORD] * 10 + [_ROOM] * 40)
+    assert kept == 5 + 200 + 16 + 10 + 6, "past 12 s a 1 s pause is waited out"
+
+
+def test_a_browsers_microphone_ends_its_phrase_by_the_listeners_rule(monkeypatch):
+    """The web page recorded until its mic was tapped again: nothing on either side knew when a command was said."""
+    from eli.perception.noise_floor import HeardStream
+    for name in ("ELI_STT_SHORT_PAUSE", "ELI_STT_NON_SPEAKING_DURATION", "ELI_STT_PHRASE_THRESHOLD", "ELI_STT_LONG_PAUSE",
+                 "ELI_STT_LONG_AFTER", "ELI_STT_DIRECT_PHRASE_LIMIT", "ELI_STT_ADAPTIVE_PHRASE_LIMIT",
+                 "ELI_STT_ENERGY_THRESHOLD"):
+        monkeypatch.delenv(name, raising=False)
+    rule = audio_stt.direct_capture_rule()
+    samples, rate = 1024, 48000
+    seconds = samples / rate
+    rng = np.random.default_rng(3)
+    room = lambda n: list(20 + rng.normal(0, 2, n))          # noqa: E731
+    voice = 400.0                                             # a quiet voice: under the configured start
+    heard = HeardStream(seconds, rule, samples)
+    assert heard.levels(room(math.ceil(rule["room_s"] / seconds) + 1)) == "waiting"
+    assert heard.levels([voice] * math.ceil(1.0 / seconds)) == "phrase"
+    assert heard.gate < voice < rule["start_gate"], "the gate is the browser's room, not the configured start"
+    assert heard.levels(room(math.ceil(rule["short_pause"] / seconds))) == "phrase", "a pause no longer than the end"
+    assert heard.levels(room(1)) == "ended"
+    talking = HeardStream(seconds, rule, samples)
+    talking.levels(room(math.ceil(rule["room_s"] / seconds) + 1))
+    assert talking.levels([voice] * math.ceil(rule["limit"] / seconds)) == "phrase"
+    assert talking.levels([voice] * 2) == "ended", "past the cap it ends though the voice goes on"
+
+
+def _browser_recordings(name, owner_db, seeds=5):
+    """Recordings from a browser in each room, its mic tapped a second before the person speaks (owner_db over the
+    room; None: nobody speaks for 20 s): (recordings that ended, seconds from the voice's end to the recording's)."""
+    from eli.perception.noise_floor import HeardStream
+    make, level = _ROOMS[name]
+    rule = audio_stt.direct_capture_rule()
+    ended, late = 0, []
+    for seed in range(seeds):
+        x = fx.int16_rms(make(seed), level)[: 20 * fx.SR].copy()
+        stop = 0
+        if owner_db is not None:
+            u = fx.int16_rms(fx.voice(np.random.default_rng(seed + 100), 1.6, 118.0, (0.15, 0.25)),
+                             level * 10 ** (owner_db / 20))
+            x[fx.SR:fx.SR + len(u)] += u
+            stop = (fx.SR + len(u)) / fx.SR
+        heard = HeardStream(_CHUNK_S, rule, _CHUNK)
+        levels = list(_chunk_rms(x))
+        for i in range(len(levels)):
+            if heard.levels(levels[i:i + 1]) == "ended":
+                ended += 1
+                late.append((i + 1) * _CHUNK_S - stop)
+                break
+    return ended, late
+
+
+@pytest.mark.parametrize("name", list(_ROOMS))
+def test_a_browser_recording_ends_with_the_voice_and_not_on_the_room(name):
+    """Measured: a quiet room or a fan ends the phrase as the listener would, a pause after the voice; no room but a
+    television ends a recording nobody spoke in (a television talking as loud as the person is not told from them
+    by level: HeardStream). Music over a browser's first second sets a gate above the voice: the tap ends those."""
+    rule = audio_stt.direct_capture_rule()
+    alone, _ = _browser_recordings(name, None)
+    print(f"[BROWSER] {name}: the room alone ended {alone}/5 recordings")
+    if name != "television":
+        assert alone == 0, name
+    if name in ("quiet room", "fan"):
+        ended, late = _browser_recordings(name, 12)
+        assert ended == 5, name
+        assert all(0 < t <= rule["short_pause"] + rule["room_s"] for t in late), (name, late)   # after the voice, not long after

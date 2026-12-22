@@ -18,24 +18,9 @@ class ConversationMixin:
             log.debug("the window's failed turn was not logged", exc_info=True)
 
     def _speak_response(self, text: str):
-        import re as _re, threading, unicodedata
-        if not text or not isinstance(text, str): return
-        printable = sum(1 for c in text if unicodedata.category(c)[0] != 'C')
-        if printable / max(len(text), 1) < 0.8: return
-        try:
-            from eli.cognition.reasoning_modes import apply_final_reasoning_contract as _rm_final
-            text = _rm_final(text)
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-        text = self._spoken_part(text)
-        clean = _re.sub(r'[*_`#>|\[\]~]', '', text)
-        clean = _re.sub(r'\s+', ' ', clean).strip()
-        try:
-            max_chars = int(os.environ.get("ELI_TTS_MAX_RESPONSE_CHARS", "12000") or "12000")
-        except Exception:
-            max_chars = 12000
-        if max_chars > 0 and len(clean) > max_chars:
-            clean = clean[:max_chars].rsplit(" ", 1)[0].rstrip() or clean[:max_chars].rstrip()
+        import threading
+        from eli.perception.speech_stream import spoken_reply
+        clean = spoken_reply(text)
         if not clean: return
         if self._voice_worker is not None:
             self._voice_worker.speak(clean)
@@ -47,21 +32,6 @@ class ConversationMixin:
             except Exception as e:
                 log.debug(f'[TTS] {e}')
         threading.Thread(target=_run, daemon=True).start()
-
-    @staticmethod
-    def _spoken_part(text: str) -> str:
-        """What of a reply is read aloud: a list of headlines ("• [Source] Title") as "Source: Title"
-        lines, and nothing from the first block of code or command listing on."""
-        import re as _re
-        if "• [" in text:
-            heads = _re.findall(r"•\s+\[([^\]]+)\](?:\s+\([^)]+\))?\s+(.+)", text)
-            if heads:
-                count = _re.search(r"\((\d+\s+fetched[^)]*)\)", text, _re.I)
-                text = ". ".join(([count.group(1)] if count else [])
-                                 + [f"{src}: {title.strip().rstrip('…')}" for src, title in heads])
-        from eli.perception.speech_stream import SPOKEN_CUT_MARKERS
-        cuts = [i for i in (text.find(m) for m in SPOKEN_CUT_MARKERS) if i > 0]
-        return text[:min(cuts)].strip() if cuts else text
 
     def _on_auto_speak_toggled(self, checked: bool):
         self._tts_auto = checked
@@ -261,7 +231,8 @@ class ConversationMixin:
         """A whole reply (not streamed) into the conversation's voice."""
         if stream is None:
             return
-        text = self._spoken_part(str(text or ""))
+        from eli.perception.speech_stream import spoken_part
+        text = spoken_part(str(text or ""))
         if text.strip():
             stream.feed(text)
         self._finish_speech(stream)
@@ -520,13 +491,10 @@ class ConversationMixin:
         self.save_settings(silent=True)
 
     def _stt_toggle(self, checked: bool):
+        """The listener finds and opens its microphone on its own thread (audio_stt.ELIAudioSTT.microphone): found
+        here, each candidate was tried for seconds on the window's thread, and it stood still meanwhile."""
         if checked:
             self.stt_btn.setText("🔴 Mic: ON")
-            try:
-                from eli.perception.audio_stt import ensure_echo_cancel
-                ensure_echo_cancel()            # when chosen: before the microphone is opened
-            except Exception:
-                log.debug("[AUDIO_AEC] not started", exc_info=True)
             def _cb(text):
                 text = (text or "").strip()
                 if text:
@@ -534,10 +502,12 @@ class ConversationMixin:
                     self.stt_transcript.emit(text)
             try:
                 from eli.perception.audio_stt import get_audio_stt, start_audio_listening, stop_audio_listening
-                start_audio_listening(callback=_cb)
+                stt = get_audio_stt()
                 # a command it was not sure of: said where it can be seen, not left as silence
-                get_audio_stt().on_unclear = lambda heard: self.status_signal.emit(
+                stt.on_unclear = lambda heard: self.status_signal.emit(
                     f"🎤 Not sure I heard that right (“{heard}”). Say it again.")
+                stt.on_unavailable = self.mic_unavailable_signal.emit
+                start_audio_listening(callback=_cb)
                 self._stt_stop_ref = stop_audio_listening
                 log.debug("[STT] listening started — say: computer, <command>")
             except Exception as e:
@@ -553,6 +523,16 @@ class ConversationMixin:
                 log.debug("[STT] listening stopped")
             except Exception as e:
                 log.debug(f"[STT] stop failed: {e}")
+        if getattr(self, "_first_run_complete", False):
+            self.save_settings(silent=True)     # mic_enabled: as it is left, it is at the next start
+
+    def _mic_unavailable(self, why: str) -> None:
+        """The listener ended for want of a microphone: the button says so, and why."""
+        self.stt_btn.blockSignals(True)
+        self.stt_btn.setChecked(False)
+        self.stt_btn.blockSignals(False)
+        self.stt_btn.setText("🎤 Mic: OFF")
+        self.status_signal.emit(f"🎤 No microphone to listen with ({why}). Type to talk, or choose one in Settings.")
 
     def _extract_image_prompt_from_chat(self, text: str) -> str:
         raw = str(text or "").strip()
@@ -997,13 +977,13 @@ class ConversationMixin:
             except Exception as e:
                 log.debug("[GUI] command run at once failed", exc_info=True)
                 reply = f"❌ Error: {e}"
-            self._ran_now_sig.emit(str(reply or ""))
+            self._ran_now_sig.emit(str(reply or ""), bool(spoken))
 
         self.status_signal.emit(f"⚡ Running now: {text}")
         threading.Thread(target=worker, daemon=True, name="eli-command-now").start()
         return True
 
-    def _on_ran_now(self, reply: str) -> None:
+    def _on_ran_now(self, reply: str, spoken: bool = False) -> None:
         self._running_now = max(0, int(getattr(self, "_running_now", 0) or 0) - 1)
         reply = str(reply or "").strip().strip("\u200b")
         first = next((ln.strip() for ln in reply.splitlines() if ln.strip()), "")
@@ -1011,6 +991,8 @@ class ConversationMixin:
             self.status_signal.emit(f"⚡ {first}")
         if reply:
             self._chat_put("eli", reply)
+            if spoken and not getattr(self, "_tts_auto", False):   # Auto-Speak says it as it is drawn
+                self._speak_response(reply)
         try:
             self._mem_refresh_sig.emit()
         except Exception:
@@ -1323,7 +1305,8 @@ class ConversationMixin:
 
                 # "No fake actions" follow-through lives in the engine (_stream_with_followthrough); its result arrives in the token stream.
 
-                if getattr(self, '_tts_auto', False) and not _conversing:
+                # said aloud when asked aloud: from another room there is no screen to read the answer on
+                if (getattr(self, '_tts_auto', False) or spoken) and not _conversing:
                     self._speak_response(response)
                 self._mem_refresh_sig.emit()
                 # Refresh confidence/grounding badge in status bar (via queued signal — worker thread safe)
