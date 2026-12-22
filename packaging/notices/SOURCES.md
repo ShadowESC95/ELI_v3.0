@@ -14,6 +14,7 @@ below. They are not changed.
 | `MPL-2.0.txt` | Mozilla Public License 2.0 | https://www.mozilla.org/media/MPL/2.0/index.txt |
 | `gcc-runtime/COPYING.RUNTIME` | GCC Runtime Library Exception 3.1 (libgcc_s, libgomp, libgfortran, libstdc++) | https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-14.2.0/COPYING.RUNTIME |
 | `openblas/LICENSE` | OpenBLAS (BSD-3-Clause) | https://raw.githubusercontent.com/OpenMathLib/OpenBLAS/v0.3.30/LICENSE |
+| `zlib/LICENSE` | zlib (Zlib), inside the Python runtime the builds carry (its `zlib` module, which Python's own licence does not name) | https://raw.githubusercontent.com/madler/zlib/v1.3.1/LICENSE |
 | `portaudio/LICENSE.txt` | PortAudio (MIT), which the Linux build compiles for PyAudio | `portaudio/LICENSE.txt` in https://files.portaudio.com/archives/pa_stable_v190700_20210406.tgz (the archive release.yml builds, sha256 47efbf42…2def) |
 | `openssl-1.1/LICENSE` | OpenSSL 1.1 (OpenSSL and SSLeay licences) | https://raw.githubusercontent.com/openssl/openssl/OpenSSL_1_1_1w/LICENSE |
 | `openssl-3/LICENSE.txt` | OpenSSL 3 (Apache-2.0) | https://raw.githubusercontent.com/openssl/openssl/openssl-3.0.0/LICENSE.txt |

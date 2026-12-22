@@ -989,7 +989,8 @@ def test_each_package_and_file_is_sorted_by_what_a_closed_paid_product_may_pass_
     bundle = tmp_path / "ELI"
     for rel in ("_internal/av.libs/libx264-0123.so.165", "_internal/libdbus-1.so.3", "_internal/examplegui.py",
                 "_internal/eli/perception/wake_features/melspectrogram.onnx",
-                "_internal/openwakeword/resources/models/hey_example_v0.1.onnx"):
+                "_internal/openwakeword/resources/models/hey_example_v0.1.onnx",
+                "_internal/THIRD_PARTY_LICENSES/soundfile--libsndfile/xiph/flac-COPYING.Xiph"):   # a text, not the program
         (bundle / rel).parent.mkdir(parents=True, exist_ok=True)
         (bundle / rel).write_bytes(b"")
     assert [line.split(":", 1)[0] for line in gs.bundle_breaches(bundle)] == \
@@ -1243,6 +1244,7 @@ def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, mon
                                     encoding="utf-8")
     (stray / "RECORD").write_text(f"{os.path.relpath(os.path.join(runtime_lib, 'example_stray.py'), site)},,\n"
                                   f"{stray.name}/METADATA,,\n{stray.name}/RECORD,,\n", encoding="utf-8")
+    zlib_module = "lib-dynload/zlib.cpython-312-x86_64-linux-gnu.so"
     beside_runtime = sorted(glob.glob(os.path.join(runtime_lib, "*", "*.so")) + glob.glob(os.path.join(runtime_lib, "*", "*.pyd")))[:1]
     local = tmp_path / "local" / "lib"
     local.mkdir(parents=True)
@@ -1276,7 +1278,8 @@ def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, mon
         ("os.py", os.__file__), ("libexampleaudio.so.2", str(usr / "libexampleaudio.so.2")),
         ("stray.dat", str(usr / "stray.dat")), ("eli.py", str(repo / "eli.py")), ("examplens", "-"),
         ("libportaudio.so.2", str(local / "libportaudio.so.2"))] + [
-        (f"lib-dynload/{os.path.basename(f)}", f) for f in beside_runtime]
+        (f"lib-dynload/{os.path.basename(f)}", f) for f in beside_runtime] + [
+        (zlib_module, os.path.join(runtime_lib, zlib_module))]   # as a Linux build carries it (not written)
     components, problems = gs.carried_components(collected, installed, root=repo, fetch=fetch, run=dpkg,
                                                  also={"example-starter": "its bootloader"})
     by_name = {(c.name, c.kind): c for c in components}
@@ -1292,7 +1295,8 @@ def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, mon
     codec = by_name[("examplecodec", "inside example-math")]
     assert "libexamplecodec1 (its copyright file)" in codec.origin and codec.licence == "Expat"
     assert not any(c.name == "namedthing" for c in components)                        # its package's notice names it
-    assert by_name[("Python", "runtime")].files == tuple(sorted(["os.py", *(f"lib-dynload/{os.path.basename(f)}" for f in beside_runtime)]))
+    assert by_name[("Python", "runtime")].files == tuple(sorted(["os.py", zlib_module, *(f"lib-dynload/{os.path.basename(f)}" for f in beside_runtime)]))
+    assert [n for n, _ in by_name[("zlib", "inside Python")].notices] == ["zlib/LICENSE"]  # Python's licence names it nowhere
     assert not any(c.name == "example-stray" for c in components)                      # the walk did not reach it
     assert by_name[("libexampleaudio2", "system")].notices[0][0] == "libexampleaudio2/copyright"
     portaudio = by_name[("PortAudio", "system")]

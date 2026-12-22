@@ -755,7 +755,7 @@ NATIVE_LIBRARIES: Tuple[NativeFamily, ...] = (
                  words=("xcb", "libx11", "xau", "xkbcommon", "x.org")),
     NativeFamily(r"^(?:lib)?(?:webp\w*|sharpyuv)(?:[-.]|$)", "BSD-3-Clause", PERMISSIVE, "libwebp", words=("webp",)),
     NativeFamily(r"^(?:lib)?brotli\w*(?:[-.]|$)", "MIT", PERMISSIVE, "Brotli"),
-    NativeFamily(r"^(?:libz\.|zlib\d*\.)", "Zlib", PERMISSIVE, "zlib"),
+    NativeFamily(r"^(?:libz\.|zlib\d*\.)", "Zlib", PERMISSIVE, "zlib", notice=("zlib/LICENSE",)),
     NativeFamily(r"^(?:lib)?pcre2?(?:-\d+)?(?:[-.]|$)", "BSD-3-Clause", PERMISSIVE, "PCRE", words=("pcre",)),
     NativeFamily(r"^libdrm(?:-[0-9a-f]{8})?\.(?:so|dylib)", "MIT", PERMISSIVE, "libdrm"),
     NativeFamily(r"(?i)^(?:msvcp\d+|vcruntime\d+|vcomp\d+|concrt\d+|mfc\d+u?|ucrtbase)(?:[-_.]|$)|^api-ms-win-",
@@ -933,7 +933,10 @@ def bundle_breaches(directory: Path) -> List[str]:
     """What a built bundle (dist/ELI, ELI.app, a portable tree) holds that no release carries: each native
     library or program under a strong copyleft (NATIVE_LIBRARIES) and each file LEFT_OUT_FILES names."""
     root = Path(directory)
-    files = [p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file() or p.is_symlink()]
+    # The licence texts written into THIRD_PARTY_LICENSES/ are texts, not the programs some are named after
+    # (soundfile's xiph/flac-COPYING.Xiph read as the FLAC programs).
+    files = [rel for rel in (p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file() or p.is_symlink())
+             if NOTICES_DIR not in rel.split("/")[:-1]]
     native = native_breaches(files)
     found = [f"{rel}: {licence}" for rel, licence in native]
     for rel in sorted(set(files) - {rel for rel, _ in native}):
