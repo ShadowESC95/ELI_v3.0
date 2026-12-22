@@ -2,14 +2,20 @@
 ELI microphone resolver: pick a capture device that actually delivers audio, on any machine, with a
 Bluetooth or wired mic, with no manual configuration.
 
-The OS default input is often a stale or phantom device, the raw ALSA ``default`` PCM can block on
-read, and probing in-process can segfault the interpreter. So candidates are probed actively, each
-in a short-lived subprocess bounded by a timeout. PortAudio inputs are ranked first (USB and
-headset/Bluetooth mics ahead of built-in/webcam/virtual routes; the OS default breaks ties); Linux
-also tries Pulse/PipeWire sources (``PULSE_SOURCE`` pin) after direct hardware.
+The input the system is set to comes first: the person chose it, or the system moved to it when a
+headset connected, and it is what a browser on the same machine hears. Ranked by name instead, a
+USB microphone left in the room came before the Bluetooth headset being worn. A loopback of an
+output (a PipeWire ``.monitor``, Stereo Mix) is no choice of microphone. The rest follow, PortAudio
+inputs ranked by name (USB and headset/Bluetooth mics ahead of built-in/webcam/virtual routes), then
+on Linux the Pulse/PipeWire sources (``PULSE_SOURCE`` pin).
 
-The result is cached while the mic choice stays the same. Honors ``ELI_MIC_DEVICE_INDEX`` (explicit
-override, no probing) and ``ELI_MIC_AUTORESOLVE=0`` (disable, use OS default).
+That input can still be a stale or phantom device, the raw ALSA ``default`` PCM can block on read,
+and probing in-process can segfault the interpreter. So candidates are probed actively, each in a
+short-lived subprocess bounded by a timeout.
+
+The result is kept while the mic choice and the devices offered stay the same. Honors
+``ELI_MIC_DEVICE_INDEX`` (explicit override, no probing) and ``ELI_MIC_AUTORESOLVE=0`` (disable, use
+OS default).
 """
 from __future__ import annotations
 
@@ -172,32 +178,11 @@ def _max_candidates() -> int:
 
 
 # ── PortAudio enumeration (in-process: enumeration is safe; opening is not) ──
-def _pulse_device_index() -> Optional[int]:
+def _pulse_device_index(devices: Optional[List[Tuple[int, str]]] = None) -> Optional[int]:
     """Index of the PortAudio 'pulse' device (PipeWire/PulseAudio route)."""
-    try:
-        import pyaudio
-    except Exception:
-        return None
-    p = None
-    try:
-        with _quiet_alsa():
-            p = pyaudio.PyAudio()
-            for i in range(p.get_device_count()):
-                try:
-                    info = p.get_device_info_by_index(i)
-                except Exception:
-                    continue
-                if info.get("maxInputChannels", 0) > 0 and info.get("name") == "pulse":
-                    return i
-    except Exception:
-        return None
-    finally:
-        if p is not None:
-            try:
-                p.terminate()
-            except Exception:
-                log.debug("mic_resolver: PyAudio.terminate() failed", exc_info=True)
-    return None
+    if devices is None:
+        devices = _enumerate_input_devices()[1]
+    return next((i for i, nm in devices if nm == "pulse"), None)
 
 
 def _enumerate_input_devices() -> Tuple[Optional[int], List[Tuple[int, str]]]:
@@ -322,86 +307,98 @@ def _probe(device_index: Optional[int], pulse_source: Optional[str], timeout: fl
         return False
 
 
-def _rank_capture_name(name: str, *, is_os_default: bool = False) -> tuple:
-    """Cross-platform probe priority — lower tuple sorts earlier.
+# What the speakers play, looped back as an input: never a microphone.
+_LOOPBACK = (".monitor", "monitor of", "stereo mix", "loopback", "what u hear", "wave out mix")
 
-    USB / headset / Bluetooth before built-in and webcam; virtual loopback
-    wrappers (pulse, Stereo Mix, Sound Mapper, …) last. ``is_os_default`` only
-    breaks ties so a user's chosen default wins among peers, never ahead of a
-    clearly better-ranked external mic.
-    """
+
+def _is_loopback(name: str) -> bool:
+    low = (name or "").lower()
+    return any(v in low for v in _LOOPBACK)
+
+
+def _rank_capture_name(name: str) -> tuple:
+    """Cross-platform probe priority for the inputs after the one the system is set to — lower tuple
+    sorts earlier. USB / headset / Bluetooth before built-in and webcam; loopbacks and virtual
+    wrappers (pulse, Stereo Mix, Sound Mapper, …) last."""
     low = (name or "").lower()
     n = name or ""
-    tie = 0 if is_os_default else 1
-
     _VIRTUAL = (
-        "sound mapper", "stereo mix", "loopback", ".monitor",
-        "lavrate", "samplerate", "speexrate", "upmix", "vdownmix",
-        "what u hear", "wave out mix", "secondary sound capture",
-        "iec958", "spdif", "a52", "speex",
+        "sound mapper", "lavrate", "samplerate", "speexrate", "upmix", "vdownmix",
+        "secondary sound capture", "iec958", "spdif", "a52", "speex",
     )
-    if low == "pulse" or any(v in low for v in _VIRTUAL):
-        return (9, tie, n)
+    if low == "pulse" or _is_loopback(n) or any(v in low for v in _VIRTUAL):
+        return (9, n)
     if any(v in low for v in ("webcam", "camera", "facetime hd camera", "c920", "c922")):
-        return (8, tie, n)
+        return (8, n)
     # Gaming headsets often expose a stereo "Game" endpoint with no mic.
     if "game" in low and "chat" not in low and "mic" not in low:
-        return (7, tie, n)
+        return (7, n)
     if "usb" in low:
-        return (0, tie, n)
+        return (0, n)
     if any(v in low for v in ("airpod", "airpods", "bluetooth", "bluez")):
-        return (1, tie, n)
+        return (1, n)
     if "headset" in low or " chat" in f" {low}" or low.endswith(" chat"):
-        return (2, tie, n)
+        return (2, n)
     if "mic" in low or "microphone" in low:
-        return (3, tie, n)
+        return (3, n)
     if n == "default":
-        return (4, tie, n)
+        return (4, n)
     if low.startswith("hw:") or "hw:" in low:
-        return (5, tie, n)
+        return (5, n)
     if any(v in low for v in ("analog", "built-in", "built in", "internal", "array")):
-        return (6, tie, n)
-    return (5, tie, n)
+        return (6, n)
+    return (5, n)
 
 
-def _portaudio_candidates(*, exclude_pulse_wrapper: bool = True) -> List[Tuple[Optional[int], Optional[str], str, Optional[str]]]:
+def _portaudio_candidates(devices: Optional[List[Tuple[int, str]]] = None) -> List[Tuple[Optional[int], Optional[str], str, Optional[str]]]:
     """Ranked PortAudio inputs on every OS — USB/headset/Bluetooth before built-in/webcam/virtual."""
-    default_idx, devices = _enumerate_input_devices()
-    items = [
-        (idx, nm)
-        for idx, nm in devices
-        if nm and (not exclude_pulse_wrapper or nm != "pulse")
-    ]
-    items.sort(
-        key=lambda t: _rank_capture_name(t[1], is_os_default=(t[0] == default_idx))
-    )
+    if devices is None:
+        devices = _enumerate_input_devices()[1]
+    items = sorted(((idx, nm) for idx, nm in devices if nm and nm != "pulse"), key=lambda t: _rank_capture_name(t[1]))
     return [(idx, None, f"portaudio:{idx}:{nm}", nm) for idx, nm in items]
 
 
+def _chosen_input(default_idx: Optional[int], devices: List[Tuple[int, str]], pulse_idx: Optional[int],
+                  default_source: Optional[str]) -> Optional[Tuple[Optional[int], Optional[str], str, Optional[str]]]:
+    """The input the system is set to, as a candidate. On Linux the Pulse/PipeWire default source, by its own
+    PortAudio device where PortAudio lists sources, else pinned through the 'pulse' device; unknown without
+    pactl, as the ALSA default may be a loopback. Elsewhere PortAudio's default input."""
+    if sys.platform.startswith("linux"):
+        if not default_source or _is_loopback(default_source):
+            return None
+        idx = next((i for i, nm in devices if nm == default_source), None)
+        if idx is not None:
+            return (idx, None, f"portaudio:{idx}:{default_source}", default_source)
+        return None if pulse_idx is None else (pulse_idx, default_source, f"pulse:{default_source}", "pulse")
+    name = next((nm for i, nm in devices if i == default_idx), None)
+    if name is None or _is_loopback(name):
+        return None
+    return (default_idx, None, f"portaudio:{default_idx}:{name}", name)
+
+
 def _candidates() -> List[Tuple[Optional[int], Optional[str], str, Optional[str]]]:
-    """Ordered (device_index, pulse_source, label, device_name) candidates to probe.
+    """Ordered (device_index, pulse_source, label, device_name) candidates to probe: the input the system is set
+    to, then the PortAudio inputs by name, then on Linux the Pulse/PipeWire sources.
 
     device_name is captured alongside the index in the same enumeration, so the pair
     stays consistent even though the index alone would not be.
     """
-    cands: List[Tuple[Optional[int], Optional[str], str, Optional[str]]] = []
-    cands.extend(_portaudio_candidates())
+    default_idx, devices = _enumerate_input_devices()
+    pulse_idx, sources, default_source = None, [], None
     if sys.platform.startswith("linux"):
-        # Pulse/PipeWire routes after direct hardware — the pulse wrapper can probe
-        # LIVE at 16 kHz yet stay silent under sr's native sample rate.
-        pulse_idx = _pulse_device_index()
-        sources, default = _pulse_sources()
-        if pulse_idx is not None:
-            if default:
-                cands.append((pulse_idx, default, f"pulse:{default}", "pulse"))
-            cands.append((pulse_idx, None, "pulse:default-source", "pulse"))
-            for s in sources:
-                if default and s == default:
-                    continue
-                cands.append((pulse_idx, s, f"pulse:{s}", "pulse"))
-    if not cands:
-        cands.append((None, None, "portaudio:default", None))
-    return cands
+        pulse_idx = _pulse_device_index(devices)
+        sources, default_source = _pulse_sources()
+    cands: List[Tuple[Optional[int], Optional[str], str, Optional[str]]] = []
+    chosen = _chosen_input(default_idx, devices, pulse_idx, default_source)
+    if chosen is not None:
+        cands.append(chosen)
+    cands.extend(_portaudio_candidates(devices))
+    if pulse_idx is not None:
+        cands.append((pulse_idx, None, "pulse:default-source", "pulse"))
+        cands.extend((pulse_idx, s, f"pulse:{s}", "pulse") for s in sources)
+    seen = set()
+    cands = [c for c in cands if (c[0], c[1]) not in seen and not seen.add((c[0], c[1]))]
+    return cands or [(None, None, "portaudio:default", None)]
 
 
 def resolve_capture(force: bool = False) -> CaptureChoice:
@@ -409,6 +406,12 @@ def resolve_capture(force: bool = False) -> CaptureChoice:
     mic choice (the ELI_MIC_* and PULSE_SOURCE variables) stays the same."""
     global _CACHED, _CACHED_FOR
     choice_now = _mic_choice()
+    explicit = os.environ.get("ELI_MIC_DEVICE_INDEX")
+    cands = None
+    if explicit is None and _autoresolve_enabled():
+        # The devices offered are part of the choice: a headset connected since is the system's input now.
+        cands = _candidates()[:_max_candidates()]
+        choice_now += tuple(c[2] for c in cands)
     if _CACHED is not None and not force and _CACHED_FOR == choice_now:
         return _CACHED
     _CACHED_FOR = choice_now
@@ -431,7 +434,6 @@ def resolve_capture(force: bool = False) -> CaptureChoice:
         )
 
     # 1) Explicit PortAudio index — honoured verbatim, no probing.
-    explicit = os.environ.get("ELI_MIC_DEVICE_INDEX")
     if explicit is not None:
         try:
             idx = int(explicit)
@@ -452,8 +454,8 @@ def resolve_capture(force: bool = False) -> CaptureChoice:
 
     # 3) Probe candidates until one delivers audio.
     timeout = _probe_timeout()
-    limit = _max_candidates()
-    cands = _candidates()[:limit]
+    if cands is None:   # the index given was no number
+        cands = _candidates()[:_max_candidates()]
     for device_index, pulse_source, label, device_name in cands:
         if _probe(device_index, pulse_source, timeout):
             # The NAME came from the same enumeration as the index (_candidates): no re-lookup here.

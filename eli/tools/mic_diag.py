@@ -35,32 +35,14 @@ def _probe_device(idx, seconds=0.6):
 
 
 def _resolve_device():
-    """Prefer ranked USB/headset/Bluetooth hardware — matches mic_resolver on every OS."""
-    try:
-        from eli.perception.mic_resolver import _enumerate_input_devices, _rank_capture_name
-
-        default_idx, devices = _enumerate_input_devices()
-        ranked = sorted(
-            devices,
-            key=lambda t: _rank_capture_name(t[1], is_os_default=(t[0] == default_idx)),
-        )
-        for idx, name in ranked:
-            if _probe_device(idx, seconds=0.3) is not None:
-                return idx, name
+    """The device ELI itself listens on (audio_stt._resolve_input_device_index, mic_resolver's choice)."""
+    from eli.perception.audio_stt import _resolve_input_device_index
+    from eli.perception.mic_resolver import resolve_capture
+    idx = _resolve_input_device_index()
+    choice = resolve_capture()
+    if idx is None and choice.device_index is None and choice.pulse_source is None:
         return None, None
-    except Exception:
-        log.debug("[MIC_DIAG] ranked device resolve failed", exc_info=True)
-    names = sr.Microphone.list_microphone_names()
-    for i, n in enumerate(names):
-        if "usb" in (n or "").lower():
-            return i, n
-    pulse = next((i for i, n in enumerate(names) if n == "pulse"), None)
-    if pulse is not None:
-        return pulse, names[pulse]
-    for i, n in enumerate(names):
-        if _probe_device(i, seconds=0.3) is not None:
-            return i, n
-    return None, None
+    return idx, choice.pulse_source or choice.device_name or "the system's input"
 
 
 def run():
