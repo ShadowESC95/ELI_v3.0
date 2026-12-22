@@ -35,7 +35,24 @@ def test_close_event_does_not_call_shutdown():
 
 def test_main_runs_the_exit_handlers_after_the_event_loop():
     body = ast.unparse(_function(_window_source(), "main"))
-    assert body.index("app.exec()") < body.index("_run_exitfuncs()")
+    assert body.index("app.exec()") < body.index("_run_exitfuncs()") < body.index("hard_exit(")
+
+
+def test_the_process_ends_without_waiting_on_what_its_threads_held():
+    """On Windows os._exit is ExitProcess: every other thread ends, then each DLL's detach routine runs, and
+    one waiting on what a killed thread held never returns. The window's check printed its result and sat
+    there for ten minutes, 3 runs in 16 on Windows runners. hard_exit ends the process with its code, after
+    what the caller flushed and without the exit handlers."""
+    import subprocess
+    import sys
+    probe = ("import atexit, threading, time\n"
+             "atexit.register(lambda: print('handlers ran', flush=True))\n"
+             "threading.Thread(target=time.sleep, args=(600,)).start()\n"
+             "from eli.utils.platform_compat import hard_exit\n"
+             "print('flushed', flush=True)\n"
+             "hard_exit(3)\n")
+    out = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    assert out.returncode == 3 and out.stdout.split() == ["flushed"], (out.returncode, out.stdout, out.stderr[-2000:])
 
 
 def test_the_conversation_is_saved_as_it_grows_into_one_file(tmp_path):

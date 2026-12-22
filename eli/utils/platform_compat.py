@@ -306,6 +306,21 @@ APP_ALIASES_BY_PLATFORM = {
 }
 
 
+def hard_exit(code: int = 0) -> None:
+    """End this process now, without destructors or atexit handlers (the caller runs and flushes what it needs
+    first). On Windows os._exit is ExitProcess, which ends every other thread and then runs each DLL's detach
+    routine, and one that waits on a lock or a worker a killed thread held never returns: the window's close
+    could hang there, and a test's child sat in it after printing its result until its parent gave up.
+    TerminateProcess ends the process without them."""
+    if sys.platform == "win32":
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel32.TerminateProcess.argtypes = (ctypes.c_void_p, ctypes.c_uint)
+        kernel32.TerminateProcess(kernel32.GetCurrentProcess(), code & 0xFFFFFFFF)
+    os._exit(code)
+
+
 def normalize_platform(name: str | None = None) -> str:
     """Normalize OS names and aliases to a stable canonical platform string."""
     if name is None:

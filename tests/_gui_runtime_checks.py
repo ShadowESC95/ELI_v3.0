@@ -185,7 +185,8 @@ def main(argv: list) -> None:
             result = build_window(window_module)
             result.pop("window", None)
     print("RESULT " + json.dumps(result), flush=True)
-    os._exit(0)  # the window starts background threads; nothing here needs them to finish
+    from eli.utils.platform_compat import hard_exit
+    hard_exit(0)  # the window starts background threads; nothing here needs them to finish
 
 
 if __name__ == "__main__":

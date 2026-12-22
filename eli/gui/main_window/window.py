@@ -1070,4 +1070,5 @@ def main():
             sys.stdout.flush()
     except Exception:
         log.debug("suppressed exception", exc_info=True)
-    os._exit(_rc if isinstance(_rc, int) else 0)
+    from eli.utils.platform_compat import hard_exit
+    hard_exit(_rc if isinstance(_rc, int) else 0)
