@@ -45,4 +45,8 @@ bash scripts/package_desktop_app.sh --with-assets
 git tag v<version> && git push origin v<version>     # <version>: pyproject.toml's
 ```
 
+The tag is refused unless `full-suite`, `cross-platform-smoke` and `installer-smoke` each passed on
+that commit; start any that did not run with `gh workflow run <name>.yml --ref main`, and run the
+release once by hand first (`gh workflow run release.yml --ref main`, a dry run that publishes nothing).
+
 Activate a paid license when prompted (v3 only). **Most-tested path:** Linux x86_64 + NVIDIA; every release also builds and self-tests the Windows, macOS and Linux packages (see [docs/RELEASE_PIPELINE.md](docs/RELEASE_PIPELINE.md)).

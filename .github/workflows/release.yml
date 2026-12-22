@@ -36,6 +36,7 @@ on:
 
 permissions:
   contents: write
+  actions: read   # the guard reads the checks' runs
 
 concurrency:
   group: release-${{ github.ref }}
@@ -121,6 +122,24 @@ jobs:
           done
           if [ -n "$missing" ]; then
             msg="the gpu-packs release has no$missing. Run the gpu-packs workflow (gh workflow run gpu-packs.yml --ref main) and let it finish before tagging."
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then echo "::error::$msg"; exit 1; fi
+            echo "::warning::$msg"
+          fi
+      - name: The checks passed on this commit
+        # A tag on a commit whose tests had failed, or never ran (a push of documents only starts none of
+        # cross-platform-smoke, and installer-smoke has no push trigger), was released all the same.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          missing=""
+          for w in full-suite cross-platform-smoke installer-smoke; do
+            n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$w.yml" --commit "$GITHUB_SHA" --status success \
+                --limit 100 --json databaseId --jq length)
+            [ "$n" -gt 0 ] || missing="$missing $w"
+          done
+          if [ -n "$missing" ]; then
+            msg="no successful run of$missing on ${GITHUB_SHA:0:8}. Start each on main (gh workflow run <name>.yml --ref main) and let it pass before tagging."
             if [[ "$GITHUB_REF" == refs/tags/* ]]; then echo "::error::$msg"; exit 1; fi
             echo "::warning::$msg"
           fi

@@ -2,8 +2,8 @@ name: full-suite
 
 # The whole test suite, on one clean Linux runner. cross-platform-smoke runs a chosen set of test
 # files on three systems; nothing ran the rest anywhere but the developer's machine, so a release
-# could go out with a failing test nobody had run. This does not gate a release yet: it has to be
-# seen passing on a runner first (a runner has no display, no speech voices, no model).
+# could go out with a failing test nobody had run. A tag is released only after this passed on its
+# commit (release.yml's guard). A runner has no display, no speech voices, no model.
 #
 # Every pytest step MUST be `python -m pytest` (see cross-platform-smoke.yml for why).
 
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ['**/*.md', '**/*.pdf', 'blueprints/**', 'docs/**']
+    paths-ignore: ['**/*.pdf']   # no test reads a PDF; tests read the documents
 
 concurrency:
   group: full-suite-${{ github.ref }}

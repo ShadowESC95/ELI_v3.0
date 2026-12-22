@@ -186,8 +186,12 @@ starts the server. Not covered there: a GPU build, a model load, and the package
 
 `cross-platform-smoke.yml` runs a chosen set of test files on three systems. `full-suite.yml`
 runs every test on one clean Linux runner (`ubuntu-24.04`, Python 3.12, no display, CPU only) on
-each push to `main` that touches more than documents, and on demand. It does not gate a release
-yet: it has to be seen passing on a runner first.
+each push to `main` that changes more than PDFs (the tests read the documents), and on demand.
+
+A tag is released only when `full-suite`, `cross-platform-smoke` and `installer-smoke` each passed
+on its commit: the release's version guard looks, and stops the tag if one did not (a dry run only
+warns). A push of documents only starts no `cross-platform-smoke`, and `installer-smoke` has no
+push trigger, so start those on `main` before tagging (`gh workflow run <name>.yml --ref main`).
 
 On Linux the release removes GTK and GLib's I/O library from the bundle before it is started
 and packed (`packaging/linux/trim_bundle.py`), and fails if either plug-in that brings them in
