@@ -3,13 +3,16 @@
 ELI (© 2026 Jason Fitzgibbon Bridgeman, GitHub: ShadowESC95, jaybridgeman0095@gmail.com) is proprietary software licensed under
 the **ELI End User Licence Agreement** (see `LICENSE` and `COMMERCIAL_EULA.md`). This file lists
 **third-party** components used at runtime or shipped in release packages,
-with their licenses. It accompanies portable tarballs, wheels, and source
-checkouts.
+with their licenses. It accompanies every build, portable tarball, wheel and sdist, and source
+checkout. Each build also carries every component's own licence and notice files in its
+**`THIRD_PARTY_LICENSES/`** folder (see *Each component's own licence files* below).
 
-> **LGPL note:** PySide6 and some other components are LGPL-licensed. If you
-> redistribute ELI binaries (only the copyright holder may do so under the EULA),
-> you must comply with LGPL source/relink requirements for those components; the
-> directions to their source are in *Source code of the LGPL components* below.
+> **LGPL note:** PySide6 and some other components are LGPL-licensed. Each stays a separate file in
+> every build that you may change or replace with your own version (*Replacing an LGPL component*
+> below), the EULA lets you reverse-engineer ELI as far as you need to debug such a change (§7), and
+> the directions to their source are in *Source code of the LGPL components* below. If you
+> redistribute ELI binaries (only the copyright holder may do so under the EULA), you must comply with
+> the LGPL's source and relink requirements for those components.
 >
 > **GPL note:** no release carries a package under the GPL. ELI's voice is Kokoro-82M
 > (Apache-2.0), with misaki (Apache-2.0) for its phonemes, installed without misaki's
@@ -43,6 +46,30 @@ checkouts.
 > `readline` module, and Ubuntu's PortAudio through JACK); **OpenCV on macOS**, whose wheels
 > link a GPL FFmpeg; openWakeWord's **non-commercial wake-word models**; Coqui **XTTS-v2**
 > (non-commercial model) and **Chatterbox** (pykakasi, GPL-3.0).
+
+---
+
+## Each component's own licence files (`THIRD_PARTY_LICENSES/`)
+
+MIT, BSD and similar licences ask for their copyright and permission notice to go with every copy;
+Apache-2.0 for its licence and the project's NOTICE file; the LGPL for its text and the GPL's. Every
+frozen build carries a **`THIRD_PARTY_LICENSES/`** folder (Windows and Linux: `_internal/THIRD_PARTY_LICENSES/`
+inside the app's folder, in the AppImage under `usr/app/`; macOS: `ELI.app/Contents/Resources/THIRD_PARTY_LICENSES/`),
+and **`INDEX.md`** in it lists every component the build carries: its version and licence, which of the
+build's files it is, where its text came from, and the folder holding its files.
+
+`ELI.spec` writes it from what the build actually collected (`packaging/gpl_sources.py`,
+`carried_components`): each file is traced to the installed package that holds it, the Python runtime,
+a library from the build machine, or a library a wheel copied in from another project, and each
+component goes with the licence, copyright and notice files it carries itself. A package that carries
+none gets its source's (that version's sdist on PyPI, checked against PyPI's sha256, or its repository at
+the version's tag); one under a licence whose text names no holder (Qt for Python's LGPL) gets that
+licence's published text. A library copied into a wheel (OpenBLAS, the GCC runtime, libquadmath, OpenSSL,
+X.Org, PCRE...) that its package's notices do not name goes with the texts stored in
+`packaging/notices/` (each with its source in `SOURCES.md`), or the build machine's copyright file for the
+same library. **A component whose notices cannot be found stops the build.** The GPU packs the build
+carries are listed with what is inside them, and every wheelhouse a release ships has its own
+`THIRD_PARTY_LICENSES/` beside the wheels (`--check-wheels`), with the same rule.
 
 ---
 
@@ -87,7 +114,7 @@ answers, and a build with a package or library whose source it cannot find is no
 | Component | License | Notes |
 |---|---|---|
 | **PySide6** (Qt GUI) | LGPL-3.0 | Canonical Qt binding for packaged ELI |
-| **llama-cpp-python** | MIT | GGUF inference; built with llama.cpp (MIT) v1.1.0 by `packaging/llama_source.py` |
+| **llama-cpp-python** | MIT | GGUF inference; built with llama.cpp (MIT; libmtmd compiles in xxHash, BSD-2-Clause) v1.1.1 by `packaging/llama_source.py` as 0.3.38.3, whose wheel carries llama.cpp's `LICENSE`, `AUTHORS` and the licences of what it compiles in |
 | **faiss-cpu** | MIT | Vector memory index |
 | **faster-whisper** (+ ctranslate2, tokenizers) | MIT | Local speech-to-text. It declares **PyAV**, which no release carries and no installer keeps: PyAV's wheels (BSD-3-Clause) link **x264 and x265 (GPL-2.0)** into their FFmpeg on every platform. ELI decodes a recording itself (WAV, FLAC, Ogg, MP3 through libsndfile; anything else through the system's own `ffmpeg` program when it has one) and hands faster-whisper the samples |
 | **SpeechRecognition** | BSD-3-Clause; its package also holds **FLAC encoder programs (GPL-2.0)** and CMU Sphinx's English model (BSD-style) | The microphone and the end of a phrase. The FLAC programs run only for its online recognisers, which ELI never calls; every build, wheelhouse and installer leaves them out (`packaging/gpl_sources.py`, LEFT_OUT_FILES) |
@@ -118,18 +145,40 @@ Full pinned versions: `requirements-full.txt`, `requirements.lock.txt`.
 
 ---
 
+## Replacing an LGPL component
+
+Every LGPL component stays a separate file you may change or replace with your own version of the same
+release (a library must keep its interface, a build of the same version is the safe choice):
+
+| What | Windows (`ELI\_internal\`) and Linux (`_internal/`) | macOS (`ELI.app/Contents/`) |
+|---|---|---|
+| LGPL Python packages (PySide6's and shiboken6's Python, zeroconf, python-xlib, num2words) | plain `.py` files in `_internal/<package>/` (never compiled into the program's archive: `ELI.spec` stops a build that would) | `Resources/<package>/` |
+| Qt (inside PySide6) | `_internal\PySide6\Qt6*.dll`; Linux `_internal/PySide6/Qt/lib/libQt6*.so.6` | `Frameworks/PySide6/Qt/lib/Qt*.framework` |
+| FFmpeg and Qt 5 inside OpenCV (Linux, Windows) | Linux `_internal/opencv_python.libs/`; Windows `_internal\cv2\opencv_videoio_ffmpeg*.dll` | not carried |
+| libsndfile (inside soundfile) | `_internal/_soundfile_data/` | `Frameworks/_soundfile_data/` |
+| libquadmath (inside numpy, scipy; faiss on Linux) | Linux `_internal/numpy.libs/`, `scipy.libs/`, `faiss_cpu.libs/` | `Frameworks/numpy/.dylibs/`, `Frameworks/scipy/.dylibs/` |
+| Libraries from the Linux build machine (GLib, alsa-lib...) | `_internal/` | not carried |
+
+The AppImage is a compressed image: `./ELI_v3-<version>-x86_64.AppImage --appimage-extract`, change the
+files under `squashfs-root/usr/app/_internal/`, and run `squashfs-root/AppRun`. On macOS a changed file
+breaks the app's ad-hoc signature: sign it again with `codesign --force --deep --sign - ELI.app`. A
+Windows install is the same folder as the portable zip (`ELI\_internal\`).
+
+---
+
 ## Weak copyleft kept, and why that is fine
 
 These are under the LGPL, the MPL or the EPL, which let a closed program use them as long as they stay
 separate, replaceable files (a Python package, a shared library loaded at run time) and their source is
 offered: none is changed, linked statically into ELI's code or merged into it.
 
-- **LGPL Python packages** (whole packages, replaceable in place; directions to each one's source in
+- **LGPL Python packages** (whole packages as plain files, replaceable in place; directions to each one's source in
   `LGPL_SOURCES.md` on every release): PySide6, PySide6_Essentials, PySide6_Addons and shiboken6 (Qt for
   Python, LGPL-3.0, with the Qt libraries inside them), zeroconf (LGPL-2.1+), python-xlib (LGPL-2.1+,
   Linux), num2words (LGPL-2.1); soxr (LGPL-2.1) only in Qwen3-TTS's own runtime, never in a release.
 - **LGPL shared libraries inside permissive wheels**: opencv-python's FFmpeg (LGPL-2.1) and, on Linux, Qt 5
-  (LGPL-3.0); soundfile's libsndfile (LGPL-2.1, with mpg123 and LAME compiled in). `LGPL_SOURCES.md` lists
+  (LGPL-3.0); soundfile's libsndfile (LGPL-2.1, with mpg123 and LAME compiled in); GCC's libquadmath
+  (LGPL-2.1) inside numpy's and scipy's Linux and macOS wheels and faiss-cpu's Linux wheel. `LGPL_SOURCES.md` lists
   each at the version the library itself reports (FFmpeg's `av_version_info`, libsndfile's
   `sf_version_string`, Qt's own file name) with that version's source (`NATIVE_LIBRARIES` in
   `packaging/gpl_sources.py`, read from the AppImage's bundle).
@@ -145,7 +194,8 @@ offered: none is changed, linked statically into ELI's code or merged into it.
   (`.github/workflows/gpu-packs.yml`). When a CUDA pack is installed on a machine with an NVIDIA GPU
   (the installer, the model load screen or `ELI --install-gpu-pack`), `eli_gpu_pack.py` downloads them
   on that machine from NVIDIA's own wheels on PyPI (`nvidia-cuda-runtime-cu12`, `nvidia-cublas-cu12`),
-  at the CUDA version the pack was built with, under NVIDIA's terms for those wheels. The release
+  at the CUDA version the pack was built with, under NVIDIA's terms for those wheels, and keeps the
+  licence each wheel carries beside the libraries (`nvidia-cuda-runtime-cu12-<version>.License.txt`). The release
   builds' own Python environments carry no NVIDIA package (the Linux build fails on an `nvidia-*` wheel).
 - The **Microsoft Visual C++ runtime** DLLs in the Windows build and its installer's `vc_redist`:
   Microsoft's redistributable code.
@@ -210,9 +260,11 @@ when its licence is permissive.
 
 ## Obtaining license texts
 
+- A build: **`THIRD_PARTY_LICENSES/INDEX.md`** (see above) lists every component with its folder.
 - PyPI packages: `pip show <package>` → **License** field; or the package's
   `LICENSE` / `METADATA` in `.venv/lib/.../site-packages/`.
 - PySide6 LGPL: https://www.qt.io/licensing/
-- This file is included in release tarballs produced by `scripts/package_desktop_app.sh`.
+- This file is in every build, in release tarballs produced by `scripts/package_desktop_app.sh`, and in
+  ELI's own wheel and sdist (`pyproject.toml`, `license-files`, checked by the release).
 
 Questions: **jaybridgeman0095@gmail.com**

@@ -690,7 +690,8 @@ ELI v3 is **proprietary commercial software** — © 2026 Jason Fitzgibbon Bridg
 reserved. It is licensed only under the **[ELI End User Licence Agreement](COMMERCIAL_EULA.md)**
 (see [LICENSE](LICENSE)); having a copy of the software or its source does not by itself grant a
 licence. Third-party components keep their own licences — see
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); every build carries each one's own licence and notice
+files in its `THIRD_PARTY_LICENSES/` folder, listed in `INDEX.md`.
 
 **Seeing ELI redistributed, hosted, or sold somewhere?** That is not permitted.
 Please report it — with a link — to [jaybridgeman0095@gmail.com](mailto:jaybridgeman0095@gmail.com).

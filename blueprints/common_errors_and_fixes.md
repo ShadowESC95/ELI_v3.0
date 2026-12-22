@@ -1912,3 +1912,37 @@ to be worked out, calculated or drafted got an answer in the chat; nothing was r
 sentence that sets it up is read as the task; "work out", "figure out", "calculate", "compute" and "draft" start
 a command like any other verb. A message that only names a folder is still talk.
 
+
+## The window could hang on close on Windows, after everything was saved
+
+**Symptom:** on Windows, now and then, closing ELI left its process running with no window (the window's check in
+the test suite printed its result and then sat for ten minutes, 3 runs in 16 on Windows runners).
+**Cause:** ELI ends with a hard exit once the exit handlers have saved everything (CPython's own destructor pass
+crashed with llama.cpp and FAISS loaded). On Windows that exit ends every other thread and then runs each library's
+detach routine, and one waiting on a lock or worker a killed thread held never returned.
+**Fix (3.0.197):** the process ends without the libraries' detach routines (`platform_compat.hard_exit`:
+TerminateProcess on Windows, after the same exit handlers and flushes as before).
+
+## The builds passed on most third-party notices without their text
+
+**Symptom:** 3.0.195's Windows build held the licence files of 25 of the 200-odd packages it carried, and none of
+the libraries wheels copy in from other projects (OpenBLAS, the GCC runtime, libquadmath, OpenSSL); the engine's
+wheel carried the bindings' licence but not llama.cpp's; ELI's own wheel and sdist carried LICENSE but not the EULA,
+NOTICE or the third-party notices; the CUDA runtime fetched for a GPU pack lost NVIDIA's licence with its wheel.
+**Cause:** PyInstaller copies a package's licence files only with its metadata, which it copies for a few, and
+nothing checked what a build passed on.
+**Fix (3.0.197):** every build writes `THIRD_PARTY_LICENSES/` from the files it collected, each component with
+its own licence, copyright and notice files (else its source's, else the published text of a licence that names
+no holder, else the texts in `packaging/notices/`), listed in `INDEX.md`; a component with none it can find stops
+the build. Every wheelhouse a release ships gets its own, and a GPU pack without them is not published. The engine
+wheel carries llama.cpp's `LICENSE`, `AUTHORS` and the licences of what it compiles in (0.3.38.3, so the packs are
+built again), `pyproject.toml` names the legal files the wheel and sdist carry and the release checks them, and
+the fetched CUDA runtime keeps `nvidia-…-<version>.License.txt` beside it.
+
+## The LGPL Python packages were compiled into the program
+
+**Symptom:** zeroconf, python-xlib, num2words and Qt for Python's own Python were inside the program's archive,
+where a user cannot change or replace them, as the LGPL asks they can.
+**Fix (3.0.197):** every LGPL package a build carries is collected as plain `.py` files beside the program, and
+a build that archived one stops. THIRD_PARTY_NOTICES.md says where each LGPL component is on each system and how
+to replace it, and the EULA lets a user reverse-engineer ELI as far as needed to debug such a change.
