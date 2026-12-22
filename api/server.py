@@ -5453,9 +5453,10 @@ def _listen_here(on: bool) -> bool:
     """ELI's own listener on this computer, on or off as the "Microphone / wake word" setting (mic_enabled) says.
     The setting was read by nothing: a server run on its own never listened, so a headset's wake word reached no
     one. A window running ELI owns the listener (its Mic button), in its process or in a server it started
-    (ELI_WINDOW_LISTENS, which that server inherits). True when this server is listening now. What is heard runs
-    on its own thread: the listener goes on hearing while a turn is answered."""
-    if os.environ.get("ELI_WINDOW_LISTENS") or "eli.gui.main_window.window" in _sys.modules:
+    (ELI_WINDOW_LISTENS, set when the window is built, which that server inherits; the window's module being
+    imported is not a window running). True when this server is listening now. What is heard runs on its own
+    thread: the listener goes on hearing while a turn is answered."""
+    if os.environ.get("ELI_WINDOW_LISTENS"):
         return False
     from eli.perception import audio_stt
     if not on:

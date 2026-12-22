@@ -141,10 +141,12 @@ offered: none is changed, linked statically into ELI's code or merged into it.
 
 ## Vendor runtimes (their own licence lets an application carry them)
 
-- The **CUDA runtime** libraries inside the GPU packs (`cudart`, `cublas`, `cublasLt`, beside the
-  CUDA build of llama-cpp-python): NVIDIA's CUDA Toolkit EULA lists them as redistributable with an
-  application (Attachment A). The release builds' own Python environments carry no NVIDIA package (the
-  Linux build fails on an `nvidia-*` wheel).
+- The **CUDA runtime** libraries (`cudart`, `cublas`, `cublasLt`) are in no release and in no GPU pack
+  (`.github/workflows/gpu-packs.yml`). When a CUDA pack is installed on a machine with an NVIDIA GPU
+  (the installer, the model load screen or `ELI --install-gpu-pack`), `eli_gpu_pack.py` downloads them
+  on that machine from NVIDIA's own wheels on PyPI (`nvidia-cuda-runtime-cu12`, `nvidia-cublas-cu12`),
+  at the CUDA version the pack was built with, under NVIDIA's terms for those wheels. The release
+  builds' own Python environments carry no NVIDIA package (the Linux build fails on an `nvidia-*` wheel).
 - The **Microsoft Visual C++ runtime** DLLs in the Windows build and its installer's `vc_redist`:
   Microsoft's redistributable code.
 

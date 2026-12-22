@@ -193,7 +193,7 @@ logs `Vulkan backend forced` while downloading an ~800 MB CUDA wheel.
 **Cause (≤3.0.115):** `--vulkan` / Intel / AMD picker preferred `cuda-` assets, labelled them
 vulkan, and skipped cudart vendoring.
 **Fix (v3.0.116+):** upgrade; `rm -rf …/runtime/gpu` and relaunch. Real `vulkan-` wheels for
-Iris/AMD; CUDA packs vendor cudart/cublas or fail closed.
+Iris/AMD; installing a CUDA pack fetches cudart/cublas from NVIDIA's wheels on PyPI or fails closed.
 
 ---
 
