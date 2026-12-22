@@ -500,11 +500,23 @@ def _told(value: Any, values: Dict[str, Any]) -> Any:
     return [_told(v, values) for v in value] if isinstance(value, list) else value
 
 
+def task_values(case: Dict[str, Any], seed: int, folder: Path) -> Dict[str, Any]:
+    """What a task's text is filled with at this seed: its folder, each `vary` drawn (a range of two whole numbers, or
+    one of a list), then each `derive` worked out from those, in order."""
+    import random
+    rng = random.Random(f"{case.get('id')}:{seed}")
+    values: Dict[str, Any] = {"folder": str(folder)}
+    for name, of in (case.get("vary") or {}).items():
+        values[name] = rng.randint(*of) if all(isinstance(x, int) for x in of) else rng.choice(of)
+    for name, how in (case.get("derive") or {}).items():
+        values[name] = eval(str(how), {"__builtins__": {}, **_TASK_WORDS}, values)     # the repository's own case file
+    return values
+
+
 def run_task(case: Dict[str, Any], seed: int) -> Dict[str, Any]:
     """Something ELI is asked for in the chat and left to finish by itself (eli/planning/work_loop.py), in a folder made
     for this run. The case's `vary` and `derive` are worked out from `seed`, so the right result was never seen before;
     what is measured is what the folder holds when ELI says it is finished, waits or gives up."""
-    import random
     if SANDBOX is None or "DISPLAY" in os.environ:
         return {"target": "task", "skipped": True, "text": "",
                 "reason": "a task acts on files, so it runs only in a throwaway copy off the desktop "
@@ -513,13 +525,8 @@ def run_task(case: Dict[str, Any], seed: int) -> Dict[str, Any]:
     if get_engine(background=False) is None or not (gguf_inference.is_loaded() or gguf_inference.load_model(
             request=gguf_inference.load_request(gguf_inference._model_path_to_load()))):
         return {"target": "task", "skipped": True, "reason": "no engine/model", "text": ""}
-    rng = random.Random(f"{case.get('id')}:{seed}")
     folder = SANDBOX / "tasks" / f"{case.get('id')}-{seed}"
-    values: Dict[str, Any] = {"folder": str(folder)}
-    for name, of in (case.get("vary") or {}).items():
-        values[name] = rng.randint(*of) if all(isinstance(x, int) for x in of) else rng.choice(of)
-    for name, how in (case.get("derive") or {}).items():
-        values[name] = eval(str(how), {"__builtins__": {}, **_TASK_WORDS}, values)     # the repository's own case file
+    values = task_values(case, seed, folder)
     made = _told(case.get("files") or {}, values)
     for name, text in made.items():
         (folder / name).parent.mkdir(parents=True, exist_ok=True)

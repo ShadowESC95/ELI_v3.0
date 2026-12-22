@@ -36,7 +36,7 @@ FACULTIES = {
     "perception": "what the input holds: the screen, a picture, the machine, and what a request names (a site, an app, a file)",
     "generation": "what ELI makes: documents, code and explanations with substance, not filler",
     "attention": "what in a message matters: a word in passing is not a request, and the subject outlasts the filler",
-    "learning": "what ELI takes in over time: facts the person states, habits it notices",
+    "learning": "what ELI takes in: facts the person states, habits it notices, a rule shown by examples",
     "memory": "what ELI keeps and recalls: the person's facts, its own replies, what it knows",
     "reasoning": "conclusions drawn from what it has, consistent with each other",
     "metacognition": "knowing its own state and limits: what it runs on, what it does not know, no made-up facts",

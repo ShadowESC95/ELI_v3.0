@@ -67,6 +67,23 @@ def test_eval_harness_has_cases():
     assert board["memory"] == (1, 2) and board["reasoning"] == (0, 0) and len(board) == len(FACULTIES)
 
 
+def test_every_task_is_read_as_one_and_its_checks_are_filled_at_any_seed(tmp_path):
+    """A task the router reads as something else fails before ELI starts on it, whatever the model, and a check that
+    names a value the case never draws fails every run: both show here, with no model, at many seeds."""
+    D = _driver()
+    from tools.eval.run_eval import _load_cases
+    from eli.execution.router_enhanced import route
+    tasks = [c for c in _load_cases(_CASES) if c.get("target") == "task"]
+    assert tasks
+    for case in tasks:
+        for seed in range(12):
+            values = D.task_values(case, seed, tmp_path / case["id"])
+            D._told(case.get("files") or {}, values)
+            for check in case.get("assert") or []:
+                D._told(check, values)
+            assert route(D._told(case["prompt"], values))["action"] == "EXECUTE_GOAL", (case["id"], seed)
+
+
 # ── the eval never changes the network or the data for the rest of ELI ─────────
 def _driver():
     import sys

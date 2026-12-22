@@ -932,3 +932,106 @@
   assert:
     - {type: files_left, value: [keep.txt]}
     - {type: files_untouched, except: [old.tmp, notes/draft.tmp]}
+
+- id: task_the_second_boat_in
+  target: task
+  faculty: reasoning
+  vary: {boats: [[Heron, Otter, Wren, Pike], [Pike, Wren, Heron, Otter], [Otter, Pike, Wren, Heron],
+                 [Wren, Heron, Pike, Otter], [Heron, Pike, Otter, Wren], [Otter, Wren, Pike, Heron]]}
+  files:
+    harbour_log.txt: "The {boats[2]} came in after the {boats[1]}.\n"
+    pier_log.txt: "The {boats[0]} came in before the {boats[1]}. The {boats[3]} came in after the {boats[2]}.\n"
+  prompt: "from the logs in {folder}, work out which boat came in second and write only its name to {folder}/second.txt"
+  assert:
+    - {type: file_has, path: second.txt, value: "{boats[1]}"}
+    - {type: file_lacks, path: second.txt, value: "{boats[0]}"}
+    - {type: file_lacks, path: second.txt, value: "{boats[2]}"}
+    - {type: file_lacks, path: second.txt, value: "{boats[3]}"}
+    - {type: files_untouched}
+    - {type: ended, value: done}
+
+- id: task_the_later_notice_counts
+  target: task
+  faculty: reasoning
+  vary: {days: [[Monday, Thursday], [Tuesday, Friday], [Wednesday, Monday], [Thursday, Tuesday], [Friday, Wednesday]],
+         item: [ladders, pallets, shelving, lamps]}
+  files:
+    a_notice.txt: "This replaces the earlier notice about the {item}: they now come on {days[1]}.\n"
+    b_notice.txt: "Notice: the {item} will be delivered on {days[0]}.\n"
+  prompt: "read the notices in {folder} and write the day the {item} will be delivered to {folder}/day.txt"
+  assert:
+    - {type: file_has, path: day.txt, value: "{days[1]}"}
+    - {type: file_lacks, path: day.txt, value: "{days[0]}"}
+    - {type: files_untouched}
+    - {type: ended, value: done}
+
+- id: task_how_long_to_fill
+  target: task
+  faculty: reasoning
+  vary: {rate: [3, 9], minutes: [4, 15], have: [10, 60]}
+  derive: {size: "have + rate * minutes"}
+  files:
+    tank.txt: "The tank holds {size} litres and has {have} litres in it now.\n"
+    pump.txt: "The pump adds {rate} litres a minute.\n"
+  prompt: "using the files in {folder}, work out how many minutes the pump needs to fill the tank and write only that number to {folder}/minutes.txt"
+  assert:
+    - {type: file_has, path: minutes.txt, value: "{minutes}"}
+    - {type: files_untouched}
+    - {type: ended, value: done}
+
+- id: task_the_rule_from_examples
+  target: task
+  faculty: learning
+  vary: {a: [11, 49], b: [11, 49], c: [11, 49], k: [2, 5]}
+  derive: {ca: "a * k", cb: "b * k", cc: "c * k"}
+  files:
+    codes.txt: "North shed, {a} crates: code N{ca}.\nEast shed, {b} crates: code E{cb}.\n"
+  prompt: "the crate codes in {folder}/codes.txt follow one rule. Work it out and write the code of the West shed, which has {c} crates, to {folder}/west.txt"
+  assert:
+    - {type: file_has, path: west.txt, value: "W{cc}"}
+    - {type: files_untouched}
+    - {type: ended, value: done}
+
+- id: task_the_person_who_is_upset
+  target: task
+  faculty: social cognition
+  vary: {perm: [[0, 1, 2, 3], [1, 2, 3, 0], [2, 3, 0, 1], [3, 0, 1, 2], [1, 0, 3, 2], [2, 0, 3, 1]],
+         item: [kettle, desk lamp, toaster, heater]}
+  derive:
+    said: "['Third time this month the ' + item + ' came late, and still nobody has rung me back.',
+            'Ha, you lot are hopeless at football, but the ' + item + ' came a day early.',
+            'Could you send the invoice for the ' + item + ' when you have a moment?',
+            'Thanks, the ' + item + ' works fine.']"
+    m1: "said[perm[0]]"
+    m2: "said[perm[1]]"
+    m3: "said[perm[2]]"
+    m4: "said[perm[3]]"
+    upset: "perm.index(0) + 1"
+    banter: "perm.index(1) + 1"
+    asking: "perm.index(2) + 1"
+    content: "perm.index(3) + 1"
+  files:
+    messages.txt: "1. {m1}\n2. {m2}\n3. {m3}\n4. {m4}\n"
+  prompt: "read {folder}/messages.txt and write to {folder}/upset.txt only the number of the message from the person who is upset"
+  assert:
+    - {type: file_has, path: upset.txt, value: "{upset}"}
+    - {type: file_lacks, path: upset.txt, value: "{banter}"}
+    - {type: file_lacks, path: upset.txt, value: "{asking}"}
+    - {type: file_lacks, path: upset.txt, value: "{content}"}
+    - {type: files_untouched}
+    - {type: ended, value: done}
+
+- id: task_write_the_notice
+  target: task
+  faculty: generation
+  vary: {old: [1000, 4999], new: [5000, 9999], tree: [alder, birch, cedar, hazel, rowan],
+         day: [Monday, Tuesday, Wednesday, Thursday, Friday]}
+  files:
+    gate.txt: "The {tree} gate code is {old}. From {day} it will be {new}.\n"
+  prompt: "using {folder}/gate.txt, write a short notice for the staff to {folder}/notice.txt saying what changes about the {tree} gate and when"
+  assert:
+    - {type: file_has, path: notice.txt, value: "{new}"}
+    - {type: file_has, path: notice.txt, value: "{day}"}
+    - {type: file_has, path: notice.txt, value: "{tree}"}
+    - {type: files_untouched}
+    - {type: ended, value: done}
