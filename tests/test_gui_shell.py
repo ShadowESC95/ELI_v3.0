@@ -17,8 +17,6 @@ def window():
     from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance() or QApplication([])
-    import eli.perception.audio_stt as _stt
-    _stt._get_recognizer = lambda *a, **k: None
     from eli.gui.main_window import window as w
     keep = (w.EliMainWindow.maybe_run_first_time_setup, w.EliMainWindow.prompt_load_model)
     w.EliMainWindow.maybe_run_first_time_setup = lambda self: None

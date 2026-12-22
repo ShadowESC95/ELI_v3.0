@@ -118,16 +118,11 @@ def build_window(window_module: str) -> dict:
     root.setLevel(logging.DEBUG)
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
-    try:
-        # Building the settings page reaches the recogniser, which opens the microphone.
-        import eli.perception.audio_stt as _stt
-        _stt._get_recognizer = lambda *a, **k: None
-    except Exception:
-        pass
     # No event processing: the first queued event is the model picker, a dialog waiting for a click.
     window = importlib.import_module(window_module).EliMainWindow()
+    from eli.perception import audio_stt, mic_resolver
     return {"tabs": [window.tabs.tabText(i) for i in range(window.tabs.count())], "failed": failed,
-            "window": window}
+            "microphone": audio_stt._AUDIO_STT is not None or mic_resolver._CACHED is not None, "window": window}
 
 
 def converse(window_module: str) -> dict:
@@ -170,7 +165,10 @@ def converse(window_module: str) -> dict:
 def main(argv: list) -> None:
     what, window_module = argv[0], (argv[1] if len(argv) > 1 else "")
     if os.environ.get("ELI_GUI_CHECK_SECONDS"):  # the test's time: where every thread is, then out
-        faulthandler.dump_traceback_later(float(os.environ["ELI_GUI_CHECK_SECONDS"]), exit=True)
+        # to a copy of stderr: opening a microphone points stderr at the null device, and the stack of a build
+        # stalled there went nowhere
+        faulthandler.dump_traceback_later(float(os.environ["ELI_GUI_CHECK_SECONDS"]), exit=True,
+                                          file=os.fdopen(os.dup(2), "w"))
     try:
         import PySide6.QtWidgets  # noqa: F401
     except Exception as exc:
