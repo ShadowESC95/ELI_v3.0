@@ -19,7 +19,10 @@ files are taken out the same way:
                                                           # metadata alone in their place, so pip installs
                                                           # what declares them offline from DIR
     python packaging/gpl_sources.py --check-wheels DIR    # fail when a wheel or sdist in DIR is under the
-                                                          # GPL or holds a file left out
+                                                          # GPL, holds a file left out, or has no licence
+                                                          # text; write DIR/THIRD_PARTY_LICENSES/
+    python packaging/gpl_sources.py --check-legal ARCHIVE...  # fail when ELI's own wheel or sdist lacks a file
+                                                          # pyproject.toml's license-files names
     python packaging/gpl_sources.py --check-bundle DIR    # fail when a built bundle holds a library or
                                                           # program under a strong copyleft (NATIVE_LIBRARIES)
                                                           # or a file left out
@@ -81,6 +84,9 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from importlib import metadata
@@ -694,11 +700,15 @@ KNOWN_LICENCES: Dict[str, Tuple[str, str]] = {
 class NativeFamily(NamedTuple):
     pattern: str                      # the file name
     licence: str
-    klass: str                        # STRONG (no release carries it) or WEAK (its source is listed)
+    klass: str                        # STRONG (no release carries it), WEAK (its source is listed), PERMISSIVE
+                                      # or VENDOR (its notice is carried)
     project: str = ""
     probe: str = ""                   # e.g. av_version_info
     sources: Tuple[str, ...] = ()     # templates: {version}, {minor}
     note: str = ""
+    words: Tuple[str, ...] = ()       # how a package's licence text names it, besides its project
+    notice: Tuple[str, ...] = ()      # files in packaging/notices/ a build carries for it when the package that
+                                      # brings it names it in none of its own (see carried_components)
 
 
 NATIVE_LIBRARIES: Tuple[NativeFamily, ...] = (
@@ -716,14 +726,46 @@ NATIVE_LIBRARIES: Tuple[NativeFamily, ...] = (
     NativeFamily(r"^flac(?:-[\w.-]+)?(?:\.exe)?$", "GPL-2.0-or-later (the FLAC command-line programs)", STRONG),
     NativeFamily(r"^(?:lib)?(?:avutil|avcodec|avformat|avfilter|avdevice|swresample|swscale)[-.\d]",
                  "LGPL-2.1-or-later", WEAK, "FFmpeg", "av_version_info",
-                 ("https://ffmpeg.org/releases/ffmpeg-{version}.tar.xz",)),
+                 ("https://ffmpeg.org/releases/ffmpeg-{version}.tar.xz",), words=("ffmpeg",),
+                 notice=("LGPL-2.1-only.txt",)),
     NativeFamily(r"^(?:lib)?Qt[56]Core(?:[-.]|$)", "LGPL-3.0-only", WEAK, "Qt", "",
                  ("https://download.qt.io/archive/qt/{minor}/{version}/single/qt-everywhere-opensource-src-{version}.tar.xz",
-                  "https://download.qt.io/archive/qt/{minor}/{version}/single/qt-everywhere-src-{version}.tar.xz")),
+                  "https://download.qt.io/archive/qt/{minor}/{version}/single/qt-everywhere-src-{version}.tar.xz"),
+                 words=("qt",), notice=("LGPL-3.0-only.txt", "GPL-3.0-only.txt")),
+    NativeFamily(r"^(?:lib)?Qt[56](?!Core)\w*(?:[-.]|$)", "LGPL-3.0-only", PERMISSIVE, "Qt", words=("qt",),
+                 notice=("LGPL-3.0-only.txt", "GPL-3.0-only.txt"),
+                 note="the rest of Qt's libraries beside its core, whose line in LGPL_SOURCES.md covers them"),
+    NativeFamily(r"^(?:lib)?quadmath[-.]", "LGPL-2.1-or-later", WEAK, "libquadmath (GCC)", "",
+                 ("https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libquadmath",), words=("quadmath",),
+                 notice=("LGPL-2.1-only.txt",)),
+    # What wheel tools copy in from other projects (auditwheel, delocate, delvewheel) and the build machines bring.
+    NativeFamily(r"^(?:lib)?(?:gcc_s|gomp|gfortran|stdc\+\+|atomic)[-.]", "GPL-3.0-or-later WITH GCC-exception-3.1",
+                 PERMISSIVE, "GCC runtime", words=("gfortran", "libgomp", "gcc runtime library exception"),
+                 notice=("GPL-3.0-only.txt", "gcc-runtime/COPYING.RUNTIME")),
+    NativeFamily(r"^(?:lib)?(?:scipy_)?openblas", "BSD-3-Clause", PERMISSIVE, "OpenBLAS", notice=("openblas/LICENSE",)),
+    NativeFamily(r"^lib(?:crypto|ssl)(?:-[0-9a-f]{8})?(?:\.so)?[-.]1[._]1", "OpenSSL AND SSLeay", PERMISSIVE,
+                 "OpenSSL", notice=("openssl-1.1/LICENSE",)),
+    NativeFamily(r"^lib(?:crypto|ssl)(?:-[0-9a-f]{8})?(?:\.so)?[-.]3(?:[-.]|$)", "Apache-2.0", PERMISSIVE, "OpenSSL",
+                 notice=("openssl-3/LICENSE.txt",)),
+    NativeFamily(r"^libomp(?:[-.]|$)", "Apache-2.0 WITH LLVM-exception", PERMISSIVE, "LLVM OpenMP",
+                 words=("openmp", "llvm"), notice=("llvm-openmp/LICENSE.TXT",)),
+    NativeFamily(r"^(?:lib)?(?:llama|ggml|mtmd)(?:[-.]|$)", "MIT", PERMISSIVE, "llama.cpp", words=("ggml",)),
+    NativeFamily(r"^(?:lib)?(?:X11|Xau|Xdmcp|xcb|xkbcommon)(?:[-.]|$)", "MIT", PERMISSIVE, "X.Org",
+                 words=("xcb", "libx11", "xau", "xkbcommon", "x.org")),
+    NativeFamily(r"^(?:lib)?(?:webp\w*|sharpyuv)(?:[-.]|$)", "BSD-3-Clause", PERMISSIVE, "libwebp", words=("webp",)),
+    NativeFamily(r"^(?:lib)?brotli\w*(?:[-.]|$)", "MIT", PERMISSIVE, "Brotli"),
+    NativeFamily(r"^(?:libz\.|zlib\d*\.)", "Zlib", PERMISSIVE, "zlib"),
+    NativeFamily(r"^(?:lib)?pcre2?(?:-\d+)?(?:[-.]|$)", "BSD-3-Clause", PERMISSIVE, "PCRE", words=("pcre",)),
+    NativeFamily(r"^libdrm(?:-[0-9a-f]{8})?\.(?:so|dylib)", "MIT", PERMISSIVE, "libdrm"),
+    NativeFamily(r"(?i)^(?:msvcp\d+|vcruntime\d+|vcomp\d+|concrt\d+|mfc\d+u?|ucrtbase)(?:[-_.]|$)|^api-ms-win-",
+                 "Microsoft Visual C++ Redistributable and Universal CRT", VENDOR, "Microsoft C and C++ runtime",
+                 note="Microsoft's Distributable Code, which an application may carry; its terms ask for no notice"),
     NativeFamily(r"^libsndfile", "LGPL-2.1-or-later", WEAK, "libsndfile", "sf_version_string",
                  ("https://github.com/libsndfile/libsndfile/releases/download/{version}/libsndfile-{version}.tar.xz",),
                  "soundfile's build compiles libogg, libvorbis, libFLAC, libopus (BSD), mpg123 and LAME (LGPL) into it: "
-                 "https://github.com/bastibe/libsndfile-binaries"),
+                 "https://github.com/bastibe/libsndfile-binaries",
+                 notice=("LGPL-2.1-only.txt", "xiph/libogg-COPYING", "xiph/libvorbis-COPYING", "xiph/flac-COPYING.Xiph",
+                         "xiph/opus-COPYING")),
 )
 # Source, stubs and text that name such a library are not the library (pyttsx3's espeak.py driver).
 _NOT_NATIVE = (".py", ".pyc", ".pyi", ".pyx", ".pxd", ".h", ".txt", ".md", ".rst", ".json", ".html")
@@ -920,6 +962,24 @@ def lgpl_distributions() -> List[Dict[str, object]]:
     return [found[k] for k in sorted(found)]
 
 
+def lgpl_modules(installed: Optional[Dict[str, metadata.Distribution]] = None) -> Dict[str, str]:
+    """{top-level module: distribution} of each LGPL package a build carries. The LGPL lets a closed program use
+    a library its user can replace with a changed version (LGPL-2.1 section 6, LGPL-3.0 section 4), and
+    PyInstaller compiles pure Python into the program's own archive, where no one can; ELI.spec collects these
+    as plain .py files beside the program instead, and stops a build that still archived one."""
+    installed = bundled_distributions() if installed is None else installed
+    found: Dict[str, str] = {}
+    for dist in installed.values():
+        if not is_lgpl(licence_facts(dist)):
+            continue
+        for rel, _ in _record(dist):
+            top, _, rest = rel.replace("\\", "/").partition("/")
+            name = top[:-3] if top.endswith(".py") and not rest else (top if rest else "")
+            if name.isidentifier() and name != "__pycache__":
+                found[name] = str(dist.metadata["Name"])
+    return found
+
+
 def _project_urls(dist: metadata.Distribution) -> List[str]:
     urls = [str(dist.metadata.get("Home-page") or "")]
     urls += [u.split(",", 1)[-1].strip() for u in (dist.metadata.get_all("Project-URL") or [])]
@@ -1071,15 +1131,11 @@ def distro_pool_sources(distro: str, source: str, version: str) -> List[str]:
     return [f"{base}/pool/{component}/{prefix}/{source}/{filename}" for component in components]
 
 
-def host_libraries(files: Iterable[Path], provided: Iterable[str], run: Callable = subprocess.run) -> List[Dict[str, object]]:
-    """The shared libraries among `files` that no installed package provides (`provided`: file names
-    from their RECORDs) and that the build machine's own packages do (Debian, Ubuntu: dpkg), whose
-    package's copyright names the LGPL or the GPL: each source package, its version, its files and
-    where the distribution publishes that version's source."""
-    provided = set(provided)
-    names = sorted({Path(f).name for f in files if _SHARED.search(Path(f).name) and Path(f).name not in provided})
+def dpkg_owners(names: Iterable[str], run: Callable = subprocess.run) -> Dict[str, set]:
+    """{Debian package: the file names among `names` it installed}, on a Debian or Ubuntu machine (none elsewhere)."""
+    names = sorted(set(names))
     if not names or not shutil.which("dpkg"):
-        return []
+        return {}
     owners = run(["dpkg", "-S", *[f"*/{n}" for n in names]], capture_output=True, text=True)
     by_package: Dict[str, set] = {}
     for line in (owners.stdout or "").splitlines():
@@ -1087,15 +1143,33 @@ def host_libraries(files: Iterable[Path], provided: Iterable[str], run: Callable
         if path and Path(path.strip()).name in names:
             for pkg in package.split(", "):
                 by_package.setdefault(pkg.strip(), set()).add(Path(path.strip()).name)
+    return by_package
+
+
+def dpkg_source(package: str, run: Callable = subprocess.run) -> Tuple[str, str]:
+    """(source package, version) of an installed Debian package, ("", "") when dpkg does not know it."""
+    query = run(["dpkg-query", "-W", "-f", "${source:Package}\t${source:Version}\n", package],
+                capture_output=True, text=True)
+    first = (query.stdout or "").splitlines()[:1]
+    if query.returncode != 0 or not first or "\t" not in first[0]:
+        return "", ""
+    source, version = first[0].split("\t", 1)
+    return source, version
+
+
+def host_libraries(files: Iterable[Path], provided: Iterable[str], run: Callable = subprocess.run) -> List[Dict[str, object]]:
+    """The shared libraries among `files` that no installed package provides (`provided`: file names
+    from their RECORDs) and that the build machine's own packages do (Debian, Ubuntu: dpkg), whose
+    package's copyright names the LGPL or the GPL: each source package, its version, its files and
+    where the distribution publishes that version's source."""
+    provided = set(provided)
+    names = sorted({Path(f).name for f in files if _SHARED.search(Path(f).name) and Path(f).name not in provided})
     distro = _os_release().get("ID", "").strip('"')
     out: Dict[str, Dict[str, object]] = {}
-    for package, libs in sorted(by_package.items()):
-        query = run(["dpkg-query", "-W", "-f", "${source:Package}\t${source:Version}\n", package],
-                    capture_output=True, text=True)
-        first = (query.stdout or "").splitlines()[:1]
-        if query.returncode != 0 or not first or "\t" not in first[0]:
+    for package, libs in sorted(dpkg_owners(names, run).items()):
+        source, version = dpkg_source(package, run)
+        if not source:
             continue
-        source, version = first[0].split("\t", 1)
         copyright_text = _copyright_text(package.split(":")[0])
         if not (_LGPL.search(copyright_text) or _GPL.search(copyright_text)):
             continue
@@ -1176,9 +1250,18 @@ def github_archive(repo: str, ref: str) -> Optional[str]:
 
 
 def _get(url: str) -> bytes:
+    """A server that fails for a moment (a 5xx, a dropped connection) is asked again; a refusal is not."""
     request = urllib.request.Request(url, headers={"User-Agent": "eli-release-gpl-sources"})
-    with urllib.request.urlopen(request, timeout=120) as response:
-        return response.read()
+    for wait in (5, 30, None):
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                return response.read()
+        except (urllib.error.URLError, OSError) as failure:
+            if wait is None or 400 <= getattr(failure, "code", 500) < 500:
+                raise
+            print(f"[gpl-sources] {url}: {failure}; trying again in {wait} s", file=sys.stderr)
+            time.sleep(wait)
+    raise AssertionError("unreachable")
 
 
 def pypi_sdist(name: str, version: str) -> Optional[Dict[str, str]]:
@@ -1193,16 +1276,17 @@ _CMAKE = ("CMakeLists.txt", ".cmake")
 _NATIVE = (".c", ".cc", ".cpp", ".cxx", ".pyx")
 
 
-def _members(archive: bytes, filename: str, suffixes: Tuple[str, ...]) -> List[Tuple[str, bytes]]:
-    """(name, content) of each file in a source archive whose name ends with one of `suffixes`."""
+def _members(archive: bytes, filename: str, suffixes) -> List[Tuple[str, bytes]]:
+    """(name, content) of each file in a source archive whose name ends with one of `suffixes` (or for which
+    `suffixes`, a function of the name, says True)."""
+    keep = suffixes if callable(suffixes) else (lambda name: name.endswith(suffixes))
     found: List[Tuple[str, bytes]] = []
-    if filename.endswith(".zip"):
+    if filename.endswith((".zip", ".whl")):
         with zipfile.ZipFile(io.BytesIO(archive)) as z:
-            found = [(n, z.read(n)) for n in z.namelist() if n.endswith(suffixes)]
+            found = [(n, z.read(n)) for n in z.namelist() if keep(n)]
     else:
         with tarfile.open(fileobj=io.BytesIO(archive)) as t:
-            found = [(m.name, t.extractfile(m).read()) for m in t.getmembers()
-                     if m.isfile() and m.name.endswith(suffixes)]
+            found = [(m.name, t.extractfile(m).read()) for m in t.getmembers() if m.isfile() and keep(m.name)]
     return found
 
 
@@ -1219,6 +1303,475 @@ def _tagged_archive(home: str, version: str) -> Tuple[bytes, str]:
         except Exception:
             continue
     raise ValueError(f"no tag v{version} / {version} at {home or 'an unknown home page'}")
+
+
+# ── Notices: each component a build carries, with its own licence text ──────────────────────────────────────
+# MIT, BSD and the like ask for their copyright and permission notice to go with every copy, Apache-2.0 for its
+# licence and the work's NOTICE file, the LGPL for its text and the GPL's. A frozen build carries some two hundred
+# packages, the Python runtime, libraries from the build machine and libraries wheels bring from other projects,
+# and PyInstaller keeps the licence files of only the packages whose metadata it copies (25 in 3.0.195's Windows
+# build). carried_components() finds what each file the build collected belongs to and that thing's own licence
+# and notice files; write_notices() puts them in THIRD_PARTY_LICENSES/ with INDEX.md. ELI.spec stops a build
+# where one is missing, and --notices DIR does the same for a folder of wheels.
+
+NOTICES_DIR = "THIRD_PARTY_LICENSES"
+NOTICE_TEXTS = ROOT / "packaging" / "notices"
+_NOTICE_NAME = re.compile(r"(?i)^(?:licen[cs]es?|copying|notice|copyright|authors|patents)(?:[._-][^/]*)?$"
+                          r"|[-_.]licen[cs]e(?:[._-][^/]*)?$|\.ijg$")
+_NOTICE_FOLDER = re.compile(r"(?i)(?:^|/)(?:licen[cs]es|build_licenses|third[_-]party[_-]licen[cs]es)/[^/]+$")
+_NOT_A_NOTICE = (".py", ".pyc", ".pyi", ".pyd", ".exe", ".js", ".json", ".html", ".css", ".png", ".svg", ".h",
+                 ".c", ".cc", ".cpp", ".xml", ".qml")
+_NATIVE_FILE = re.compile(r"(?i)\.(?:so(?:\.[\w]+)*|dylib|dll|pyd)$")
+_GRAFTED = re.compile(r"(?:^|[\\/])[^\\/]*\.(?:libs|dylibs)[\\/][^\\/]+$")     # what auditwheel, delocate, delvewheel copy in
+# Licences whose text names no copyright holder, carried as published when a package brings no text of its own and
+# its source has none (Qt for Python's wheels carry none, and it has no sdist). An MIT or BSD text names its
+# holders, so that one has to come from the package or its source.
+_STANDARD_TEXTS = {"LGPL-3.0": ("LGPL-3.0-only.txt", "GPL-3.0-only.txt"), "GPL-3.0": ("GPL-3.0-only.txt",),
+                   "LGPL-2.1": ("LGPL-2.1-only.txt",), "Apache-2.0": ("Apache-2.0.txt",), "MPL-2.0": ("MPL-2.0.txt",)}
+
+
+class Component(NamedTuple):
+    name: str
+    version: str
+    licence: str
+    kind: str                                  # package, runtime, system, wheel, or "inside <component>"
+    files: Tuple[str, ...]                     # what of the build it is
+    notices: Tuple[Tuple[str, bytes], ...]     # (file name, content)
+    origin: str                                # where its notices were read
+
+
+def is_notice_file(path: str) -> bool:
+    """A licence, notice, copying, copyright or authors file, by its name or a licences folder it is in."""
+    path = str(path).replace("\\", "/")
+    base = path.rsplit("/", 1)[-1]
+    if base.lower().endswith(_NOT_A_NOTICE) or _NATIVE_FILE.search(base):
+        return False
+    return bool(_NOTICE_NAME.search(base) or _NOTICE_FOLDER.search(path))
+
+
+def _distinct(found: Dict[str, bytes]) -> List[Tuple[str, bytes]]:
+    """Each text once, under the first name it was found by."""
+    seen, out = set(), []
+    for name in sorted(found):
+        digest = hashlib.sha256(found[name]).hexdigest()
+        if digest not in seen:
+            seen.add(digest)
+            out.append((name, found[name]))
+    return out
+
+
+def _short(rel: str) -> str:
+    """A notice's name without the .dist-info folder it sits in."""
+    rel = rel.replace("\\", "/")
+    return rel.split(".dist-info/", 1)[1] if ".dist-info/" in rel else rel
+
+
+def own_notices(dist) -> List[Tuple[str, bytes]]:
+    """(name, content) of each licence and notice file an installed distribution holds, its vendored projects'
+    included, and the files its metadata names (License-File)."""
+    found: Dict[str, bytes] = {}
+    for rel, _ in _record(dist):
+        if is_notice_file(rel):
+            try:
+                found[_short(rel)] = Path(dist.locate_file(rel)).read_bytes()
+            except OSError:
+                continue
+    for name in dist.metadata.get_all("License-File") or []:
+        if not any(n == name or n.endswith("/" + name) for n in found):
+            for where in (f"licenses/{name}", name):
+                text = dist.read_text(where)
+                if text is not None:
+                    found[f"licenses/{name}"] = text.encode("utf-8")
+                    break
+    return _distinct(found)
+
+
+def _source_notice(name: str) -> bool:
+    """A licence file in a source archive, not one a test or a document holds."""
+    folders = {part.lower() for part in name.replace("\\", "/").split("/")[1:-1]}
+    return is_notice_file(name) and not folders & {"test", "tests", "testdata", "doc", "docs", "examples", "node_modules"}
+
+
+def fetched_notices(name: str, version: str, home: str = "") -> Tuple[List[Tuple[str, bytes]], str]:
+    """The licence files of a package whose wheel carries none: from that version's sdist on PyPI (checked against
+    PyPI's sha256), else from its repository at the version's tag. Raises when neither holds one."""
+    tried = []
+    sdist = pypi_sdist(name, version)
+    if sdist:
+        body = _get(sdist["url"])
+        if hashlib.sha256(body).hexdigest() != sdist["sha256"]:
+            raise ValueError(f"{sdist['filename']} does not match PyPI's sha256")
+        found = _distinct({n.split("/", 1)[-1]: b for n, b in _members(body, sdist["filename"], _source_notice)})
+        if found:
+            return found, sdist["url"]
+        tried.append(sdist["url"])
+    try:
+        body, url = _tagged_archive(home, version)
+    except ValueError as exc:
+        # no tag names this version (pure-python-adb, PyGetWindow): the repository as it is now, said so
+        url = github_archive(home, "HEAD")
+        if not url:
+            raise ValueError(f"no licence file in {', '.join(tried) or 'no sdist on PyPI'}, and {exc}") from None
+        body = _get(url)
+        url += f" (no tag for {version}; the repository as it is now)"
+    found = _distinct({n.split("/", 1)[-1]: b for n, b in _members(body, url.split(" ", 1)[0], _source_notice)})
+    if not found:
+        raise ValueError(f"no licence file in {', '.join(tried + [url])}")
+    return found, url
+
+
+def standard_texts(expression: str) -> List[Tuple[str, bytes]]:
+    """The published texts of the licence a package is taken under, when that licence's text names no copyright
+    holder (_STANDARD_TEXTS): of an expression with OR, the first choice a closed, paid product may take. [] when
+    that choice's text names its holders (MIT, BSD...) or packaging/notices/ has no copy of it."""
+    for choice in re.split(r"\s+OR\s+", expression.strip().strip("()")):
+        if _class_of_name(choice) in BREACH:
+            continue
+        names: List[str] = []
+        for licence in re.split(r"\s+AND\s+", choice.strip("() ")):
+            licence = re.sub(r"\s+WITH\s+.*$", "", licence).strip("() ")
+            key = next((k for k in _STANDARD_TEXTS if licence == k or licence.startswith((k + "-", k + "+"))), None)
+            if key is None:
+                return []
+            names += [n for n in _STANDARD_TEXTS[key] if n not in names]
+        return [(n, (NOTICE_TEXTS / n).read_bytes()) for n in names]
+    return []
+
+
+def _expression(meta) -> str:
+    """A package's licence as an expression: its License-Expression, else a License field that is one line."""
+    field = str(meta.get("License") or "").strip()
+    return str(meta.get("License-Expression") or "").strip() or (field if "\n" not in field and len(field) < 120 else "")
+
+
+def _package_notices(meta, notices, home: str, fetch: Callable) -> Tuple[List[Tuple[str, bytes]], str, str]:
+    """(notices, where they were read, why there are none) for a package: its own files, else its source's, else
+    the published text of a licence that names no holder."""
+    if notices:
+        return list(notices), "its own files", ""
+    name, version = str(meta.get("Name")), str(meta.get("Version"))
+    try:
+        found, origin = fetch(name, version, home)
+        return found, f"its source: {origin}", ""
+    except Exception as exc:
+        why = str(exc)
+    texts = standard_texts(_expression(meta))
+    if texts:
+        return texts, f"the published text of {_expression(meta)} (packaging/notices/); it carries none and {why}", ""
+    return [], "", f"no licence text in the package, and {why}"
+
+
+def _library_core(base: str) -> str:
+    """The name a library is known by: libgfortran-83c28eba.so.5.0.0 is gfortran, libscipy_openblas64_-63c8….dll
+    is scipy_openblas."""
+    core = re.sub(r"(?i)^lib", "", base)
+    core = re.split(r"(?i)\.(?:so|dylib|dll|pyd)\b", core)[0]
+    core = re.sub(r"-[0-9a-f]{8,}", "", core)
+    core = re.sub(r"[-_.]?\d[\w.]*$", "", core)
+    return core.lower().strip("-_.")
+
+
+def _flat(text) -> str:
+    return " ".join((text.decode("utf-8", "replace") if isinstance(text, bytes) else text).split())
+
+
+def _covered(owner: Component, dest: str, base: str, family: Optional[NativeFamily], texts) -> bool:
+    """Whether a component's own notices cover a library it carries: a family's texts from packaging/notices/ only
+    by holding them (an LGPL library's text has to go with it, whatever names it); any other library by naming it
+    or by a licence file in the library's own folder (soundfile's _soundfile_data/COPYING)."""
+    held = _flat(b"\n".join(body for _, body in owner.notices))
+    if texts:
+        return all(_flat(body) in held for _, body in texts)
+    folder = dest.replace("\\", "/").rpartition("/")[0]
+    if folder and any(name.replace("\\", "/").rpartition("/")[0] == folder for name, _ in owner.notices):
+        return True
+    return _named_in(held, base, family)
+
+
+def _named_in(text: str, base: str, family: Optional[NativeFamily]) -> bool:
+    """Whether a component's licence text names a library: by its family's project or words, or its own name."""
+    words = [re.escape(w.lower()) for w in ((family.project,) + family.words if family else ()) if w]
+    core = _library_core(base)
+    if len(core) >= 3:
+        words.append("(?:lib)?" + re.escape(core))         # "LIBTIFF" names libtiff-0a1b2c3d.so.6
+    low = text.lower()
+    return any(re.search(r"(?<![a-z0-9])" + w, low) for w in words)
+
+
+def _family_texts(family: Optional[NativeFamily]) -> List[Tuple[str, bytes]]:
+    return [(n, (NOTICE_TEXTS / n).read_bytes()) for n in (family.notice if family else ())]
+
+
+def _soname(base: str) -> List[str]:
+    """The names the build machine's own copy of a copied-in library has: libX11-xcb-b482bfde.so.1.0.0 is
+    libX11-xcb.so.1.0.0, libX11-xcb.so.1 or libX11-xcb.so."""
+    plain = re.sub(r"-[0-9a-f]{8,}(?=[.-])", "", base)
+    m = re.match(r"(.+?\.so)((?:\.\d+)*)", plain)
+    if not m:
+        return [plain]
+    parts = m.group(2).split(".")[1:]
+    return [m.group(1) + "".join("." + p for p in parts[:i]) for i in range(len(parts), -1, -1)]
+
+
+def _debian_licences(text: str) -> str:
+    """The licences a Debian copyright file names (its License: lines)."""
+    return ", ".join(sorted({m.strip() for m in re.findall(r"^License:\s*(.+)$", text, re.M)})) or "as its copyright file says"
+
+
+def _copyright_of(names: Iterable[str], run: Callable) -> Tuple[str, str, List[Tuple[str, bytes]]]:
+    """(package, version, its copyright file) of the build machine's Debian package that holds one of these
+    library names (("", "", []) elsewhere or when none does)."""
+    for package in sorted(dpkg_owners(names, run)):
+        text = _copyright_text(package.split(":")[0])
+        if text:
+            return package.split(":")[0], dpkg_source(package, run)[1], [(f"{package.split(':')[0]}/copyright", text.encode("utf-8"))]
+    return "", "", []
+
+
+def _homebrew_notices(path: str) -> Tuple[str, str, List[Tuple[str, bytes]]]:
+    """(formula, version, its licence files) of a library a Homebrew keg installed."""
+    m = re.search(r"^(.*/Cellar/([^/]+)/([^/]+))/", os.path.realpath(path))
+    if not m:
+        return "", "", []
+    keg = Path(m.group(1))
+    found = {f.relative_to(keg).as_posix(): f.read_bytes() for f in list(keg.glob("*")) + list(keg.glob("share/doc/*/*"))
+             if f.is_file() and is_notice_file(f.name)}
+    return m.group(2), m.group(3), _distinct(found)
+
+
+def _libraries_inside(owner: Component, files: Iterable[Tuple[str, str]], run: Optional[Callable],
+                      problems: List[str]) -> List[Component]:
+    """The libraries a component carries from other projects (what wheel tools copy in, or a NATIVE_LIBRARIES
+    family) that its own notices do not name: each with the texts packaging/notices/ holds for its family, else the
+    build machine's copyright file for the same library; a vendor's runtime needs none."""
+    groups: Dict[str, Dict[str, object]] = {}
+    for dest, path in files:
+        base = re.split(r"[\\/]", dest)[-1]
+        if not _NATIVE_FILE.search(base):
+            continue
+        family = native_family(base)
+        if family is None and not (_GRAFTED.search(dest) or _GRAFTED.search(path)):
+            continue                                             # the component's own code
+        core = _library_core(base)
+        if family is None and len(core) >= 3 and core in _key(owner.name).replace("-", "_"):
+            continue                                             # its own library, copied in beside it (ctranslate2)
+        texts = _family_texts(family)
+        if family is not None and family.klass == VENDOR:
+            texts = []
+        elif _covered(owner, dest, base, family, texts):
+            continue
+        key = family.project if family else _library_core(base)
+        group = groups.setdefault(key, {"family": family, "files": [], "texts": texts, "base": base})
+        group["files"].append(dest)
+    out = []
+    for key, group in sorted(groups.items()):
+        family, texts = group["family"], list(group["texts"])
+        licence = family.licence if family else ""
+        origin = "packaging/notices/" if texts else ""
+        version = ""
+        if family is not None and family.klass == VENDOR:
+            origin = family.note
+        elif not texts and run is not None:
+            package, version, texts = _copyright_of(_soname(str(group["base"])), run)
+            origin = f"the build machine's {package} (its copyright file), the same library" if texts else ""
+            licence = licence or (_debian_licences(texts[0][1].decode("utf-8", "replace")) if texts else "")
+        if not origin:
+            problems.append(f"{key} ({', '.join(sorted(group['files'])[:3])}), inside {owner.name} {owner.version}: "
+                            f"its licence names it nowhere, and no text for it is known (add its family to "
+                            f"NATIVE_LIBRARIES with a text in packaging/notices/)")
+            continue
+        out.append(Component(family.project if family else key, version, licence, f"inside {owner.name}",
+                             tuple(sorted(group["files"])), tuple(texts), origin))
+    return out
+
+
+def _runtime_notices() -> List[Tuple[str, bytes]]:
+    base = Path(sys.base_prefix)
+    lib = f"python{sys.version_info[0]}.{sys.version_info[1]}"
+    places = [base / "LICENSE.txt", base / "LICENSE", base / "lib" / lib / "LICENSE.txt", base / "Lib" / "LICENSE.txt"]
+    places += sorted(base.glob("share/doc/python*/LICENSE*"))
+    return _distinct({p.name: p.read_bytes() for p in places if p.is_file()})
+
+
+def carried_components(collected: Iterable[Tuple[str, str]], installed: Optional[Dict[str, metadata.Distribution]] = None,
+                       root: Path = ROOT, fetch: Optional[Callable] = None, run: Optional[Callable] = subprocess.run,
+                       also: Optional[Dict[str, str]] = None) -> Tuple[List[Component], List[str]]:
+    """What a build carries, from the files it collected ((path in the build, file it came from), as PyInstaller's
+    Analysis lists them), as components with their own notices, and each that has none. `also`: {package: what of
+    it the build carries} for packages no collected file belongs to (PyInstaller, whose bootloader every frozen
+    program starts through)."""
+    also = {"pyinstaller": "its bootloader, which starts the program"} if also is None else also
+    fetch = fetch or fetched_notices
+    installed = installed_distributions() if installed is None else installed
+    project = _key(_project(root)["name"])
+    norm = lambda p: os.path.normcase(os.path.abspath(str(p)))  # noqa: E731
+    owner_of: Dict[str, str] = {}
+    folder_of: Dict[str, Optional[str]] = {}   # a folder one distribution's files are in (None: more than one's)
+    sites = {norm(dist.locate_file("")) for dist in installed.values()}    # site-packages, dist-packages...
+    in_site = lambda path: any(path.startswith(site + os.sep) for site in sites)  # noqa: E731
+    for key, dist in installed.items():
+        if key != project and key not in LEFT_OUT:
+            for rel, _ in _record(dist):
+                path = norm(_path_of(dist, rel))
+                owner_of[path] = key
+                folder = os.path.dirname(path)
+                folder_of[folder] = key if folder_of.get(folder, key) == key else None
+
+    def owner(path: str) -> Optional[str]:
+        """The distribution a file belongs to: by its RECORD, else (bytecode a build compiled, a file a package
+        writes beside its own) the one distribution whose files share its folder or the nearest one above."""
+        found = owner_of.get(path) or owner_of.get(norm(os.path.realpath(path)))
+        folder = os.path.dirname(path)
+        while not found and folder not in folder_of and folder not in sites and os.path.dirname(folder) != folder:
+            folder = os.path.dirname(folder)
+        return found or (None if folder in sites else folder_of.get(folder))
+
+    runtime_roots = {norm(sys.base_prefix), norm(sys.base_exec_prefix)}
+    skip_roots = {norm(root), norm(tempfile.gettempdir())}
+    by_dist: Dict[str, List[Tuple[str, str]]] = {_key(n): [] for n in also if _key(n) in installed}
+    what = {_key(n): text for n, text in also.items()}
+    runtime: List[Tuple[str, str]] = []
+    system: List[Tuple[str, str]] = []
+    problems: List[str] = []
+    for dest, src in collected:
+        if not src:
+            continue
+        path = norm(src)
+        key = owner(path)
+        if key:
+            by_dist.setdefault(key, []).append((str(dest), path))
+        elif any(path.startswith(r + os.sep) for r in skip_roots) and not in_site(path):
+            continue                       # ELI's own files and what the build wrote itself (the models' licences)
+        elif any(path.startswith(r + os.sep) for r in runtime_roots) and not in_site(path):
+            runtime.append((str(dest), path))
+        elif _NATIVE_FILE.search(path):
+            system.append((str(dest), path))
+        else:
+            problems.append(f"{dest} ({src}): no installed package, the Python runtime or ELI holds this file")
+    components: List[Component] = []
+    for key in sorted(by_dist):
+        dist = installed[key]
+        meta = dist.metadata
+        notices, origin, why = _package_notices(meta, own_notices(dist), _home_page(dist), fetch)
+        said = classify(dist)[1]
+        if not notices:
+            problems.append(f"{meta['Name']} {dist.version} ({said}): {why}")
+            continue
+        package = Component(str(meta["Name"]), str(dist.version), said, "package",
+                            tuple(sorted({d for d, _ in by_dist[key]})) or (what.get(key, ""),), tuple(notices), origin)
+        components += [package] + _libraries_inside(package, by_dist[key], run, problems)
+    if runtime:
+        notices = _runtime_notices()
+        version = ".".join(str(n) for n in sys.version_info[:3])
+        if not notices:
+            problems.append(f"the Python runtime {version} ({sys.base_prefix}): no licence file in it")
+        else:
+            python = Component("Python", version, "PSF-2.0", "runtime", tuple(sorted({d for d, _ in runtime})),
+                               tuple(notices), f"the runtime's own files ({sys.base_prefix})")
+            components += [python] + _libraries_inside(python, runtime, run, problems)
+    found: Dict[str, Dict[str, object]] = {}
+    bases = {dest: re.split(r"[\\/]", dest)[-1] for dest, _ in system}
+    debian = {base: package for package, names in (dpkg_owners(bases.values(), run) if run else {}).items() for base in names}
+    for dest, path in system:
+        base = bases[dest]
+        family = native_family(base)
+        licence = ""
+        name, version, texts = _homebrew_notices(path)
+        origin = f"Homebrew's {name} {version}" if texts else ""
+        if not texts and base in debian:
+            name = debian[base].split(":")[0]
+            copyright_text = _copyright_text(name)
+            version = dpkg_source(debian[base], run)[1]
+            texts = [(f"{name}/copyright", copyright_text.encode("utf-8"))] if copyright_text else []
+            origin = f"the build machine's {name} (its copyright file)" if texts else ""
+            licence = _debian_licences(copyright_text) if texts else ""
+        if not texts and family is not None:
+            name, version, licence, texts = family.project, "", family.licence, _family_texts(family)
+            origin = family.note if family.klass == VENDOR else ("packaging/notices/" if texts else "")
+        if not origin:
+            problems.append(f"{base} ({path}), from the build machine: no licence text found for it")
+            continue
+        entry = found.setdefault(name, {"version": version, "licence": licence, "files": [], "texts": texts, "origin": origin})
+        entry["files"].append(dest)
+    for name, entry in sorted(found.items()):
+        components.append(Component(name, str(entry["version"]), str(entry["licence"]) or "as its licence files say",
+                                    "system", tuple(sorted(entry["files"])), tuple(entry["texts"]), str(entry["origin"])))
+    return components, problems
+
+
+def wheel_components(directory: Path, fetch: Optional[Callable] = None) -> Tuple[List[Component], List[str]]:
+    """The same for a folder of wheels and sdists a release passes on as they are (the wheelhouses, the GPU
+    packs): each one's own notices, else its source's, and the libraries copied into a wheel that those do not
+    name."""
+    fetch = fetch or fetched_notices
+    components: List[Component] = []
+    problems: List[str] = []
+    for archive in sorted(p for p in Path(directory).iterdir() if p.is_file()):
+        meta = archive_metadata(archive)
+        if meta is None or is_placeholder(meta):
+            continue
+        names = _archive_names(archive)
+        own = _distinct({_short(n): b for n, b in _members(archive.read_bytes(), archive.name,
+                                                             is_notice_file if archive.name.endswith(".whl")
+                                                             else _source_notice)})
+        if not archive.name.endswith(".whl"):
+            own = [(n.split("/", 1)[-1], b) for n, b in own]
+        urls = [u.split(",", 1)[-1].strip() for u in meta.get_all("Project-URL") or []]
+        home = next((u for u in urls if "github.com/" in u), str(meta.get("Home-page") or ""))
+        notices, origin, why = _package_notices(meta, own, home, fetch)
+        said = "; ".join(licence_facts(meta))
+        if not notices:
+            problems.append(f"{archive.name} ({said or 'no licence in its metadata'}): {why}")
+            continue
+        package = Component(str(meta["Name"]), str(meta["Version"]), said,
+                            "wheel" if archive.name.endswith(".whl") else "source package", (archive.name,),
+                            tuple(notices), "inside it" if own else origin)
+        components += [package] + _libraries_inside(package, [(n, n) for n in names], None, problems)
+    return components, problems
+
+
+def legal_files_missing(archive: Path, root: Path = ROOT) -> List[str]:
+    """The files pyproject.toml's license-files names (ELI's licence, its EULA, NOTICE, the third-party
+    notices) that a wheel's .dist-info/licenses/ or an sdist's top folder lacks."""
+    wanted = list(_project(root).get("license-files") or [])
+    names = set(_archive_names(Path(archive)))
+    if Path(archive).name.endswith(".whl"):
+        names = {n.split(".dist-info/licenses/", 1)[1] for n in names if ".dist-info/licenses/" in n}
+    return [w for w in wanted if w not in names] if wanted else ["pyproject.toml names no license-files"]
+
+
+def write_notices(components: Iterable[Component], out_dir: Path, title: str, preface: str = "") -> List[Tuple[str, Path]]:
+    """THIRD_PARTY_LICENSES/: a folder of each component's notices and INDEX.md listing every component, what of
+    the build it is and where its text came from, after `preface`. ((path under out_dir, file written), ...)."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    safe = lambda text: re.sub(r"[^A-Za-z0-9._+-]+", "_", text).strip("_")  # noqa: E731
+    cell = lambda text: str(text).replace("|", "/").replace("\n", " ")  # noqa: E731
+    written: List[Tuple[str, Path]] = []
+    rows = []
+    order = {"runtime": 0, "package": 1, "wheel": 1, "source package": 1, "system": 3}
+    for comp in sorted(components, key=lambda c: (order.get(c.kind, 2), c.name.lower(), c.kind)):
+        folder = safe(f"{comp.name}-{comp.version}" if comp.version else comp.name)
+        if comp.kind.startswith("inside "):
+            folder = safe(f"{comp.kind[7:]}--{comp.name}")
+        for name, body in comp.notices:
+            target = out_dir / folder / "/".join(safe(part) for part in name.replace("\\", "/").split("/"))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(body)
+            written.append((target.relative_to(out_dir).as_posix(), target))
+        shown = ", ".join(comp.files[:3]) + (f" and {len(comp.files) - 3} more" if len(comp.files) > 3 else "")
+        rows.append(f"| {cell(comp.name)} | {cell(comp.version)} | {cell(comp.licence)} | {cell(comp.kind)} | "
+                    f"{cell(shown)} | {cell(comp.origin)} | {f'`{folder}/`' if comp.notices else 'none needed'} |")
+    index = [f"# Third-party licences: {title}", "",
+             "Each component below is under its own licence, not ELI's. Its folder holds the licence, copyright and",
+             "notice files the component carries itself (or, where it carries none, those named in the last column but",
+             "one). The source of each component under the LGPL is listed in LGPL_SOURCES.md, attached to the release.",
+             *([preface] if preface else []),
+             "", "| Component | Version | Licence | What it is | Files | Where its text came from | Folder |",
+             "|---|---|---|---|---|---|---|", *rows, ""]
+    (out_dir / "INDEX.md").write_text("\n".join(index), encoding="utf-8")
+    written.append(("INDEX.md", out_dir / "INDEX.md"))
+    return written
 
 
 def bundle_native_lgpl(bundle: Optional[Path]) -> List[Dict[str, object]]:
@@ -1301,9 +1854,25 @@ def main(argv: List[str]) -> int:
         found = gpl_archives(Path(argv[1]))
         for line in found:
             print(f"::error::{argv[1]} holds what ELI v3 does not pass on: {line}", file=sys.stderr)
-        if not found:
-            print(f"[gpl] {argv[1]}: no package under the GPL, nothing left out")
-        return 1 if found else 0
+        if found:
+            return 1
+        print(f"[gpl] {argv[1]}: no package under the GPL, nothing left out")
+        components, problems = wheel_components(Path(argv[1]))
+        for line in problems:
+            print(f"::error::{argv[1]}: no licence or notice file for {line}", file=sys.stderr)
+        if problems:
+            return 1
+        write_notices(components, Path(argv[1]) / NOTICES_DIR, f"the packages in {Path(argv[1]).name}/")
+        print(f"[licences] {argv[1]}: {len(components)} components, their notices in {NOTICES_DIR}/")
+        return 0
+    if argv[:1] == ["--check-legal"] and len(argv) >= 2:
+        missing = {name: legal_files_missing(Path(name)) for name in argv[1:]}
+        for name, lacks in missing.items():
+            for legal in lacks:
+                print(f"::error::{name} does not carry {legal}", file=sys.stderr)
+            if not lacks:
+                print(f"[licences] {name}: carries ELI's licence, EULA and notices")
+        return 1 if any(missing.values()) else 0
     if argv[:1] == ["--check-bundle"] and len(argv) == 2:
         found = bundle_breaches(Path(argv[1]))
         for line in found:

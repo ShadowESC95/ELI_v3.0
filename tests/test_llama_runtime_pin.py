@@ -152,6 +152,18 @@ def test_a_binding_change_that_no_longer_applies_stops_the_build(tmp_path):
         source.apply_binding_changes(tmp_path)
 
 
+def test_the_engine_wheel_carries_llama_cpps_licence():
+    """Upstream's wheel holds the bindings' LICENSE.md alone, while libllama, libggml and libmtmd are llama.cpp's
+    (MIT, and xxHash's BSD inside libmtmd): every bundle and GPU pack passed them on without their notices.
+    The source the builds use names them as the wheel's licence files, and no pack is published without them."""
+    source = _source_module()
+    (change,) = [new for name, _old, new in source.BINDING_CHANGES if name == "pyproject.toml"]
+    assert "wheel.license-files" in change
+    assert all(f in change for f in ('"vendor/llama.cpp/LICENSE"', '"vendor/llama.cpp/licenses/*"', "vendor/**/LICEN"))
+    packs = (ROOT / ".github" / "workflows" / "gpu-packs.yml").read_text(encoding="utf-8")
+    assert packs.count("python packaging/gpl_sources.py --check-wheels wheelhouse") == 2     # Vulkan and CUDA
+
+
 @pytest.mark.parametrize("filters", [True, False])
 def test_the_source_unpacks_with_or_without_extraction_filters(tmp_path, monkeypatch, filters):
     """The last 3.10 with installers (macOS, Windows) has no filter=, and the source was never unpacked there."""

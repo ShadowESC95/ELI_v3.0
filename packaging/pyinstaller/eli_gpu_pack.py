@@ -1443,7 +1443,8 @@ def _download(url: str, path: Path) -> None:
 
 
 def _vendor_cuda_runtime(libdir: Path, tmp: Path, cuda_idx: str = "cu124") -> None:
-    """Fetch cudart + cublas from NVIDIA's official PyPI wheels into libdir.
+    """Fetch cudart + cublas from NVIDIA's official PyPI wheels into libdir, with the licence each wheel
+    carries (NVIDIA's CUDA EULA) beside them as <package>-<version>.<its name>.
 
     Prefer the CUDA minor the llama wheel was built against (cu126 → 12.6.x),
     then newer 12.x lines — a too-old cudart against a newer libggml-cuda.so is
@@ -1498,8 +1499,13 @@ def _vendor_cuda_runtime(libdir: Path, tmp: Path, cuda_idx: str = "cu124") -> No
             for name in z.namelist():
                 base = name.rsplit("/", 1)[-1]
                 if want_ext in base and ("/bin/" in name or "/lib/" in name):
-                    with z.open(name) as src, open(libdir / base, "wb") as dst:
-                        shutil.copyfileobj(src, dst)
+                    target = libdir / base
+                elif ".dist-info/" in name and base.lower().startswith(("licen", "copying", "notice")):
+                    target = libdir / f"{pkg}-{ver}.{base}"
+                else:
+                    continue
+                with z.open(name) as src, open(target, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
 
 
 def _shared_memory_gpu() -> bool:

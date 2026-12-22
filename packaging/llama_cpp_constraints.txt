@@ -6,4 +6,4 @@
 # tests/test_llama_runtime_pin.py enforces it.
 # Not on PyPI: 0.3.38 with llama.cpp v1.1.1, made by packaging/llama_source.py, which
 # reads this line. Install it before anything that asks for llama-cpp-python.
-llama-cpp-python==0.3.38.2
+llama-cpp-python==0.3.38.3

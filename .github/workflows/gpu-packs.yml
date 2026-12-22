@@ -156,6 +156,11 @@ jobs:
           sys.exit(0 if hits else 1)
           EOF
 
+      - name: The wheel carries llama.cpp's licence and what its libraries compile in
+        shell: bash
+        # packaging/llama_source.py adds them (wheel.license-files); a pack without them is not published
+        run: python packaging/gpl_sources.py --check-wheels wheelhouse
+
       - name: Publish to the gpu-packs pre-release
         id: publish
         continue-on-error: true
@@ -303,6 +308,11 @@ jobs:
           # a wheel without the CUDA backend library is a CPU build wearing a cuda- prefix
           sys.exit(0 if hits else 1)
           EOF
+
+      - name: The wheel carries llama.cpp's licence and what its libraries compile in
+        shell: bash
+        # packaging/llama_source.py adds them (wheel.license-files); a pack without them is not published
+        run: python packaging/gpl_sources.py --check-wheels wheelhouse
 
       - name: Publish to the gpu-packs pre-release
         id: publish

@@ -54,6 +54,33 @@ def test_artifact_stages_license(script, label):
         f"the {label} build does not stage THIRD_PARTY_NOTICES.md"
 
 
+def test_elis_own_wheel_and_sdist_carry_its_licence_eula_and_notices(tmp_path):
+    """The wheel and sdist on each release carried LICENSE alone (setuptools' default), not the EULA it points
+    to, NOTICE or the third-party notices. pyproject.toml names them, and the release checks what it built.
+    Invented archives."""
+    import io
+    import tarfile
+    import zipfile
+    gs = _gpl_sources()
+    legal = gs._project(REPO)["license-files"]
+    assert sorted(legal) == sorted(DOCS + ("COMMERCIAL_EULA.md",))
+    whl = tmp_path / "eli_v3-1.0-py3-none-any.whl"
+    with zipfile.ZipFile(whl, "w") as z:
+        for name in legal:
+            z.writestr(f"eli_v3-1.0.dist-info/licenses/{name}", "terms")
+    sdist = tmp_path / "eli_v3-1.0.tar.gz"
+    with tarfile.open(sdist, "w:gz") as t:
+        for name in ("LICENSE", "PKG-INFO"):
+            info = tarfile.TarInfo(f"eli_v3-1.0/{name}")
+            info.size = 5
+            t.addfile(info, io.BytesIO(b"terms"))
+    assert gs.legal_files_missing(whl, REPO) == []
+    assert gs.legal_files_missing(sdist, REPO) == [n for n in legal if n != "LICENSE"]
+    assert gs.main(["--check-legal", str(whl), str(sdist)]) == 1
+    release = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "python packaging/gpl_sources.py --check-legal dist/*.whl dist/*.tar.gz" in release
+
+
 def test_windows_installer_shows_license():
     iss = (REPO / "packaging" / "windows" / "installer.iss").read_text(encoding="utf-8")
     assert "LicenseFile=" in iss, "Inno installer has no licence pane"
@@ -767,6 +794,7 @@ def test_a_wheelhouse_holding_a_gpl_package_is_refused_and_pyautogui_goes_in_wit
         with zipfile.ZipFile(path, "w") as z:
             z.writestr(f"{name}/__init__.py", "")
             z.writestr(f"{name}-{version}.dist-info/METADATA", f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n{meta}")
+            z.writestr(f"{name}-{version}.dist-info/licenses/LICENSE", f"Copyright (c) the {name} authors\n")
         return path
 
     house = tmp_path / "wheelhouse"
@@ -879,6 +907,7 @@ def test_the_files_left_out_go_from_the_environment_and_the_wheels(tmp_path, mon
         for rel, body in files.items():
             z.writestr(rel, body)
         z.writestr("example_wake-0.4.dist-info/METADATA", "Metadata-Version: 2.1\nName: example-wake\nVersion: 0.4\n")
+        z.writestr("example_wake-0.4.dist-info/LICENSE", "Copyright (c) the example-wake authors\n")
         z.writestr("example_wake-0.4.dist-info/RECORD", "".join(f"{rel},,\n" for rel in files))
     assert gs.main(["--check-wheels", str(house)]) == 1
     assert "holds 2 file(s) under CC-BY-NC-SA-4.0" in capsys.readouterr().err
@@ -1115,6 +1144,7 @@ def test_a_wheelhouse_installs_offline_without_what_is_left_out(tmp_path, monkey
         with zipfile.ZipFile(path, "w") as z:
             z.writestr(f"{dist}/__init__.py", "")
             z.writestr(f"{dist}-{version}.dist-info/METADATA", meta)
+            z.writestr(f"{dist}-{version}.dist-info/LICENSE", f"Copyright (c) the {name} authors\n")
             z.writestr(f"{dist}-{version}.dist-info/WHEEL", "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
             z.writestr(f"{dist}-{version}.dist-info/RECORD", "")
         return path
@@ -1133,7 +1163,7 @@ def test_a_wheelhouse_installs_offline_without_what_is_left_out(tmp_path, monkey
                          capture_output=True, text=True, timeout=300)
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert f"example-codec-{gs.PLACEHOLDER_VERSION}" in ran.stdout and "example-speech-1.2" in ran.stdout
-    assert gs.main(["--leave-out", str(house)]) == 0 and len(list(house.iterdir())) == 3     # kept, not doubled
+    assert gs.main(["--leave-out", str(house)]) == 0 and len(list(house.glob("*.whl"))) == 3     # kept, not doubled
     build = (REPO / "build_packages.sh").read_text(encoding="utf-8")
     loop = build.split("build_windows_wheelhouse_for() {", 1)[1].split("torch \\", 1)[0]
     assert '--abi "$abi" --abi abi3 --abi none' in loop, "the wheelhouse leaves out abi3 wheels (tokenizers) again"
@@ -1157,6 +1187,188 @@ def test_the_source_archive_says_plainly_when_the_builds_carry_no_gpl_package(tm
     assert gs.fetch_all(out) == 0
     assert sorted(p.name for p in out.iterdir()) == [gs.LGPL_LISTING, "SOURCES.md"]
     assert "carry no package under the GPL" in (out / "SOURCES.md").read_text(encoding="utf-8")
+
+
+def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, monkeypatch):
+    """PyInstaller kept the licence files of 25 of the 200-odd packages 3.0.195's Windows build carried, and
+    none of what wheels copy in from other projects (OpenBLAS, the GCC runtime, libquadmath). Each file a
+    build collects is traced to what it belongs to; each component goes with its own licence files, else its
+    source's, else the published text of a licence that names no holder; a library copied in that its
+    package's notices do not cover goes with its family's stored texts, else the build machine's copyright
+    file for it; anything else stops the build. Invented packages; the network, dpkg and the runtime's
+    licence replaced."""
+    import os
+    import subprocess
+    gs = _gpl_sources()
+    site, repo = tmp_path / "site", tmp_path / "repo"
+    repo.mkdir()
+    (repo / "pyproject.toml").write_text('[project]\nname = "example-app"\nversion = "1.0"\n', encoding="utf-8")
+    monkeypatch.setattr(gs.tempfile, "gettempdir", lambda: str(tmp_path / "build-temp"))
+    mit = b"MIT License\nCopyright (c) Example Plain authors\n"
+    _invented_dist(site, "example-plain", "1.0", {"exampleplain/__init__.py": b"",
+                                                  "example_plain-1.0.dist-info/licenses/LICENSE": mit},
+                   "License-Expression: MIT\nLicense-File: LICENSE\n")
+    _invented_dist(site, "example-bare", "2.0", {"examplebare/__init__.py": b""}, "License-Expression: BSD-3-Clause\n")
+    _invented_dist(site, "example-widgets", "6.0", {"examplewidgets/__init__.py": b""},
+                   "License: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only\n")
+    _invented_dist(site, "example-silent", "0.1", {"examplesilent/__init__.py": b""}, "License-Expression: MIT\n")
+    grafted = {"examplemath/__init__.py": b"", "examplemath/core.cpython-312.so": b"\x7fELF",
+               "examplemath/LICENSE.txt": b"Copyright (c) Example Math. It bundles libnamedthing.\n",
+               "examplemath.libs/libgfortran-0a1b2c3d.so.5.0.0": b"\x7fELF",
+               "examplemath.libs/libnamedthing-0a1b2c3d.so.1": b"\x7fELF",
+               "examplemath.libs/libexamplecodec-0a1b2c3d.so.1.2": b"\x7fELF",
+               "examplemath.libs/libnoonesthing-0a1b2c3d.so.3": b"\x7fELF"}
+    _invented_dist(site, "example-math", "3.0", grafted, "License-Expression: BSD-3-Clause\n")
+    _invented_dist(site, "example-starter", "6.1", {"examplestarter/__init__.py": b"",
+                                                    "example_starter-6.1.dist-info/COPYING.txt": b"GPL with an exception\n"},
+                   "License: GPLv2-or-later with a special exception\n")
+    (site / "examplemath" / "__pycache__").mkdir()
+    (site / "examplemath" / "__pycache__" / "core.cpython-312.pyc").write_bytes(b"")   # in no RECORD
+    usr = tmp_path / "usr" / "lib"
+    usr.mkdir(parents=True)
+    for name in ("libexampleaudio.so.2", "stray.dat"):
+        (usr / name).write_bytes(b"\x7fELF")
+    (repo / "eli.py").write_text("", encoding="utf-8")
+    installed = gs.installed_distributions([str(site)])
+
+    def fetch(name, version, home):
+        if name == "example-bare":
+            return [("LICENSE", b"BSD 3-Clause\nCopyright (c) Example Bare\n")], "https://example.invalid/example-bare-2.0.tar.gz"
+        raise ValueError("no licence file in its sdist")
+
+    def dpkg(cmd, capture_output, text):
+        if cmd[:2] == ["dpkg", "-S"]:
+            owned = {"libexamplecodec.so.1.2": "libexamplecodec1", "libexampleaudio.so.2": "libexampleaudio2"}
+            lines = [f"{owned[Path(n).name]}:amd64: /usr/lib/{Path(n).name}" for n in (a[2:] for a in cmd[2:])
+                     if Path(n).name in owned]
+            return subprocess.CompletedProcess(cmd, 0, "\n".join(lines) + "\n", "")
+        return subprocess.CompletedProcess(cmd, 0, f"{cmd[-1].split(':')[0]}-src\t1.0-1\n", "")
+    monkeypatch.setattr(gs.shutil, "which", lambda name: "/usr/bin/dpkg")
+    monkeypatch.setattr(gs, "_copyright_text", lambda package: f"Files: *\nCopyright: Example {package}\nLicense: Expat\n"
+                        if package.startswith("libexample") else "")
+    monkeypatch.setattr(gs, "_runtime_notices", lambda: [("LICENSE.txt", b"PSF licence, invented\n")])
+    collected = [(rel, str(site / rel)) for rel in grafted] + [
+        ("exampleplain/__init__.py", str(site / "exampleplain" / "__init__.py")),
+        ("examplebare/__init__.py", str(site / "examplebare" / "__init__.py")),
+        ("examplewidgets/__init__.py", str(site / "examplewidgets" / "__init__.py")),
+        ("examplesilent/__init__.py", str(site / "examplesilent" / "__init__.py")),
+        ("examplemath/__pycache__/core.cpython-312.pyc", str(site / "examplemath" / "__pycache__" / "core.cpython-312.pyc")),
+        ("os.py", os.__file__), ("libexampleaudio.so.2", str(usr / "libexampleaudio.so.2")),
+        ("stray.dat", str(usr / "stray.dat")), ("eli.py", str(repo / "eli.py"))]
+    components, problems = gs.carried_components(collected, installed, root=repo, fetch=fetch, run=dpkg,
+                                                 also={"example-starter": "its bootloader"})
+    by_name = {(c.name, c.kind): c for c in components}
+    assert by_name[("example-plain", "package")].notices == (("licenses/LICENSE", mit),)
+    assert by_name[("example-bare", "package")].origin.startswith("its source: https://example.invalid/")
+    widgets = by_name[("example-widgets", "package")]
+    assert [n for n, _ in widgets.notices] == ["LGPL-3.0-only.txt", "GPL-3.0-only.txt"] and "published text" in widgets.origin
+    assert by_name[("example-starter", "package")].files == ("its bootloader",)
+    math = by_name[("example-math", "package")]
+    assert "examplemath/__pycache__/core.cpython-312.pyc" in math.files            # by its folder
+    gcc = by_name[("GCC runtime", "inside example-math")]
+    assert [n for n, _ in gcc.notices] == ["GPL-3.0-only.txt", "gcc-runtime/COPYING.RUNTIME"]
+    codec = by_name[("examplecodec", "inside example-math")]
+    assert "libexamplecodec1 (its copyright file)" in codec.origin and codec.licence == "Expat"
+    assert not any(c.name == "namedthing" for c in components)                        # its package's notice names it
+    assert by_name[("Python", "runtime")].files == ("os.py",)
+    assert by_name[("libexampleaudio2", "system")].notices[0][0] == "libexampleaudio2/copyright"
+    assert not any("eli.py" in f for c in components for f in c.files)                 # ELI's own
+    assert len(problems) == 3, problems
+    assert any(p.startswith("example-silent 0.1") and "no licence text in the package" in p for p in problems)
+    assert any(p.startswith("noonesthing") and "inside example-math 3.0" in p for p in problems)
+    assert any(p.startswith("stray.dat") for p in problems)
+
+    written = dict(gs.write_notices(components, tmp_path / gs.NOTICES_DIR, "Example 1.0", "Models: see their folders."))
+    index = written["INDEX.md"].read_text(encoding="utf-8")
+    assert index.startswith("# Third-party licences: Example 1.0") and "Models: see their folders." in index
+    assert "| example-bare | 2.0 |" in index and "`example-math--GCC_runtime/`" in index
+    assert written["example-plain-1.0/licenses/LICENSE"].read_bytes() == mit
+    assert (gs.NOTICE_TEXTS / "GPL-3.0-only.txt").read_bytes() == written["example-math--GCC_runtime/GPL-3.0-only.txt"].read_bytes()
+
+    spec = (REPO / "ELI.spec").read_text(encoding="utf-8")
+    wired = spec.split("gpl_sources.carried_components(", 1)[1].split("pyz = PYZ(", 1)[0]
+    assert "wheel_components(_gpu_pack_dir)" in wired and "_fail(" in wired and "gpl_sources.NOTICES_DIR}/{_rel}" in wired
+
+
+def test_the_wheels_a_release_passes_on_go_with_their_notices(tmp_path, monkeypatch, capsys):
+    """The wheelhouses and the GPU packs go out as the wheels and sdists pip downloaded or the release built.
+    One that carries no licence file (an sdist that has none, a wheel without its project's text) gets it
+    from its source; one with none anywhere stops the release. Invented archives; the network replaced."""
+    import io
+    import tarfile
+    import zipfile
+    gs = _gpl_sources()
+    wheels = tmp_path / "wheelhouse"
+    wheels.mkdir()
+    with zipfile.ZipFile(wheels / "example_engine-1.0-py3-none-linux_x86_64.whl", "w") as z:
+        z.writestr("example_engine-1.0.dist-info/METADATA", "Metadata-Version: 2.1\nName: example-engine\nVersion: 1.0\n"
+                   "License: MIT\n")
+        z.writestr("example_engine-1.0.dist-info/licenses/LICENSE.md", "MIT License\nCopyright (c) Example Engine\n")
+        z.writestr("example_engine-1.0.dist-info/licenses/vendor/core/LICENSE", "MIT License\nCopyright (c) The ggml authors\n")
+        z.writestr("example_engine/lib/libggml-base.so", "\x7fELF")
+        z.writestr("example_engine/lib/libquadmath-0a1b2c3d.so.0", "\x7fELF")
+
+    def sdist(name, version, files):
+        body = io.BytesIO()
+        with tarfile.open(fileobj=body, mode="w:gz") as t:
+            for rel, text in {"PKG-INFO": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\nLicense: MIT\n",
+                              **files}.items():
+                data = text.encode()
+                info = tarfile.TarInfo(f"{name}-{version}/{rel}")
+                info.size = len(data)
+                t.addfile(info, io.BytesIO(data))
+        (wheels / f"{name}-{version}.tar.gz").write_bytes(body.getvalue())
+    sdist("example-tidy", "2.0", {"tidy.py": "", "LICENSE": "MIT License\nCopyright (c) Example Tidy\n"})
+    sdist("example-quiet", "3.0", {"quiet.py": ""})
+    monkeypatch.setattr(gs, "fetched_notices", lambda name, version, home: (_ for _ in ()).throw(ValueError("none at its tag")))
+    assert gs.main(["--check-wheels", str(wheels)]) == 1
+    assert "example-quiet-3.0.tar.gz (MIT): no licence text in the package, and none at its tag" in capsys.readouterr().err
+    assert not (wheels / gs.NOTICES_DIR).exists()
+    (wheels / "example-quiet-3.0.tar.gz").unlink()
+    assert gs.main(["--check-wheels", str(wheels)]) == 0
+    index = (wheels / gs.NOTICES_DIR / "INDEX.md").read_text(encoding="utf-8")
+    assert "| example-engine | 1.0 | MIT | wheel |" in index and "| example-tidy | 2.0 | MIT | source package |" in index
+    # the engine's own notices name ggml (llama.cpp's libraries); libquadmath's LGPL text goes beside it
+    assert "llama.cpp" not in index and "`example-engine--libquadmath_GCC/`" in index
+    assert (wheels / gs.NOTICES_DIR / "example-tidy-2.0" / "LICENSE").is_file()
+
+
+def test_the_lgpl_packages_stay_files_a_user_can_replace(tmp_path):
+    """The LGPL lets a closed program use a library its user can swap for a changed version. PyInstaller
+    compiled zeroconf, python-xlib, num2words and Qt for Python's own Python into the program's archive, where
+    no one can. Each LGPL package's top-level modules are collected as plain files, and a build that still
+    archived one stops. Invented packages."""
+    gs = _gpl_sources()
+    site = tmp_path / "site"
+    _invented_dist(site, "example-x11", "0.3", {"examplex11/__init__.py": b"", "examplex11/display.py": b"",
+                                                 "example_flat.py": b"", "../../../bin/example-x11-tool": b""},
+                   "License: LGPLv2+\nClassifier: License :: OSI Approved :: GNU Lesser General Public License v2 or later (LGPLv2+)\n")
+    _invented_dist(site, "example-plain", "1.0", {"exampleplain/__init__.py": b""}, "License-Expression: MIT\n")
+    modules = gs.lgpl_modules(gs.installed_distributions([str(site)]))
+    assert modules == {"examplex11": "example-x11", "example_flat": "example-x11"}
+    spec = (REPO / "ELI.spec").read_text(encoding="utf-8")
+    assert '**{_m: "py" for _m in _lgpl_modules}' in spec
+    check = spec.split("_archived = ", 1)[1].split("\n\n", 1)[0]
+    assert "a.pure" in check and "_fail(" in check
+
+
+def test_the_stored_licence_texts_are_the_ones_each_family_names():
+    """packaging/notices/ holds the texts a build carries for a library whose package names it nowhere, and
+    for a package that carries no text of a licence that names no holder; SOURCES.md says where each came
+    from. A family naming a file that is not there would stop every build at the first library it matched;
+    a standard text is carried only for a licence whose text names no holder."""
+    gs = _gpl_sources()
+    stored = {p.relative_to(gs.NOTICE_TEXTS).as_posix() for p in gs.NOTICE_TEXTS.rglob("*") if p.is_file()} - {"SOURCES.md"}
+    named = {n for family in gs.NATIVE_LIBRARIES for n in family.notice} | {n for t in gs._STANDARD_TEXTS.values() for n in t}
+    assert named <= stored and stored <= named, (named ^ stored)
+    sources = (gs.NOTICE_TEXTS / "SOURCES.md").read_text(encoding="utf-8")
+    assert all(f"`{name}`" in sources for name in stored), [n for n in stored if f"`{n}`" not in sources]
+    assert [n for n, _ in gs.standard_texts("LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only")] == ["LGPL-3.0-only.txt",
+                                                                                                   "GPL-3.0-only.txt"]
+    assert gs.standard_texts("MIT") == [] and gs.standard_texts("GPL-3.0-only") == []
+    assert [n for n, _ in gs.standard_texts("Apache-2.0 AND MPL-2.0")] == ["Apache-2.0.txt", "MPL-2.0.txt"]
+    assert gs.is_notice_file("pkg-1.0.dist-info/licenses/LICENSE") and gs.is_notice_file("pkg/MIT-LICENSE.txt")
+    assert gs.is_notice_file("pypdfium2_raw/BUILD_LICENSES/zlib.txt") and not gs.is_notice_file("pkg/license.py")
 
 
 def test_the_third_party_notices_name_this_product():

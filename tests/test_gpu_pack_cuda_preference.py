@@ -116,6 +116,38 @@ def test_assert_cuda_runtime_complete_ok_with_cudart_cublas(tmp_path):
     eli_gpu_pack._assert_cuda_runtime_complete(lib)
 
 
+def test_the_cuda_runtime_it_fetches_keeps_nvidias_licence_beside_it(tmp_path, monkeypatch):
+    """cudart and cuBLAS come from NVIDIA's own wheels on PyPI, onto the user's machine, and only their
+    libraries were kept: NVIDIA's licence, which each wheel carries, was thrown away with the wheel. Invented
+    wheels; PyPI replaced."""
+    import io
+    import json
+    import zipfile
+    ext = ".dll" if sys.platform == "win32" else ".so"
+    tag = "win_amd64" if sys.platform == "win32" else "manylinux2014_x86_64"
+
+    def wheel(path, pkg):
+        stem = pkg.replace("-", "_")
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr(f"nvidia/{pkg.split('-')[1]}/lib/lib{pkg.split('-')[1]}{ext}.12", "lib")
+            z.writestr(f"{stem}-12.6.77.dist-info/licenses/License.txt", f"NVIDIA licence for {pkg}")
+            z.writestr(f"{stem}-12.6.77.dist-info/METADATA", "Name: x")
+
+    def urlopen(url, timeout):
+        pkg = url.split("/pypi/", 1)[1].split("/", 1)[0]
+        files = [{"filename": f"{pkg}-12.6.77-py3-none-{tag}.whl", "url": f"https://files.example.invalid/{pkg}.whl"}]
+        return io.BytesIO(json.dumps({"releases": {"12.6.77": files}, "info": {"version": "12.6.77"}}).encode())
+    monkeypatch.setattr(eli_gpu_pack.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(eli_gpu_pack, "_download", lambda url, path: wheel(path, url.rsplit("/", 1)[1][:-4]))
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    eli_gpu_pack._vendor_cuda_runtime(lib, tmp_path, "cu126")
+    kept = sorted(p.name for p in lib.iterdir())
+    assert "nvidia-cuda-runtime-cu12-12.6.77.License.txt" in kept and "nvidia-cublas-cu12-12.6.77.License.txt" in kept
+    assert (lib / "nvidia-cublas-cu12-12.6.77.License.txt").read_text() == "NVIDIA licence for nvidia-cublas-cu12"
+    assert not any(n == "METADATA" for n in kept)
+
+
 def test_dedupe_removes_duplicate_top_level_natives(tmp_path):
     staging = tmp_path / "staging"
     primary = staging / "llama_cpp" / "lib"

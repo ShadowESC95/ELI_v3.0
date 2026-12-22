@@ -101,9 +101,18 @@ _INSTALL_BACKENDS = '''
     endif()
 '''
 
+# The wheel carries llama.cpp's licence and the licences of what its libraries compile in (libmtmd: xxHash,
+# the SHA-256 and rotate-bits code), beside the bindings' own: upstream's wheel holds only its LICENSE.md,
+# though libllama, libggml and libmtmd are llama.cpp's, and the MIT and BSD notices go with every copy.
+# scikit-build-core copies each match to the wheel's .dist-info/licenses/, under its path here.
+_LICENSE_FILES = (
+    'wheel.license-files = ["LICEN[CS]E*", "vendor/llama.cpp/LICENSE", "vendor/llama.cpp/AUTHORS", '
+    '"vendor/llama.cpp/licenses/*", "vendor/llama.cpp/vendor/**/LICEN[CS]E*"]\n')
+
 # (file, text upstream has, text ELI's build needs), each found exactly once or the build stops: where
 # 0.3.38's llama_cpp.py disagrees with v1.1.1's include/llama.h and ggml/include/ggml.h (check_bindings
-# lists them; its mtmd_cpp.py agrees), and the loading of backends kept in libraries of their own.
+# lists them; its mtmd_cpp.py agrees), the loading of backends kept in libraries of their own, and the
+# licence files the wheel carries.
 BINDING_CHANGES = (
     ("llama_cpp/llama_cpp.py", "LLAMA_SESSION_VERSION = 10\n", "LLAMA_SESSION_VERSION = 11\n"),
     ("llama_cpp/llama_cpp.py", "LLAMA_STATE_SEQ_VERSION = 3\n", "LLAMA_STATE_SEQ_VERSION = 4\n"),
@@ -128,6 +137,7 @@ BINDING_CHANGES = (
      "ctypes_function = ctypes_function_for_shared_library(_lib)\n" + _LOAD_BACKENDS),
     ("CMakeLists.txt", "    llama_cpp_python_install_target(ggml-vulkan)\n",
      "    llama_cpp_python_install_target(ggml-vulkan)\n" + _INSTALL_BACKENDS),
+    ("pyproject.toml", 'wheel.packages = ["llama_cpp"]\n', 'wheel.packages = ["llama_cpp"]\n' + _LICENSE_FILES),
 )
 
 

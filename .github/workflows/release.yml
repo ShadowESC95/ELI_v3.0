@@ -862,7 +862,10 @@ jobs:
         run: python scripts/licensing/sign_release_manifest.py --require
 
       - name: Build Python wheel + sdist
-        run: python -m build --wheel --sdist --outdir dist/
+        run: |
+          python -m build --wheel --sdist --outdir dist/
+          # each carries ELI's licence, its EULA, NOTICE and the third-party notices (pyproject.toml, license-files)
+          python packaging/gpl_sources.py --check-legal dist/*.whl dist/*.tar.gz
 
       - name: Build Debian package
         env:

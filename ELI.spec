@@ -424,6 +424,10 @@ if sys.platform == "darwin":
 # PyAutoGUI's GPL dependencies, which the check above found uninstalled: not collected even so
 excludes += gpl_sources.left_out_modules()
 
+# The LGPL packages stay files a user can replace with a changed version (LGPL-2.1 section 6, LGPL-3.0
+# section 4): their modules go beside the program as plain .py files, not into its archive.
+_lgpl_modules = gpl_sources.lgpl_modules()
+
 a = Analysis(
     [str(ENTRY)],
     pathex=[str(ROOT), str(ROOT / "packaging" / "pyinstaller")],
@@ -438,8 +442,12 @@ a = Analysis(
     # the NVIDIA GPU pack shadows it via sys.path priority (see
     # rthook_eli_frozen_paths.py / eli_gpu_pack.py), which only works with
     # normal path-based imports.
-    module_collection_mode={"llama_cpp": "py"},
+    module_collection_mode={"llama_cpp": "py", **{_m: "py" for _m in _lgpl_modules}},
 )
+_archived = sorted({_n.split(".")[0] for _n, _s, _t in a.pure if _n.split(".")[0] in _lgpl_modules})
+if _archived:
+    _fail("LGPL packages compiled into the program's archive, where a user cannot replace them: "
+          + ", ".join(f"{_m} ({_lgpl_modules[_m]})" for _m in _archived))
 
 # ── Each model the bundle carries, with its licence beside it ───────────────────
 # Every model or weight file in the bundle (the voice's, the embedder, the wake word's feature models,
@@ -474,6 +482,28 @@ for _dest, _src, _typ in list(a.datas):
         print(f"[ELI.spec] {_model.licence} licence beside {_folder}/ ({_model.key})")
 if _model_problems:
     _fail("models without a licence a closed, paid product may pass on: " + "; ".join(_model_problems))
+
+# ── Each third-party component the bundle carries, with its own licence and notice files ─────────
+# Every file collected is traced to what it belongs to (an installed package, the Python runtime, a library
+# from this machine, or one a wheel copied in from another project), and that component's own licence,
+# copyright and notice files go in THIRD_PARTY_LICENSES/ with INDEX.md (packaging/gpl_sources.py,
+# carried_components). The GPU packs ride along as wheels and are listed with what is inside them. A
+# component whose notices cannot be found stops the build.
+_collected = [(_d, _s) for _d, _s, _t in list(a.pure) + list(a.binaries) + list(a.datas) if _t != "SYMLINK"]
+_components, _notice_problems = gpl_sources.carried_components(_collected)
+if _gpu_pack_files:
+    _pack_components, _pack_problems = gpl_sources.wheel_components(_gpu_pack_dir)
+    _components += _pack_components
+    _notice_problems += _pack_problems
+if _notice_problems:
+    _fail("components without the licence or notice files they ask to be passed on with: "
+          + "; ".join(_notice_problems))
+_notices_tmp = Path(_tempfile.mkdtemp(prefix="eli_notices_")) / gpl_sources.NOTICES_DIR
+for _rel, _written in gpl_sources.write_notices(
+        _components, _notices_tmp, f"ELI {APP_VERSION} for {sys.platform}",
+        "The models it carries are listed in models/MODEL_LICENSES.md, each with its licence in its folder."):
+    a.datas.append((f"{gpl_sources.NOTICES_DIR}/{_rel}", str(_written), "DATA"))
+print(f"[ELI.spec] {len(_components)} third-party components, their notices in {gpl_sources.NOTICES_DIR}/")
 
 pyz = PYZ(a.pure)
 

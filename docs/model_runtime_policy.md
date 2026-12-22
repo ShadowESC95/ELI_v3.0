@@ -79,7 +79,7 @@ measures on the loaded model:
 `packaging/llama_source.py` builds every bundle and GPU pack from upstream llama-cpp-python with a
 newer llama.cpp, so architectures upstream's release cannot load do load: today llama-cpp-python
 0.3.38 with llama.cpp v1.1.1 (`inkling2_loop`, `minicpm5_moe`, the `qwen4` pre-tokenizer, and qwen35
-files with fused tensors). Its version is in `packaging/llama_cpp_constraints.txt` (`0.3.38.2`, a label
+files with fused tensors). Its version is in `packaging/llama_cpp_constraints.txt` (`0.3.38.3`, a label
 upstream never publishes). A release of ELI keeps that llama.cpp on every machine. Moving to a newer one is
 the owner's choice, for a release: `python packaging/llama_source.py --propose <tag>` moves the pin and says
 which architectures and pre-tokenizers it adds (ELI v2 builds from the same source). Each
