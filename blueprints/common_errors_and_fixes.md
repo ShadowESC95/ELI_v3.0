@@ -1946,3 +1946,12 @@ where a user cannot change or replace them, as the LGPL asks they can.
 **Fix (3.0.197):** every LGPL package a build carries is collected as plain `.py` files beside the program, and
 a build that archived one stops. THIRD_PARTY_NOTICES.md says where each LGPL component is on each system and how
 to replace it, and the EULA lets a user reverse-engineer ELI as far as needed to debug such a change.
+
+## A test run or a script that opened the start-up window could abort as it ended
+
+**Symptom:** every test passed, then the process ended with "QThread: Destroyed while thread '' is still running"
+and an abort (exit code 134), on a macOS runner.
+**Cause:** the start-up window reads the machine and previews the load on worker threads, kept until they finish.
+A process that ended while one still ran (the probe is slower on some machines) destroyed it as the interpreter
+shut down, and Qt aborts on that. The app itself was not affected: it ends with a hard exit.
+**Fix (3.0.197):** at exit, each start-up worker still running is waited for, so it finishes before it goes.

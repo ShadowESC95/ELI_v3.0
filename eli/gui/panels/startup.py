@@ -7,6 +7,7 @@ Contains:
 """
 from __future__ import annotations
 
+import atexit
 import logging
 import os
 from pathlib import Path
@@ -165,6 +166,14 @@ def _run_worker(worker: QThread, on_result) -> None:
     worker.finished_result.connect(on_result)
     worker.finished.connect(lambda: _WORKERS.discard(worker))
     worker.start()
+
+
+@atexit.register
+def _wait_for_workers() -> None:
+    """At exit, each start-up worker still running is waited for: the set holding it goes as the interpreter shuts
+    down, and a QThread destroyed while it runs aborts the process (a test run on macOS ended so, its tests passed)."""
+    for worker in list(_WORKERS):
+        worker.wait()
 
 
 class _HwSummaryThread(QThread):

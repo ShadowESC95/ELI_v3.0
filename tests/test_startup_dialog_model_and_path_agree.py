@@ -217,3 +217,32 @@ def test_the_options_scroll_and_ok_and_cancel_stay_on_a_short_screen(app, tmp_pa
     app.sendEvent(box, wheel)
     assert box.value() == before
 
+
+def test_a_process_ending_while_a_start_up_worker_runs_waits_for_it(tmp_path):
+    """A test run on macOS passed every test, then aborted ("QThread: Destroyed while thread is still running"):
+    the dialog's hardware probe was still running when the interpreter shut down and destroyed it. A process
+    that ends while a start-up worker runs now waits for it, and ends cleanly."""
+    import subprocess
+    import sys
+    from pathlib import Path
+    child = tmp_path / "ends_early.py"
+    child.write_text(
+        "import time\n"
+        "from PySide6.QtWidgets import QApplication\n"
+        "app = QApplication([])\n"
+        "from eli.gui.panels import startup\n"
+        "class Slow(startup.QThread):\n"
+        "    finished_result = startup.pyqtSignal(int, str)\n"
+        "    def run(self):\n"
+        "        time.sleep(1)\n"
+        "        print('worker finished', flush=True)\n"
+        "        self.finished_result.emit(0, '')\n"
+        "startup._run_worker(Slow(), lambda *a: None)\n"
+        "print('main done', flush=True)\n", encoding="utf-8")
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
+    repo = Path(__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, str(child)], cwd=repo, env={**env, "PYTHONPATH": str(repo)},
+                          capture_output=True, text=True)
+    assert done.returncode == 0, (done.returncode, done.stderr[-800:])
+    assert done.stdout.splitlines()[-2:] == ["main done", "worker finished"], done.stdout
+
