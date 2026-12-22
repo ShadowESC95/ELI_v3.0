@@ -197,11 +197,16 @@ def goes_by_what_was_found(told: List[Tuple[str, Any]]) -> bool:
 
 def asks_for_work_here(text: str) -> bool:
     """Whether a message no command of ELI's takes as it stands tells it to do something to files on this machine
-    ("delete every .tmp file in ~/kite"): a task to work out, not talk."""
+    ("delete every .tmp file in ~/kite"): a task to work out, not talk. The instruction may come after a sentence that
+    sets it up ("the codes in ~/kite follow one rule. Work it out and write ...") or after a phrase that says what to
+    use ("using ~/kite/gate.txt, write a notice ..."): both were answered in the chat, and nothing was written."""
     from eli.memory.document_index import paths_said
-    from eli.runtime.command_splitter import asks_to_be_told, is_request, starts_with_command
-    return bool((starts_with_command(text, after_lead=True) or is_request(text)) and not asks_to_be_told(text)
-                and not _reads(text) and paths_said(text))
+    from eli.runtime.command_splitter import after_phrase_in_front, asks_to_be_told, is_request, sentences, starts_with_command
+    if not paths_said(text):
+        return False
+    return any((starts_with_command(said, after_lead=True) or is_request(said)) and not asks_to_be_told(said)
+               and not _reads(said)
+               for sentence in sentences(text) for said in filter(None, (sentence, after_phrase_in_front(sentence))))
 
 
 # Reading actions that do work to answer (examine, audit, analyse, diagnose), by name.

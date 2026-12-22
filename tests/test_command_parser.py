@@ -304,6 +304,28 @@ def test_what_goes_by_what_is_found_first_is_one_task(said):
     assert (r["action"], r["args"]["goal"]) == ("EXECUTE_GOAL", said)
 
 
+@pytest.mark.parametrize("said", [
+    "using the files in ~/kite, work out how many crates are left and write that number to ~/kite/left.txt",
+    "from the logs in ~/kite, figure out which van came last and write its name to ~/kite/last.txt",
+    "the prices in ~/kite/list.txt are in pence. Calculate the total in pounds and write it to ~/kite/total.txt",
+    "with ~/kite/menu.txt, draft a short note for the kitchen in ~/kite/note.txt",
+])
+def test_an_instruction_after_what_sets_it_up_is_a_task(said):
+    """A phrase saying what to use, or a sentence setting the work up, stood in front of the instruction: the message
+    was answered in the chat and nothing was written."""
+    r = route(said)
+    assert (r["action"], r["args"]["goal"]) == ("EXECUTE_GOAL", said)
+
+
+@pytest.mark.parametrize("said", [
+    "the prices in ~/kite/list.txt are in pence",
+    "in my view, ~/kite is a mess",
+    "using ~/kite for the photos was a mistake",
+])
+def test_what_only_names_a_folder_is_no_task(said):
+    assert route(said)["action"] == "CHAT"
+
+
 @pytest.mark.parametrize("said, action", [
     ("open firefox and play some jazz", "MULTI_COMMAND"),
     ("check the time and set an alarm for 7am", "MULTI_COMMAND"),

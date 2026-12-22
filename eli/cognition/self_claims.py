@@ -471,7 +471,7 @@ write""".split())
 
 # The verbs of the work a report of work in progress uses, beyond the ones commands start with.
 _WORK_VERBS = frozenset(("scan", "load", "wait", "queue", "index", "ingest", "restart", "trigger", "initiate", "initialise",
-                         "initialize", "process", "send", "start", "batch", "draft", "patch", "pull", "inspect", "parse"))
+                         "initialize", "process", "send", "start", "batch", "patch", "pull", "inspect", "parse"))
 
 
 @lru_cache(maxsize=1)

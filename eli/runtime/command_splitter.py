@@ -51,7 +51,9 @@ _SPLIT_VERBS = (
 )
 _IMP_START = re.compile(r"^\s*(" + _SPLIT_VERBS + r")\b", re.I)
 # Verbs a command also starts with that do not divide a sentence in two ("save it and tell me when it is done").
-_ALSO_STARTS = "call|delete|describe|forget|give|improve|look|remember|repair|save|store|tell|volume|go to|navigate|browse|visit"
+# "work out which boat came in second and write its name to ~/kite/second.txt" is work to do, and was talk.
+_ALSO_STARTS = ("call|delete|describe|forget|give|improve|look|remember|repair|save|store|tell|volume|go to|navigate|browse|visit"
+                "|work out|work it out|figure out|figure it out|calculate|compute|draft")
 _COMMAND_START = re.compile(r"^\s*(" + _SPLIT_VERBS + "|" + _ALSO_STARTS + r")\b", re.I)
 COMMAND_VERBS = tuple(sorted({v for v in (_SPLIT_VERBS + "|" + _ALSO_STARTS).split("|") if " " not in v}))
 
@@ -219,6 +221,21 @@ def starts_with_command(text: str, *, after_lead: bool = False) -> bool:
     `after_lead`, a greeting or courtesy in front of it is passed over first."""
     said = str(text or "")
     return bool(_COMMAND_START.match(_LEAD.sub("", said, count=1) if after_lead else said))
+
+
+# A phrase in front of an instruction that says what to use or where, up to its comma: "using the files in ~/kite,
+# work out ...", "from the logs in ~/kite, write ...". A preposition starts it.
+_PHRASE_IN_FRONT = re.compile(
+    r"^(?:using|from|with|in|on|for|by|after|before|given|based\s+on|according\s+to|out\s+of)\s[^,;]*[,;]\s*", re.I)
+
+
+def after_phrase_in_front(sentence: str) -> str:
+    """What follows a phrase in front of a sentence that says what to use or where ("using ~/kite/gate.txt, write a
+    notice" -> "write a notice"); "" when no such phrase stands in front. The phrase stays part of what is asked: a
+    command read without it would lose where ("in my downloads, open report.pdf")."""
+    said = _LEAD.sub("", str(sentence or "").strip(), count=1)
+    found = _PHRASE_IN_FRONT.match(said)
+    return said[found.end():].strip() if found else ""
 
 
 def after_lead(text: str) -> str:
