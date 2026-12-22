@@ -1,10 +1,10 @@
 # ELI v3.0 — New User Installation Guide
 
 > One hardware-aware GUI wizard.  
-> Releases: https://github.com/ShadowESC95/ELI_v3.0/releases/tag/v3.0.196  
+> Releases: https://github.com/ShadowESC95/ELI_v3.0/releases/tag/v3.0.197  
 > Full guide: **`first time Installation/INSTALLATION_GUIDE.md`**
 
-**Version:** 3.0.196
+**Version:** 3.0.197
 
 ## What the wizard installs (core)
 

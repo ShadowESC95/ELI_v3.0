@@ -481,7 +481,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `integrations/mpris/playerctl_backend.py` | 768 | MPRIS2/playerctl media backend (player resolve, transport, status). |
 | `integrations/ollama/client.py` | 547 | Optional Ollama backend client. |
 | `system/portable_app_control.py` | 1331 | Cross-platform installed-app discovery + open/close/minimise. |
-| `utils/platform_compat.py` | 2006 | Cross-platform layer (open url/file/app, volume, clipboard, notify, executables). |
+| `utils/platform_compat.py` | 2021 | Cross-platform layer (open url/file/app, volume, clipboard, notify, executables). |
 | `utils/log.py`, `cli/headless.py` | ~340 | Central logger; headless terminal REPL. |
 
 ## `world/` (embodied self-model) — 8.5k lines
