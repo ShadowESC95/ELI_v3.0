@@ -337,3 +337,22 @@ def test_a_gate_with_nothing_shown_explores_by_thompson_sampling_and_stops_once_
     opened = [ep.thompson([(0, 0), (0, 0)], rng=rng) for _ in range(400)]
     assert 0.35 < sum(opened) / len(opened) < 0.65
     assert ep.thompson([(1, 30), (29, 30)], rng=rng) == 1
+
+
+def test_the_proactive_daemon_a_test_starts_works_only_in_that_test():
+    """(1 of 2) The engine's lifecycle and the window start the proactive daemon, and its thread kept working
+    through the tests after: it reviewed the lessons on a later test's stores (the one above) and opened the
+    lesson that test meant to open, one run in many."""
+    from eli.planning import proactive_daemon as pd
+    pd.start_daemon()
+    assert pd._daemon_thread.is_alive() and pd._daemon.running
+
+
+def test_the_next_test_starts_with_no_daemon_thread_working():
+    """(2 of 2) The thread the test before started is stopped at once (stop() ends its waits) before this one
+    starts (tests/conftest.py); the daemon keeps its state, and start_daemon gives it a new thread."""
+    from eli.planning import proactive_daemon as pd
+    assert pd._daemon_thread is None and not pd._daemon.running and not pd._daemon.paused
+    pd.start_daemon()
+    assert pd._daemon_thread.is_alive()
+

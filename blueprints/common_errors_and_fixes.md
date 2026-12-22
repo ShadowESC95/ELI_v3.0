@@ -1955,3 +1955,13 @@ and an abort (exit code 134), on a macOS runner.
 A process that ended while one still ran (the probe is slower on some machines) destroyed it as the interpreter
 shut down, and Qt aborts on that. The app itself was not affected: it ends with a hard exit.
 **Fix (3.0.197):** at exit, each start-up worker still running is waited for, so it finishes before it goes.
+
+## Stopping the proactive daemon took up to a minute, and in the tests it never stopped
+
+**Symptom:** after the daemon was told to stop, its thread lived on for up to a minute; in the test suite a daemon
+one test started kept working through the tests after it, and one run in many a lessons test failed because the
+daemon had already opened the lesson the test was about to open.
+**Cause:** `stop()` only cleared a flag, and the loop slept a minute between rounds before it looked again; and
+nothing between tests stopped the thread the engine or the window had started.
+**Fix (3.0.197):** `stop()` ends the loop's wait at once. Each test starts with any daemon thread an earlier test
+left running stopped (`tests/conftest.py`); the daemon keeps its state, and `start_daemon` gives it a new thread.

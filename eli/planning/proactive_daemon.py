@@ -82,6 +82,7 @@ class ProactiveDaemon:
         self.package_root = Path(__file__).resolve().parents[2]
         self.running = False
         self.paused = False
+        self._wake = threading.Event()   # stop() sets it: the loop's waits end at once, not after their minute
         self.suggestion_queue = queue.Queue()
 
         # Two DB handles
@@ -833,6 +834,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
         Main proactive daemon loop
         """
         self.running = True
+        self._wake.clear()
         log.debug("[PROACTIVE] Daemon started - continuous learning active")
 
         # Mark this daemon thread as background so a foreground turn preempts its generations.
@@ -856,7 +858,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
             try:
                 _PACE.observe()
                 if self.paused:
-                    time.sleep(5)
+                    self._wake.wait(5)
                     continue
 
                 # A chosen model just came up: queue the hand-off notes an earlier close left to write.
@@ -1198,13 +1200,13 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     last_report = current_date
 
                 _maybe_update_persona_from_db()
-                time.sleep(60)
+                self._wake.wait(60)
 
             except KeyboardInterrupt:
                 break
             except Exception as e:
                 log.debug(f"[PROACTIVE] Daemon error: {e}")
-                time.sleep(60)
+                self._wake.wait(60)
 
         log.debug("[PROACTIVE] Daemon stopped")
 
@@ -1271,6 +1273,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
 
     def stop(self):
         self.running = False
+        self._wake.set()
 
     def pause(self):
         self.paused = True
