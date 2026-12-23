@@ -128,8 +128,15 @@ _NOT = re.compile(r"\b(?:not|no|never)\b|n['’]t\b", re.I)
 
 def wrong_day_now(text: str, now: Optional[datetime] = None) -> str:
     """How `text` gets the day wrong against the clock ("names Monday as tomorrow, and tomorrow is
-    Tuesday"), or "" when every weekday it places against now is right."""
+    Tuesday"), or "" when every weekday it places against now is right. Words quoted or reported are
+    someone else's, of their own day, and a sentence that names another date places its weekday on
+    that date: ELI quoting what was said on 27 October ("it's tuesday ...") was dropped as saying
+    that today is a Tuesday."""
+    from eli.cognition.supplied_in_message import without_supplied_text
     n = now or datetime.now()
+    text = without_supplied_text(text)
+    if any(day.date() != n.date() for _, day in _explicit_dates(text.lower(), n)):
+        return ""
     today, tomorrow = _WEEKDAYS[n.weekday()], _WEEKDAYS[(n.weekday() + 1) % 7]
     for m in _SAYS_TODAY.finditer(text or ""):
         said = m.group(2).lower()

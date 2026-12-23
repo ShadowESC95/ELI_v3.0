@@ -82,6 +82,11 @@ _MONDAY_NIGHT = datetime(2026, 11, 2, 23, 51)        # a Monday
     ("Tomorrow's Tuesday.", False),
     ("Friday is looming for the deadline.", False),           # a day still to come, said of one
     ("Monday's meeting went fine.", False),
+    # quoted or reported words are someone else's, and a sentence naming another date places its weekday there
+    ('On 20 October you wrote: "it\'s sunday and nothing works".', False),
+    ('20 October: *"it\'s sunday and nothing works"*', False),
+    ('You said "tomorrow is Friday" last week.', False),
+    ("Today, 2 November, it's Sunday.", True),
 ])
 def test_a_weekday_placed_against_now_is_held_to_the_clock(said, wrong):
     from eli.cognition.query_planner import wrong_day_now
