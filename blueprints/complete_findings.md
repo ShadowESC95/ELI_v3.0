@@ -148,12 +148,13 @@ heuristic rerank (lexical × recency × importance — `reranker.py` is explicit
 dependency-free reranker, NOT yet a neural cross-encoder; that's the designed
 upgrade point) → precise context assembly. Mode-aware retrieval budgets.
 
-**Memory.** Four SQLite stores — **user.sqlite3** (conversations, memories, KG,
-news, habits, user_patterns), **agent.sqlite3** (agent/self-improvement:
-dispatches, metrics, code_patches, failures, improvements — now the *single*
+**Memory.** Nine SQLite stores — **user.sqlite3** (conversations, memories, KG,
+news, habits, user_patterns), **agent.sqlite3** (ELI's own memory and self-improvement:
+dispatches, metrics, lessons, code_patches, failures, improvements — now the *single*
 failure store), **system_index.sqlite3** (your machine's executables for app launch —
 thousands, indexed live per machine),
-**coding_memory.sqlite3** (bug→fix memory). Plus FAISS (L2, 1/(1+dist) similarity,
+**coding_memory.sqlite3** (bug→fix memory), and the calendar, capability state, audit ledger,
+document index and coding repo index, each a store of its own; a new install has every table of each. Plus FAISS (L2, 1/(1+dist) similarity,
 nomic embedder, keyword fallback), a knowledge graph (multi-hop BFS), working
 memory (turn-scoped pins), and **dynamic facts** (volatile project/interest facts
 age out unless reaffirmed).

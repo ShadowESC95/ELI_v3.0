@@ -239,14 +239,20 @@ A single class that owns most persistent concerns:
 
 ## Schema
 
-The blank `user.sqlite3` template holds 28 tables and four FTS5 indexes. `memories`
-(+ `memories_fts`), `memories_archive`, `memory_meta`, `memory_links`, `memory_lineage`, `semantic`, `conversation_turns`,
-`conversations`, `session_summaries`, `kg_entities` (+ FTS), `kg_relations`, `recall_log`,
+The blank `user.sqlite3` template holds 35 tables and four FTS5 indexes. `memories`
+(+ `memories_fts`), `memories_archive`, `memory_meta`, `memory_links`, `memory_lineage`, `memory_claims`, `semantic`,
+`conversation_turns` (+ FTS), `conversations`, `session_summaries`, `kg_entities` (+ FTS), `kg_relations`, `recall_log`,
 `runtime_events`, `learning_replay`, `observations`, `habits`, `habit_events`, `habit_rules`,
-`user_patterns`, `user_model`, `eli_stances`, `belief_revisions`, `corrections`, `failures`,
-`improvements`, `capability_proposals`, `news_articles` (+ FTS),
-`news_reflections`. `agent.sqlite3` holds `agent_dispatches`, `agent_metrics` and the
-self-improvement tables.
+`user_patterns`, `user_model`, `eli_stances`, `eli_stance_words`, `belief_revisions`, `corrections`, `failures`,
+`improvements`, `capability_proposals`, `emotion_events`, `thoughts`, `working_memory_pins`,
+`pattern_backfill_log`, `fact_backfill_log`, `news_articles` (+ FTS), `news_reflections`. `agent.sqlite3` is a
+memory store too (`get_agent_memory`): the memory schema, `agent_dispatches`, `agent_metrics`, `lessons` and the
+self-improvement tables (`code_patches`, `self_repair_steps`), 32 tables in all.
+
+Every table is built on the first run (`core/init_data.init_all_data`), each by the code that owns it, and the
+templates are that first run with no rows. `tools/seed_template_dbs.py --check` (run by the suite) fails on a
+table the code creates that the first run does not build, so a table made only on first use cannot be missing from a
+new install again: until 3.0.198 the templates were four files and the agent store's held 2 tables.
 
 `emotion_events` is owned by `cognition/emotion_timeline.py`, not the `Memory` class: it opens
 `user.sqlite3` directly and creates its table on first use. Columns: `ts`, `user_id`,

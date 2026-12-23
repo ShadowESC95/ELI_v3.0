@@ -63,7 +63,7 @@ From the manual, v2 already ships — genuinely, end-to-end — all of the follo
   examination + repair; test generation; synthetic-data fabrication.
 - **Perception** — screen reading/OCR; ambient screen watching; image description; PDF/CSV
   analysis; local vision (VLM); gaze tracking.
-- **Memory** — 4 SQLite stores + FAISS vector index + a knowledge graph; an evolving user
+- **Memory** — 9 SQLite stores + FAISS vector index + a knowledge graph; an evolving user
   profile; session summaries; sourced recall.
 - **Habits & proactivity** — learned routines; morning briefings; suggestions; a proposal-only
   **autonomy tick** (code-monitor + self-model refresh + goal autogenesis), approval-gated.
@@ -145,7 +145,7 @@ guessing plausibly. **Verifiable local grounding is the moat, not a mode.**
 *Effort:* medium · *Risk:* low (generalises the coding agent's loop you already ship).
 
 ## 5. Memory
-**Today:** 4 stores + FAISS + KG; evolving profile; session summaries — strong substrate, but
+**Today:** 9 stores + FAISS + KG; evolving profile; session summaries — strong substrate, but
 present-tense, un-tuned fusion weights, no consolidation.
 **Frontier (2026):** memory is a *benchmarked field* — **Mem0** (personalisation), **Zep/Graphiti**
 (temporal graphs), **Cognee** (local-first privacy graph reasoning — closest in spirit).

@@ -150,7 +150,9 @@ wait are listed over the message box with Run and Dismiss (`gui/widgets/command_
 
 A command that ran has run: its exit status is its own answer (`grep` ends with 1 when nothing
 matches), it is shown, and it is not counted against ELI's shell. One the owner agreed to runs until it
-ends or Stop is pressed; one ELI runs by itself has 30 s.
+ends or Stop is pressed; one ELI runs by itself has 30 s. Each offered command keeps the message it was
+offered for (`as_offers`), and when one runs on the owner's word a task turn follows that says what the
+output shows, for that message (`read_back`); the output alone was the whole reply until 3.0.198.
 
 A short reply after a question that is not a pick or a detail goes to the model with the
 question stated (`_follow_up_line` (`kernel/stages/prompt_assembly.py`): "your last message ended by asking ...; their message is the

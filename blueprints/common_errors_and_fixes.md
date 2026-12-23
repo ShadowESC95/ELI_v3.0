@@ -1965,3 +1965,92 @@ daemon had already opened the lesson the test was about to open.
 nothing between tests stopped the thread the engine or the window had started.
 **Fix (3.0.197):** `stop()` ends the loop's wait at once. Each test starts with any daemon thread an earlier test
 left running stopped (`tests/conftest.py`); the daemon keeps its state, and `start_daemon` gives it a new thread.
+
+## A new install started with stores whose tables were made only on first use, and the shipped templates were months old
+
+**Symptom:** the blank databases a download starts from (`config/templates/db/`) had not changed since 10 November:
+four files, where an install in use has nine; ELI's own memory store (`agent.sqlite3`) held 2 tables of its 32, and
+the user's store lacked 7 (the claims spine, the emotion timeline, thoughts, working-memory pins, the stance word
+index, the two backfill logs).
+**Cause:** the first run (`init_data.init_all_data`) built only some stores; the rest of the tables were made by the
+code that writes them, the first time it did. The template check compared the templates with that first run, so it
+passed. The memory schema also held a second copy of the `improvements` and `failures` tables that had drifted
+from the first.
+**Fix (3.0.198):** the first run builds every store and every table, each by the code that owns it (the agent store
+as a memory store like the user's, with its lessons and self-repair records; the calendar, capability state, audit
+ledger, document index, coding repo index and job queue). `tools/seed_template_dbs.py --check` now also fails on any
+table the code creates (a `CREATE TABLE` in `eli/`) that the first run does not build, on a store with no template
+and on a template of a store no longer built, so the templates cannot fall behind again. The nine templates were
+rebuilt, still with no rows. The memory schema has one definition of each table.
+
+## A Python script given to a program on its input was read as shell
+
+**Symptom:** a command ELI offered, `python3 - <<'PY'` followed by a script, waited for "confirm" with the reasons
+"it writes over 5:", "it writes over 6:" and "it writes over 1e12:".
+**Cause:** the shell gate's reader treated `<<` as an ordinary input redirection and read the lines after it as
+commands, so the script's `if n >5:` was a write over a file called `5:`.
+**Fix (3.0.198):** the lines of a here-document, up to its closing word, are text handed to the command and are not
+read as commands (`shell_gate.read_line`). With the closing word unquoted the shell still runs the `$( )` and
+backticks in them, and those are read. The script now waits for "confirm" as a program ELI can't read ahead of time.
+
+## After "I confirm: run the commands" ELI showed the output and said nothing about it
+
+**Symptom:** the commands ran and their output was the whole reply; the owner asked "and, so ??" and then "so??"
+to be told what it showed.
+**Cause:** when only commands were agreed, the engine's reply was their output (`engine._carry_out_agreed`); a
+turn that reads it followed only when the same message also asked a question.
+**Fix (3.0.198):** each offered command keeps the message it was offered for (`shell_followup.as_offers`), and when
+one runs on the owner's word a turn follows that says what the output shows, for that message (`read_back`). A
+command still waiting for its word runs nothing, and nothing is read.
+
+## "and, so ??" took 32 seconds before the reply began
+
+**Symptom:** the follow-up was sent to the model to pick an action (a 3,000-token routing call); "so??" a minute
+later was routed at once.
+**Cause:** a bare reaction is a short question made only of words that name nothing (`self_claims._REACTION_WORDS`),
+and the joining words were not among them.
+**Fix (3.0.198):** "and", "but", "or", "then", "well", "anyway" and "yet" are, so "and, so ??", "well?" and
+"and then?" go to the conversation without a routing call.
+
+## A quote from another day was cut as ELI getting today's weekday wrong
+
+**Symptom:** ELI quoted what had been said on 27 October ("it's tuesday ...") and the sentence was dropped as saying
+today is a Tuesday.
+**Cause:** the weekday check (`query_planner.wrong_day_now`) read every "it's <weekday>" against the clock.
+**Fix (3.0.198):** words quoted or reported are someone else's, and a sentence that names another date places its
+weekday on that date; neither is held to today. Named days (Christmas Eve, a holiday) are not checked: ELI has no
+calendar of them, and the clock it is given names the date.
+
+## Asked why it named the wrong day, ELI gave a cause and a span of time nothing recorded
+
+**Symptom:** greeted on 23 December, ELI said it was Christmas Eve morning; asked why, it said it had "reached for a
+seasonal vibe" and called the owner "two weeks into poking holes".
+**Cause:** the correction reply has the exchange and the clock, but nothing told it that the reason for an earlier
+statement is not on record, so it supplied one.
+**Fix (3.0.198):** a correction that asks why ELI said or did something tells the model that no reason is on
+record, to say what the exchange and the clock show its earlier words got wrong, and to state no cause, span of
+time, count or date that is not there (`engine._correction_repair`). What a model writes against its prompt is not
+recorded anywhere, so ELI cannot say why the model wrote it.
+
+## ELI looked for its own databases by searching the home folder
+
+**Symptom:** asked to pull its own records, ELI wrote a script that searched the home folder for "the four stores"
+and read the blank templates beside them; the owner had to give it the folder.
+**Cause:** where the install keeps its databases was not in front of the model.
+**Fix (3.0.198):** a message about ELI's databases or stores is given where they are, read from its paths at that
+moment, with the note that a copy under `config/templates/db` is a blank one (`live_reads.live_facts`).
+
+## The session note was thrown away when its sections were headings
+
+**Symptom:** at shutdown, "the model's answer had none of the note's sections", and no note was kept.
+**Cause:** the sections were looked for only as `SUMMARY:` at the start of a line; the model wrote `# SUMMARY`.
+**Fix (3.0.198):** a section set out as a heading, in bold or alone on its line is one, and is written as
+`SUMMARY: ...` before it is kept (`profile_extractor._usable_summary`).
+
+## A GPU pack the start-up was about to update drew a "retry with --force" warning
+
+**Symptom:** the start-up log said the GPU pack was installed but not active and to retry with
+`ELI --install-gpu-pack --force`, then updated the pack by itself and used it.
+**Cause:** the start-up hook warned about any pack that did not activate, including one of an earlier ELI's
+llama.cpp, which the entry point updates without asking.
+**Fix (3.0.198):** the warning is for a pack of this build's runtime that still did not start.

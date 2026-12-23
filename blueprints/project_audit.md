@@ -67,7 +67,7 @@ session **[V]**.
 ## 2. Repository map (top level)
 - `eli/` — the application (above).
 - `blueprints/` — design docs (index §13). This audit + the governor plan live here.
-- `artifacts/` — runtime state: `db/` (the 4 SQLite stores), `vectors/` (FAISS index+meta),
+- `artifacts/` — runtime state: `db/` (the 9 SQLite stores), `vectors/` (FAISS index+meta),
   `runtime_snapshot.json`, `runtime_hardware_profile.json`, `analyze_image_*`, eval outputs,
   world snapshots.
 - `models/` — GGUF weights (text + embeddings + vision + LoRA); no model is baked into code.
@@ -157,7 +157,7 @@ full analysis + plan in `adaptive_inference_governor.md`. `force_no_think()` add
 (one caller). **[V]**
 
 ### 4.6 Memory — `memory/memory.py (4461) + `memory/`
-4 SQLite stores + FTS5 mirrors + FAISS + KG (§5). Hybrid recall: SQLite LIKE + FTS5 + FAISS +
+9 SQLite stores + FTS5 mirrors + FAISS + KG (§5). Hybrid recall: SQLite LIKE + FTS5 + FAISS +
 KG, merged/reranked (`cognition/reranker.py`, `cognition/scoring.py`). Entry classes
 `Memory`, `get_memory()`, `recall_memory()`, `store_memory()`, `VectorStore.search()`. **[L/V]**
 **Note [B]:** memory index records 3 memory-ranking fusion weight sets that still differ

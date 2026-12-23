@@ -443,16 +443,14 @@ Custom agents and plugins are trust-gated (§ plugin table below).
   preserved, restored across sessions.
 - **Personal memory**: `runtime/personal_memory_*`, `persona_updater`.
 
-**Four SQLite files** under `artifacts/db/` *(runtime)*: `user.sqlite3` (memory, conversation,
-knowledge graph, learning tables), `agent.sqlite3` (self-improvement records and agent
-metrics), `system_index.sqlite3` (OS index) and `coding_memory.sqlite3` (coding bug fixes).
-The blank `user.sqlite3` template (`config/templates/db/`) holds 28 tables plus four FTS5
-indexes: `memories`, `memories_archive`, `memory_meta`, `memory_links`, `memory_lineage`,
-`semantic`, `conversation_turns`, `conversations`, `session_summaries`, `kg_entities`,
-`kg_relations`, `recall_log`, `runtime_events`, `learning_replay`, `observations`, `habits`,
-`habit_events`, `habit_rules`, `user_patterns`, `user_model`, `eli_stances`,
-`belief_revisions`, `corrections`, `failures`, `improvements`, `capability_proposals`,
-`news_articles`, `news_reflections`. Self-improvement records (`improvements`, `failures`,
+**Nine SQLite files** under `artifacts/db/` *(runtime)*: `user.sqlite3` (memory, conversation,
+knowledge graph, learning tables), `agent.sqlite3` (ELI's own memory, self-improvement records, lessons and agent
+metrics), `system_index.sqlite3` (OS index), `coding_memory.sqlite3` (coding bug fixes), `agenda.sqlite3` (ELI's
+calendar), `capability_state.sqlite3`, `orchestrator_audit.sqlite3` (the hash-chained audit ledger),
+`documents.sqlite3` (the document index) and `coding_repo_index.sqlite3`; the job queue keeps `jobs/jobs.sqlite`.
+The first run builds every table of every store (`core/init_data.py`), and the blank templates
+(`config/templates/db/`) are that first run with no rows; `user.sqlite3` holds 35 tables plus four FTS5 indexes
+(`blueprints/memory.md`, Schema). Self-improvement records (`improvements`, `failures`,
 `corrections`, `capability_proposals`) are written to `agent.sqlite3`; the
 copies in the user database are empty. Recall is hybrid: keyword, FTS5, FAISS, knowledge graph and
 recent conversation, merged and reranked (§7).

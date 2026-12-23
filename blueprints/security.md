@@ -39,6 +39,9 @@ front of a command is a command of its own when it can change what runs (`GIT_EX
 `LD_PRELOAD`): until 3.0.192 such a line passed as a read. Any other command needs the owner's yes
 (`classify`: undoable on a yes, the rest on the word "confirm"), given in the owner's own turn and passed by
 `consent` for that one line; a yes never lifts the denylist of destructive patterns or a write by redirection.
+The lines of a here-document (`python3 - <<'PY'` and a script) are text handed to the command, not commands; with
+the closing word unquoted their `$( )` and backticks run and are read. Until 3.0.198 they were read as shell, and a
+script's `if n >5:` was a write over a file called `5:`.
 
 ELI runs a command of its own accord only when it reads, names no file that holds a secret, holds no variable or
 substitution, and asks no other machine (`runs_unasked`). What this does not cover: `git` run in a repository

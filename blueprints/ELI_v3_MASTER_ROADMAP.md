@@ -58,7 +58,7 @@ construction*.
 v2 already ships, end-to-end, a team's worth of surface — v3 upgrades all of it on a clean spine:
 conversation + 5 reasoning modes + a 14-agent DAG bus; computer control (apps/windows/media/
 **gaze-click**); files/docs/code (Report Builder, coding agent, IDE, examine-and-fix, test-gen);
-perception (screen/OCR/VLM/PDF/CSV); memory (4 stores + FAISS + KG + profile); habits +
+perception (screen/OCR/VLM/PDF/CSV); memory (9 stores + FAISS + KG + profile); habits +
 proposal-only **autonomy tick**; voice (whisper/piper/wake-word); self-improvement + eval
 harness; image generation (procedural + SSD-1B); information (news/weather/web/telemetry);
 scheduling + durable overnight jobs; **own-MQTT smart home** (rooms/scenes/automations); the

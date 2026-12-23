@@ -158,8 +158,8 @@ wrapper:
   branch/prune; constitutional = draft→critique; quick) → executor → a stacked
   output-governance layer.
 
-- **Memory.** Four SQLite stores (user / agent-self-improvement / OS-index /
-  coding-bug-memory) + a FAISS vector index with a local embedder + a knowledge
+- **Memory.** Nine SQLite stores (user / ELI's own memory and self-improvement / OS-index /
+  coding-bug-memory / calendar / documents / capability state / audit ledger / code index) + a FAISS vector index with a local embedder + a knowledge
   graph + turn-scoped working memory. Facts are **dynamic** — volatile
   project/interest facts age out unless reaffirmed. Hybrid recall blends vector,
   full-text, graph, and conversation, then reranks.

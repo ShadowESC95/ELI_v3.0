@@ -308,7 +308,8 @@ exist, and said "the audit trail is now active" for logging that was always on.
   sentences the check had cut.
 - **What a message brings** (`cognition/supplied_in_message.py`). A question that holds its own facts
   skips the web and the intent model; text quoted or called material is never read for orders; sums and
-  date offsets are worked out and handed to the model (`live_reads.live_facts`), which is not a calculator.
+  date offsets are worked out and handed to the model (`live_reads.live_facts`), which is not a calculator. A
+  message about ELI's databases is given where this install keeps them, read from its paths at that moment.
 - **What backs a claim** (`_Check._backed`). An action that ran backs a sentence only if it changes
   something, shares a word with the sentence, or the sentence is about reading. A memory lookup does
   not back "I am starting the job". Also dropped: saying it cannot read what it can (`_DENIES_A_READ`),
