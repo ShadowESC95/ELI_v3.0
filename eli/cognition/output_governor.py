@@ -311,20 +311,26 @@ _HARDWARE_STATE = re.compile(
     r"\d{1,3}\s?%\s+(?:load|usage|utili[sz]ation|busy|free|full))\b")
 
 
-def _card_model_numbers() -> List[str]:
+def _card_names() -> List[str]:
+    """This machine's GPU names."""
     try:
         from eli.core.hardware_profile import detect_hardware
-        names = " ".join(str(g.get("name") or "") for g in (detect_hardware().gpus or []))
+        return [str(g.get("name") or "") for g in (detect_hardware().gpus or [])]
     except Exception:
         return []
+
+
+def _card_model_numbers(cards: Optional[List[str]] = None) -> List[str]:
+    """The model numbers in the GPU names (`cards`; this machine's when None): "RTX 4070" gives 4070."""
+    names = " ".join(_card_names() if cards is None else cards)
     return sorted({w for w in re.findall(r"[A-Za-z]*\d+[A-Za-z0-9]*", names) if len(w) >= 3})
 
 
-def _hardware_state_claim(sentence: str) -> bool:
+def _hardware_state_claim(sentence: str, cards: Optional[List[str]] = None) -> bool:
     if not _HARDWARE_STATE.search(sentence):
         return False
     return bool(_HARDWARE_PART.search(sentence)
-                or any(re.search(rf"(?i)\b{re.escape(m)}\b", sentence) for m in _card_model_numbers()))
+                or any(re.search(rf"(?i)\b{re.escape(m)}(?:'?s)?\b", sentence) for m in _card_model_numbers(cards)))
 
 
 # The runtime claims that say the model is wholly on the GPU.
@@ -338,31 +344,36 @@ _WHOLLY_ON_GPU_CLAIM = re.compile(
 )
 
 
-def contradicts_the_loaded_placement(sentence: str) -> bool:
-    """True for a claim that the model is wholly on the GPU while the loaded model keeps part of
-    itself off it (the experts of some layers in RAM) or none of it on a GPU. Judged from the
-    loader's own report of what loaded, so it holds in a grounded turn too: memories of earlier
-    sessions say nothing about this load. Live: "I'm back to full GPU offload now" while the
-    experts of 28 layers were in RAM, in a turn counted as grounded by its memories."""
-    if not _WHOLLY_ON_GPU_CLAIM.search(str(sentence or "")):
-        return False
+def _loaded_report() -> Dict[str, Any]:
+    """The loader's report of what is loaded here; {} when there is none to read."""
     try:
         from eli.cognition.gguf_inference import get_runtime_snapshot
-        snap = get_runtime_snapshot() or {}
+        return get_runtime_snapshot() or {}
     except Exception:
+        return {}
+
+
+def contradicts_the_loaded_placement(sentence: str, loaded: Optional[Dict[str, Any]] = None) -> bool:
+    """True for a claim that the model is wholly on the GPU while the loaded model keeps part of it off
+    the GPU (some layers' experts in RAM) or none of it on one. Judged from the loader's report of what
+    loaded (`loaded`; the live one when None), so it holds in a grounded turn too: memories of earlier
+    sessions say nothing about this load."""
+    if not _WHOLLY_ON_GPU_CLAIM.search(str(sentence or "")):
         return False
-    if str(snap.get("provider") or "gguf") != "gguf" or not snap.get("loaded", True):
-        return False                 # another backend, or nothing loaded here: nothing to judge by
+    snap = _loaded_report() if loaded is None else loaded
+    if not snap or str(snap.get("provider") or "gguf") != "gguf" or not snap.get("loaded", True):
+        return False                 # no report, another backend, or nothing loaded: nothing to judge by
     return (snap.get("gpu_offload_supported") is False or int(snap.get("n_gpu_layers") or 0) <= 0
             or int(snap.get("moe_experts_in_ram_layers") or 0) > 0)
 
 
-def claims_unverified_self_status(text: str) -> bool:
-    """True when the reply asserts ELI's own operational health or runtime state, or the hardware's."""
+def claims_unverified_self_status(text: str, *, cards: Optional[List[str]] = None) -> bool:
+    """True when the reply asserts ELI's own operational health or runtime state, or the hardware's
+    (`cards`: the GPU names; this machine's when None)."""
     body = str(text or "")
     return bool(_SELF_STATUS_CLAIM.search(body) or _SELF_RUNTIME_CLAIM.search(body)
                 or _SELF_MECHANISM_CLAIM.search(body) or _SELF_CHANGE_CLAIM.search(body)
-                or any(_hardware_state_claim(x) for x in _SENTENCE_PARTS.findall(body)))
+                or any(_hardware_state_claim(x, cards) for x in _SENTENCE_PARTS.findall(body)))
 
 
 def defers_own_diagnostic_to_user(text: str) -> bool:
@@ -370,29 +381,31 @@ def defers_own_diagnostic_to_user(text: str) -> bool:
     return bool(_SELF_DIAGNOSTIC_DEFLECTION.search(str(text or "")))
 
 
-def drop_unverified_self_status(text: str, *, is_grounded: bool = False) -> str:
-    """Strip self-status claims made without any evidence behind them.
+def drop_unverified_self_status(text: str, *, is_grounded: bool = False, cards: Optional[List[str]] = None,
+                                loaded: Optional[Dict[str, Any]] = None) -> str:
+    """Strip self-status claims made without evidence behind them.
 
-    `is_grounded` is the engine's own signal that this turn gathered evidence.
-    When it did, a status claim is legitimate and is left alone -- the point is
-    not to forbid ELI from reporting its health, only from inventing it.
+    `is_grounded`: this turn gathered evidence, so a status claim may stand, unless the loader's report
+    (`loaded`) contradicts it. `cards`: the GPU names. Both are this machine's when None.
     """
     body = str(text or "")
     if not body.strip():
         return body
     if is_grounded:
         # Evidence for the turn is not evidence about the load: a claim the loader's report contradicts goes even in a grounded turn.
-        if not any(contradicts_the_loaded_placement(s) for s in _SENTENCE_PARTS.findall(body)):
+        if loaded is None:
+            loaded = _loaded_report()
+        if not any(contradicts_the_loaded_placement(s, loaded) for s in _SENTENCE_PARTS.findall(body)):
             return body
-        kept = [s for s in _SENTENCE_PARTS.findall(body) if not contradicts_the_loaded_placement(s)]
-    elif not (claims_unverified_self_status(body) or defers_own_diagnostic_to_user(body)):
+        kept = [s for s in _SENTENCE_PARTS.findall(body) if not contradicts_the_loaded_placement(s, loaded)]
+    elif not (claims_unverified_self_status(body, cards=cards) or defers_own_diagnostic_to_user(body)):
         return body
     else:
         kept = [
             s for s in _SENTENCE_PARTS.findall(body)
             if not (_SELF_STATUS_CLAIM.search(s) or _SELF_DIAGNOSTIC_DEFLECTION.search(s)
                     or _SELF_RUNTIME_CLAIM.search(s) or _SELF_MECHANISM_CLAIM.search(s) or _SELF_CHANGE_CLAIM.search(s)
-                    or _hardware_state_claim(s))
+                    or _hardware_state_claim(s, cards))
         ]
     stripped = re.sub(r"\s{2,}", " ", "".join(kept))
     stripped = re.sub(r"\n{3,}", "\n\n", stripped).strip()

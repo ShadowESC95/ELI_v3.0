@@ -1916,8 +1916,9 @@ _ASKS_OF_THE_CONVERSATION = re.compile(
 class _Check:
     """One turn's claim check, fed a reply one unit (sentence or line) at a time."""
 
-    def __init__(self, evidence: str = "", instructions: str = ""):
+    def __init__(self, evidence: str = "", instructions: str = "", loaded: Optional[Dict[str, Any]] = None):
         self._instructions = " ".join(str(instructions or "").lower().split())
+        self._loaded = loaded            # the loader's report; the live one when None
         # The prompt line by line, for a short line read back whole (a section's tag, "Use the name freely.")
         self._instruction_lines = _prompt_lines(instructions)
         self._instruction_runs = _word_runs(instructions)
@@ -2246,7 +2247,7 @@ class _Check:
                 return f"writes about {', '.join(missing)}, when nothing is recorded that day"
         try:
             from eli.cognition.output_governor import contradicts_the_loaded_placement
-            if contradicts_the_loaded_placement(s):
+            if contradicts_the_loaded_placement(s, self._loaded):
                 return "says the model is wholly on the GPU, and the loader put part of it in RAM"
         except Exception:
             log.debug("loaded-placement check skipped", exc_info=True)
@@ -2817,7 +2818,8 @@ def _not_said_already(chunks: Iterable[str], said: str):
 
 
 def gate_stream(chunks: Iterable[str], evidence: str = "", rewrite: Optional[Callable[[List[str], str], str]] = None,
-                instructions: str = "", go_on: Optional[Callable[[str], Iterable[str]]] = None):
+                instructions: str = "", go_on: Optional[Callable[[str], Iterable[str]]] = None,
+                loaded: Optional[Dict[str, Any]] = None):
     """The claim check on a live stream. When too little true is left, `rewrite(dropped, served)` asks
     the model again from what actually happened; the record's own line is for when it can't. When the
     reply stops on a sentence that only announces what follows ("Yes. Here's why."), `go_on(served)`
@@ -2828,7 +2830,7 @@ def gate_stream(chunks: Iterable[str], evidence: str = "", rewrite: Optional[Cal
         from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as reply_done
     except Exception:
         reply_done = None
-    check = _Check(evidence, instructions)
+    check = _Check(evidence, instructions, loaded)
     served: List[str] = []
 
     def finish():
@@ -2892,13 +2894,14 @@ def ask_again(dropped: List[str], served: str) -> str:
     return ""
 
 
-def drop_invented_self_claims(text: str, evidence: str = "") -> str:
-    """`text` without sentences that invent ELI's settings, files, causes or fixes, or report
-    changes it didn't make. Code blocks are left alone. Never returns an empty reply."""
+def drop_invented_self_claims(text: str, evidence: str = "", *, loaded: Optional[Dict[str, Any]] = None) -> str:
+    """`text` without sentences that invent ELI's settings, files, causes or fixes, or report changes it
+    didn't make (`loaded`: the loader's report; the live one when None). Code blocks are left alone.
+    Never returns an empty reply."""
     body = str(text or "")
     if not body.strip() or is_settled(body):
         return body
-    kept = "".join(gate_stream([body], evidence, rewrite=ask_again))
+    kept = "".join(gate_stream([body], evidence, rewrite=ask_again, loaded=loaded))
     kept = re.sub(r"[ \t]+\n", "\n", kept)
     kept = re.sub(r"\n{3,}", "\n\n", kept).strip() or body
     settle(kept)
