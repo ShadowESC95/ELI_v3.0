@@ -93,3 +93,46 @@ def test_the_purchase_link_is_the_website():
     from eli.licensing.launch_gate import PURCHASE_URL
 
     assert PURCHASE_URL == "https://geteli.tech"
+
+
+def test_a_refused_key_is_answered_and_asked_for_again(signing_keys, monkeypatch, no_network):  # noqa: F811
+    """A licence pasted as a key closed the dialog and ELI with nothing said: the reason went to stderr."""
+    from eli.licensing import launch_gate
+
+    entered = iter([_licence(signing_keys), _computer_key(signing_keys, machine_fingerprint())])
+    problems = []
+
+    def ask(*, reason, expired, problem=""):
+        problems.append(problem)
+        return next(entered)
+
+    monkeypatch.setattr(launch_gate, "_ask_for_key", ask)
+    monkeypatch.setattr("eli.licensing.trial.trial_state", lambda: "revoked")
+    launch_gate.ensure_license_or_exit()
+    assert problems[0] == "" and "not this computer's key" in problems[1]
+    assert act.validate_activation().active
+
+
+def test_the_key_dialog_shows_why_and_gives_the_code_to_copy(monkeypatch):
+    pytest.importorskip("PySide6.QtWidgets")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
+
+    from eli.gui import license_dialog
+
+    seen = {}
+
+    def run(dialog):
+        buttons = {b.text(): b for b in dialog.findChildren(QPushButton)}
+        seen["problem"] = dialog.findChild(QLabel, "licenceProblem").text()
+        seen["empty"] = buttons["Activate"].isEnabled()
+        buttons["Copy activation code"].click()
+        seen["copied"] = QApplication.clipboard().text()
+        dialog.findChild(QLineEdit).setText("ELIV3-x")
+        buttons["Activate"].click()
+        return dialog.result()
+
+    monkeypatch.setattr(license_dialog, "_run", run)
+    assert license_dialog.prompt_purchase_or_key(reason="ended", problem="for <another> machine") == "ELIV3-x"
+    assert "for <another> machine" in seen["problem"] and seen["empty"] is False
+    assert seen["copied"] == act.activation_code()
