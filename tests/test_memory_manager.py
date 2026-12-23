@@ -18,14 +18,14 @@ class TestMemoryManager:
 
     def test_get_recent_memories(self):
         mem = self.memory
-        mem.store_memory("First")
-        mem.store_memory("Second")
+        mem.store_memory("The dentist appointment is on Friday")
+        mem.store_memory("The library books are due back next week")
         recent = mem.get_recent_memories(limit=2)
         assert len(recent) >= 2
 
     def test_get_stats(self):
         mem = self.memory
-        mem.store_memory("Stats test")
+        mem.store_memory("The car insurance renews in June")
         stats = mem.get_stats()
         assert stats["total"] >= 1
 

@@ -28,7 +28,7 @@ def test_executor_date():
 def test_executor_memory_actions(action, memory_instance):
     with patch("eli.execution.executor_enhanced._get_canonical_memory", return_value=memory_instance):
         if action == "MEMORY_STORE":
-            result = execute(action, {"text": "test store"})
+            result = execute(action, {"text": "The bins go out on Thursday mornings"})
             assert result["ok"] is True
         else:
             # Pre-store a memory

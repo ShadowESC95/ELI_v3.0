@@ -1,6 +1,5 @@
 import gc, shutil, subprocess, sys, os, threading, pytest
 from pathlib import Path
-from unittest.mock import patch
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["ELI_TEST_MODE"] = "1"
@@ -475,21 +474,6 @@ def gpu_offload_runtime(monkeypatch):
     monkeypatch.setattr(hp, "_llama_gpu_offload_available", lambda: True)
     monkeypatch.setattr(load_plan, "devices", lambda: [])
     return hp
-
-# FIX: Force persistence gate to allow all memory writes in tests
-@pytest.fixture(autouse=True)
-def allow_all_persistence():
-    with patch("eli.runtime.persistence_gate.should_store_memory_text", return_value=True), \
-         patch("eli.runtime.persistence_gate.should_store_conversation_turn", return_value=True):
-        yield
-
-# Force persistence gate to allow all memory writes during tests
-@pytest.fixture(autouse=True, scope="function")
-def force_persistence_gate():
-    with patch("eli.memory.memory._eli_should_store_memory_text", None), \
-         patch("eli.memory.memory._eli_should_store_conversation_turn", None):
-        yield
-
 
 # Production code writes ELI_* variables straight into os.environ (save_settings pins ELI_MODEL_PATH, for
 # one), which monkeypatch cannot see, so they outlived the test that caused them and skewed later ones.

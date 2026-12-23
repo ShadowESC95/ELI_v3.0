@@ -66,7 +66,7 @@ def test_telemetry_is_not_embedded(mem, monkeypatch):
 def test_decay_weakens_derived_rows_but_not_important_user_facts(mem):
     tel = mem.store_memory("Top topics: a, b", source="eli_reflection", kind="insight", importance=0.65)["id"]
     fact = mem.store_memory("my wife is called Jane", importance=0.95)["id"]
-    meh = mem.store_memory("i had toast", importance=0.4)["id"]
+    meh = mem.store_memory("i had toast for breakfast today", importance=0.4)["id"]
     for i in (tel, fact, meh):
         _age(mem, i, 120)
     mem.apply_weight_decay()
@@ -92,7 +92,7 @@ def test_recall_is_exposure_and_only_a_used_answer_resets_the_curve(mem):
 
 def test_faded_unused_derived_rows_are_archived_and_restorable(mem):
     tel = mem.store_memory("Top topics: a, b", source="eli_reflection", kind="insight", importance=0.5)["id"]
-    fact = mem.store_memory("i had toast", importance=0.3)["id"]
+    fact = mem.store_memory("i had toast for breakfast today", importance=0.3)["id"]
     for i in (tel, fact):
         _age(mem, i, 4000)
     mem.apply_weight_decay()
@@ -226,7 +226,7 @@ def test_earlier_generated_user_ids_fold_into_the_owner_and_named_users_stay(mem
 def test_the_integrity_report_measures_agreement(mem, monkeypatch):
     monkeypatch.setattr("eli.memory.vector_store.get_vector_store", lambda: None)
     mem.store_memory("my cat is called Biscuit")
-    mem.store_memory("Top topics: a", source="eli_reflection", kind="insight")
+    mem.store_memory("Top topics: gardening, cooking, travel", source="eli_reflection", kind="insight")
     rep = mem.integrity_report()
     assert rep["memories"] == 2 and rep["fts_missing"] == 0 and rep["fts_orphans"] == 0
     assert rep["duplicate_groups"] == 0 and rep["unlabelled"] == 0 and rep["ok"] is True

@@ -1,4 +1,4 @@
-"""Checks that need the real Qt, run in a child process (conftest stubs PySide6 for the tests).
+"""Checks on the whole window, each in a child process: the window starts threads and dialogs that would outlive a test.
 
     python -m tests._gui_runtime_checks names|methods|window|converse|learned <window module>
 
