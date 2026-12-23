@@ -403,8 +403,11 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
     ``$( )``, backticks, ``<( )`` and ``>( )``, each come out as a command of their own; a
     substitution inside a word leaves ``_UNKNOWN`` in its place. Compound-command keywords are not
     the command, nor is a leading ``NAME=value``, which comes out as a command of its own (``export
-    NAME=value``) when the variable can change what runs. None when the line cannot
-    be read: an open quote or an unclosed bracket.
+    NAME=value``) when the variable can change what runs. The lines of a here-document (``<<WORD``)
+    are text handed to the command, not commands: a Python script given to ``python3 - <<'PY'`` was
+    read as shell, and its ``if n >5:`` as a write over a file called ``5:``. With the word unquoted
+    its ``$( )`` and backticks still run, and are read. None when the line cannot be read: an open
+    quote or an unclosed bracket.
 
     ``posix`` is the shell's own quoting (default: this OS's). cmd.exe has no single quotes, its
     backslash is a path separator, and its escape is ``^``.
@@ -412,8 +415,40 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
     posix = (os.name != "nt") if posix is None else bool(posix)
     commands: List[List[str]] = []
     writes: List[str] = []
+    heredocs: List[Tuple[str, bool, bool]] = []    # (closing word, quoted, leading tabs stripped), in order
     s = str(line or "")
     n = len(s)
+
+    def substitutions(i: int, end: int) -> bool:
+        # the $( ) and backticks in the text of a here-document whose word is not quoted: they run
+        while i < end:
+            if s[i] == "\\":
+                i += 2
+            elif s.startswith("$(", i) or s[i] == "`":
+                k = read(i + 2, ")") if s[i] == "$" else read(i + 1, "`")
+                if k is None:
+                    return False
+                i = k
+            else:
+                i += 1
+        return True
+
+    def past_heredocs(i: int) -> Optional[int]:
+        # where the line goes on after the here-documents that begin at `i`, each up to its closing word
+        while heredocs:
+            word, quoted, tabs = heredocs.pop(0)
+            start, end = i, n
+            while i < n:
+                eol = s.find("\n", i)
+                eol = n if eol < 0 else eol
+                if (s[i:eol].lstrip("\t") if tabs else s[i:eol]) == word:
+                    end, i = i, min(eol + 1, n)
+                    break
+                i = eol + 1
+            i = min(i, n)
+            if not quoted and not substitutions(start, end):
+                return None
+        return i
 
     def read(i: int, closer: Optional[str]) -> Optional[int]:
         words: List[str] = []
@@ -541,6 +576,12 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
             elif c == ")":
                 end_command()       # a stray one (a case pattern): the command before it ends
                 i += 1
+            elif c == "\n" and heredocs:
+                end_command()
+                k = past_heredocs(i + 1)
+                if k is None:
+                    return None
+                i = k
             elif c in ";\n|":
                 end_command()
                 i += 1
@@ -567,7 +608,28 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
                             j += 1
                         i = j
                         continue
-                if op in ("<", "<<", "<<<", "<<-"):
+                if op == "<<" and posix:
+                    # a here-document: its closing word, and its lines come after this line's newline
+                    tabs = i < n and s[i] == "-"
+                    j = i = i + tabs
+                    while j < n and s[j] in " \t":
+                        j += 1
+                    start = j
+                    while j < n and s[j] not in " \t\n;|&<>()":
+                        if s[j] in "'\"":
+                            k = s.find(s[j], j + 1)
+                            if k < 0:
+                                return None
+                            j = k + 1
+                        else:
+                            j += 1
+                    raw = s[start:j]
+                    if raw:
+                        closing = re.sub(r"[\"'\\\\]", "", raw)
+                        heredocs.append((closing, closing != raw, tabs))
+                        i = j
+                        continue
+                if op in ("<", "<<", "<<<"):
                     redirect[0] = "read"
                 else:
                     redirect[0] = "write"

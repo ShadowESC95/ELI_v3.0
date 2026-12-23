@@ -85,6 +85,24 @@ def test_a_database_is_read_by_what_it_is_told_and_only_where_it_is_there(tmp_pa
     assert classify(line)[0] == kind
 
 
+def test_the_lines_of_a_here_document_are_text_not_commands(monkeypatch):
+    """A script handed to python on its standard input was read as shell: `if n >5:` was a write over `5:`, and the
+    command was put to the owner as one that "writes over 5:". Its lines are the program's input; with the closing
+    word unquoted the shell still runs their $( ) and backticks, and those are read."""
+    from eli.execution.shell_gate import read_line
+    monkeypatch.setattr("eli.execution.shell_gate._full_control", lambda: False)
+    script = "python3 - <<'PY'\nfor n in range(9):\n    if n >5:\n        print(n, 1e12)\nPY"
+    assert read_line(script) == ([["python3", "-"]], [])
+    kind, why = classify(script)
+    assert kind == CONFIRM and "writes" not in why
+    assert read_line("cat <<-END | grep a\n\tline > kept\n\tEND\necho done") == (
+        [["cat"], ["grep", "a"], ["echo", "done"]], [])
+    assert read_line("cat <<'A'\n`rm -r drafts`\nA") == ([["cat"]], [])
+    assert read_line("cat > notes.txt <<A\n$(whoami) and `rm -r drafts`\nA") == (
+        [["cat"], ["whoami"], ["rm", "-r", "drafts"]], ["notes.txt"])
+    assert read_line("cat <<A\nno closing word > anywhere") == ([["cat"]], [])
+
+
 # ── reading them out of a reply ───────────────────────────────────────────────────────────────────
 
 def test_every_command_of_a_block_is_read_in_order():
