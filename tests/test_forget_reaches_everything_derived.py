@@ -11,6 +11,7 @@ from eli.memory.memory import Memory
 @pytest.fixture()
 def mem(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_TEST_MODE", "1")
+    monkeypatch.setenv("ELI_AGENT_DB", str(tmp_path / "agent.sqlite3"))     # this test's own failure record
     monkeypatch.setattr("eli.memory.vector_store.get_vector_store", lambda: None)
     return Memory(db_path=tmp_path / "user.sqlite3")
 
@@ -188,3 +189,44 @@ def test_the_forget_reply_says_what_was_kept_apart_from_what_went(monkeypatch):
     out = memory_ops._h_memory_forget("MEMORY_FORGET", {"confirm": True, "ids": [11, 12]})
     assert out["ok"] is True
     assert out["content"] == "Forgotten: 2 memories, 1 claims. Kept, as it cannot be removed: 3 audit log."
+
+
+def test_forget_takes_the_memory_out_of_the_failure_record_and_leaves_nothing_in_the_files(mem):
+    """The failure record kept the requests and turns that quoted a forgotten memory, as examples and as turns to
+    replay, and its ledger kept the request; SQLite kept the deleted words in free pages, the full-text index's old
+    segments and the write-ahead log. A turn whose prompt is ELI's own words is kept when it does not quote it."""
+    from eli.memory.memory import get_agent_memory
+    from eli.runtime import evidence_ledger
+    agent = get_agent_memory()
+    assert agent.db_path != mem.db_path
+    said = "my locker code at the swimming pool is 4417"
+    mid = mem.store_memory(said, kind="memory", source="user")["id"]
+    fault = "anomaly (claim): the reply says a file is at {path}, and nothing is there"
+    quoting = {"user_input": "what is my locker code?", "said": ["Your locker code is 4417."],
+               "reply_prompt": {"system": f"Memory: {said}\nBe brief.", "prompt": "what is my locker code?"}}
+    own = {"user_input": "where did you save the plan?", "said": ["Saved at /x/plan.txt."],
+           "reply_prompt": {"system": "Memory: the shed is green\nNever guess a locker code.",
+                            "prompt": "where did you save the plan?"}}
+    for case in (quoting, own):
+        agent.log_failure(case["user_input"], fault, context={"action": "CHAT", "kind": "claim", "rule": "r",
+                                                              "said": case["said"], "case": case}, source="anomaly")
+    report = mem.forget([mid])
+    assert report["memories"] == 1 and report["failures"] == 1 and report["audit_log"] >= 1
+    conn = sqlite3.connect(agent.db_path)
+    try:
+        count, error, user_input, examples, context = conn.execute(
+            "select occurrence_count, error, user_input, examples, context from failures").fetchone()
+        everything = json.dumps(conn.execute("select * from failures").fetchall())
+    finally:
+        conn.close()
+    assert (count, error) == (2, fault), "the fault and how often it happened stay"
+    assert json.loads(examples) == ["where did you save the plan?"] and user_input == "where did you save the plan?"
+    assert [c["user_input"] for c in json.loads(context)["cases"]] == ["where did you save the plan?"], \
+        "a prompt of ELI's own that shares a word with the memory is not made from it"
+    assert "4417" not in everything and "swimming" not in everything
+    check = evidence_ledger.verify_chain(db_path=agent.db_path)
+    assert check["ok"] and check["redacted"] >= 1, check
+    for path in (mem.db_path, agent.db_path):
+        for f in (path, path.with_name(path.name + "-wal")):
+            if f.exists():
+                assert b"4417" not in f.read_bytes() and b"swimming" not in f.read_bytes(), f

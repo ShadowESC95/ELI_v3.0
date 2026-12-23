@@ -2522,17 +2522,20 @@ class Memory(metaclass=_MemoryMeta):
     def forget(self, ids, *, include_turns: bool = True) -> Dict[str, int]:
         """Delete memories and everything made from them: index entries, claims, summaries, profile
         items, stances, patterns, graph relations, turns, the learning replay, the latest-turn copy,
-        ELI's thoughts that quoted them. What could not be removed is counted under a *_kept key
+        ELI's thoughts that quoted them, what the failure record kept of them. What could not be removed is counted
+        under a *_kept key
         (the audit chain cannot be edited without breaking it)."""
         report: Dict[str, int] = {k: 0 for k in (
             "memories", "derived", "claims", "recall_log", "semantic", "summaries", "profile", "stances", "graph",
-            "turns", "patterns", "replay", "conversations", "thoughts", "vectors", "audit_log", "audit_log_kept")}
+            "turns", "patterns", "replay", "conversations", "thoughts", "vectors", "audit_log", "audit_log_kept",
+            "failures")}
         wanted = sorted({int(i) for i in (ids or []) if str(i).isdigit()})
         if not wanted:
             return report
         conn = self._get_connection()
         try:
             _ensure_policy_schema(conn)
+            Memory._erasing(conn)
             frontier, everyone = list(wanted), set(wanted)
             while frontier:
                 marks = ",".join("?" * len(frontier))
@@ -2556,12 +2559,14 @@ class Memory(metaclass=_MemoryMeta):
                 report["claims"] += _claims.retract_from_memory(conn, i, erase=True)
             report["recall_log"] = conn.execute(f"DELETE FROM recall_log WHERE memory_id IN ({marks})", sorted(everyone)).rowcount or 0
             conn.execute(f"DELETE FROM memory_lineage WHERE child_id IN ({marks}) OR parent_id IN ({marks})", sorted(everyone) * 2)
-            for r in rows:
-                self._forget_derivatives(conn, r["text"], r["ts"], report, include_turns, source=r["source"],
-                                         user_key=r["user_id"])
-            conn.commit()
+            made_from = [self._forget_derivatives(conn, r["text"], r["ts"], report, include_turns, source=r["source"],
+                                                  user_key=r["user_id"]) for r in rows]
+            Memory._erased(conn)
         finally:
             conn.close()
+        made_from = [m for m in made_from if m]
+        for store in {m.db_path: m for m in (self, get_agent_memory())}.values():
+            store._forget_in_records(made_from, report, ledger=store.db_path != self.db_path)
         try:
             from eli.memory.vector_store import get_vector_store
             _vs = get_vector_store()
@@ -2592,19 +2597,134 @@ class Memory(metaclass=_MemoryMeta):
             out.add(w)
         return out
 
+    # the failure row's copies of the context (log_failure writes it to each), and its copies of the request
+    _FAILURE_CONTEXT_COPIES = ("context", "context_json", "details", "description", "text", "content")
+    _FAILURE_REQUEST_COPIES = ("user_input", "failure", "command")
+    # what in a failure's context, and in a turn it keeps, is the person's words or the reply's; the rest is ELI's own
+    # (its prompt, its evidence, how it classed the fault), which the memory's rare words say nothing about
+    _FAILURE_SAID = ("user_input", "said", "why")
+
+    def _forget_in_records(self, made_from, report: Dict[str, int], *, ledger: bool) -> None:
+        """Take out of this store's failure record what was made from forgotten memories (`made_from`: what
+        _forget_derivatives returns): the requests kept as examples, the turns kept to replay, and the words of the
+        occurrences, wherever the row copies them. The fault and its count stay. With `ledger`, this store's evidence
+        ledger is redacted too (the store forget() ran on did its own)."""
+        if not made_from:
+            return
+        from eli.memory import policy as _policy
+
+        def hit(value) -> bool:
+            text = value if isinstance(value, str) else json.dumps(value, default=str)
+            return bool(text) and any(test(text) for test, _ in made_from)
+
+        def quotes(value) -> bool:
+            text = _policy.normalise_text(value if isinstance(value, str) else json.dumps(value, default=str))
+            return bool(text) and any(needle in text for _, needle in made_from)
+
+        def holds(key: str, value) -> bool:
+            return hit(value) if key in self._FAILURE_SAID else quotes(value)
+
+        def case_holds(case) -> bool:
+            return any(holds(k, v) for k, v in case.items()) if isinstance(case, dict) else hit(case)
+
+        conn = self._get_connection()
+        try:
+            Memory._erasing(conn)
+            if _has_table(conn, "failures"):
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(failures)")}
+                copies = [c for c in self._FAILURE_CONTEXT_COPIES + self._FAILURE_REQUEST_COPIES if c in cols]
+                for row in conn.execute("SELECT id, COALESCE(error, ''), COALESCE(examples, '[]'), "
+                                        + ", ".join(f"COALESCE({c}, '')" for c in copies) + " FROM failures").fetchall():
+                    rid, error, examples, held = row[0], row[1], row[2], dict(zip(copies, row[3:]))
+                    sets: Dict[str, Any] = {}
+                    try:
+                        before = [e for e in json.loads(examples or "[]") if isinstance(e, str)]
+                    except ValueError:
+                        before = []
+                    if any(hit(e) for e in before):
+                        sets["examples"] = json.dumps([e for e in before if not hit(e)])
+                    for name, value in held.items():
+                        try:
+                            ctx = json.loads(value) if name in self._FAILURE_CONTEXT_COPIES else None
+                        except ValueError:
+                            ctx = None
+                        if isinstance(ctx, dict):
+                            kept = {k: ([c for c in v if not case_holds(c)] if k == "cases" and isinstance(v, list)
+                                        else (type(v)() if isinstance(v, (str, list, dict)) else None)
+                                        if holds(k, v) else v) for k, v in ctx.items()}
+                            if kept != ctx:
+                                sets[name] = _jsonify_contract_value(kept)
+                        elif hit(value):
+                            sets[name] = "" if name == "user_input" else error
+                    if sets:
+                        conn.execute("UPDATE failures SET " + ", ".join(f"{k} = ?" for k in sets) + " WHERE id = ?",
+                                     [*sets.values(), rid])
+                        report["failures"] += 1
+            if ledger:
+                for derived, needle in made_from:
+                    Memory._redact_ledger(conn, derived, needle, report, own_words=True)
+            Memory._erased(conn)
+        finally:
+            conn.close()
+
+    # the full-text indexes a forgotten memory's words can be in
+    _TEXT_INDEXES = ("memories_fts", "conversation_turns_fts", "kg_entities_fts")
+
+    @staticmethod
+    def _erasing(conn) -> None:
+        """What this connection deletes is overwritten, not only unlinked from the file."""
+        conn.execute("PRAGMA secure_delete = ON")
+
+    @staticmethod
+    def _erased(conn) -> None:
+        """Commit a forget so nothing of it is left in the file: each full-text index merged into one segment (FTS5 keeps
+        a deleted row's words in its old segment until a merge), and the write-ahead log checkpointed and emptied."""
+        for name in Memory._TEXT_INDEXES:
+            if _has_table(conn, name):
+                conn.execute(f"INSERT INTO {name}({name}) VALUES('optimize')")
+        conn.commit()
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    @staticmethod
+    def _redact_ledger(conn, derived, needle: str, report: Dict[str, int], *, own_words: bool = False) -> None:
+        """Redact the evidence ledger's rows made from a forgotten memory: its words or what it was about, and a payload
+        (a whole result) only when it holds the memory. In a store of ELI's own (`own_words`) a row's words are its own
+        account of a fault, and count only when they quote the memory; what it was about is the person's request. The
+        audit chain commits to each row's words, so they go through the ledger's own redaction."""
+        if not _has_table(conn, "runtime_events"):
+            return
+        from eli.memory import policy as _policy
+        from eli.runtime import evidence_ledger as _ledger
+        _ledger.ensure_schema(conn)
+        quoting = [rid for rid, content, subject, payload in conn.execute(
+            "SELECT id, COALESCE(content, ''), COALESCE(subject, ''), COALESCE(payload_json, '') "
+            "FROM runtime_events WHERE redacted_at IS NULL AND COALESCE(event_type, '') != ?",
+            (_ledger.REDACTION_EVENT,))
+            if derived(subject) or needle in _policy.normalise_text(payload)
+            or (needle in _policy.normalise_text(content) if own_words else derived(content))]
+        if quoting:
+            try:
+                taken = _ledger.redact(conn, quoting)
+            except Exception:
+                log.warning("audit rows quoting a forgotten memory could not be redacted", exc_info=True)
+                taken = 0
+            report["audit_log"] += taken
+            report["audit_log_kept"] += len(quoting) - taken
+
     @staticmethod
     def _forget_derivatives(conn, text: str, ts: float, report: Dict[str, int], include_turns: bool,
-                            source: str = "user", user_key: str = "") -> None:
+                            source: str = "user", user_key: str = ""):
         """Remove what was made from one forgotten memory. Something was made from it when it quotes
         the memory whole, is a piece of it (a quote, a thought's excerpt), holds most of its content
-        words, or holds a word nothing else the user said contains (_only_in). One shared capitalised
-        word ("Tomorrow", a friend's name) deleted every fact, stance and pattern that mentioned it."""
+        words, or holds a word nothing else the user said contains (_only_in); one shared word is not enough.
+        Returns (that test, the memory's normalised text), for the stores this connection does not hold
+        (_forget_in_records); None for a memory too short to tell."""
         from eli.cognition.scoring import tokenize
         from eli.memory import policy as _policy
         raw = " ".join(str(text or "").lower().split())
         needle = _policy.normalise_text(text)
         if len(needle) < 6:
-            return
+            return None
         words = set(tokenize(text))
         only_here = Memory._only_in(conn, text, raw)
 
@@ -2701,24 +2821,7 @@ class Memory(metaclass=_MemoryMeta):
                 if derived(what) or derived(subject) or derived(reason) or derived(why):
                     conn.execute("DELETE FROM thoughts WHERE id = ?", (rid,))
                     report["thoughts"] += 1
-        if has("runtime_events"):
-            # The audit chain commits to each row's words, so they go through the ledger's redaction.
-            from eli.runtime import evidence_ledger as _ledger
-            _ledger.ensure_schema(conn)
-            # its words or what it was about; a payload (a whole result) only when it holds the memory
-            quoting = [rid for rid, content, subject, payload in conn.execute(
-                "SELECT id, COALESCE(content, ''), COALESCE(subject, ''), COALESCE(payload_json, '') "
-                "FROM runtime_events WHERE redacted_at IS NULL AND COALESCE(event_type, '') != ?",
-                (_ledger.REDACTION_EVENT,))
-                if derived(content) or derived(subject) or needle in _policy.normalise_text(payload)]
-            if quoting:
-                try:
-                    taken = _ledger.redact(conn, quoting)
-                except Exception:
-                    log.warning("audit rows quoting a forgotten memory could not be redacted", exc_info=True)
-                    taken = 0
-                report["audit_log"] += taken
-                report["audit_log_kept"] += len(quoting) - taken
+        Memory._redact_ledger(conn, derived, needle, report)
         if has("kg_relations") and has("kg_entities") and ts:
             from eli.memory.knowledge_graph import read_triples
             ends = set()
@@ -2741,6 +2844,7 @@ class Memory(metaclass=_MemoryMeta):
         if include_turns and has("conversation_turns"):
             report["turns"] += conn.execute("DELETE FROM conversation_turns WHERE lower(COALESCE(content, '')) = ? OR lower(COALESCE(content, '')) LIKE ?",
                                             (raw[:120], f"%{raw[:120]}%")).rowcount or 0
+        return derived, needle
 
     def _drop_turn_cache(self) -> None:
         """Retrieval caches each turn's evidence; after memories or claims change the next question must not get the old one."""
@@ -3797,7 +3901,7 @@ class Memory(metaclass=_MemoryMeta):
             sql = "SELECT session_id"
             sql += ", user_id" if has_user else ", '' AS user_id"
             sql += ", summary, turns_count, started_at, ended_at, source"
-            sql += f" FROM session_summaries"
+            sql += " FROM session_summaries"
             params = []
             if user_id and has_user:
                 sql += " WHERE user_id = ?"
@@ -4606,6 +4710,12 @@ class Memory(metaclass=_MemoryMeta):
         if any(p in _low_err for p in self._NON_ACTIONABLE_FAILURE_PATTERNS):
             return None
         ctx = context if context is not None else kwargs.get("context")
+        # a "case" is what it takes to replay this occurrence (lessons.try_reply_lesson); the last few are kept as "cases"
+        case = None
+        if isinstance(ctx, dict) and "case" in ctx:
+            ctx = dict(ctx)
+            case = ctx.pop("case")
+            ctx["cases"] = [case] if case else []
         ctx_text = _jsonify_contract_value(ctx)
         details_text = _jsonify_contract_value(details if details not in (None, "") else ctx)
         source = str(source or kwargs.get("source") or "manual").strip() or "manual"
@@ -4621,7 +4731,7 @@ class Memory(metaclass=_MemoryMeta):
             conn.execute("CREATE INDEX IF NOT EXISTS idx_failures_signature ON failures(signature)")
 
             row = conn.execute(
-                "SELECT id, COALESCE(occurrence_count, 0), COALESCE(examples, '[]') FROM failures "
+                "SELECT id, COALESCE(occurrence_count, 0), COALESCE(examples, '[]'), context FROM failures "
                 "WHERE signature = ? ORDER BY id LIMIT 1",
                 (signature,),
             ).fetchone()
@@ -4634,6 +4744,14 @@ class Memory(metaclass=_MemoryMeta):
                 except ValueError:
                     examples = []
                 examples = ([e for e in examples if e != user_input] + [user_input])[-self.FAILURE_EXAMPLES:]
+                if case is not None:
+                    try:
+                        before = json.loads(row[3] or "{}").get("cases") or []
+                    except (ValueError, AttributeError):
+                        before = []
+                    ctx["cases"] = (list(before) + ctx["cases"])[-self.FAILURE_EXAMPLES:]
+                    ctx_text = _jsonify_contract_value(ctx)
+                    details_text = _jsonify_contract_value(details if details not in (None, "") else ctx)
                 conn.execute(
                     """
                     UPDATE failures
@@ -4683,7 +4801,8 @@ class Memory(metaclass=_MemoryMeta):
                     action="",
                     subject=user_input,
                     content=error_text,
-                    payload={"context": ctx, "details": details, "signature": signature},
+                    payload={"context": ({k: v for k, v in ctx.items() if k != "cases"} if isinstance(ctx, dict) else ctx),
+                             "details": details, "signature": signature},
                     severity="error",
                     outcome="failed",
                     confidence=float(confidence or 0.0),
