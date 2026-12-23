@@ -1142,11 +1142,11 @@ def backfill_user_patterns(db_path: Path | None = None, limit: int = 2500) -> di
     }
 
 
+_SECTION_NAMES = r"SUMMARY|DECISIONS|OPEN\s+THREADS|USER\s+PREFERENCES|CURRENT\s+WORK|USER\s+FACTS"
 _SUMMARY_SECTION_RE = re.compile(
-    r"^\s*(SUMMARY|DECISIONS|OPEN\s+THREADS|USER\s+PREFERENCES|CURRENT\s+WORK|USER\s+FACTS)\s*:\s*"
-    r"([\s\S]*?)(?=^\s*(?:SUMMARY|DECISIONS|OPEN\s+THREADS|USER\s+PREFERENCES|CURRENT\s+WORK|USER\s+FACTS)\s*:|\Z)",
-    re.I | re.M,
-)
+    rf"^\s*({_SECTION_NAMES})\s*:\s*([\s\S]*?)(?=^\s*(?:{_SECTION_NAMES})\s*:|\Z)", re.I | re.M)
+# A section's name as a model may set it out: a heading ("# SUMMARY"), bold ("**Summary:**"), or alone on its line.
+_SECTION_LABEL = re.compile(rf"^[ \t#*_>-]*({_SECTION_NAMES})[ \t*_]*(?::[ \t*_]*|$\n?)", re.I | re.M)
 
 # A durable fact line -> its pattern type, first match wins; the name and work routes need the user as subject.
 _USER_AS_SUBJECT = r"\b(?:the\s+)?user(?:'s|’s)?\s+"
@@ -1524,10 +1524,9 @@ def _usable_summary(out: str) -> str:
     words = re.sub(r"</?[A-Za-z_][\w-]*\s*/?>", " ", out)
     if len(out) < 20 or len(re.findall(r"[A-Za-z]", words)) < 20:
         return ""
-    if not re.search(r"(?im)^\W*(?:SUMMARY|DECISIONS|OPEN THREADS|USER PREFERENCES|CURRENT WORK|"
-                     r"USER FACTS)\s*:", out):
-        return ""
-    return out
+    # a section headed "# SUMMARY" was not one: the note was dropped as having none of its sections
+    out = _SECTION_LABEL.sub(lambda m: re.sub(r"\s+", " ", m.group(1)).upper() + ": ", out)
+    return out if _SUMMARY_SECTION_RE.search(out) else ""
 
 
 def _llm_summarise_session(

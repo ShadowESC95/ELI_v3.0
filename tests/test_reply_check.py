@@ -105,6 +105,9 @@ def test_a_bad_start_stops_the_model_instead_of_reading_it_to_the_end(monkeypatc
     ("</thought>\n</dusc\n</deduction>\n" + "</deduction>\n" * 20, False),
     ("SUMMARY: The user and ELI talked about the rent being due on Friday.", True),
     ("Just some words with no section at all, long enough to pass a length check.", False),
+    # a section set out as a heading or in bold is one: "# SUMMARY" was dropped as having none of the note's sections
+    ("# SUMMARY\nThe user and ELI talked about the rent being due on Friday.\n\n## Open threads\n- the lease", True),
+    ("**Summary:** The user and ELI talked about the rent being due on Friday.", True),
 ])
 def test_a_session_summary_is_kept_only_when_it_is_one(monkeypatch, summary, kept):
     from eli.runtime import profile_extractor as pe
@@ -115,7 +118,10 @@ def test_a_session_summary_is_kept_only_when_it_is_one(monkeypatch, summary, kep
         def infer(self, *a, **k):
             return summary
 
-    assert bool(pe._llm_summarise_session("You: hi\nELI: hello", broker=_Broker())) == kept
+    note = pe._llm_summarise_session("You: hi\nELI: hello", broker=_Broker())
+    assert bool(note) == kept
+    if kept:
+        assert note.startswith("SUMMARY: The user and ELI talked"), note
 
 
 def test_markup_and_a_stated_end_of_working_are_not_a_reply():
