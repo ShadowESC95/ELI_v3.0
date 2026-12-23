@@ -4013,6 +4013,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 return
             user_text = _eli_sanitize_user_input(str(facts.get("user_input") or "")).strip()
             reply = str(reply or "").strip()
+            facts["reply_shown"] = reply        # what a rejection in the next message is about (note_turn_anomalies)
             if reply:
                 # What the user was shown is final: reading it aloud, after the turn, takes it as it is.
                 from eli.cognition.self_claims import settle

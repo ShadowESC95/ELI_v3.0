@@ -91,6 +91,13 @@ Background cognition + goal/queue machinery:
     retired and never shown. A lesson in force goes in the part of the system prompt that stays the same from turn to
     turn (`reply_brief`), and each turn it was shown for is checked by that turn's own reply check
     (`observe_reply`). Its baseline is the share of turns that did not make the mistake.
+    A reply the person rejects in their next message (`correction_patterns.rejects_reply`) is a reply mistake too.
+    Each conversation's last turn is kept until its next message (`self_improvement._LAST_TURN`), so the rejection
+    keeps that turn's request, prompt and reply with what they said of it. No check has a rule for it, so its lesson
+    is the model's wording or none; on the replay the model judges each new reply against what they said (SAME or
+    FIXED, with a quote from the reply that must be in it, or it is not counted). When no wording comes, it is tried
+    again once they reject another reply. Such a lesson is checked by the message after each reply it was shown
+    for: helped when that message does not reject it (`observe_rejection`).
   - **Task lessons** (`TASK`): every task ELI finished or gave up by itself, how each thing it asked for was done or
     why it stopped and what was tried (`from_finished_task`). The planner of a later task that shares words with it
     is shown it (`for_task`), and how that task ends checks it, against the share of tasks that were done.

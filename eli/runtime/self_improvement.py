@@ -521,9 +521,16 @@ def failure_lines(rows: List[Dict[str, Any]]) -> List[str]:
     return out
 
 
+# Each conversation's last turn, kept until its next message: a rejection there is about that turn's reply, and keeps
+# what it takes to ask it again; the lessons from rejected replies it was shown are checked by whether it was rejected.
+_LAST_TURN: Dict[str, Dict[str, Any]] = {}
+_LAST_TURN_LOCK = threading.Lock()
+
+
 def note_turn_anomalies(facts: Dict[str, Any], action: str, outcome: str) -> List[str]:
     """Turns that went wrong without anything raising, put on the record self-analysis reads:
-      - the person rejected the last reply (the turn being complained about is the one wrong);
+      - the person rejected the last reply (the turn being complained about is the one wrong, and its request, prompt
+        and reply are kept with what they said of it);
       - an action the model chose was turned into chat;
       - the reply claimed something and the claim was dropped, once for each check that dropped one;
       - the reply promised something and nothing ran.
@@ -536,7 +543,20 @@ def note_turn_anomalies(facts: Dict[str, Any], action: str, outcome: str) -> Lis
     turn = str(facts.get("request_id") or "")
     found: List[tuple] = []          # (kind, rule, what of this turn)
     from eli.cognition.correction_patterns import rejects_reply
-    if rejects_reply(said):
+    from eli.cognition.self_claims import replay_case
+    from eli.runtime.lessons import observe_rejection
+    conversation = str(facts.get("conversation") or facts.get("session_id") or "")
+    case = replay_case(facts)
+    with _LAST_TURN_LOCK:
+        # a turn ELI started by itself is not the person's next message
+        before = None if facts.get("autonomous") else _LAST_TURN.pop(conversation, None)
+        if facts.get("reply_shown") and not facts.get("autonomous"):
+            _LAST_TURN[conversation] = {"turn": turn, "lessons": list(facts.get("reply_lessons") or []),
+                                        "case": {**case, "said": [str(facts["reply_shown"])]}}
+    rejected = rejects_reply(said)
+    if before:
+        observe_rejection(before["lessons"], rejected)
+    if rejected:
         try:
             from eli.runtime import orchestrator_audit_ledger as oal
             last = next((r for r in oal.recent_turns(4) if not r.get("parent_request_id")
@@ -546,15 +566,15 @@ def note_turn_anomalies(facts: Dict[str, Any], action: str, outcome: str) -> Lis
         else:
             why = "" if last else "no turn before it is on record"
         if last:
+            kept = before["case"] if before and before["turn"] == last.get("request_id") else {}
             found.append(("rejected", f"the person rejected the reply to a {last.get('action') or 'CHAT'} turn",
-                          {"about": last.get("request_id"), "outcome": str(last.get("outcome") or "")}))
+                          {"about": last.get("request_id"), "outcome": str(last.get("outcome") or ""),
+                           **({"case": {**kept, "complaint": said}} if kept else {})}))
         else:
             found.append(("rejected", "the person rejected the reply to the turn before", {"why": why}))
     if facts.get("downgraded_from"):
         found.append(("downgraded", f"the model chose {facts['downgraded_from']} and it was answered as chat", {}))
     # a mistake in the reply keeps what it takes to replay the turn, to try a lesson on it (lessons.try_reply_lesson)
-    from eli.cognition.self_claims import replay_case
-    case = replay_case(facts)
     for rule, cut in _by_rule(facts.get("claims_dropped") or []).items():
         said_here = [c["said"] for c in cut]
         found.append(("claim", f"the reply {rule}", {"rule": rule, "said": said_here, "why": [c["why"] for c in cut],

@@ -2602,7 +2602,7 @@ class Memory(metaclass=_MemoryMeta):
     _FAILURE_REQUEST_COPIES = ("user_input", "failure", "command")
     # what in a failure's context, and in a turn it keeps, is the person's words or the reply's; the rest is ELI's own
     # (its prompt, its evidence, how it classed the fault), which the memory's rare words say nothing about
-    _FAILURE_SAID = ("user_input", "said", "why")
+    _FAILURE_SAID = ("user_input", "said", "why", "complaint")
 
     def _forget_in_records(self, made_from, report: Dict[str, int], *, ledger: bool) -> None:
         """Take out of this store's failure record what was made from forgotten memories (`made_from`: what

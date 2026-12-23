@@ -321,6 +321,7 @@ def records(tmp_path, monkeypatch):
     monkeypatch.setattr("eli.core.paths.agent_db_path", lambda: agent)
     monkeypatch.setattr("eli.core.paths.orchestrator_audit_db_path", lambda: tmp_path / "ledger.sqlite3")
     monkeypatch.setattr(SI, "_self_engine", SI.SelfImprovementEngine(memory=Memory(db_path=str(agent), db_type="agent")))
+    monkeypatch.setattr(SI, "_LAST_TURN", {})
     return agent
 
 
@@ -346,7 +347,7 @@ def _replied(facts: dict, reply: str) -> list:
     from eli.runtime.self_improvement import note_turn_anomalies
     token = rc.turn_facts_var.set(facts)
     try:
-        self_claims.drop_invented_self_claims(reply)
+        facts["reply_shown"] = self_claims.drop_invented_self_claims(reply)
     finally:
         rc.turn_facts_var.reset(token)
     made = note_turn_anomalies(facts, "CHAT", "ok")
@@ -463,6 +464,47 @@ def test_a_lesson_goes_where_the_reply_lessons_go_in_the_prompt_it_is_replayed_w
     held = system.replace("\n\nThe", "\n\n" + lessons.REPLY_HEADING + "\n- Check the date first.\n\nThe")
     assert lessons._with_lesson(held, "Say a file is there only when it is.", "Answer from the record.") == held.replace(
         "- Check the date first.", "- Check the date first.\n- Say a file is there only when it is.")
+
+
+REJECTED_CHAT = "anomaly (rejected): the person rejected the reply to a CHAT turn"
+
+
+def test_a_rejection_keeps_the_rejected_turn_as_it_was_asked_and_what_the_person_said_of_it(records):
+    """A rejection kept only which turn it was about, so nothing could be learned from what the person said of a reply:
+    it keeps that turn's request, what its reply was asked with and the reply, with their words of it. A lesson from
+    them is the model's to write, so none comes without one, and the next sweep tries again."""
+    asked = [{"system": "You are ELI.", "prompt": f"User: {q}\nELI:"} for q in ("how far is the moon?", "and the sun?")]
+    for n, (q, reply) in enumerate((("how far is the moon?", "The moon is quite far away."),
+                                    ("and the sun?", "The sun is further than the moon."))):
+        first = _turn(q, reply_prompt=asked[n], conversation="c1")
+        assert _replied(first, reply) == []
+        assert _replied(_turn("no, that's wrong", conversation="c1"), "Sorry, let me look again.") == ["rejected"]
+    count, context, examples = _failure(REJECTED_CHAT)
+    assert count == 2 and examples == ["no, that's wrong"] and context["about"] == first["request_id"]
+    assert [(c["user_input"], c["reply_prompt"], c["said"], c["complaint"]) for c in context["cases"]] == [
+        ("how far is the moon?", asked[0], ["The moon is quite far away."], "no, that's wrong"),
+        ("and the sun?", asked[1], ["The sun is further than the moon."], "no, that's wrong")]
+    assert lessons.from_failure_clusters(days=1.0, min_count=2) == [] and run_idle_work(60)
+    assert sqlite3.connect(records).execute("select count(*) from lessons").fetchone() == (0,)
+
+
+def test_a_lesson_from_rejected_replies_is_checked_by_whether_the_next_message_rejects_the_reply(records):
+    """Every reply lesson was checked by its own turn's reply check, which never sees a rejection: that comes with
+    the person's next message."""
+    lid = lessons.propose(lessons.REPLY, REJECTED_CHAT, ["3 replies"], "Answer the question asked before anything else.",
+                          category=lessons.REJECTED, kind=lessons.REPLY)
+
+    def checks():
+        return sqlite3.connect(records).execute("select checks, helped from lessons where id = ?", (lid,)).fetchone()
+
+    assert _replied(_turn("how far is the moon?", reply_lessons=[lid], conversation="c2"), "It is far.") == []
+    assert checks() == (0, 0), "its own turn does not check it"
+    assert _replied(_turn("thanks, and the sun?", reply_lessons=[lid], conversation="c2"), "Further still.") == []
+    assert checks() == (1, 1), "the next message did not reject the reply"
+    assert _replied(_turn("no, that's wrong", conversation="c2"), "Sorry, let me look again.") == ["rejected"]
+    assert checks() == (2, 1), "the next message rejected it"
+    assert _replied(_turn("what about mars?", conversation="c2"), "Mars is further out.") == []
+    assert checks() == (2, 1), "a turn it was not shown for does not check it"
 
 
 def test_a_reply_lesson_the_replies_keep_breaking_is_retired():
