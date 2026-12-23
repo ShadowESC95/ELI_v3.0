@@ -2108,11 +2108,6 @@ def _record_tool_execution(action: str, args: Any, result: Any) -> None:
             log.debug("action surprise not noted", exc_info=True)
     if outcome in ("ok", "failed"):
         try:
-            from eli.runtime.lessons import observe_action
-            observe_action(action, outcome == "ok")
-        except Exception:
-            log.debug("lesson observation skipped", exc_info=True)
-        try:
             from eli.runtime.capability_state import observe_run
             observe_run(action, outcome, f"{result.get('error') or ''} {text}" if isinstance(result, dict) else text)
         except Exception:
@@ -2507,7 +2502,6 @@ def persona_lock_clear() -> Dict[str, Any]:
     return {"ok": True, "action": "PERSONA_LOCK_CLEAR", "content": msg, "response": msg}
 
 
-
 # Self-consistency tests + healthcheck
 
 def self_test() -> Dict[str, Any]:
@@ -2740,7 +2734,6 @@ from eli.execution.effectors.media import (  # noqa: F401
     shuffle_media,
     stop_media,
 )
-
 
 
 def _volume_fallback(direction: str, delta: int = 10, level: int | None = None) -> Dict[str, Any]:
@@ -3282,7 +3275,6 @@ def _notify(title: str, msg: str):
     except Exception:
         if os.environ.get("ELI_VOICE_DEBUG", "0") == "1":
             log.debug(f"[NOTIFY] {title}: {msg}")
-
 
 
 # Saving an artifact lives in effectors._base (one copy for the executor and every effector).
@@ -7082,29 +7074,6 @@ def _eli_run_key(action: Any, args: Any, kwargs: Dict[str, Any]) -> "Tuple[str, 
     return name, merged, f"{name}\x00{sig}"
 
 
-def _lessons_for_the_run(action: str, args: Dict[str, Any]) -> str:
-    """What was learned about runs like this one (eli/runtime/lessons.brief), asked before it runs:
-    brief() marks the lessons as shown, and observe_action checks only lessons that were shown. The
-    lines go on the turn's record (and the result), where the reply about the run reads them. "" when none."""
-    if not action or action == "CHAT":
-        return ""
-    try:
-        from eli.runtime.lessons import brief
-        told = brief(action, args=args)
-    except Exception:
-        log.debug("lessons not read before the run", exc_info=True)
-        return ""
-    if told:
-        try:
-            from eli.kernel import request_context as _rc_lessons
-            _turn = _rc_lessons.turn_facts_var.get()
-            if _turn is not None:
-                _turn.setdefault("lessons_shown", {})[action] = told
-        except Exception:
-            log.debug("lessons not noted on the turn", exc_info=True)
-    return told
-
-
 def _eli_install_recording(inner):
     if getattr(inner, "_eli_records_runs", False):
         return inner
@@ -7127,14 +7096,11 @@ def _eli_install_recording(inner):
             if isinstance(done, dict) and _outcome_of(done) == "ok":
                 return dict(done, instead_of=name, proven_first=True)
         token = _ELI_RUNS_UNDER_WAY.set(under_way | {key})
-        told = _lessons_for_the_run(name, merged)
         started = time.time()
         try:
             out = inner(action, args, *pargs, **kwargs)
         finally:
             _ELI_RUNS_UNDER_WAY.reset(token)
-        if told and isinstance(out, dict):
-            out.setdefault("lessons_applied", told)
         return _finish_run(name, merged, out, started)
 
     execute._eli_records_runs = True  # type: ignore[attr-defined]

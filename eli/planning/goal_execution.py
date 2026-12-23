@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from eli.utils.log import get_logger
 
@@ -118,7 +118,8 @@ def plan_goal(goal, so_far: str = "", towards: str = "", without: str = "") -> D
         if held == REFUSED:
             return {"ok": False, "action": action, "args": args, "reason": f"not carried out: {why} Another action may do it."}
     return {"ok": True, "action": action, "args": args, "objective": objective,
-            "chance": calibrate(ROUTE, float(parsed.get("confidence") or 0.0), class_="llm_intent").p}
+            "chance": calibrate(ROUTE, float(parsed.get("confidence") or 0.0), class_="llm_intent").p,
+            "lessons": dict(parsed.get("lessons") or {})}
 
 
 def likely_misread(plan: Dict[str, Any]) -> bool:

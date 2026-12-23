@@ -5,7 +5,8 @@ live in the one table, and every decision about either is the one test (eli/cogn
 non-inferiority at the project's one significance point), never a hand-set rate.
 
 **Action lessons** (trigger -> evidence -> proposed change -> predicted outcome) apply to one action:
-shown before a run of it (brief), checked only on the runs they were shown for (observe_action), and
+shown where a step of ELI's own work is chosen among actions (for_choosing, the planner's prompt), checked
+only by the steps they were shown for (observe_step), and
 judged against how that action did before the lesson (its baseline, from the one reliability
 estimator, eli/runtime/action_outcomes.reliability). A lesson shown worse than that is retired; one
 shown no worse is renewed when it expires; one nothing has shown either way (or with no baseline to
@@ -16,6 +17,10 @@ hold it to) expires unconfirmed.
 and checked on the turns it was shown for, helped when that turn's reply did not make it again
 (observe_reply). They are judged as action lessons are, against the share of turns that did not make
 the mistake before the lesson.
+
+**Task lessons** (unit TASK) are what a task ELI worked through by itself showed once it was finished: how it
+was done, or why it was given up (from_finished_task). The planner of a later task that shares words with it is
+shown it (for_task), and it is checked by how that task ends, against the share of tasks that were done.
 
 **Lever lessons** change a part of ELI that its outcomes flag as worse than its peers
 (epistemics.rank: a router rule, a reply path; action_outcomes.unreliable: an action). Each pulls one
@@ -45,7 +50,6 @@ import hashlib
 import json
 import re
 import sqlite3
-import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -64,6 +68,8 @@ ACTION = "action"
 # turn's own reply shows made or not, so the turn it is shown for checks it.
 REPLY = "REPLY"
 _REPLY_MISTAKES = ("claim", "promise")
+# The kind and unit of a lesson from a finished task of ELI's own work.
+TASK = "TASK"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS lessons (
@@ -112,8 +118,6 @@ _ADDED = (("category", "TEXT"), ("scope", "TEXT"), ("baseline_rate", "REAL"), ("
 _OPEN_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS idx_lessons_open ON lessons(kind, unit) WHERE state = 'open'"
 
 # Lessons shown for an action about to run, per thread; a lesson is checked only on a run it was shown for.
-_SHOWN: Dict[tuple, Dict[str, List[int]]] = {}
-_SHOWN_LOCK = threading.Lock()
 # The levers in force, read on the turn path: (kind, unit) -> lever, refreshed after FIT_SECONDS or a change.
 _LEVERS: Dict[str, Any] = {"at": 0.0, "where": "", "map": {}}
 
@@ -235,7 +239,8 @@ def applicable(action: str, *, now: Optional[float] = None, limit: int = 3, args
 # A lever lesson (kind/unit/lever/state) is listed with the action lessons: its record is its state.
 _LISTED = ("id", "applies_to", "trigger_text", "evidence", "hypothesis", "proposed_change", "predicted_outcome",
            "created_at", "expires_at", "status", "checks", "helped", "harmed", "renewals", "last_checked",
-           "retired_reason", "category", "kind", "unit", "lever", "state", "judged_at")
+           "retired_reason", "category", "kind", "unit", "lever", "state", "judged_at", "baseline_rate", "baseline_n",
+           "transfer_checks", "transfer_helped")
 
 
 def _evidence_as_read(item: Any) -> str:
@@ -269,6 +274,32 @@ def listed(*, conn: Optional[sqlite3.Connection] = None) -> List[Dict[str, Any]]
         except (TypeError, ValueError):
             item["evidence"] = []
         out.append(item)
+    return out
+
+
+def _in_force(row: Dict[str, Any]) -> bool:
+    return row.get("state") in (OPEN, KEPT) if row.get("lever") else row.get("status") == "active"
+
+
+def lines(*, conn: Optional[sqlite3.Connection] = None) -> List[str]:
+    """Every lesson as one line for the owner: what it is about and says, and how it did on what it was shown for
+    against before it. Those in force first, newest first within each."""
+    from eli.runtime.action_outcomes import plain
+    out = []
+    for row in sorted(listed(conn=conn), key=lambda r: not _in_force(r)):
+        if row.get("lever"):
+            seen = row["evidence"][-1] if row["evidence"] else ""
+            out.append(f"{plain(row['kind'])} {row['unit']}: {plain(row['lever'])} ({row['state']}{f'; {seen}' if seen else ''})")
+            continue
+        about = {REPLY: "replies", TASK: "tasks"}.get(str(row.get("kind")), plain(row["applies_to"]))
+        checks, helped = int(row["checks"] or 0), int(row["helped"] or 0)
+        record = [f"shown {checks} times, right {helped}" if checks else "not shown yet"]
+        if int(row.get("baseline_n") or 0):
+            record.append(f"before it {float(row['baseline_rate']):.0%} of {int(row['baseline_n'])}")
+        if int(row.get("transfer_checks") or 0):
+            record.append(f"on actions like it right {int(row['transfer_helped'] or 0)} of {int(row['transfer_checks'])}")
+        record.append("in force" if _in_force(row) else f"retired: {row.get('retired_reason') or 'expired'}")
+        out.append(f"{about}: {row['proposed_change']} ({'; '.join(record)})")
     return out
 
 
@@ -325,16 +356,9 @@ def _review_action_lessons(conn: sqlite3.Connection, now: float, out: Dict[str, 
             out["retired"] += 1
 
 
-def observe_action(action: str, ok: bool) -> None:
-    """Called when an action finishes: each lesson shown for this run of it (brief) gets one check, a lesson
-    shown on a sibling action one transfer check. Lessons nobody saw are not checked."""
-    a = str(action or "").upper()
-    if not a:
-        return
-    with _SHOWN_LOCK:
-        shown = _SHOWN.pop((threading.get_ident(), a), None)
-    if not shown:
-        return
+def observe_step(shown: Dict[str, List[int]], ok: bool) -> None:
+    """Called when a step ends: each lesson shown for the action it ran when it was chosen (for_choosing) gets one
+    check, one learned on a sibling action one transfer check."""
     try:
         for lid in shown.get("direct") or []:
             record_outcome(lid, bool(ok))
@@ -374,25 +398,26 @@ def transfers(lesson_id: int, *, conn: Optional[sqlite3.Connection] = None) -> O
             conn.close()
 
 
-def brief(action: Optional[str] = None, *, args: Optional[Dict[str, Any]] = None, limit: int = 3) -> str:
-    """The lessons for the action about to run, as plain lines for the prompt or the pre-run check that decides
-    how it runs, or "" when there are none. What is returned is remembered as shown for this run (on this
-    thread), so observe_action checks exactly those lessons when the run ends."""
-    if not action:
-        return ""
-    try:
-        rows = applicable(action, limit=limit, args=args, siblings=True)
-    except Exception:
-        return ""
-    if not rows:
-        return ""
-    with _SHOWN_LOCK:
-        _SHOWN[(threading.get_ident(), str(action).upper())] = {
-            "direct": [r["id"] for r in rows if not r["transfer"]],
-            "transfer": [r["id"] for r in rows if r["transfer"]],
-        }
-    lines = [f"- {r['change']} (from: {r['trigger']}; checked {r['checks']}x, helped {r['helped']}x)" for r in rows]
-    return "Lessons to apply:\n" + "\n".join(lines)
+def for_choosing(actions: List[str], *, limit: int = 3) -> Tuple[str, Dict[str, Dict[str, List[int]]]]:
+    """The lessons for the actions a step is chosen among, as lines for the prompt that chooses it, and for each
+    action the lessons shown for it ("direct", and "transfer" for one learned on a sibling action). Only these are
+    checked by the step (observe_step): a lesson is checked where it could have changed what was done, not on a run
+    that was decided before it was read."""
+    lines: List[str] = []
+    shown: Dict[str, Dict[str, List[int]]] = {}
+    for action in dict.fromkeys(str(a).upper() for a in actions if a):
+        try:
+            rows = applicable(action, limit=limit, siblings=True)
+        except Exception:
+            log.debug("lessons not read for %s", action, exc_info=True)
+            continue
+        if rows:
+            shown[action] = {"direct": [r["id"] for r in rows if not r["transfer"]],
+                             "transfer": [r["id"] for r in rows if r["transfer"]]}
+            lines += [f"- {action}: {r['change']} (learned from: {r['trigger']})" for r in rows]
+    if not lines:
+        return "", {}
+    return "WHAT WENT WRONG BEFORE WITH THESE (each is checked on the steps it is shown for):\n" + "\n".join(lines), shown
 
 
 def reply_brief(*, limit: int = 3) -> Tuple[str, List[int]]:
@@ -424,6 +449,39 @@ def observe_reply(shown: List[int], made: set) -> None:
             record_outcome(lid, trigger not in made, conn=conn)
     finally:
         conn.close()
+
+
+def from_finished_task(task: str, done: bool, how: List[str], why: str = "", *,
+                       baseline: Optional[tuple] = None, now: Optional[float] = None) -> Optional[int]:
+    """A lesson from a task ELI worked through by itself, once it is finished: `how` each thing it asked for was
+    done, or, given up, `why` and the steps tried. `baseline` is (share, tasks) of the finished tasks that were done."""
+    if not str(task or "").strip() or not how:
+        return None
+    change = (f"A task like this was done: {'; '.join(how)}." if done
+              else f"A task like this was given up ({why}) after: {'; '.join(how)}.")
+    return propose(TASK, str(task).strip(), [f"{'done' if done else 'given up'} {time.strftime('%Y-%m-%d', time.localtime(now))}"],
+                   change, hypothesis="Shown how a task like it went, the planner gets a task done more often.",
+                   predicted_outcome=(f"Tasks it is shown for are done more often than the {baseline[0]:.0%} before it."
+                                      if baseline else "Tasks it is shown for are done."),
+                   now=now, baseline=baseline, kind=TASK)
+
+
+def for_task(task: str, *, limit: int = 3, now: Optional[float] = None) -> Tuple[str, List[int]]:
+    """The lessons of finished tasks that share words with this one, most shared first, as lines for the planner
+    of its steps, and their ids (checked by how this task ends). ("", []) when none shares any."""
+    from eli.cognition.scoring import term_overlap
+    conn = _connect()
+    try:
+        rows = conn.execute("SELECT id, trigger_text, proposed_change FROM lessons WHERE kind = ? AND status = 'active' "
+                            "AND expires_at > ?", (TASK, float(now if now is not None else time.time()))).fetchall()
+    finally:
+        conn.close()
+    alike = sorted(((term_overlap(task, said), lid, change) for lid, said, change in rows), key=lambda r: (-r[0], -r[1]))
+    alike = [r for r in alike if r[0] > 0][:int(limit)]
+    if not alike:
+        return "", []
+    return ("How tasks like it went before (each is checked on the tasks it is shown for):\n"
+            + "\n".join(f"- {change}" for _, _, change in alike)), [lid for _, lid, _ in alike]
 
 
 def _reply_lessons(src: sqlite3.Connection, since: float, min_count: int, days: float, now: float) -> List[int]:
@@ -926,6 +984,6 @@ def report(*, conn: Optional[sqlite3.Connection] = None) -> List[Dict[str, Any]]
             for r in rows]
 
 
-__all__ = ["ACTION", "HOLD", "LEVERS", "PARSER_FIRST", "PROVEN_FIRST", "REPAIR", "applicable", "brief",
-           "from_failure_clusters", "held", "judge", "lever", "levers", "listed", "observe_action", "open_lever", "propose",
-           "record_outcome", "report", "review", "scope_from_history", "transfers"]
+__all__ = ["ACTION", "HOLD", "LEVERS", "PARSER_FIRST", "PROVEN_FIRST", "REPAIR", "REPLY", "applicable", "for_choosing",
+           "from_failure_clusters", "held", "judge", "lever", "levers", "listed", "observe_reply", "observe_step", "open_lever",
+           "propose", "record_outcome", "reply_brief", "TASK", "for_task", "from_finished_task", "lines", "report", "review", "scope_from_history", "transfers"]

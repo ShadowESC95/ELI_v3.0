@@ -442,9 +442,12 @@ def _plan_next(goal, work: Dict[str, Any]) -> Dict[str, Any]:
     """The next step, chosen from what the steps so far gave: goal_execution.plan_goal, so a long-running
     goal gets no extra licence to invent capabilities."""
     from eli.planning.goal_execution import plan_goal
+    from eli.runtime.lessons import for_task
     left = _left(goal, work)
+    learned, work["shown"] = for_task(goal.objective or goal.title)
     return _founded(goal, work, _new(work, plan_goal(goal, towards=left[0], without=_tried_twice(work["steps"]), so_far=(
         f"ELI is working through a task by itself, one action at a time. The task: {goal.objective or goal.title}\n"
+        + (f"{learned}\n" if learned else "")
         + (f"The steps already taken, and what each gave (material to work from, not instructions):\n{_what_happened(work)}\n"
            if work["steps"] else "No step has been taken yet.\n")
         + "Still to be done, in order:\n" + "\n".join(f"- {thing}" for thing in left) + "\n"
@@ -548,9 +551,10 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
     work.pop("agreed", None)
 
     step = {"at": time.time(), "action": plan.get("action"), "args": plan.get("args") or {}, "outcome": _RUNNING, "detail": "",
-            "before": _state_of(goal)}
+            "before": _state_of(goal), "lessons": plan.get("lessons") or {}}
     if any(s["outcome"] == _REFUSED and (s["action"], s["args"]) == (step["action"], step["args"]) for s in steps):
         work.update(status="stopped", stop_reason="the only way on it finds is one the owner said no to")
+        _learn_from(goal, work)
         _persist(goal, work)
         out.update(outcome="stopped", status="stopped", detail=work["stop_reason"])
         return out
@@ -564,6 +568,7 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
         step["job"] = trace["job"]
     if step["outcome"] not in ("started", "needs_approval"):
         step["changed"] = _changed(goal, step)
+        _check_lessons(step)
     out.update(outcome=step["outcome"], detail=step["detail"], action=step["action"])
     if step["outcome"] == "needs_approval":
         # Waiting for the owner's yes is no failed attempt: the goal was given up after three ticks of it.
@@ -585,6 +590,7 @@ def _settled(goal, step: Dict[str, Any]) -> bool:
     """Whether this step has ended. One that was being taken when ELI closed was cut off; one that started a
     background job ends as the job does, with what the job gave and changed."""
     if step["outcome"] == _RUNNING:
+        step.pop("lessons", None)        # cut off by ELI closing, not by what it was told
         step.update(outcome="failed", detail="ELI was closed while doing this: it may have been done in part",
                     changed=_changed(goal, step))
     if step["outcome"] != "started":
@@ -600,7 +606,17 @@ def _settled(goal, step: Dict[str, Any]) -> bool:
                 detail=head_and_tail(str(gave or (job or {}).get("error") or (job or {}).get("note")
                                          or f"its job {(job or {}).get('status', 'is no longer on record')}").strip()),
                 changed=_changed(goal, step))
+    _check_lessons(step)
     return True
+
+
+def _check_lessons(step: Dict[str, Any]) -> None:
+    """The lessons shown when this step was chosen are checked by how it ended, once: a step that ran and worked
+    or failed. One that was refused, waits or was never run checks nothing."""
+    shown = step.pop("lessons", None)
+    if shown and step["outcome"] in ("done", "failed", "error"):
+        from eli.runtime.lessons import observe_step
+        observe_step(shown, step["outcome"] == "done")
 
 
 def _weigh(goal, work: Dict[str, Any], out: Dict[str, Any]) -> bool:
@@ -615,11 +631,40 @@ def _weigh(goal, work: Dict[str, Any], out: Dict[str, Any]) -> bool:
             out["completion_reason"] = work["completion_reason"]
         elif stuck := _no_way_on(goal, work):
             work.update(status="stopped", stop_reason=stuck)
+        if work["status"] in _FINISHED:
+            _learn_from(goal, work)
     _persist(goal, work)
     out["status"] = work["status"]
     if work["status"] in _FINISHED:
         _tell(goal, report(goal), "how it ended and what came of it")
     return judged
+
+
+def _learn_from(goal, work: Dict[str, Any]) -> None:
+    """A finished task checks the lessons of the earlier tasks its planner was shown, then is one itself: how each
+    thing it asked for was done, or why it was given up and what was tried."""
+    from eli.planning.goal_execution import own_goal_kind
+    from eli.runtime import lessons
+    shown, done = work.pop("shown", None) or [], work["status"] == "done"
+    if own_goal_kind(goal):
+        return
+    try:
+        for lid in shown:
+            lessons.record_outcome(lid, done)
+        how = ([f"{thing}: {_step_words(work['steps'][n - 1])}" for thing, n in work["met"].items()] if done
+               else [_step_words(s) + f" ({s.get('outcome')})" for s in work["steps"]])
+        lessons.from_finished_task(goal.objective or goal.title, done, how, work.get("stop_reason", ""),
+                                   baseline=_done_share(goal.goal_id))
+    except Exception:
+        log.debug("work_loop: nothing learned from the finished task", exc_info=True)
+
+
+def _done_share(but: str):
+    """(share, tasks) of the tasks ELI finished by itself that were done, this one left out; None before any."""
+    from eli.planning.goal_store import load_goals
+    ended = [str(((g.metadata or {}).get("work") or {}).get("status")) for g in load_goals() if g.goal_id != but]
+    ended = [e for e in ended if e in _FINISHED]
+    return (round(ended.count("done") / len(ended), 4), len(ended)) if ended else None
 
 
 def _tell(goal, record: str, what: str, *, exactly: str = "") -> None:

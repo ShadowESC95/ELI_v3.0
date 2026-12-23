@@ -115,24 +115,6 @@ def test_failure_clusters_become_lessons(tmp_path, monkeypatch):
     assert rows[0][1].endswith("check the cause of: no display")
 
 
-def test_a_lesson_is_checked_only_on_runs_it_was_shown_for(tmp_path, monkeypatch):
-    """brief() had no caller, so no lesson ever reached a prompt, while every run of the action
-    counted as a check of it: lessons were kept or retired on runs that never saw them."""
-    db = tmp_path / "agent.sqlite3"
-    monkeypatch.setattr("eli.core.paths.agent_db_path", lambda: db)
-    lid = lessons.propose("SCREENSHOT", "t", ["e"], "check a display is there first")
-    lessons.observe_action("screenshot", True)              # nobody saw the lesson
-    assert sqlite3.connect(db).execute("select checks from lessons where id = ?", (lid,)).fetchone() == (0,)
-
-    told = lessons.brief("SCREENSHOT")
-    assert "check a display is there first" in told
-    lessons.observe_action("OPEN_APP", False)               # another action: not this lesson's check
-    lessons.observe_action("screenshot", True)
-    lessons.observe_action("screenshot", False)             # shown once, checked once
-    row = sqlite3.connect(db).execute("select checks, helped from lessons where id = ?", (lid,)).fetchone()
-    assert row == (1, 1)
-
-
 def test_a_lesson_worse_than_the_baseline_is_retired_and_one_not_shown_worse_is_not(conn):
     lid = lessons.propose("SCREENSHOT", "t2", ["e"], "check", now=1000.0, conn=conn, baseline=(0.9, 20))
     for i, ok in enumerate([True, True, False, True]):        # 3 of 4 against 18 of 20: nothing shown
@@ -177,37 +159,6 @@ def test_a_lesson_is_checked_on_sibling_actions_too(conn):
     for ok in (True, True, True):
         lessons._record_transfer([lid], ok, conn=conn)
     assert lessons.transfers(lid, conn=conn) is True
-
-
-def test_a_sibling_lesson_shown_is_a_transfer_check(tmp_path, monkeypatch):
-    db = tmp_path / "agent.sqlite3"
-    monkeypatch.setattr("eli.core.paths.agent_db_path", lambda: db)
-    lid = lessons.propose("SCREENSHOT", "t6", ["e"], "check display", siblings=["SCREEN_READ_ANALYZE"])
-    assert "check display" in lessons.brief("SCREEN_READ_ANALYZE")
-    lessons.observe_action("SCREEN_READ_ANALYZE", True)
-    row = sqlite3.connect(db).execute("select checks, transfer_checks, transfer_helped from lessons where id = ?",
-                                      (lid,)).fetchone()
-    assert row == (0, 1, 1)
-
-
-def test_a_run_is_told_its_lessons_before_it_runs_and_they_are_checked_by_it(tmp_path, monkeypatch):
-    """Nothing asked brief() before an action ran, so no lesson was ever shown to a run and none was
-    ever checked. The executor asks before every run, keeps what it was told on the turn and the
-    result, and the run's outcome checks exactly those lessons."""
-    from eli.execution.executor_enhanced import execute
-    from eli.kernel import request_context as rc
-    db = tmp_path / "agent.sqlite3"
-    monkeypatch.setattr("eli.core.paths.agent_db_path", lambda: db)
-    lid = lessons.propose("GET_TIME", "t", ["e"], "read the clock of this machine")
-    facts = {"request_id": "r-lessons"}
-    token = rc.turn_facts_var.set(facts)
-    try:
-        out = execute("GET_TIME", {})
-    finally:
-        rc.turn_facts_var.reset(token)
-    assert "read the clock of this machine" in out.get("lessons_applied", "")
-    assert "read the clock of this machine" in facts["lessons_shown"]["GET_TIME"]
-    assert sqlite3.connect(db).execute("select checks from lessons where id = ?", (lid,)).fetchone() == (1,)
 
 
 # ── lever lessons: a part of ELI flagged by its outcomes is changed, and the change judged ────────
@@ -487,3 +438,86 @@ def test_a_reply_lesson_the_replies_keep_breaking_is_retired():
     for _ in range(12):
         status = lessons.record_outcome(lid, False, conn=conn)
     assert status == "retired"
+
+
+# ── action lessons: shown where a step of ELI's own work is chosen, checked by that step ──
+
+def test_lessons_are_shown_where_a_step_is_chosen_and_checked_only_by_that_step(records, tmp_path, monkeypatch):
+    """Lessons were shown to a run after its action and arguments were already chosen, and nothing read them,
+    while that run counted as their check: a lesson was kept or retired on runs it could not have changed. They
+    are shown to the planner choosing the step, and only the step chosen with them in view checks them."""
+    from eli.planning import work_loop as wl
+    from eli.planning.goal_models import GoalSpec
+    monkeypatch.setenv("ELI_GOAL_STORE", str(tmp_path / "goals.json"))
+    own = lessons.propose("GET_TIME", "GET_TIME failed with: no clock", ["3 occurrences"], "read the clock of this machine")
+    sibling = lessons.propose("GET_DATE", "GET_DATE failed with: no clock", ["3 occurrences"], "check the clock first",
+                              siblings=["GET_TIME"])
+    told, shown = lessons.for_choosing(["GET_TIME", "OPEN_APP", "GET_TIME"])
+    assert told.count("read the clock of this machine") == 1 and "check the clock first" in told
+    assert shown == {"GET_TIME": {"direct": [own], "transfer": [sibling]}}
+
+    plan = {"ok": True, "action": "GET_TIME", "args": {}, "objective": "say what time it is", "lessons": shown["GET_TIME"]}
+    goal = GoalSpec(goal_id="g-clock", title="the time", objective="say what time it is", autonomy_mode="goal_driven",
+                    metadata={"work": {"attempts": 0, "judged": 1, "agreed": True, "things": ["say what time it is"],
+                                       "steps": [{"at": 1.0, "action": "GET_TIME", "args": {}, "outcome": "needs_approval",
+                                                  "detail": "", "plan": plan}]}})
+    out = wl.advance_goal(goal)
+    assert out["outcome"] == "done" and out["action"] == "GET_TIME"
+    rows = dict(sqlite3.connect(records).execute("select id, checks || '/' || helped || ' ' || transfer_checks || '/' "
+                                                 "|| transfer_helped from lessons").fetchall())
+    assert rows == {own: "1/1 0/0", sibling: "0/0 1/1"}
+    assert "lessons" not in goal.metadata["work"]["steps"][-1], "checked once"
+
+
+def test_a_step_that_did_not_run_checks_nothing_and_one_that_failed_counts_against_its_lessons(records):
+    from eli.planning import work_loop as wl
+    lid = lessons.propose("GET_TIME", "t", ["e"], "read the clock of this machine")
+    for outcome in ("needs_approval", "blocked", "unplannable", "deferred", "failed"):
+        wl._check_lessons({"outcome": outcome, "lessons": {"direct": [lid], "transfer": []}})
+    assert sqlite3.connect(records).execute("select checks, helped from lessons").fetchone() == (1, 0)
+
+
+# ── task lessons: how a finished task went is put before the planner of the next task like it ──
+
+def test_a_finished_task_is_learned_shown_to_the_planner_of_a_task_like_it_and_checked_by_how_that_ends(records, tmp_path,
+                                                                                                         monkeypatch):
+    """Every task ELI worked through by itself started from nothing: how an earlier one like it was done, or why
+    one was given up, never reached the planner of the next."""
+    from eli.kernel import request_context as rc
+    from eli.planning import work_loop as wl
+    from eli.planning.goal_models import GoalSpec
+    monkeypatch.setenv("ELI_GOAL_STORE", str(tmp_path / "goals.json"))
+    token = rc.turn_facts_var.set({"request_id": "req-owner"})      # the owner's own turn: its reply tells them
+    try:
+        failed = {"action": "OPEN_APP", "args": {"name": "quillpad"}, "outcome": "failed", "detail": "quillpad is not installed"}
+        stuck = GoalSpec(goal_id="g-stuck", title="drafts", objective="open quillpad and count my drafts",
+                         autonomy_mode="goal_driven", metadata={"work": {
+                             "attempts": 3, "judged": 2, "things": ["open quillpad and count my drafts"],
+                             "steps": [dict(failed), dict(failed), dict(failed)]}})
+        work = wl._work_state(stuck)
+        assert wl._weigh(stuck, work, {}) and work["status"] == "stopped"
+
+        done = GoalSpec(goal_id="g-done", title="notes", objective="count the drafts in my notes folder", autonomy_mode="goal_driven")
+        wl._learn_from(done, {"status": "done", "met": {"count the drafts in my notes folder": 1},
+                              "steps": [{"action": "LIST_NOTES", "args": {"folder": "notes"}, "outcome": "done"}]})
+        rows = sqlite3.connect(records).execute(
+            "select id, kind, trigger_text, proposed_change, baseline_rate, baseline_n from lessons order by id").fetchall()
+        assert [r[1:] for r in rows] == [
+            (lessons.TASK, "open quillpad and count my drafts",
+             "A task like this was given up (quillpad is not installed) after: open app quillpad (failed); "
+             "open app quillpad (failed); open app quillpad (failed).", None, 0),
+            (lessons.TASK, "count the drafts in my notes folder",
+             "A task like this was done: count the drafts in my notes folder: list notes notes.", 0.0, 1)]
+
+        told, shown = lessons.for_task("count my drafts again")
+        assert shown == [rows[1][0], rows[0][0]], "as many words shared by each: the newer first"
+        assert rows[0][3] in told and rows[1][3] in told
+        assert lessons.for_task("play some music") == ("", [])
+
+        again = GoalSpec(goal_id="g-again", title="drafts", objective="count my drafts again", autonomy_mode="goal_driven")
+        wl._learn_from(again, {"status": "done", "shown": shown, "met": {"count my drafts again": 1},
+                               "steps": [{"action": "LIST_NOTES", "args": {}, "outcome": "done"}]})
+    finally:
+        rc.turn_facts_var.reset(token)
+    checked = sqlite3.connect(records).execute("select checks, helped from lessons order by id").fetchall()
+    assert checked == [(1, 1), (1, 1), (0, 0)]

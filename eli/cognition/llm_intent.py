@@ -288,7 +288,8 @@ def _decide(prompt: str, system: str, grammar: Any, room: int) -> tuple:
 
 def next_step(towards: str, so_far: str, without: str = "") -> Dict[str, Any]:
     """The one action that brings `towards`, a thing ELI works towards by itself, further: {"action", "args",
-    "confidence"}, CHAT, with "why" in the model's words, when nothing ELI can do would. `without`: an action that has
+    "confidence", "lessons"} (those shown for it when it was chosen), CHAT, with "why" in the model's words, when
+    nothing ELI can do would. `without`: an action that has
     got it nowhere. First the area it is in is chosen, then the action among those of that area: every action with its
     arguments filled a small context window, and the answer was cut in the middle."""
     from eli.tools.registry.capabilities_doc import _C
@@ -321,10 +322,12 @@ def next_step(towards: str, so_far: str, without: str = "") -> Dict[str, Any]:
             nothing["why"] = str((said or {}).get("next") or "")
             if not names:
                 return nothing
+            from eli.runtime.lessons import for_choosing
+            learned, shown = for_choosing(names)
             system = (frame + "Name the one action that does what has to happen next, its arguments complete and taken from the "
                       f"task or from what the steps gave. {_NOTHING_FITS} when none of these does. Output ONE JSON object: "
                       '{"action": <NAME>, "args": {...}, "confidence": <0..1>}.\n\nACTIONS:\n'
-                      + _catalogue_prompt_lines(names, with_args=True))
+                      + _catalogue_prompt_lines(names, with_args=True) + (f"\n\n{learned}" if learned else ""))
             said, held = _decide(asked.removesuffix("JSON:") + f"WHAT HAS TO HAPPEN NEXT: {said.get('next') or towards}\nJSON:", system, _action_grammar(names, own_step=True), _answer_room(names, towards, so_far, own_step=True))
             if held is None:
                 return _deferred(towards, said)
@@ -332,7 +335,8 @@ def next_step(towards: str, so_far: str, without: str = "") -> Dict[str, Any]:
             if (said or {}).get("action") in names:
                 args = said.get("args") if isinstance(said.get("args"), dict) else {}
                 return {"action": said["action"], "args": args if held else normalize_args(args),
-                        "confidence": max(0.0, min(1.0, float(said.get("confidence") or 0.0)))}
+                        "confidence": max(0.0, min(1.0, float(said.get("confidence") or 0.0))),
+                        "lessons": shown.get(str(said["action"]).upper(), {})}
     except Exception as e:
         if _was_stopped(e):
             return _deferred(towards, _held_back() or "the model was stopped")
