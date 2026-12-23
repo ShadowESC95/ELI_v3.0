@@ -176,7 +176,7 @@ One strong post per channel, days apart, with you present to engage, is what act
 The post is half the job; **how you respond is the other half.** Be present for the first couple of
 hours and answer everyone. Below are the questions you *will* get, with honest answers ready.
 
-- **"Why not just use [ChatGPT / Claude / Ollama / Open WebUI]?"**
+- **"Why not just use [a cloud chatbot / Ollama / Open WebUI]?"**
   → "Different goal — ELI is fully local and *acts on your machine* (desktop control, vision, voice,
   persistent memory), not just a chat UI. The trade is a smaller local model vs a frontier cloud one."
 - **"Is it open source?"**

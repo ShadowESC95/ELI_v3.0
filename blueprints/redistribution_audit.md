@@ -59,7 +59,7 @@ are all present.
 - `sys/` — a stray directory (contains `/home/alex` + name). **Recommend: delete.**
 - the benchmark `.sh` scripts and `build_h2h_full.py` under `tools/eval/benchmarks/` — dev benchmark
   scripts with hardcoded paths + name. **Recommend: delete.**
-- `eli/eli_examination_report_*.txt`, `eli/.claude/` — local artifacts/IDE config.
+- `eli/eli_examination_report_*.txt` and dot-folders: local artifacts and tool config.
 - `config/api_token` — your credential (correctly gitignored; never delete on a live install).
 
 None of these are redistribution blockers; removing the first three tidies the working tree.

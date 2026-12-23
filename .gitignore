@@ -157,8 +157,9 @@ eli/tools/image_engine/projects/
 # ── Package index options file (local tooling) ───────────────────────────────
 \[package-index-options\]
 
-# ── Agent tooling / local assistant state ────────────────────────────────────
-.claude/
+# ── Local tool state: dot-folders, except .github ─────────────────────────────
+.*/
+!.github/
 
 # ── Audit & analysis scratch (not source) ────────────────────────────────────
 eli_audit_uploads/
@@ -204,7 +205,6 @@ sys/
 tools/eval/benchmarks/*.sh
 tools/eval/benchmarks/build_h2h_full.py
 eli/eli_examination_report_*.txt
-eli/.claude/
 
 # training build cache (never commit)
 models/unsloth_compiled_cache/

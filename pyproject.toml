@@ -249,12 +249,9 @@ exclude = ["tests*", "ops*", "build*"]
     "perception/wake_features/*.onnx",
 ]
 
-# Never let dev-tooling / dot-directories (.claude, .git, caches) get hoovered into the
-# wheel by the broad **/*.json globs above — that leaked local paths/usernames once.
+# keep dot-folders and caches out of the wheel (the **/*.json globs above once picked up local paths)
 [tool.setuptools.exclude-package-data]
 "eli" = [
-    ".claude/*", "**/.claude/*",
-    ".git/*", "**/.git/*",
-    "**/.*/**",
+    ".*/*", "**/.*/*", "**/.*/**",
     "**/__pycache__/*",
 ]

@@ -34,7 +34,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 # clearbuild and clearbuild-company are separate projects (a submodule and its sibling), not ELI code.
-SKIP_DIRS = {".venv", "venv", "build", "dist", ".git", ".claude",
+SKIP_DIRS = {"venv", "build", "dist",
              "node_modules", "__pycache__", "experimental", "training",
              "clearbuild", "clearbuild-company"}
 HERE = sys.version_info[:2]
@@ -77,7 +77,7 @@ _PARSE = (
 
 def _repo_python_files():
     for p in REPO.rglob("*.py"):
-        if SKIP_DIRS & set(p.relative_to(REPO).parts):
+        if any(d.startswith(".") or d in SKIP_DIRS for d in p.relative_to(REPO).parts[:-1]):
             continue
         yield p
 

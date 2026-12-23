@@ -1,13 +1,5 @@
-"""
-ELI Self-Upgrade Orchestrator
-==============================
-Called by executor_enhanced.py SELF_UPGRADE action.
-Gives ELI the ability to:
-  - Pull latest code from git
-  - Reinstall/update Python packages
-  - Apply generated patches
-  - Rebuild indexes (FAISS, KG)
-  - Run self-tests and report health
+"""Self-upgrade for the SELF_UPGRADE action: pull code, update packages, apply patches, rebuild
+indexes (FAISS, KG) and run the self-tests.
 """
 from __future__ import annotations
 
@@ -29,19 +21,13 @@ _DEFAULT_RELEASE_TAG = os.environ.get("ELI_RELEASE_TAG", "v3.0.198")
 
 
 def _ver_tuple(v: str) -> Tuple[int, ...]:
-    """'2.1.47' -> (2, 1, 47), for ordered comparison. Unparseable -> (0,)."""
+    """Version string as a tuple for comparing ("3.0.198" -> (3, 0, 198)); (0,) if unreadable."""
     parts = re.findall(r"\d+", str(v or ""))
     return tuple(int(p) for p in parts[:4]) if parts else (0,)
 
 
 def _install_kind() -> str:
-    """How this ELI was installed, which decides the upgrade mechanisms that can work.
-
-    ``appimage``  running from an AppImage (APPIMAGE is the .AppImage's path): upgrading fetches a
-                  new AppImage; there is no git checkout and no pip.
-    ``frozen``    another PyInstaller bundle (Windows .exe, macOS .app).
-    ``source``    a git/pip checkout.
-    """
+    """How ELI was installed: "appimage", "frozen" (Windows .exe / macOS .app) or "source" (git/pip)."""
     if os.environ.get("APPIMAGE"):
         return "appimage"
     if getattr(sys, "frozen", False):
@@ -72,11 +58,11 @@ def _run(cmd: List[str], cwd: Optional[Path] = None, timeout: int = 120) -> Dict
 
 
 class SelfUpgrader:
-    """ELI self-upgrade agent — upgrades packages, code, and rebuilds indexes."""
+    """Upgrades packages and code, and rebuilds indexes."""
 
     def __init__(self):
         self.log: List[str] = []
-        # "upgraded" | "current" | "failed": read by the SELF_UPGRADE executor, so a no-op is never reported as success.
+        # "upgraded" | "current" | "failed"; the executor reads it so a no-op isn't reported as success
         self.upgrade_state: str = "failed"
         self.upgraded: bool = False
 
@@ -122,7 +108,7 @@ class SelfUpgrader:
                 ok, detail = fn()
             except Exception as e:
                 ok, detail = False, str(e)
-            # Tri-state: None means "does not apply to this install", not a failure.
+            # None means it doesn't apply to this install
             if ok is None:
                 mark = "—"
             elif ok:
@@ -284,16 +270,13 @@ class SelfUpgrader:
             return "", f"could not fetch SHA256SUMS.txt: {str(e)[:140]}"
         for line in text.splitlines():
             parts = line.split()
-            # "<sha256>  <filename>" — the '*' marks binary mode in some writers.
+            # "<sha256>  <filename>"; some tools put '*' before the name for binary mode
             if len(parts) >= 2 and parts[-1].lstrip("*") == asset:
                 return parts[0].strip().lower(), ""
         return "", f"{asset} has no entry in SHA256SUMS.txt — refusing to install unverified."
 
     def _appimage_upgrade(self) -> Tuple[Optional[bool], str]:
-        """Fetch, verify and place the released AppImage.
-
-        Returns None (not a failure) when already current.
-        """
+        """Fetch, verify and put the released AppImage in place. None when already current."""
         tag = self._latest_tag()
         want = tag.lstrip("v")
         asset = f"ELI_v3-{want}-x86_64.AppImage"
@@ -347,7 +330,7 @@ class SelfUpgrader:
             return False, f"could not place the new build: {str(e)[:140]}"
 
     def _frozen_upgrade(self) -> Tuple[Optional[bool], str]:
-        """Windows .exe / macOS .app — no in-place swap; point at the installer."""
+        """Windows .exe / macOS .app can't be swapped in place: point at the installer."""
         tag = self._latest_tag()
         want = tag.lstrip("v")
         have = self._local_version()
@@ -397,7 +380,7 @@ class SelfUpgrader:
                 pass
 
     def _git_pull(self):
-        """Pull only when origin is strictly ahead (ff-only — never force, never downgrade)."""
+        """Fast-forward only when origin is ahead; never force, never downgrade."""
         git = _run(["git", "rev-parse", "--is-inside-work-tree"])
         if not git["ok"]:
             return False, "Not a git repository — skipped."
@@ -413,7 +396,7 @@ class SelfUpgrader:
             return False, "Could not compare local/remote revisions."
         if local["stdout"] == remote["stdout"]:
             return True, "Already up to date with origin."
-        # Local is ahead — do not pull (avoids replacing newer local work with older remote).
+        # local is ahead: don't pull over newer local work
         ancestor = _run(["git", "merge-base", "--is-ancestor", remote["stdout"], "HEAD"])
         if ancestor["ok"] and ancestor["returncode"] == 0:
             return True, "Local checkout is ahead of origin — skipped pull."

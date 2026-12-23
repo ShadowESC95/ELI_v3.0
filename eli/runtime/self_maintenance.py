@@ -1,20 +1,14 @@
-"""Unified self-maintenance orchestration for ELI.
+"""Self-maintenance: the one entry point for analyse, improve, propose, patch, upgrade and examine.
 
-Single entry surface for the full self-evolution loop:
+Every user verb ("self analyse", "self improve", "self fix", "self patch", "self upgrade",
+"generate patch") comes through here before touching code, the failure DB or the install.
 
-  analyse → improve → propose → patch → upgrade → examine
-
-All user-facing verbs (`self analyse`, `self improve`, `self fix`, `self patch`,
-`self upgrade`, `generate patch`) converge here before touching the codebase,
-failure DB, or install layer.
-
-Layers:
-  * **Failure analysis** — agent.sqlite3 failures + failure_taxonomy
-  * **Deterministic repair** — known alias/parameter bugs (no LLM)
-  * **Coding-agent propose** — verified fix proposals (not applied)
-  * **Patch apply** — guarded apply_code_patch with revert
-  * **Install upgrade** — SelfUpgrader (git/pip/AppImage/index rebuild)
-  * **Code examine** — tiered code_examiner scans + pending fix confirm
+  failure analysis      agent.sqlite3 failures + failure_taxonomy
+  deterministic repair  known alias/parameter bugs, no model
+  coding-agent propose  verified fix proposals, not applied
+  patch apply           guarded apply_code_patch with revert
+  install upgrade       SelfUpgrader (git, pip, AppImage, index rebuild)
+  code examine          code_examiner scans + pending fix confirm
 """
 from __future__ import annotations
 
@@ -92,7 +86,7 @@ def run_maintenance_cycle(
             )
         if not proposals:
             lines.append(f"  ({prop.get('reason') or prop.get('error') or 'nothing to propose'})")
-        # a kept candidate waits for the owner's yes (APPROVE_CANDIDATE): "self fix" only proposes
+        # kept candidates wait for APPROVE_CANDIDATE; "self fix" only proposes
         kept = [str(p["candidate_id"]) for p in proposals if p.get("candidate_id")]
         if kept:
             lines.append(f"Say 'approve candidate {kept[0]}' to apply one after a check on a copy of the tree, "

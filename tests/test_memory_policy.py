@@ -188,7 +188,7 @@ def test_look_alikes_compete_and_the_stronger_one_comes_first():
 
 def test_how_alike_two_memories_are():
     from eli.cognition.scoring import jaccard
-    assert jaccard({"john", "works", "microsoft"}, {"john", "works", "anthropic"}) == pytest.approx(0.5)
+    assert jaccard({"john", "works", "microsoft"}, {"john", "works", "contoso"}) == pytest.approx(0.5)
     assert jaccard({"a"}, set()) == 0.0 and jaccard({"x", "y"}, {"x", "y"}) == 1.0
 
 

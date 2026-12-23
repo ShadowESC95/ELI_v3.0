@@ -93,16 +93,14 @@ def test_install_ps1_uses_editable_dot_full_not_scriptdir_subscript():
 
 
 # ── shipped PowerShell must survive Windows PowerShell 5.1 ─────────────────
-# Directories that are not the shipped tree: virtualenvs, build output, and
-# the per-session git worktrees under .claude/ that other agents work in.
-_PS1_SKIP_DIRS = {".venv", "venv", "build", "dist", ".git", ".claude",
-                  "node_modules", "__pycache__"}
+# not the shipped tree: dot-folders, virtualenvs, build output
+_PS1_SKIP_DIRS = {"venv", "build", "dist", "node_modules", "__pycache__"}
 
 
 def _ps1_files():
     root = Path(__file__).resolve().parents[1]
     return sorted(p for p in root.rglob("*.ps1")
-                  if not (_PS1_SKIP_DIRS & set(p.parts)))
+                  if not any(d.startswith(".") or d in _PS1_SKIP_DIRS for d in p.relative_to(root).parts[:-1]))
 
 
 def test_shipped_ps1_is_pure_ascii():
