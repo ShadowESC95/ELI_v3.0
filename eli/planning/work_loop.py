@@ -1,4 +1,4 @@
-"""Work loop: sustained progress on a goal across sessions.
+"""Work loop: ELI works a goal step by step, across sessions, until it is done.
 
 ``goal_execution`` runs a due goal once; this keeps going (act, verify, keep or stop) until it is done.
 Progress lives in the goal's own ``metadata["work"]``, written through ``goal_store``.
@@ -36,10 +36,8 @@ def _work_state(goal) -> Dict[str, Any]:
 
 
 def _persist(goal, work: Dict[str, Any]) -> bool:
-    """Write the work record back through goal_store so it survives a restart: into the stored goal
-    itself, so fields another writer changed meanwhile (its last tick, a pause) are kept. A goal the
-    work finished or gave up on is finished as a goal too: its status said "active" for good, so
-    every reader (the due list, the proposals, the rooms) kept it as one ELI still holds."""
+    """Write the work record into the stored goal through goal_store, keeping what another writer changed meanwhile
+    (its last tick, a pause). A goal the work finished or gave up on gets that status as a goal too."""
     work["updated_at"] = time.time()
     try:
         meta = dict(getattr(goal, "metadata", {}) or {})
@@ -47,7 +45,7 @@ def _persist(goal, work: Dict[str, Any]) -> bool:
         try:
             goal.metadata = meta
         except Exception:
-            pass  # frozen spec — the stored record below still carries it
+            pass  # a frozen spec: the stored record below still carries it
 
         def _record(stored) -> None:
             stored.metadata = {**dict(stored.metadata or {}), "work": work}
@@ -210,13 +208,11 @@ def _changed(goal, step: Dict[str, Any]) -> List[str]:
 
 
 def _can_have_done(thing: str, goal, work: Dict[str, Any]) -> List[int]:
-    """The steps that succeeded and can be what did the thing, going by what kind of thing it is (read once, from its
-    words alone): what makes, changes or removes something is done by a step that changed something (_changed), and
-    leaves every path it names there; what runs something by a step that ran a line; what reads or runs something has
-    been at every file it names. A note written somewhere else was taken for the file that was asked for, reading a
-    program for repairing it or for running it, a debugger that found nothing for the repair, and the first of three
-    files for all of them. What finds something out is done by a step that changed nothing, where one can be: the
-    write of a code it had found was taken for finding it, as it read the code back, and left the write no later step."""
+    """The steps that worked and could have done the thing, by what kind of thing it is (read once, from its words):
+    one that makes, changes or removes something needs a step that changed something (_changed) and leaves every path
+    it names there; one that runs something needs a step that ran a line; one that reads or runs something needs steps
+    that were at every file it names; one that finds something out needs a step that changed nothing, where there is
+    one."""
     from eli.cognition import gguf_inference
     from eli.memory.document_index import paths_said
     from eli.runtime.action_outcomes import SHELL_ACTIONS
@@ -262,7 +258,7 @@ def _run_named(thing: str, goal, work: Dict[str, Any]) -> List[Any]:
 
 def _runs(step: Dict[str, Any], path: Any) -> bool:
     """Whether a shell step's line runs the file at `path`, as the program or as the script an interpreter is given
-    (shell_gate.runs_files). `chmod +x cost.py` was taken for running cost.py, as it named the file."""
+    (shell_gate.runs_files). Naming the file is not running it."""
     from eli.execution.shell_gate import runs_files
     args = step.get("args") or {}
     line = str(args.get("cmd") or args.get("command") or "")
@@ -283,15 +279,12 @@ def _bears(proof: Any, work: Dict[str, Any], now: str) -> bool:
 
 
 def _judge(goal, work: Dict[str, Any]) -> bool:
-    """Mark the things asked for that the steps have shown to be so (work["met"]: thing -> the number of the step that
-    completed it). Each is judged by itself: the model first gives the words that show it, which have to be in what the
-    steps gave or in what is there now (what is gone leaves no words), and a step has to be able to have done it
-    (_can_have_done). Asked which one step showed it, a model said none when three had done it between them. What the
-    task's words ask for (not criteria it was given) is done in the order they give: each by a later step than the one
-    before it, and judged once that one is done; one run was taken for "run it", "repair it" and "run it again". A step
-    can be the next one's only when the one before it was done by an earlier step too, and it is moved there: the run
-    that showed the repair had worked was taken for the repair, and "run it again" was left none. False when the model
-    could not be asked now."""
+    """Mark the things asked for that the steps have shown done (work["met"]: thing -> the step that did it). Each is
+    judged by itself: the model gives the words that show it, which must be in what the steps gave or in what is there
+    now, and a step must be one that could have done it (_can_have_done). What the task's own words ask for (not
+    criteria it was given) is done in their order: each by a later step than the one before it, and judged once that
+    one is done. A step that could be the next thing's goes to it only when the thing before was done by an earlier
+    step. False when the model could not be asked now."""
     from eli.cognition import gguf_inference
     from eli.cognition.inference_broker import background_turn
     from eli.planning.goal_execution import own_goal_kind
@@ -384,9 +377,8 @@ _WORKED_OUT, _CHOSEN, _NOT_KNOWN = "worked out", "left to ELI", "not known"
 
 
 def _founded(goal, work: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
-    """The plan, unless it would write a number nobody gave: one that is in neither the task nor what the steps gave,
-    and is not worked out from those. The model gives the sum and ELI does it: 25, 306 and 47 were written down as 288,
-    and a telephone number that was nowhere was made up."""
+    """The plan, unless it would write a number nobody gave: one in neither the task nor what the steps gave, and not
+    worked out from those. The model gives the sum and ELI works it out."""
     from eli.cognition import gguf_inference
     from eli.cognition.output_governor import numbers_in, plain_number, worked_out
     from eli.execution.route_contracts import changes_something
@@ -439,8 +431,8 @@ def _new(work: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _plan_next(goal, work: Dict[str, Any]) -> Dict[str, Any]:
-    """The next step, chosen from what the steps so far gave: goal_execution.plan_goal, so a long-running
-    goal gets no extra licence to invent capabilities."""
+    """The next step, chosen from what the steps so far gave, by goal_execution.plan_goal: a goal worked over time can
+    no more invent an action than a message can."""
     from eli.planning.goal_execution import plan_goal
     from eli.runtime.lessons import for_task
     left = _left(goal, work)
@@ -571,7 +563,7 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
         _check_lessons(step)
     out.update(outcome=step["outcome"], detail=step["detail"], action=step["action"])
     if step["outcome"] == "needs_approval":
-        # Waiting for the owner's yes is no failed attempt: the goal was given up after three ticks of it.
+        # Waiting for the owner's yes is not a failed attempt.
         step["plan"] = plan
         _persist(goal, work)
         _put_to_the_owner(goal, step)
@@ -805,8 +797,8 @@ def approach_lines(*, since: float = 0.0) -> List[str]:
 
 
 def progress_report() -> Dict[str, Any]:
-    """What ELI is working on, what waits for the owner, what it finished and what it gave up on, newest first: from
-    the persisted record, so it survives a restart and reflects real outcomes."""
+    """What ELI is working on, what waits for the owner, what it finished and what it gave up on, newest first, from
+    the stored record (so it survives a restart)."""
     try:
         from eli.planning.goal_store import load_goals
         goals = load_goals() or []

@@ -1,35 +1,14 @@
-"""Shared ELI eval driver.
+"""The one place the eval runs a prompt through ELI, for run_eval.py and the promptfoo provider.
 
-ONE place that runs a prompt through ELI's real machinery, used by both the
-pure-Python harness (run_eval.py) and the promptfoo custom provider
-(promptfoo/eli_provider.py). No duplication of how-to-call-ELI.
+    route_only(prompt)        the router's decision only, no model
+    run_executor(action, ...) the executor's real result for an action, no model
+    run_engine(prompt, ...)   the whole CognitiveEngine.process() pipeline, with a model
+    run_task(case, seed)      a task ELI finishes by itself (the work loop), with a model
 
-Four targets:
-  • route_only(prompt)      → fast, model-free: just the router's decision
-                              (action / matched_by). Covers routing regressions.
-  • run_executor(action,..) → fast, model-free: drives execute_action(action,args)
-                              directly and returns the REAL executor result
-                              (ok / text / error). Covers "routed but not handled
-                              / fabricated result" bugs that the router can't see.
-  • run_engine(prompt, ...) → the full CognitiveEngine.process() pipeline
-                              (needs a model loaded): text + grounding +
-                              response_mode + latency.
-  • run_task(case, seed)    → a task ELI finishes by itself (the work loop, needs a
-                              model): what its folder holds at the end, its steps, what
-                              it asked for.
-
-The network state a case is written for is never imposed on the rest of ELI. Swapping
-config.network_allowed for the whole process opened the network against the user's Net-off
-setting for as long as an engine case ran, for every thread: the proactive news fetch, the
-self-upgrade check. Now a case sees its state only in its own request context, and a case that
-needs the network the user has turned off is skipped, except a router case, which only decides
-and fetches nothing.
-
-Engine cases run the whole pipeline, which keeps what it is told: every prompt was stored as a
-turn the user typed. They run only in a throwaway copy of ELI's folders (enter_sandbox(), which
-the command line does before eli is imported); in a process using the real folders, such as the
-window, they are skipped and say why. Cases marked `desktop: true` act on the real desktop or
-read the real screen and run only when asked for (run_eval.py --desktop).
+A case's network state is set in its own request context only; a case that needs the network the user turned off is
+skipped (a router case fetches nothing and always runs). Engine cases keep what they are told, so they run only in a
+throwaway copy of ELI's folders (enter_sandbox, before eli is imported); in the window they are skipped. Cases marked
+`desktop: true` act on the real desktop and run only with --desktop.
 
 The replay (replay.py) runs one throwaway copy across several processes, one per conversation,
 as the app is started once per sitting: new_sandbox() makes the folder, isolated_env() is the
@@ -97,7 +76,7 @@ def _network(state: Optional[bool]):
         _CASE_NETWORK.reset(token)
 
 
-# ── a throwaway copy of ELI's folders for engine cases ──────────────────────────
+# A throwaway copy of ELI's folders for engine cases
 SANDBOX: Optional[Path] = None
 REAL_DATA_DIR: Optional[Path] = None      # where the run's history still goes
 # Kept from the environment: the code, the models (only read) and the licence keys (only read).
@@ -121,8 +100,7 @@ def sandbox_parent(data_dir: Optional[str] = None) -> Path:
     """Where the throwaway copies are made: inside the project (ELI drops path settings that point
     outside it), in the data folder in force (`data_dir`, else found by another process, as
     _real_state_paths does) when that is inside the project, as a test run's own sandbox is, else the
-    project's artifacts/. It was always the project's artifacts/, so a test run left an empty
-    artifacts/_eval_sandbox in the checkout."""
+    project's artifacts/."""
     base = Path(data_dir or _real_state_paths()["data"]).resolve()
     if _ROOT.resolve() not in base.parents:
         base = _ROOT / "artifacts"
@@ -149,9 +127,7 @@ _MADE_PARENTS: set = set()                  # the copies' folders this process m
 
 
 def remove_sandbox(box: Path) -> None:
-    """Remove a throwaway copy, and the folder the copies are made in once none is left in it, when
-    this process made that folder: a run with its data folder outside the project made them in the
-    checkout's artifacts/ and left artifacts/_eval_sandbox there."""
+    """Remove a throwaway copy, and the folder the copies are made in once it is empty, when this process made it."""
     box = Path(box)
     shutil.rmtree(box, ignore_errors=True)
     if box.parent in _MADE_PARENTS:
@@ -198,8 +174,7 @@ def isolated_env(box: Path) -> Dict[str, str]:
     from eli.plugins.subprocess_sandbox import scrub_env
     env = scrub_env(dict(os.environ))
     _without_state_paths(env)
-    # ELI reads either as test mode (kernel/stages/_common._eli_test_mode): started from a test,
-    # the run skipped the session-end flush and capped every reply
+    # ELI reads either as test mode (_eli_test_mode), which skips the session-end flush and caps every reply
     for name in [n for n in env if n == "ELI_TEST_MODE" or n.startswith("PYTEST_")]:
         env.pop(name)
     env.update(sandbox_env(box))
@@ -274,7 +249,7 @@ def enter_fresh_sandbox(model: str = "") -> Path:
 
 
 def route_only(prompt: str, network: Optional[bool] = None) -> Dict[str, Any]:
-    """Router decision only — no model required."""
+    """The router's decision only; no model."""
     from eli.execution.router_enhanced import route
     t0 = time.perf_counter()
     with _network(network):
@@ -296,12 +271,9 @@ def route_only(prompt: str, network: Optional[bool] = None) -> Dict[str, Any]:
 
 def run_executor(action: str, args: Optional[Dict[str, Any]] = None,
                  network: Optional[bool] = None) -> Dict[str, Any]:
-    """Drive the executor directly and return its REAL result. Model-free and
-    deterministic — catches 'SUPPORTED_ACTION routed but unhandled / fabricated'
-    regressions (e.g. the MINIMIZE_APP fake-"Done." bug) that route_only can't see.
-
-    Eval cases for this target MUST use side-effect-free / read-only actions
-    (status, introspection, time) so the board never disturbs the host."""
+    """Run the executor on an action and return its real result, with no model: an action the router sends that
+    nothing handles, or a made-up result, shows here. Cases for this target use actions that change nothing (status,
+    introspection, time), so the board never disturbs the machine."""
     from eli.execution.executor_enhanced import execute_action
     a = str(action or "").strip().upper()
     data = args if isinstance(args, dict) else {}
@@ -400,9 +372,8 @@ def start_engine(model: Optional[str] = None, *, background: bool = True):
 
 
 def get_engine(model: Optional[str] = None, *, background: bool = True):
-    """Lazily build (and cache) one headless CognitiveEngine (start_engine; the first call says
-    how). Returns None if it can't initialise (e.g. no model) so engine cases degrade to SKIP,
-    not crash."""
+    """One headless engine (start_engine), built on first use; None when it cannot start (no model), so engine cases
+    are skipped."""
     global _ENGINE
     if _ENGINE is not None:
         return _ENGINE
@@ -453,9 +424,7 @@ def run_engine(
 def engine_result(res: Any, eng: Any, latency: float) -> Dict[str, Any]:
     """process()'s return, whatever shape it took, as the driver's normalised fields."""
     if isinstance(res, str):
-        # Some quick paths intentionally return DIRECT VISIBLE TEXT (a bare string),
-        # which carries no 'action' field — read it from the engine's side channel
-        # (_last_response_action) so routing telemetry stays accurate for those paths.
+        # A quick path can return bare text with no action: the engine's _last_response_action says which it was.
         _act = str(getattr(eng, "_last_response_action", "") or "")
         return {"target": "engine", "text": res.strip(), "action": _act, "grounding": None,
                 "response_mode": "", "latency_s": latency, "raw": res}
@@ -470,8 +439,7 @@ def engine_result(res: Any, eng: Any, latency: float) -> Dict[str, Any]:
     meta = res.get("meta") or {}
     trace = res.get("trace") or {}
     text = str(res.get("response") or res.get("content") or res.get("text") or "").strip()
-    # Grounding usually lives in the trace; deterministic grounded responders
-    # (e.g. RUNTIME_STATUS) declare it at the top level instead — read both.
+    # Grounding is in the trace, or at the top level for the fixed responders (RUNTIME_STATUS): both are read.
     _grounding = _maybe_float(trace.get("grounding_confidence"))
     if _grounding is None:
         _grounding = _maybe_float(res.get("grounding"))

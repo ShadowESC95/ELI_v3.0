@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-"""ELI eval harness — green/red regression board, 100% local, no extra deps.
-
-Drives ELI's real pipeline via eli_driver and asserts on its OWN telemetry
-(action, matched_by, grounding, response_mode, latency) plus the answer text.
+"""ELI's eval: boards of cases run through ELI's real pipeline, all local. Each case is checked on what ELI itself
+recorded (action, matched_by, grounding, response_mode, latency) and on the answer.
 
 Usage:
     python tools/eval/run_eval.py                 # router cases only (fast, no model)
@@ -15,8 +13,8 @@ Usage:
     python tools/eval/run_eval.py --filter media  # only cases whose id contains 'media'
     python tools/eval/run_eval.py --json results.json
 
-Exit code is non-zero if any case fails — wire it into CI / pre-push. With --seeds, non-zero when the run is shown
-worse than the last comparable one (a model's tasks pass by chance some of the time, so one failure says little).
+The exit code is non-zero when a case fails. With --seeds it is non-zero when the run is shown worse than the last
+comparable one: a model's tasks pass by chance some of the time, so one failure says little.
 """
 from __future__ import annotations
 
@@ -86,13 +84,8 @@ def _run_case(case, *, desktop: bool = False, seed: int = 0):
 def run_board(target: str = "router", *, cases_path=None, coding_cases_path=None,
               case_filter: str = "", smoke: bool = False, on_case=None,
               desktop: bool = False, seed: int = 0) -> dict:
-    """Run the eval board and RETURN the results instead of printing them.
-
-    Extracted verbatim from main() so the harness has a programmatic entry point —
-    main() now calls this and does the printing. The GUI needs it in-process: the
-    rubric assertions are graded by ELI's own loaded model, and running the board in
-    a subprocess would load a second copy of the chat model into the same VRAM.
-    """
+    """Run a board and return its results. The GUI runs it in its own process: the rubric checks are graded by ELI's
+    loaded model, and a board in a subprocess would load a second copy of the model."""
     os.environ.setdefault("ELI_HEADLESS", "1")
     _eval_dir = Path(__file__).parent
     cases = _load_cases(Path(cases_path or _eval_dir / "cases.yaml"))
@@ -235,9 +228,7 @@ def main(argv=None) -> int:
         return _learning_main(args)
     if args.target == "task" and args.seeds:
         return _seeds_main(args)
-    # Every board runs in a throwaway copy of ELI's folders, entered before eli is imported (see
-    # eli_driver): the router board, run from a checkout, wrote the world's presence lock into that
-    # checkout's own data folder.
+    # Every board runs in a throwaway copy of ELI's folders, entered before eli is imported (eli_driver).
     if args.target == "task":
         args.seed = args.seed or int(time.time())
         D.enter_fresh_sandbox(args.model)
@@ -481,7 +472,7 @@ def _replay_main(args) -> int:
 
 
 def _loaded_model_name() -> str:
-    """The model the eval actually ran against — for per-model trend/A-B comparison."""
+    """The model the eval ran against, so runs are compared by model."""
     try:
         from eli.core.paths import get_paths
         snap = Path(get_paths().artifacts_dir) / "runtime_snapshot.json"
@@ -532,10 +523,7 @@ def last_recorded(target: str, match=None):
 
 
 def _write_history(records, target, passed, failed, skipped) -> None:
-    """Append a timestamped run record + a one-line trend entry, and persist the
-    current regressions — so quality/latency/grounding are tracked across model and
-    code changes instead of a single overwritten file (P3), and overnight failures
-    become an actionable list (P5). All under artifacts/eval/."""
+    """Keep the run's record and its trend line, and write the cases that failed to regressions.json."""
     import datetime
     evdir = eval_dir()
     hist = evdir / "history"

@@ -1,4 +1,4 @@
-"""Self-improvement effector — analyze/improve/patch/test/report."""
+"""The self-improvement actions: analyse, improve, patch, test and report."""
 from __future__ import annotations
 
 import re
@@ -37,10 +37,10 @@ def _h_self_analyze(a, args):
             text = " ".join(str(value or "").split())
             return text if len(text) <= limit else text[: max(0, limit - 3)] + "..."
 
-        _rc_llm_budget = [3]  # cap LLM root-cause inferences per report (bounds latency)
+        _rc_llm_budget = [3]  # the model is asked for at most three causes per report
 
         def _llm_root_cause(ui, err):
-            # Infer a cause for failures the signatures don't cover (inference broker, yields on background threads).
+            # The model guesses a cause for failures no signature covers, as background work.
             low = f"{ui}\n{err}".lower()
             if any(x in low for x in (
                 "missing app name", "missing topic", "give the voice a name",
@@ -68,7 +68,7 @@ def _h_self_analyze(a, args):
                 return None
 
         def _descriptive_cause(err):
-            # Non-LLM fallback that still differs per failure.
+            # Without the model: a description that still differs per failure.
             err = (err or "").strip()
             first = err.splitlines()[0][:160] if err else ""
             m = re.search(r"\b([A-Za-z_]+Error|Exception)\b", err)
@@ -132,7 +132,7 @@ def _h_self_analyze(a, args):
                     "The router produced an action that the executor did not implement, "
                     "so the engine fell back into chat/synthesis instead of returning grounded output."
                 )
-            # No hardcoded signature — infer the cause (LLM, capped) or describe it.
+            # No signature matches: the model guesses the cause, or it is described.
             return _llm_root_cause(ui, err) or _descriptive_cause(err)
 
         for f in failures[:10]:
@@ -202,7 +202,7 @@ def _h_self_improve(a, args):
         # the patch cycle proposes and waits for the owner's yes, as "fix your own code" does
         return _h_self_patch(a, args)
     if mode == "propose":
-        # The coding agent is tens of sequential model calls; inline it froze the GUI for hours.
+        # The coding agent makes many model calls one after another, so it runs as a background job.
         from eli.execution.effectors.coding import _maybe_background_code_work
         _bg = _maybe_background_code_work(a, dict(args or {}, mode="propose"))
         if _bg is not None:
@@ -240,10 +240,9 @@ def _h_self_improve(a, args):
 
 
 def _h_self_patch(a, args):
-    """"Fix your own code": the patch cycle proposes. Each fix it makes is kept whole as a candidate
-    and listed with its change; nothing is applied until the owner says yes, and the yes is to those
-    very candidates (APPROVE_CANDIDATE, which checks each on a copy of the tree and applies it through
-    the one gated applier)."""
+    """"Fix your own code": the patch cycle proposes fixes, each kept whole as a candidate and listed with its
+    change. Nothing is applied until the owner says yes to those candidates (APPROVE_CANDIDATE checks each on a
+    copy of the tree first)."""
     max_patches = int((args or {}).get("max_patches", 3))
     try:
         from eli.runtime.self_maintenance import (
@@ -266,8 +265,8 @@ def _h_self_patch(a, args):
 
 
 def offer_candidates(a, ids, summary: str) -> dict:
-    """The fix candidates `ids` that are still waiting, listed with their change, and the owner's yes armed for exactly
-    those: nothing is applied here."""
+    """List the candidates in `ids` that still wait, with their change, and arm the owner's yes for exactly those.
+    Nothing is applied here."""
     from eli.runtime.self_improvement import candidate_lines, get_self_improvement
     shown = [c for c in get_self_improvement().waiting_candidates() if c["id"] in set(ids)]
     lines = [summary]
@@ -298,10 +297,9 @@ def _candidate_ids(args) -> list:
 
 
 def _h_approve_candidate(a, args):
-    """The owner's yes or no to fix candidates (self_improvement.waiting_candidates): a yes checks each
-    on a copy of the tree and applies it through the one gated applier (approve_candidate); a no keeps
-    it in the archive, declined. Named by number, or the one waiting; with several waiting and none
-    named, ELI asks which."""
+    """The owner's yes or no to fix candidates. Yes checks each on a copy of the tree and applies it through the
+    gated applier; no keeps it in the archive as declined. With none named, the one waiting is meant; with several
+    waiting, ELI asks which."""
     from eli.runtime.self_improvement import candidate_lines, get_self_improvement
     si = get_self_improvement()
     declining = str((args or {}).get("decision") or "").lower() in ("decline", "reject", "discard", "no")
@@ -419,7 +417,7 @@ def _h_self_report(a, args):
         ev["actions"] = _rep["actions"]
     except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
         log.debug("action outcomes unavailable to the self report", exc_info=True)
-    # content/response are the plain summary, never raw JSON; structured data stays in report + evidence.
+    # content and response are the plain summary; the structured data stays in report and evidence.
     return {'ok': bool(rep.get('ok', True)), 'action': a, 'report': rep,
             'evidence': ev, 'content': summary, 'response': summary}
 

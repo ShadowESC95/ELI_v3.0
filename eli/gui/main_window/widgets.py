@@ -1,10 +1,10 @@
-"""widgets — extracted from gui_eli_original.py (v3 modularisation)."""
+"""Widgets the main window uses."""
 from __future__ import annotations
 from eli.gui.main_window._common import *  # noqa: F401,F403
 
 
 class _FlowLayout(QLayout):
-    """Wrapping flow layout — items fill left-to-right then wrap."""
+    """A layout that fills left to right and wraps."""
 
     def __init__(self, parent=None, h_spacing: int = 8, v_spacing: int = 8):
         super().__init__(parent)
@@ -82,10 +82,7 @@ class _CapabilityList(QListWidget):
 
 
 class _QABoard(QWidget):
-    """
-    Drop target that holds quick-action button cards.
-    Each card: action label + ▶ Run button + ✕ remove.
-    """
+    """Drop target for quick-action cards: each has the action's label, a Run button and a remove button."""
     changed = pyqtSignal()  # emitted whenever cards are added/removed
 
     def __init__(self, execute_fn, parent=None):
@@ -97,7 +94,7 @@ class _QABoard(QWidget):
         self.setAcceptDrops(True)
         self.setMinimumHeight(120)
 
-    # ── Drop handling ──
+    # Drop handling
     def dragEnterEvent(self, event):
         if event.mimeData().hasText():
             event.acceptProposedAction()
@@ -115,7 +112,7 @@ class _QABoard(QWidget):
                 self.add_card(action)
                 event.acceptProposedAction()
 
-    # ── Card management ──
+    # Cards
     def add_card(self, action_name: str) -> bool:
         """Add a card for action_name. Returns False if already present."""
         if action_name in self._cards:
@@ -180,17 +177,14 @@ class _QABoard(QWidget):
     def action_names(self) -> list:
         return list(self._cards.keys())
 
-    # ── Action execution ──
+    # Running an action
     def _fire(self, action_name: str):
         # Empty args: _qa_run_action asks for what the action needs (effectors/registry), the others just run.
         self._execute_fn(action_name, {})
 
 
 class _ZoomableSettingsView(QGraphicsView):
-    """
-    Wraps a widget in a QGraphicsView that supports Ctrl+Scroll zoom.
-    The embedded widget auto-sizes to the viewport width at the current zoom.
-    """
+    """A widget in a view that zooms with Ctrl+scroll; the widget fits the view's width at the current zoom."""
     def __init__(self, widget: QWidget, parent=None):
         super().__init__(parent)
         self._inner = widget

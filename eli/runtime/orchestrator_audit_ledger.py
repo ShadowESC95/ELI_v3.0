@@ -1,12 +1,6 @@
-"""Tamper-evident audit chain for the orchestrator pipeline — metadata only.
-
-One row per turn (every CognitiveEngine.process() call), written when the
-turn really ends: who, from where, action, agents actually used, confidence,
-timing, outcome. No prompt/response content (see
-evidence_ledger for that). No per-stage "ran" column — the pipeline's own
-stage logging only covers 2 of 12 stages today, so that would report a plan,
-not a fact. Reuses evidence_ledger's HMAC key/signature functions directly —
-one key, one trust root for both ledgers.
+"""A signed chain with one row per turn, written when the turn ends: who asked, from where, the action, the agents
+used, confidence, timing and outcome. No prompt or reply text (evidence_ledger keeps that). It signs with
+evidence_ledger's key, so both ledgers have one trust root.
 """
 from __future__ import annotations
 
@@ -163,10 +157,7 @@ def _ensure_worker() -> None:
 
 
 def record_turn_async(**kwargs: Any) -> None:
-    """Queue a turn for the single serial writer thread instead of writing
-    inline — callers that don't want to block a turn on this write (the
-    normal case) should use this instead of backgrounding record_turn() in
-    their own thread."""
+    """Queue a turn for the one writer thread, so the turn does not wait on the write."""
     _ensure_worker()
     _write_queue.put(kwargs)
 
@@ -181,10 +172,8 @@ def record_direct_action(
     user_id: str = "",
     elapsed_ms: Optional[float] = None,
 ) -> str:
-    """A row for an action run outside CognitiveEngine.process(): the GUI's voice
-    fast path (OPEN_APP, READ_FILE, SCREENSHOT... straight to the executor) and
-    UI buttons that call an action. Those never reach the engine, so without
-    this they left no record at all. Returns the request id it used."""
+    """A row for an action run outside CognitiveEngine.process() (the voice fast path, buttons that call an
+    action), which would otherwise leave no record. Returns the request id it used."""
     request_id = f"req-{uuid.uuid4().hex[:12]}"
     record_turn_async(
         request_id=request_id, session_id=str(session_id or ""), user_id=str(user_id or ""),
@@ -196,9 +185,8 @@ def record_direct_action(
 
 
 def flush(timeout: float = 5.0) -> bool:
-    """Wait for queued rows to be written. The writer is a daemon thread, so
-    anything still queued when the process exits would be lost; registered
-    with atexit by _ensure_worker. True if the queue drained in time."""
+    """Wait for the queued rows to be written; run at exit, as the writer is a daemon thread. True if the queue
+    drained in time."""
     deadline = time.monotonic() + max(0.0, float(timeout))
     while _write_queue.unfinished_tasks and time.monotonic() < deadline:
         time.sleep(0.01)
@@ -238,8 +226,7 @@ def turns_since(ts: float, db_path: Optional[str | Path] = None) -> int:
 
 
 def verify_chain(db_path: Optional[str | Path] = None) -> Dict[str, Any]:
-    """Same shape as evidence_ledger.verify_chain — walk the chain, recompute
-    each row's signature, report the first break if any."""
+    """Walk the chain as evidence_ledger.verify_chain does and report the first row whose signature does not match."""
     conn = _connect(db_path)
     try:
         rows = conn.execute(

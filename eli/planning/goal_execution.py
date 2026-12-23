@@ -75,7 +75,7 @@ def plan_goal(goal, so_far: str = "", towards: str = "", without: str = "") -> D
     `towards` which of the things it asks for is next, `without` an action that has got it nowhere.
 
     The owner's goals go through the grammar-constrained intent resolver, so the planned action is
-    always a capability that exists — a goal cannot talk ELI into inventing one. ELI's own goals are
+    always a capability that exists, so a goal cannot talk ELI into inventing one. ELI's own goals are
     routed by their kind (own_goal_kind), never by the resolver.
     """
     objective = str(getattr(goal, "objective", "") or getattr(goal, "title", "") or "").strip()
@@ -158,7 +158,7 @@ def _approve(action: str, goal_id: str, user_confirmed: bool = False,
 def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False,
                  plan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Plan (unless `plan` is the step already planned), gate and, if permitted, run one step of a goal.
-    Returns an honest trace. `user_confirmed`: the user said yes to this goal's proposal
+    Returns what happened. `user_confirmed`: the user said yes to this goal's proposal
     (eli/planning/goal_tick.confirm_goal_proposal); the approval engine still decides what that yes may allow."""
     goal_id = str(getattr(goal, "goal_id", "") or "")
     title = str(getattr(goal, "title", "") or goal_id)

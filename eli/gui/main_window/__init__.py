@@ -1,4 +1,4 @@
-"""main_window — the decomposed gui_eli_original.py monolith."""
+"""The main window, split into mixins."""
 from __future__ import annotations
 from eli.gui.main_window.adapters import CentralMemoryAdapter, ExecutorBridge
 from eli.gui.main_window.models import LocalModelManager, OllamaModelManager

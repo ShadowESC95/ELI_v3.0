@@ -1,4 +1,4 @@
-"""EliMainWindow (main application window) — extracted from gui_eli_original.py (v3 modularisation)."""
+"""ELI's main window."""
 from __future__ import annotations
 from eli.gui.main_window._common import *  # noqa: F401,F403
 
@@ -265,7 +265,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         if CENTRAL_IMPORTS_AVAILABLE and get_memory:
             self._central_memory = get_memory()
 
-        # Streaming VoiceWorker — interruptible TTS with thread-safe interrupt()
+        # The voice worker: speech that can be cut off from any thread
         try:
             from eli.perception.voice_worker_streaming import VoiceWorker as _StreamingVW
             self._voice_worker = _StreamingVW()
@@ -319,7 +319,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
 
         QTimer.singleShot(600, self.maybe_run_first_time_setup)
 
-        # ── START PROACTIVE DAEMON ──
+        # The proactive daemon
         self._proactive_daemon = None
         self._proactive_dock = None
         self._operator_console_dock = None
@@ -335,11 +335,11 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
                     from eli.gui.docks.proactive_dock import ProactiveDock
                     self._proactive_dock = ProactiveDock(self)
                     self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._proactive_dock)
-                    self._proactive_dock.hide()  # hidden by default — user opens it explicitly
+                    self._proactive_dock.hide()  # hidden until the user opens it
                     log.debug("[GUI] ProactiveDock attached (hidden until opened)")
                 except Exception as _dock_err:
                     log.debug(f"[GUI] ProactiveDock unavailable (non-fatal): {_dock_err}")
-                # Attach OperatorConsoleDock — hidden by default, toggled via View menu
+                # The operator console dock, hidden until opened from the View menu
                 try:
                     from eli.gui.docks.operator_console_dock import OperatorConsoleDock
                     self._operator_console_dock = OperatorConsoleDock(self)
@@ -368,7 +368,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         except Exception as _av_err:
             log.debug(f"[GUI] Ambient vision daemon unavailable (non-fatal): {_av_err}")
 
-        # ── COGNITIVE ENGINE SINGLETON ──
+        # The one engine
         self._cognitive_engine = None
         try:
             from eli.kernel.engine import CognitiveEngine, set_engine
@@ -376,7 +376,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
                 auto_init_gguf=False,
                 enforce_hardware_authority=False,
             )
-            # Register it as THE engine, so get_engine() never builds a second one (with its own model and loops).
+            # Registered as the engine, so get_engine() never builds a second one with its own model and loops.
             set_engine(self._cognitive_engine)
             log.debug("[GUI] CognitiveEngine singleton ready (reflection/habit/awareness active)")
         except Exception as _ce_init_err:
@@ -389,7 +389,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         "🔬 Advanced": "self_consistency",
         "📚 Research": "tree_of_thoughts",
         "🎓 Expert": "constitutional_ai",
-        # legacy labels kept accepted for back-compat (not shown in the combobox)
+        # older labels still accepted, not shown in the list
         "🔗 Chain of Thought": "chain_of_thought",
         "🔄 Self-Consistency": "self_consistency",
         "🌳 Tree of Thoughts": "tree_of_thoughts",
@@ -491,7 +491,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
                     if not p.exists():
                         continue
                     if p.is_dir():
-                        # A folder cannot be inlined as content: the BARE path, so the router acts on the location.
+                        # A folder cannot go in as content: its bare path does, so the router acts on the place.
                         tag = path
                     else:
                         suffix = p.suffix.lower()
@@ -618,7 +618,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.net_btn.toggled.connect(self._on_network_toggled)
         btn_layout.addWidget(self.net_btn)
 
-        # ── ELI Full Control — master override that lifts ALL safety barriers ──
+        # ELI Full Control: lifts every safety barrier
         _fc_on = False
         try:
             from eli.core.full_control import is_full_control as _ifc
@@ -640,7 +640,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.full_control_btn.toggled.connect(self._on_full_control_toggled)
         btn_layout.addWidget(self.full_control_btn)
 
-        # Ambient screen-watch toggle — periodic local vision glances.
+        # Ambient screen watch: a local look at the screen now and then
         _watch_on = False
         try:
             from eli.core import config as _cfg
@@ -682,7 +682,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.gaze_btn.toggled.connect(self._on_gaze_toggled)
         btn_layout.addWidget(self.gaze_btn)
 
-        # Voice selector — visible in chat row so the user doesn't dig into Settings.
+        # The voice picker, in the chat row so it is at hand
         self.voice_combo = QComboBox()
         self.voice_combo.setMinimumWidth(120)
         self.voice_combo.setMaximumWidth(150)
@@ -894,7 +894,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 mods = event.modifiers()
                 if mods & Qt.KeyboardModifier.ShiftModifier:
-                    return False  # Shift+Enter — let Qt insert a newline
+                    return False  # Shift+Enter: Qt puts in a new line
                 # While ELI answers it runs at once (needs no model) or waits its turn; it never stops the answer.
                 self.send_message()
                 return True
@@ -981,7 +981,7 @@ def main():
         log.debug("suppressed exception", exc_info=True)
     app.setApplicationName(APP_NAME)
 
-    # ── First-boot check: show wizard if no models are installed ──
+    # First start: the wizard, when no model is installed
     try:
         _existing_models = discover_gguf_models()
     except Exception:
@@ -989,7 +989,7 @@ def main():
     if not _existing_models:
         _wizard = FirstBootWizard()
         _accepted = _wizard.exec()
-        # Persist the wizard's selection, so a downloaded/selected model becomes the CONFIGURED model.
+        # Save the wizard's pick, so the model downloaded or chosen is the one set.
         try:
             from eli.core.runtime_settings import update_settings as _rs_update
             _wiz_provider = _wizard.selected_provider()
@@ -1023,13 +1023,13 @@ def main():
                 _rs_update(**update_kwargs)
         except Exception as _persist_err:
             log.debug(f"[ELI] First-boot selection persist failed: {_persist_err}")
-        # Re-check after wizard — user may have placed/downloaded a model
+        # Look again after the wizard: the user may have added a model
         try:
             _existing_models = discover_gguf_models()
         except Exception:
             _existing_models = []
         if not _existing_models:
-            # Wizard dismissed without a model — still launch but warn
+            # Wizard closed with no model: start anyway and say so
             log.debug("[ELI] No models installed. GUI will launch without a model loaded.")
 
     window = EliMainWindow()

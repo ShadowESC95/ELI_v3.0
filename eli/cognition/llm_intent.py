@@ -35,9 +35,9 @@ _ASKED_FOR_ACTIONS = _Declared("offered", "asked")
 
 
 def _catalogue(own_step: bool = False) -> List[str]:
-    """The live action catalogue, minus internal/confirm surfaces and explicit-only
-    actions. `own_step`: what a step of ELI's own work can be, commands among it, which the authority gate
-    decides on. Lazy import avoids a circular dependency at module load."""
+    """The live action catalogue without the internal, confirm-only and explicit-only actions. `own_step`: what a
+    step of ELI's own work can be, commands included (the authority gate decides on those). Imported late to keep
+    out of an import cycle."""
     try:
         from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
         acts = [a for a in SUPPORTED_ACTIONS
@@ -114,9 +114,9 @@ def _action_grammar(catalogue: List[str], own_step: bool = False):
 
 
 def _catalogue_prompt_lines(catalogue: List[str], with_args: bool = False) -> str:
-    """"NAME: description" per action, from the same curated map the capabilities
-    doc renders from — bare names alone left near-neighbours (ANALYZE_PDF vs
-    SUMMARIZE_FILE, FIX_FILE vs CODE_SOLVE) indistinguishable to the model. `with_args`: what each takes too."""
+    """"NAME: description" for each action, from the map the capabilities doc is written from: with bare names the
+    model could not tell near neighbours apart (ANALYZE_PDF and SUMMARIZE_FILE, FIX_FILE and CODE_SOLVE).
+    `with_args`: what each takes too."""
     try:
         from eli.tools.registry.capabilities_doc import _C
     except Exception:
@@ -219,9 +219,7 @@ _ACTION_WORD = re.compile(
 
 
 def is_social_checkin(text: str) -> bool:
-    """A greeting or how-are-you with nothing to act on. The resolver's catalogue prompt
-    is ~3k tokens: "afternoon, you back yet?" spent over half a minute in it before the
-    reply even started (35B MoE)."""
+    """A greeting or a how-are-you with nothing to act on, which does not need the resolver's long catalogue prompt."""
     t = " ".join(str(text or "").split())
     return (len(t.split()) <= 12 and bool(_SOCIAL_OPENER.search(t))
             and not _ACTION_WORD.search(t))
@@ -251,7 +249,7 @@ def is_plain_statement(text: str) -> bool:
 def _answer_room(catalogue: List[str], text: str, context: str, own_step: bool = False) -> int:
     """The most tokens one action with its arguments can need: they are taken from what was said and what it is read
     against, and a token is at least one character. A step of ELI's own work may write a file's text: a reply's
-    share of the context. A fixed 200 cut a longer file in the middle, and the whole action was lost."""
+    share of the context."""
     from eli.cognition.context_budget import output_reserve_tokens
     from eli.execution.effectors.registry import facet_values
     longest = {"action": max(catalogue, key=len), "args": max(facet_values("takes").values(), key=lambda t: len(json.dumps(t))),
@@ -289,9 +287,8 @@ def _decide(prompt: str, system: str, grammar: Any, room: int) -> tuple:
 def next_step(towards: str, so_far: str, without: str = "") -> Dict[str, Any]:
     """The one action that brings `towards`, a thing ELI works towards by itself, further: {"action", "args",
     "confidence", "lessons"} (those shown for it when it was chosen), CHAT, with "why" in the model's words, when
-    nothing ELI can do would. `without`: an action that has
-    got it nowhere. First the area it is in is chosen, then the action among those of that area: every action with its
-    arguments filled a small context window, and the answer was cut in the middle."""
+    nothing ELI can do would. `without`: an action that has got it nowhere. First the area is chosen, then the action
+    among that area's: every action with its arguments would fill a small context window."""
     from eli.tools.registry.capabilities_doc import _C
     areas: Dict[str, List[str]] = {}
     for a in _catalogue(own_step=True):
@@ -353,9 +350,8 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
     request to go further into something listed is that request, not a guess from the words
     alone.
 
-    Returns ``{"action", "args", "confidence"}``. The action is guaranteed to be
-    a member of the live catalogue or ``CHAT`` (anything else is coerced to
-    CHAT). Degrades to CHAT on any failure (e.g. model not loaded)."""
+    Returns ``{"action", "args", "confidence"}``. The action is one in the live catalogue or ``CHAT``: anything
+    else, and any failure (no model loaded), is CHAT."""
     text = str(text or "").strip()
     if not text:
         return {"action": "CHAT", "args": {"message": text}, "confidence": 0.5}
@@ -443,7 +439,7 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
         if action == "CHAT":
             args = {"message": text}
         elif action == "MEMORY_RECALL" and not str(args.get("query") or "").strip():
-            # Grammar allows {} but MEMORY_RECALL requires a query — use the user turn.
+            # The grammar allows {}, but MEMORY_RECALL needs a query: the user's words are it.
             args["query"] = text
         return {"action": action, "args": args, "confidence": conf,
                 "meta": {"matched_by": "llm_intent.resolver"}}
@@ -483,8 +479,8 @@ def _deferred(text: str, why: str) -> Dict[str, Any]:
 
 
 def parse_cached(text: str, context: str = "") -> Dict[str, Any]:
-    """Cached resolver (avoids re-inferring identical phrasings in the same situation). The
-    same words can mean different things after different replies, so the key is both."""
+    """The resolver, cached by the words and what the last reply left open: the same words mean different things
+    after different replies."""
     key = str(text or "").strip().lower() + "\x00" + hashlib.sha1(
         str(context or "").encode("utf-8")).hexdigest()
     with _cache_lock:

@@ -1,14 +1,9 @@
-"""Explicit verification gating, candidate scoring, and test synthesis.
+"""Gates, scores and tests for coding candidates.
 
-A `Candidate` is one proposed solution. `verify_candidate` runs it through
-staged gates — syntax → execution → tests — populating verdicts and a semantic
-diagnosis on failure. `score_candidate` turns the verdicts into a single 0..1
-score the search uses to rank/expand. `synthesize_tests` produces an executable
-test harness (LLM-driven, with a deterministic smoke fallback).
-
-The gates are *explicit*: a candidate that fails an earlier gate is not run
-through later ones, and its failure (traceback tail + bug class) becomes repair
-feedback for the next generation.
+verify_candidate takes a candidate through syntax, lint, a run and its tests, in that order. One stopped at a gate
+goes no further, and its failure (the end of the traceback and its bug class) is fed back to the next attempt.
+score_candidate gives the 0..1 score the search ranks by. synthesize_tests writes a test harness with the model, or a
+smoke harness without it.
 """
 
 from __future__ import annotations
@@ -88,7 +83,7 @@ def _quality_signals(code: str) -> float:
 
 
 def _symtable_undefined_lines(code: str) -> list[tuple[int, str]]:
-    """Conservative stdlib fallback when pyflakes is not installed."""
+    """The standard library's check, for when pyflakes is not installed."""
     _builtins = set(dir(_builtins_mod))
     try:
         mod = symtable.symtable(code, "<candidate>", "exec")
@@ -128,11 +123,8 @@ def _symtable_undefined_lines(code: str) -> list[tuple[int, str]]:
 
 
 def pyflakes_messages(source: str, filename: str = "<candidate>") -> Optional[list[tuple[int, str]]]:
-    """pyflakes' findings for `source` as (line, message), or None when pyflakes is not installed
-    or could not check it. Star-import noise ("may be undefined, or defined from star imports",
-    "unable to detect undefined names") is dropped: a file using `from X import *` makes pyflakes
-    flag every unresolved name, and those are not bugs. The one pyflakes wrapper (the code
-    examiner's tier-2 lint reads the same)."""
+    """pyflakes' findings for `source` as (line, message); None when pyflakes is missing or could not check it.
+    Star-import notes are dropped, as they are not bugs. The code examiner's lint reads this too."""
     try:
         from pyflakes.api import check as _pf_check
         from pyflakes.reporter import Reporter
@@ -158,11 +150,9 @@ def pyflakes_messages(source: str, filename: str = "<candidate>") -> Optional[li
 
 
 def _static_lint(code: str) -> tuple[list[str], list[str]]:
-    """Run pyflakes on `code` → (errors, warnings). 'errors' are correctness problems
-    (undefined name, redefinition, duplicate arg, bad f-string) that PASS syntax AND run
-    clean in isolation but break callers — the bad-patch class execution alone misses
-    (e.g. `import tempfile as t` then using `tempfile`). Falls back to symtable when
-    pyflakes is unavailable so redistribution installs still catch the bad-patch class."""
+    """pyflakes on `code` as (errors, warnings). Errors are correctness problems (an undefined name, a redefinition,
+    a duplicate argument, a bad f-string) that parse and run by themselves but break callers. Without pyflakes,
+    symtable does the same check."""
     found = pyflakes_messages(code)
     if found is None:
         fallback = [f"line {ln}: undefined name '{name}'"
@@ -175,14 +165,14 @@ def _static_lint(code: str) -> tuple[list[str], list[str]]:
                                   "used prior to global", "f-string")):
             errors.append(entry)
         else:
-            warnings.append(entry)  # unused imports/vars etc. — informational, non-fatal
+            warnings.append(entry)  # unused imports and names: noted, not failed
     return errors, warnings
 
 
 def verify_candidate(cand: Candidate, *, tests: Optional[str] = None,
                      run_timeout: float = 20.0, require_run: bool = True) -> Candidate:
     """Run the explicit gate ladder, populating the candidate's verdicts."""
-    # Gate 1 — syntax (Python; other langs defer to execution)
+    # Gate 1: syntax (Python only; other languages go straight to the run)
     if cand.language == "python":
         ok, detail = _python_syntax_ok(cand.code)
         cand.syntax_ok = ok
@@ -192,7 +182,7 @@ def verify_candidate(cand: Candidate, *, tests: Optional[str] = None,
             cand.feedback = f"syntax error: {detail}"
             cand.score = score_candidate(cand)
             return cand
-        # Gate 1.5 — static lint: reject correctness errors that pass syntax + execution.
+        # Gate 1.5: lint, for correctness errors that parse and run
         _lint_errs, _ = _static_lint(cand.code)
         if _lint_errs:
             cand.gate_failed = "lint"
@@ -204,7 +194,7 @@ def verify_candidate(cand: Candidate, *, tests: Optional[str] = None,
     else:
         cand.syntax_ok = None
 
-    # Gate 2 — execution (mandatory). An inconclusive run (timeout, budget kill, no runner) earns no execution credit.
+    # Gate 2: the run. An inconclusive run (a timeout, a budget kill, no runner) earns no credit.
     if require_run:
         res = run_code(cand.code, cand.language, timeout=run_timeout)
         cand.run_result = res
@@ -218,7 +208,7 @@ def verify_candidate(cand: Candidate, *, tests: Optional[str] = None,
             cand.score = score_candidate(cand)
             return cand
 
-    # Gate 3 — tests (if synthesised)
+    # Gate 3: the tests, when there are any
     if tests:
         res_t = run_code(tests, "python", timeout=run_timeout,
                          extra_files={"candidate.py": cand.code}, entry_name="run_tests")
@@ -244,9 +234,8 @@ def _parse_test_result(res: RunResult) -> tuple[int, int]:
 
 
 def score_candidate(cand: Candidate) -> float:
-    """Aggregate 0..1 score. Weights shift toward whatever evidence exists:
-    tests dominate when present; otherwise clean execution dominates."""
-    # No code is no answer: an empty file parses and runs clean, and scored 0.84.
+    """A 0..1 score from the evidence there is: mostly the tests when there are any, else a clean run."""
+    # No code is no answer, though an empty file parses and runs clean.
     if not (cand.code or "").strip():
         return 0.0
     # Unparseable code is hard-capped so any valid candidate outranks it and it is never shipped.
@@ -263,7 +252,7 @@ def score_candidate(cand: Candidate) -> float:
     return round(0.20 * syntax + 0.60 * runs + 0.20 * quality, 4)
 
 
-# ── Test synthesis ───────────────────────────────────────────────────────────
+# Test writing
 
 _TEST_HARNESS_RULES = (
     "Write a SELF-CONTAINED Python test harness that imports the candidate "
@@ -280,8 +269,8 @@ _TEST_HARNESS_RULES = (
 
 
 def _deterministic_smoke_harness() -> str:
-    """Fallback harness: import the candidate and run a no-arg main()/first
-    callable if present. Proves the module loads and a primary entry executes."""
+    """A harness that imports the candidate and runs its main(), or its first function, when it needs no arguments:
+    the module loads and its entry runs."""
     return (
         "import sys, importlib, inspect\n"
         "p = 0; t = 1\n"
@@ -341,9 +330,8 @@ def _runnable_test_functions(harness: str) -> list:
 
 def synthesize_tests(task: str, code: str, generate: Optional[GenerateFn] = None,
                      *, max_tokens: int = 1200) -> str:
-    """Produce an executable test harness for `code`. Uses the LLM `generate`
-    callable when supplied (and validates the output parses); otherwise — or on
-    any failure — returns the deterministic smoke harness."""
+    """A test harness for `code`: written by `generate` when one is given and what it writes parses, else the smoke
+    harness."""
     if generate is None:
         return _deterministic_smoke_harness()
     prompt = (
@@ -371,10 +359,9 @@ def synthesize_tests(task: str, code: str, generate: Optional[GenerateFn] = None
 def critique_candidate(task: str, code: str, generate: Optional[GenerateFn] = None,
                        *, language: str = "python", context: str = "",
                        max_tokens: int = 1200) -> str:
-    """Model self-review: find concrete bugs or missed edge cases that pass the deterministic gates.
-
-    Returns a short issues string for one more refinement, or "" when the code looks correct. The
-    budget sits above the no-think threshold so a reasoning model actually reviews."""
+    """The model reviews the code for bugs and missed edge cases the gates cannot see. Returns the issues for one
+    more refinement, or "" when it finds none. Its budget is above the no-think threshold, so a reasoning model does
+    review."""
     if generate is None or not (code or "").strip():
         return ""
     prompt = (

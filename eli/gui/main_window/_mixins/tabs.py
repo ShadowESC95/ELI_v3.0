@@ -1,4 +1,4 @@
-"""TabsMixin — 21 EliMainWindow methods (v3 GUI mixin split)."""
+"""Building the window's tabs."""
 from __future__ import annotations
 from eli.gui.main_window._common import *  # noqa: F401,F403
 from eli.gui.main_window.widgets import _CapabilityList, _QABoard, _ZoomableSettingsView
@@ -28,11 +28,11 @@ class TabsMixin:
         self.create_coding_tab()
         self.create_tasks_tab()
         self.create_report_builder_tab()
-        # Orchestration + Test & Review are Labs sub-tabs; the Experimental tab is a read-only workbench over `experimental/` (it never runs kits).
+        # Orchestration and Test & Review are under Labs; Experimental only lists `experimental/` and never runs a kit.
         self.create_experimental_tab()
         self.create_eli_world_tab()
         self.create_audit_tab()
-        # Extensions sits left of Settings: installing someone else's code is a first-class act, not a preference.
+        # Extensions sits left of Settings: installing someone else's code is not a preference.
         self.create_extensions_tab()
         self.create_settings_tab()
         from eli.gui.shell import Rail
@@ -47,7 +47,7 @@ class TabsMixin:
         self.status_bar = self.statusBar()
         self.status_label = QLabel("🔴 Model not loaded")
         self.status_bar.addWidget(self.status_label)
-        # Confidence / grounding metadata badge — updated after each response
+        # The confidence and grounding badge, updated after each reply
         self._confidence_meta_label = QLabel("")
         self._confidence_meta_label.setStyleSheet(
             "color:#8aa4c8;font-size:10px;padding:0 6px;"
@@ -135,9 +135,8 @@ class TabsMixin:
         help_menu.addAction(about_action)
 
     def _add_bundles_menu(self, menubar):
-        """Separate ELI applications (ELI Legal, ELI VR, …) beside ELI v3, each opened in a window of
-        its own. Shown whenever one exists, installed or not: hidden until something had registered,
-        the menu gave no way in to an ELI VR sitting on the desktop."""
+        """ELI's separate applications (ELI Legal, ELI VR and others), each opened in its own window. Shown whenever
+        one exists here, installed or not."""
         self._bundles_menu = menubar.addMenu("&Bundles")
         self._fill_bundles_menu()
 
@@ -262,7 +261,7 @@ class TabsMixin:
         theme_action.triggered.connect(self.toggle_theme)
         toolbar.addAction(theme_action)
 
-        # Live Ollama model switcher: switches at once with no GPU tuning (Ollama manages its own VRAM), on the configured ollama_host.
+        # The Ollama model picker: it switches at once and leaves the GPU to Ollama.
         try:
             from eli.gui.widgets.ollama_model_selector import OllamaModelSelector
             self.ollama_selector = OllamaModelSelector(self)
@@ -272,8 +271,8 @@ class TabsMixin:
             log.debug("Ollama toolbar selector unavailable", exc_info=True)
 
     def _on_toolbar_ollama_model_changed(self, model: str):
-        """Toolbar Ollama picker → provider Ollama and load the chosen model, with no GPU tuning; only on
-        a real user selection (the widget blocks signals while it refreshes)."""
+        """Picking an Ollama model sets the provider to Ollama and loads it, with no GPU tuning. Only the user's own
+        pick does this: the widget blocks signals while it refreshes."""
         model = (model or "").strip()
         if not model:
             return
@@ -526,7 +525,7 @@ class TabsMixin:
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setHandleWidth(4)
 
-        # ── LEFT: capability list ──
+        # Left: the capability list
         left = QWidget()
         left.setMaximumWidth(240)
         ll = QVBoxLayout(left)
@@ -546,7 +545,7 @@ class TabsMixin:
         self._qa_search.textChanged.connect(self._qa_filter)
         ll.addWidget(self._qa_search)
 
-        # Category filter row — single-press to scope the list to a group.
+        # Category filter: one press narrows the list to a group
         cat_row = QHBoxLayout()
         cat_row.setSpacing(2)
         cat_row.setContentsMargins(0, 2, 0, 2)
@@ -606,7 +605,7 @@ class TabsMixin:
 
         splitter.addWidget(left)
 
-        # ── RIGHT: button board ──
+        # Right: the button board
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(4, 0, 0, 0)
@@ -707,7 +706,7 @@ class TabsMixin:
         sub.setStyleSheet("font-size:11px; color:#8aa4c8; padding-bottom:6px;")
         layout.addWidget(sub)
 
-        # ── Screen analysis settings (all local, no URLs) ──
+        # Screen analysis settings (all local)
         cfg_box = QGroupBox("Screen analysis settings")
         cfg_box.setStyleSheet(
             "QGroupBox { color:#8aa4c8; font-weight:bold; border:1px solid #111b2b; "
@@ -776,7 +775,7 @@ class TabsMixin:
         layout.addWidget(cfg_box)
         self._sc_load_settings()
 
-        # ── Screenshot + OCR row ──
+        # Screenshot and OCR row
         btn_row = QHBoxLayout()
         self._sc_capture_btn = QPushButton("📸 Capture Full Screen")
         self._sc_capture_btn.clicked.connect(self._sc_capture)
@@ -804,7 +803,7 @@ class TabsMixin:
         btn_row.addStretch()
         layout.addLayout(btn_row)
 
-        # ── Screenshot preview ──
+        # Screenshot preview
         preview_label = QLabel("Screenshot Preview:")
         preview_label.setStyleSheet("font-size:10px; color:#8aa4c8; margin-top:4px;")
         layout.addWidget(preview_label)
@@ -816,7 +815,7 @@ class TabsMixin:
         self._sc_preview.setText("(no screenshot yet)")
         layout.addWidget(self._sc_preview)
 
-        # ── OCR output ──
+        # OCR output
         ocr_label = QLabel("Extracted Text (OCR):")
         ocr_label.setStyleSheet("font-size:10px; color:#8aa4c8; margin-top:6px;")
         layout.addWidget(ocr_label)
@@ -828,7 +827,7 @@ class TabsMixin:
         self._sc_ocr_text.setMaximumHeight(140)
         layout.addWidget(self._sc_ocr_text)
 
-        # ── ELI response ──
+        # ELI's reply
         resp_label = QLabel("ELI Analysis:")
         resp_label.setStyleSheet("font-size:10px; color:#8aa4c8; margin-top:6px;")
         layout.addWidget(resp_label)
@@ -895,7 +894,7 @@ class TabsMixin:
             QMessageBox.warning(self, "Screen settings", f"Could not save: {e}")
 
     def create_eli_world_tab(self):
-        """Create Eli's World tab: local embodied autonomy/world-state HMI."""
+        """The World tab: ELI's world and what it is doing in it."""
         try:
             from eli.gui.tabs.eli_world_tab import EliWorldTab
             self._eli_world_widget = EliWorldTab(parent=self)
@@ -933,7 +932,7 @@ class TabsMixin:
             self.tabs.addTab(fallback, "🧩  Coding")
 
     def create_tasks_tab(self):
-        """Advanced / scheduled / overnight background tasks (shared BackgroundTasks)."""
+        """Background jobs: scheduled, overnight and running."""
         try:
             from eli.gui.tabs.tasks_tab import TasksTab
             self._tasks_widget = TasksTab(parent_window=self)
@@ -945,8 +944,7 @@ class TabsMixin:
             self.tabs.addTab(fallback, "🗓️  Tasks")
 
     def create_experimental_tab(self):
-        """Create safe experimental prototype inventory tab, where there is an experimental/
-        folder to list: a released build has none, and the tab only said "experimental/ not found"."""
+        """The Experimental tab, where there is an experimental/ folder to list (a released build has none)."""
         try:
             from eli.gui.tabs.experimental_tab import ExperimentalTab
             widget = ExperimentalTab(parent=self)
@@ -984,8 +982,7 @@ class TabsMixin:
                 log.debug(f"[Extensions] fallback tab failed: {_fallback_err}")
 
     def create_report_builder_tab(self):
-        """Report Builder as a top-level main tab (promoted out of Labs). Grounded,
-        evidence-first document generation with export to pdf/docx/lualatex/etc."""
+        """The Report Builder tab: documents written from evidence, exported to pdf, docx, LuaLaTeX and others."""
         try:
             from eli.gui.labs import _ReportTab
             self._report_builder_widget = _ReportTab(eli_callback=self._labs_generate)
@@ -1022,7 +1019,7 @@ class TabsMixin:
             self.file_tree.hideColumn(i)
         layout.addWidget(self.file_tree)
 
-        # ── Convert document (CONVERT_DOCUMENT: pandoc + lualatex, LibreOffice fallback) ──
+        # Convert document (CONVERT_DOCUMENT: pandoc and lualatex, else LibreOffice)
         conv_row = QHBoxLayout()
         conv_row.addWidget(QLabel("Convert selected →"))
         self.convert_format_combo = QComboBox()
@@ -1064,11 +1061,11 @@ class TabsMixin:
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
-        # ── body: sidebar + content stack ──
+        # Body: the sidebar and the pages
         body = QSplitter(Qt.Orientation.Horizontal)
         body.setHandleWidth(1)
 
-        # ── LEFT sidebar ──
+        # Left: the sidebar
         self._settings_nav = QListWidget()
         self._settings_nav.setFixedWidth(138)
         self._settings_nav.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -1104,7 +1101,7 @@ class TabsMixin:
             self._settings_nav.addItem(item)
         body.addWidget(self._settings_nav)
 
-        # ── RIGHT content stack (wrapped in zoomable view) ──
+        # Right: the pages, in a view that zooms
         self._settings_stack = QStackedWidget()
         self._settings_stack.setStyleSheet(
             "QStackedWidget { background: #0a1019; border: none; }"
@@ -1129,7 +1126,7 @@ class TabsMixin:
         body.setCollapsible(1, False)
         root_layout.addWidget(body, stretch=1)
 
-        # ── FOOTER: always-visible save bar ──
+        # Footer: the save bar, always shown
         footer = QWidget()
         footer.setFixedHeight(42)
         footer.setStyleSheet(
@@ -1196,7 +1193,7 @@ class TabsMixin:
         footer_layout.addStretch()
         root_layout.addWidget(footer)
 
-        # wire nav → stack
+        # the sidebar picks the page
         self._settings_nav.currentRowChanged.connect(
             self._settings_stack.setCurrentIndex
         )

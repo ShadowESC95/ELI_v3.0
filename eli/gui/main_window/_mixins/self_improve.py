@@ -1,4 +1,4 @@
-"""SelfImproveMixin — 4 EliMainWindow methods (v3 GUI mixin split)."""
+"""The Self-Improve tab: fix candidates, the failure record, lessons and how tasks went."""
 from __future__ import annotations
 
 import time
@@ -12,7 +12,7 @@ class SelfImproveMixin:
     def _update_improvements_display(self, text: str):
         self.improvements_display.append(text)
 
-    # ── fix candidates: the owner's yes or no, the same gated applier as in chat ──
+    # Approving or declining a fix candidate runs the same action as in chat.
     def _si_refresh_candidates(self):
         def worker():
             try:
@@ -78,9 +78,8 @@ class SelfImproveMixin:
         threading.Thread(target=worker, daemon=True).start()
 
     def _si_run_cycle(self, *, diagnose: bool = True):
-        """Diagnose the failures no diagnosis is open for (unless only what was learned is asked for), then what ELI has
-        learned and how each lesson has done, how it went about its tasks, and the improvements logged, both in the
-        analysis window."""
+        """Diagnose open failures (unless diagnose is off), then list what ELI has learned, how it went about its tasks
+        and the improvements logged in the analysis window."""
         def worker():
             from eli.runtime import lessons
             from eli.runtime.self_improvement import DEFAULT_ANALYSIS_DAYS, analysis_lines, get_self_improvement
