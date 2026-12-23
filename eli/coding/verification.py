@@ -246,6 +246,9 @@ def _parse_test_result(res: RunResult) -> tuple[int, int]:
 def score_candidate(cand: Candidate) -> float:
     """Aggregate 0..1 score. Weights shift toward whatever evidence exists:
     tests dominate when present; otherwise clean execution dominates."""
+    # No code is no answer: an empty file parses and runs clean, and scored 0.84.
+    if not (cand.code or "").strip():
+        return 0.0
     # Unparseable code is hard-capped so any valid candidate outranks it and it is never shipped.
     if cand.syntax_ok is False:
         return 0.05

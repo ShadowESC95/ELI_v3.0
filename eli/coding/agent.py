@@ -30,6 +30,19 @@ log = get_logger(__name__)
 GenerateFn = Callable[..., str]
 
 
+NO_MODEL = "no model is loaded, and the coding agent needs one to write code"
+
+
+def model_ready() -> bool:
+    """Whether ELI's inference broker has a model to answer: without one every call fails and nothing is written."""
+    try:
+        from eli.cognition.inference_broker import get_broker
+        return bool(get_broker().gguf_ready)
+    except Exception:
+        log.debug("[CODE_AGENT] broker unavailable", exc_info=True)
+        return False
+
+
 def _broker_generate(prompt: str, *, system: str = "", max_tokens: int = 2000,
                      temperature: float = 0.2) -> str:
     """Default generator backed by ELI's local inference broker (model-agnostic).
@@ -117,6 +130,8 @@ class CodeAgent:
         if not (task or "").strip():
             return CodeResult(False, False, "", language, 0.0, {}, "", {}, None,
                               "empty task")
+        if self.generate is _broker_generate and not model_ready():
+            return CodeResult(False, False, "", language, 0.0, {}, "", {}, None, NO_MODEL)
         deadline = Deadline.coerce(
             deadline if deadline is not None else DEFAULT_SOLVE_BUDGET_S, label="solve")
         # Subtask-DAG path for decomposable tasks (shared eli.core.dag engine).

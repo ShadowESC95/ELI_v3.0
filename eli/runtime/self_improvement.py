@@ -868,53 +868,13 @@ class SelfImprovementEngine:
         """Run the coding-agent self-repair proposer and persist each result as a
         proposal-only goal (visible via GET_PROPOSALS). Returns the count persisted.
         Best-effort; never raises into the caller."""
-        made = 0
         try:
             gen = self.propose_via_agent(max_items=max_items, budget_s=budget_s)
-            for pr in (gen.get("proposals") or []):
-                if not isinstance(pr, dict):
-                    continue
-                fail = _safe_str(pr.get("failure")).strip()
-                if not fail:
-                    continue
-                verified = bool(pr.get("verified"))
-                approach = _safe_str(pr.get("approach")).strip()
-                vtag = "verified fix" if verified else "candidate fix"
-                try:
-                    import hashlib as _hl
-                    from eli.planning.goal_store import list_active_goals, load_goals, upsert_goal
-                    from eli.planning.goal_models import GoalSpec
-                    gid = "selfrepair_" + _hl.sha1(fail.encode("utf-8", "ignore")).hexdigest()[:12]
-                    # A goal the work loop or the owner closed stays closed.
-                    if (any(g.goal_id == gid for g in load_goals())
-                            and not any(g.goal_id == gid for g in list_active_goals())):
-                        continue
-                    upsert_goal(GoalSpec.from_any({
-                        "goal_id": gid,
-                        "title": f"Self-repair ({vtag}): {fail[:70]}",
-                        "objective": (
-                            f"A {vtag} for the recurring failure '{fail[:120]}' is ready"
-                            + (f" — approach: {approach[:120]}" if approach else "")
-                            + (f" (candidate {pr['candidate_id']} for {pr.get('file')}, applied only when approved "
-                               "and a copy of the tree shows it fixes the failure)." if pr.get("candidate_id")
-                               else " (not a new version of the failing file: nothing to apply).")
-                        ),
-                        "priority": 0.6 if verified else 0.45,
-                        "autonomy_mode": "proposal_only",
-                        "tags": ["self_improve", "verified_fix" if verified else "candidate_fix"],
-                        "enabled": True,
-                        "status": "active",
-                        # What serves it is the owner's yes to the candidate (goal_execution routes it by this).
-                        "metadata": ({"route": {"action": "APPROVE_CANDIDATE",
-                                                "args": {"candidate_id": int(pr["candidate_id"])}}}
-                                     if pr.get("candidate_id") else {}),
-                    }))
-                    made += 1
-                except Exception:
-                    continue
         except Exception as exc:
-            log.debug("[SELF_IMPROVEMENT] generate/persist proposals failed: %s", exc)
-        return made
+            log.debug("[SELF_IMPROVEMENT] proposals not made: %s", exc)
+            return 0
+        return persist_fix_proposals(gen.get("proposals") or [])
+
 
     # Coding-agent route: decompose → solve → verify (propose-only)
     def _build_fix_task(self, failure: dict, evidence: Optional[dict] = None) -> str:
@@ -1021,6 +981,10 @@ class SelfImprovementEngine:
                                   "so self-repair does not run it"}
         except Exception as exc:
             return {"ok": False, "proposals": [], "error": f"the code sandbox could not be checked: {exc}"}
+        from eli.coding.agent import NO_MODEL, model_ready
+        if not model_ready():
+            # every step would end with nothing and be kept as finished, so a later run with a model would skip it
+            return {"ok": True, "proposals": [], "reason": NO_MODEL}
         try:
             from eli.core.dag import Task, run_graph
             from eli.coding.agent import CodeAgent
@@ -1924,6 +1888,50 @@ class SelfImprovementEngine:
 # Module-level singletons
 
 # Self-heal notices: a recurring error queues a notice the engine raises at the start of a turn.
+def persist_fix_proposals(proposals: List[dict]) -> int:
+    """Each self-repair proposal as a proposal-only goal (GET_PROPOSALS lists them); a goal the work loop or the owner
+    closed stays closed. Returns how many were kept."""
+    import hashlib
+    from eli.planning.goal_models import GoalSpec
+    from eli.planning.goal_store import list_active_goals, load_goals, upsert_goal
+    made = 0
+    for pr in proposals:
+        fail = _safe_str(pr.get("failure")).strip() if isinstance(pr, dict) else ""
+        if not fail:
+            continue
+        verified = bool(pr.get("verified"))
+        approach = _safe_str(pr.get("approach")).strip()
+        vtag = "verified fix" if verified else "candidate fix"
+        gid = "selfrepair_" + hashlib.sha1(fail.encode("utf-8", "ignore")).hexdigest()[:12]
+        try:
+            if (any(g.goal_id == gid for g in load_goals())
+                    and not any(g.goal_id == gid for g in list_active_goals())):
+                continue
+            upsert_goal(GoalSpec.from_any({
+                "goal_id": gid,
+                "title": f"Self-repair ({vtag}): {fail[:70]}",
+                "objective": (
+                    f"A {vtag} for the recurring failure '{fail[:120]}' is ready"
+                    + (f" — approach: {approach[:120]}" if approach else "")
+                    + (f" (candidate {pr['candidate_id']} for {pr.get('file')}, applied only when approved "
+                       "and a copy of the tree shows it fixes the failure)." if pr.get("candidate_id")
+                       else " (not a new version of the failing file: nothing to apply).")
+                ),
+                "priority": 0.6 if verified else 0.45,
+                "autonomy_mode": "proposal_only",
+                "tags": ["self_improve", "verified_fix" if verified else "candidate_fix"],
+                "enabled": True,
+                "status": "active",
+                # What serves it is the owner's yes to the candidate (goal_execution routes it by this).
+                "metadata": ({"route": {"action": "APPROVE_CANDIDATE",
+                                        "args": {"candidate_id": int(pr["candidate_id"])}}}
+                             if pr.get("candidate_id") else {}),
+            }))
+            made += 1
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            log.debug("[SELF_IMPROVEMENT] proposal %s not kept: %s", gid, exc)
+    return made
+
 def _self_heal_notices_path() -> Path:
     # A write path in the data folder: the install tree is read-only in a packaged build.
     from eli.core.paths import data_dir as _dd

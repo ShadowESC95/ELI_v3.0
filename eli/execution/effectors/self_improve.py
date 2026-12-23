@@ -1,7 +1,6 @@
 """Self-improvement effector — analyze/improve/patch/test/report."""
 from __future__ import annotations
 
-import json
 import re
 import time
 
@@ -247,7 +246,6 @@ def _h_self_patch(a, args):
     the one gated applier)."""
     max_patches = int((args or {}).get("max_patches", 3))
     try:
-        from eli.runtime.self_improvement import candidate_lines, get_self_improvement
         from eli.runtime.self_maintenance import (
             fire_maintenance_world_event,
             run_maintenance_cycle,
@@ -262,21 +260,28 @@ def _h_self_patch(a, args):
         fire_maintenance_world_event(cycle)
         ids = [int(d["candidate_id"]) for d in ((cycle.get("patch_cycle") or {}).get("details") or [])
                if d.get("candidate_id")]
-        shown = [c for c in get_self_improvement().waiting_candidates() if c["id"] in ids]
-        lines = [str(cycle.get("summary") or "Patch cycle complete.")]
-        if shown:
-            lines.append(f"Proposed, not applied: {len(shown)} fix candidate(s).")
-            lines.extend(candidate_lines(shown))
-            lines.append("A yes applies them, each checked on a copy of the tree first; "
-                         "'decline candidate N' discards one.")
-            from eli.runtime.pending_proposal import set_pending_proposal
-            set_pending_proposal("approve candidates " + " ".join(str(c["id"]) for c in shown),
-                                 summary="apply the proposed fixes")
-        msg = "\n".join(lines)
-        return {"ok": True, "action": a, "effect": bool(shown), "content": msg, "response": msg,
-                "result": cycle, "candidates": [c["id"] for c in shown]}
+        return {**offer_candidates(a, ids, str(cycle.get("summary") or "Patch cycle complete.")), "result": cycle}
     except Exception as e:
         return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+
+
+def offer_candidates(a, ids, summary: str) -> dict:
+    """The fix candidates `ids` that are still waiting, listed with their change, and the owner's yes armed for exactly
+    those: nothing is applied here."""
+    from eli.runtime.self_improvement import candidate_lines, get_self_improvement
+    shown = [c for c in get_self_improvement().waiting_candidates() if c["id"] in set(ids)]
+    lines = [summary]
+    if shown:
+        lines.append(f"Proposed, not applied: {len(shown)} fix candidate(s).")
+        lines.extend(candidate_lines(shown))
+        lines.append("A yes applies them, each checked on a copy of the tree first; "
+                     "'decline candidate N' discards one.")
+        from eli.runtime.pending_proposal import set_pending_proposal
+        set_pending_proposal("approve candidates " + " ".join(str(c["id"]) for c in shown),
+                             summary="apply the proposed fixes")
+    msg = "\n".join(lines)
+    return {"ok": True, "action": a, "effect": bool(shown), "content": msg, "response": msg,
+            "candidates": [c["id"] for c in shown]}
 
 
 def _candidate_ids(args) -> list:
@@ -395,7 +400,6 @@ def _h_self_report(a, args):
         }
     except Exception:
         log.debug("runtime_health assessment failed", exc_info=True)
-    txt = json.dumps(ev, ensure_ascii=False, indent=2)
     model_name = (runtime_eff.get('model_path') or rep.get('model_path', '')).split('/')[-1]
     from eli.runtime.live_reads import measured_health as _measured_health
     summary = (
