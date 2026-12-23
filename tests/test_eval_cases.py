@@ -255,3 +255,27 @@ def test_a_copys_folder_goes_with_the_last_copy_in_it():
     finally:
         shutil.rmtree(data, ignore_errors=True)
 
+
+
+def _rounds(*right, of: int, faculty: str = "reasoning"):
+    """Rounds as the task target writes them: each case passed or failed, with its faculty."""
+    return [{"seed": 7 + n, "passed": r, "failed": of - r, "skipped": 0, "total": of,
+             "records": [{"id": f"t{i}", "status": "pass" if i < r else "fail", "faculty": faculty} for i in range(of)]}
+            for n, r in enumerate(right)]
+
+
+def test_the_learning_comparison_compares_the_rounds_after_the_first_by_the_one_test():
+    """A copy of ELI shown what it learned against one it was held back from: the first round is the same for both
+    (nothing is learned yet), so only the rounds after it can show anything."""
+    import sys
+    if str(_REPO) not in sys.path:
+        sys.path.insert(0, str(_REPO))
+    from tools.eval import run_eval as E
+    helped = E.compare_arms(_rounds(3, 18, 19, of=20), _rounds(3, 4, 5, of=20))
+    assert helped["verdict"] == E.HELPED and helped["later"] == {"shown": (37.0, 40.0), "held back": (9.0, 40.0)}
+    assert helped["rounds"][0] == {"seed": 7, "shown": [3, 20], "held back": [3, 20]}
+    assert helped["faculties"] == {"reasoning": {"shown": (37.0, 40.0), "held back": (9.0, 40.0), "verdict": E.HELPED}}
+    assert E.compare_arms(_rounds(3, 4, 5, of=20), _rounds(3, 18, 19, of=20))["verdict"] == E.HARMED
+    assert E.compare_arms(_rounds(10, 30, 30, of=30), _rounds(10, 30, 30, of=30))["verdict"] == E.NO_WORSE
+    assert E.compare_arms(_rounds(1, 2, of=2), _rounds(0, 1, of=2))["verdict"] == E.UNSETTLED
+    assert E.compare_arms(_rounds(20, of=20), _rounds(0, of=20))["verdict"] == E.UNSETTLED, "round one shows nothing"

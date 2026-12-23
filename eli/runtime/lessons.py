@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import time
@@ -405,6 +406,8 @@ def for_choosing(actions: List[str], *, limit: int = 3) -> Tuple[str, Dict[str, 
     action the lessons shown for it ("direct", and "transfer" for one learned on a sibling action). Only these are
     checked by the step (observe_step): a lesson is checked where it could have changed what was done, not on a run
     that was decided before it was read."""
+    if not showing():
+        return "", {}
     lines: List[str] = []
     shown: Dict[str, Dict[str, List[int]]] = {}
     for action in dict.fromkeys(str(a).upper() for a in actions if a):
@@ -422,10 +425,19 @@ def for_choosing(actions: List[str], *, limit: int = 3) -> Tuple[str, Dict[str, 
     return "WHAT WENT WRONG BEFORE WITH THESE (each is checked on the steps it is shown for):\n" + "\n".join(lines), shown
 
 
+def showing() -> bool:
+    """Whether what ELI learned is shown where it applies. ELI_LESSONS=0 holds it back and it is still learned, kept and
+    judged: the eval's learning comparison (tools/eval/run_eval.py --target learning) runs a copy of ELI that way beside
+    one that is shown it."""
+    return os.environ.get("ELI_LESSONS", "1").strip() != "0"
+
+
 def reply_brief(*, limit: int = 3) -> Tuple[str, List[int]]:
     """The lessons about ELI's own replies as lines for the system prompt, and their ids for the turn's
     record (observe_reply checks exactly those). In the order they were learned, so the lines stay the
     same from turn to turn while the lessons do. ("", []) when there are none."""
+    if not showing():
+        return "", []
     try:
         rows = sorted(applicable(REPLY, limit=limit), key=lambda r: r["id"])
     except Exception:
@@ -471,6 +483,8 @@ def from_finished_task(task: str, done: bool, how: List[str], why: str = "", *,
 def for_task(task: str, *, limit: int = 3, now: Optional[float] = None) -> Tuple[str, List[int]]:
     """The lessons of finished tasks that share words with this one, most shared first, as lines for the planner
     of its steps, and their ids (checked by how this task ends). ("", []) when none shares any."""
+    if not showing():
+        return "", []
     from eli.cognition.scoring import term_overlap
     conn = _connect()
     try:
@@ -988,4 +1002,4 @@ def report(*, conn: Optional[sqlite3.Connection] = None) -> List[Dict[str, Any]]
 
 __all__ = ["ACTION", "HOLD", "LEVERS", "PARSER_FIRST", "PROVEN_FIRST", "REPAIR", "REPLY", "applicable", "for_choosing",
            "from_failure_clusters", "held", "judge", "lever", "levers", "listed", "observe_reply", "observe_step", "open_lever",
-           "propose", "record_outcome", "reply_brief", "TASK", "for_task", "from_finished_task", "lines", "report", "review", "scope_from_history", "transfers"]
+           "propose", "record_outcome", "reply_brief", "TASK", "for_task", "from_finished_task", "lines", "showing", "report", "review", "scope_from_history", "transfers"]

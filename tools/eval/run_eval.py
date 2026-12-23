@@ -9,6 +9,8 @@ Usage:
     python tools/eval/run_eval.py --target all    # + engine cases (needs a model)
     python tools/eval/run_eval.py --target engine
     python tools/eval/run_eval.py --target task   # tasks ELI finishes by itself, from a fresh seed
+    python tools/eval/run_eval.py --target task --rounds 3   # the same tasks three times, new figures each time
+    python tools/eval/run_eval.py --target learning --rounds 3   # with what ELI learned shown, and held back
     python tools/eval/run_eval.py --filter media  # only cases whose id contains 'media'
     python tools/eval/run_eval.py --json results.json
 
@@ -169,7 +171,7 @@ def _by_faculty(records) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--target", choices=["router", "executor", "engine", "coding_agent", "all", "task", "replay"],
+    ap.add_argument("--target", choices=["router", "executor", "engine", "coding_agent", "all", "task", "replay", "learning"],
                     default="router",
                     help="replay: the multi-session replay (tools/eval/replay.py), figures held to the last "
                          "recorded run. task: work ELI is given and left to finish by itself, offline, in "
@@ -194,6 +196,9 @@ def main(argv=None) -> int:
                          "task: the GGUF to work with instead of the configured one")
     ap.add_argument("--seed", type=int, default=0,
                     help="task: the seed of the tasks' figures and names (default: a new one, printed)")
+    ap.add_argument("--rounds", type=int, default=0,
+                    help="task, learning: the tasks again this many times in the same copy of ELI, the seed one higher "
+                         "each round, so what a round taught is there for the next")
     ap.add_argument("--record-baseline", action="store_true",
                     help="replay: accept this run as the repository's last recorded run "
                          "(tools/eval/replay_baseline.json)")
@@ -201,6 +206,8 @@ def main(argv=None) -> int:
 
     if args.target == "replay":
         return _replay_main(args)
+    if args.target == "learning":
+        return _learning_main(args)
     # Every board runs in a throwaway copy of ELI's folders, entered before eli is imported (see
     # eli_driver): the router board, run from a checkout, wrote the world's presence lock into that
     # checkout's own data folder.
@@ -209,9 +216,25 @@ def main(argv=None) -> int:
         D.enter_fresh_sandbox(args.model)
     else:
         D.enter_sandbox()
-    board = run_board(args.target, cases_path=args.cases,
-                      coding_cases_path=args.coding_cases, case_filter=args.filter,
-                      smoke=args.smoke, desktop=args.desktop, seed=args.seed)
+    boards = []
+    for n in range(max(1, args.rounds) if args.target == "task" else 1):
+        boards.append(run_board(args.target, cases_path=args.cases, coding_cases_path=args.coding_cases,
+                                case_filter=args.filter, smoke=args.smoke, desktop=args.desktop,
+                                seed=args.seed + n if args.seed else 0))
+        _print_board(boards[-1], args)
+        if args.history:
+            _write_history(boards[-1]["records"], args.target, boards[-1]["passed"], boards[-1]["failed"],
+                           boards[-1]["skipped"])
+    if args.json:
+        Path(args.json).write_text(json.dumps(
+            {"model": boards[0]["model"], "rounds": [{k: b[k] for k in ("seed", "passed", "failed", "skipped", "total",
+                                                                       "records")} for b in boards]}
+            if args.rounds else boards[0]["records"], indent=2), encoding="utf-8")
+        print(f"  wrote {args.json}\n")
+    return 1 if any(b["failed"] for b in boards) else 0
+
+
+def _print_board(board: dict, args) -> None:
     records = board["records"]
     passed, failed, skipped = board["passed"], board["failed"], board["skipped"]
 
@@ -237,15 +260,81 @@ def main(argv=None) -> int:
 
     print("  " + "-" * 46)
     print(f"  {_G}{passed} passed{_X}  {_R}{failed} failed{_X}  {_Y}{skipped} skipped{_X}"
-          + (f"  seed {args.seed}" if args.seed else "") + f"  {board['model']}\n")
+          + (f"  seed {board['seed']}" if board["seed"] else "") + f"  {board['model']}\n")
     for faculty, (well, of) in board["faculties"].items():
         print(f"  {faculty}: {well} of {of}" if of else f"  {faculty}: {_Y}no case in this run{_X}")
+
+
+HELPED, HARMED, NO_WORSE, UNSETTLED = ("what was learned helped", "what was learned made it worse",
+                                       "no worse with what was learned, and not shown better", "too few tasks settled to say")
+
+
+def compare_arms(shown: list, held: list) -> dict:
+    """The rounds of a copy of ELI shown what it learned and of one it was held back from, side by side. Nothing learned
+    can change the first round, so the rounds after it are compared, by the one test every lesson in ELI is judged by
+    (epistemics.compare): what was learned helped when the held-back copy is shown worse, made it worse when the shown
+    one is, and is no worse when the shown one is shown no worse. The same per faculty."""
+    from eli.cognition.epistemics import compare
+
+    def counted(rounds, faculty=None):
+        rows = [r for rnd in rounds[1:] for r in rnd["records"] if r.get("status") in ("pass", "fail")
+                and (faculty is None or r.get("faculty") == faculty)]
+        return float(sum(r["status"] == "pass" for r in rows)), float(len(rows))
+
+    def verdict(a, b):
+        if compare(b, a) is True:
+            return HELPED
+        worse = compare(a, b)
+        return HARMED if worse is True else NO_WORSE if worse is False else UNSETTLED
+
+    faculties = sorted({r.get("faculty") or "" for rnd in shown + held for r in rnd["records"]} - {""})
+    return {"rounds": [{"seed": a["seed"], "shown": [a["passed"], a["passed"] + a["failed"]],
+                        "held back": [b["passed"], b["passed"] + b["failed"]]} for a, b in zip(shown, held)],
+            "later": {"shown": counted(shown), "held back": counted(held)},
+            "verdict": verdict(counted(shown), counted(held)),
+            "faculties": {f: {"shown": counted(shown, f), "held back": counted(held, f),
+                              "verdict": verdict(counted(shown, f), counted(held, f))} for f in faculties}}
+
+
+def _learning_main(args) -> int:
+    """The tasks, round after round with new figures each round, in two fresh copies of ELI that differ only in whether
+    what they learn is shown where it applies (ELI_LESSONS): one after the other, so one model is loaded at a time."""
+    import subprocess
+    import tempfile
+    rounds, seed = max(2, args.rounds), args.seed or int(time.time())
+    D.enter_sandbox()
+    arms = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for arm, on in (("shown", "1"), ("held back", "0")):
+            out = Path(tmp) / f"{on}.json"
+            print(f"\n  {arm}: what ELI learns {'is' if on == '1' else 'is not'} shown where it applies")
+            subprocess.run([sys.executable, str(Path(__file__).resolve()), "--target", "task", "--rounds", str(rounds),
+                            "--seed", str(seed), "--json", str(out), *(["--model", args.model] if args.model else []),
+                            *(["--filter", args.filter] if args.filter else [])], env={**os.environ, "ELI_LESSONS": on})
+            if not out.exists():
+                print(f"  {_R}the {arm} copy gave no result{_X}")
+                return 1
+            arms[arm] = json.loads(out.read_text(encoding="utf-8"))
+    result = {**compare_arms(arms["shown"]["rounds"], arms["held back"]["rounds"]), "model": arms["shown"]["model"],
+              "seed": seed}
+    print(f"\n  ELI learning — {rounds} rounds from seed {seed}  {result['model']}\n  " + "-" * 46)
+    for n, rnd in enumerate(result["rounds"], 1):
+        print(f"  round {n} (seed {rnd['seed']}): shown {rnd['shown'][0]} of {rnd['shown'][1]}, "
+              f"held back {rnd['held back'][0]} of {rnd['held back'][1]}")
+    print(f"  after round 1: shown {result['later']['shown'][0]:.0f} of {result['later']['shown'][1]:.0f}, held back "
+          f"{result['later']['held back'][0]:.0f} of {result['later']['held back'][1]:.0f}: {result['verdict']}")
+    for faculty, f in result["faculties"].items():
+        print(f"  {faculty}: shown {f['shown'][0]:.0f} of {f['shown'][1]:.0f}, held back {f['held back'][0]:.0f} of "
+              f"{f['held back'][1]:.0f}: {f['verdict']}")
     if args.json:
-        Path(args.json).write_text(json.dumps(records, indent=2), encoding="utf-8")
-        print(f"  wrote {args.json}\n")
+        Path(args.json).write_text(json.dumps(result, indent=2), encoding="utf-8")
     if args.history:
-        _write_history(records, args.target, passed, failed, skipped)
-    return 1 if failed else 0
+        import datetime
+        summary = {"ts": datetime.datetime.now().strftime("%Y%m%dT%H%M%S"), "target": "learning", "model": result["model"],
+                   "seed": seed, "rounds": rounds, "later": result["later"], "verdict": result["verdict"]}
+        print(f"  history -> {append_history(summary, {'summary': summary, 'result': result, 'arms': arms}, suffix='learning')}")
+    print()
+    return 1 if result["verdict"] == HARMED else 0
 
 
 def _replay_main(args) -> int:

@@ -24,6 +24,7 @@ tools/eval/
 | `promptfoo/` | UI board + model A/B + diffs | yes | model-speed |
 | `run_eval.py --target replay` | "does ELI keep the right facts, recall them, read the next turn right?" | no (stand-in model) · optional local GGUF | about a minute |
 | `run_eval.py --target task` | "does ELI finish a whole task by itself, and only that?" | yes | minutes per task |
+| `run_eval.py --target learning` | "does what ELI learns make it do better on tasks it has not seen?" | yes | two task runs per round |
 
 ---
 
@@ -231,6 +232,27 @@ that runs the program for a run, a step that changed nothing for a finding), and
 it: no run called a part done that no step had done. Whether what a step wrote is right is the task's own check: in
 the reasoning tasks a wrong answer written to the file was called done, as the rows show. The step that shows a repair
 worked can also be "run it again" when the repair was an earlier step.
+
+`--rounds N` gives the same tasks N times in the same copy of ELI, the seed one higher each round: new names and
+figures each time, with what the rounds before taught still there.
+
+## ⑥ Does what ELI learns help? — `run_eval.py --target learning`
+
+Two fresh copies of ELI take the same rounds of tasks (`--rounds`, at least two), one after the other so one model is
+loaded at a time. They differ in one thing: in one, what ELI learns is shown where it applies (the mistakes its replies
+keep making, what went wrong before with the actions a step is chosen among, how tasks like this one went); in the
+other (`ELI_LESSONS=0`) it is learned, kept and judged the same way and shown nowhere. Nothing is learned before the
+first round, so the rounds after it are compared, with the one test every lesson in ELI is judged by
+(`eli/cognition/epistemics.compare`): what was learned helped, made it worse, is no worse, or too few tasks were
+settled to say. The same is said for each faculty the tasks call on. Each round's seed makes its figures, so no copy
+has seen the right answers before.
+
+```bash
+python tools/eval/run_eval.py --target learning --rounds 3 --seed 7
+python tools/eval/run_eval.py --target learning --rounds 3 --history   # keep it in history/trend.jsonl
+```
+
+It exits 1 when what was learned made it worse.
 
 ## Comparing models ("is the 24B worth the latency?")
 

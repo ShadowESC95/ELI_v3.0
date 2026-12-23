@@ -534,3 +534,23 @@ def test_each_lesson_is_one_line_saying_what_it_is_about_what_it_says_and_how_it
         "replies: Say a file is there only when it is (not shown yet; in force)",
         "open app: Check the app is installed (shown 5 times, right 0; before it 50% of 12; retired: shown worse than "
         "before the lesson: 0 of 5 checks against 50% of 12 runs)"]
+
+
+def test_lessons_held_back_are_still_learned_and_judged_but_shown_nowhere(records, monkeypatch):
+    """The learning comparison (tools/eval/run_eval.py --target learning) runs a copy of ELI with what it learns held
+    back: learned, kept and judged as ever, and put before no reply, no step and no task."""
+    from eli.kernel.engine import CognitiveEngine
+    monkeypatch.setenv("ELI_LESSONS", "0")
+    for n, said in enumerate(("did the export work?", "where is the summary?", "is the report saved?")):
+        _replied(_turn(said), f"It is saved at /srv/nothing-here/report-{n}.csv now.")
+    reply = lessons.from_failure_clusters(days=1.0, min_count=3)
+    step = lessons.propose("GET_TIME", "t", ["e"], "read the clock of this machine")
+    task = lessons.from_finished_task("count my drafts", True, ["count my drafts: list notes"])
+    assert len(reply) == 1 and step and task
+    assert lessons.reply_brief() == ("", []) and lessons.for_choosing(["GET_TIME"]) == ("", {})
+    assert lessons.for_task("count my drafts again") == ("", [])
+    assert "The reply says a file is at" not in CognitiveEngine()._build_enhanced_system(user_input="where did it go?")
+    lessons.record_outcome(step, True)
+    assert sqlite3.connect(records).execute("select checks from lessons where id = ?", (step,)).fetchone() == (1,)
+    monkeypatch.setenv("ELI_LESSONS", "1")
+    assert lessons.for_choosing(["GET_TIME"])[1] == {"GET_TIME": {"direct": [step], "transfer": []}}
