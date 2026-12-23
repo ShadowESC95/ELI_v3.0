@@ -4093,10 +4093,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             except Exception as e:
                 log.debug("agreed commands failed", exc_info=True)
                 shown.append(f"That did not run: {e}")
+        ran_lines: List[str] = []
         if "shell" in agreed:
             from eli.cognition.self_claims import settle
             from eli.runtime.shell_followup import run as _run_given
-            shown.append(_run_given(agreed["shell"], said))
+            shown.append(_run_given(agreed["shell"], said, ran=ran_lines))
             ran_actions.append("SHELL_EXEC")
             settle(shown[-1])                # a command's own output is not a claim of ELI's to be checked
         own_words = _pp.own_words_line([c for c in (agreed.get("explicit") or []) if str(c or "").strip()])
@@ -4104,6 +4105,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             shown.append(own_words)
         done = "\n".join(shown)
         tasks = [t for t in (agreed.get("tasks") or []) if str(t or "").strip()]
+        if ran_lines and not tasks:
+            # what ELI's commands returned is read against what they were offered for
+            from eli.runtime.shell_followup import read_back
+            tasks = [read_back(agreed["shell"])]
         saves = [s for s in (agreed.get("saves") or []) if str(s or "").strip()]
 
         def _saved(written: str) -> str:

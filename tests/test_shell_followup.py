@@ -105,6 +105,15 @@ def test_the_lines_of_a_here_document_are_text_not_commands(monkeypatch):
 
 # ── reading them out of a reply ───────────────────────────────────────────────────────────────────
 
+def test_an_offered_command_keeps_the_message_it_was_offered_for(turn):
+    """What it is read against once it runs (read_back); after a restart the reply is all there is."""
+    turn("what is filling my disk?")
+    offered = sf.as_offers(sf.proposed("Try this:\n```bash\ndu -sh *\n```"))
+    assert offered[0]["asked"] == "what is filling my disk?"
+    assert sf.read_back(offered) == 'Tell me what the output of those commands shows, for what I asked: "what is filling my disk?"'
+    assert sf.read_back(sf.as_offers(sf.proposed("```bash\ndu -sh *\n```"), "")) == "Tell me what the output of those commands shows."
+
+
 def test_every_command_of_a_block_is_read_in_order():
     assert _commands("Look first.\n\n```bash\n$ git status\n# then\ngit commit -m 'first \\\n  one'\n```") == [
         "git status", "git commit -m 'first one'"]

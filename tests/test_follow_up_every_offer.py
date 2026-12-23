@@ -279,6 +279,30 @@ def test_agreed_actions_run_first_and_their_results_lead_the_reply(monkeypatch):
     assert streamed == "On your calendar today:\n- nothing\n\nChecklist: slides, notes, clicker."
 
 
+@pytest.mark.parametrize("runs", [True, False])
+def test_commands_run_on_the_owners_word_are_read_against_what_they_were_offered_for(monkeypatch, runs):
+    """"I confirm: run the commands" was answered with the commands' output and nothing else, and the owner asked
+    "and, so ??" twice for what it meant. A command still waiting for its word ran nothing, and nothing is read."""
+    carry, me, seen = _engine(monkeypatch, reply="You hold 412 memories, and 3 were added today.")
+
+    def run(commands, said="", ran=None):
+        if not runs:
+            return "Not run yet, waiting for you:\n- `sqlite3 notes.db .tables`"
+        ran.extend(c["command"] for c in commands)
+        return "memories 412"
+    monkeypatch.setattr("eli.runtime.shell_followup.run", run)
+    agreed = {"shell": [{"command": "sqlite3 notes.db .tables", "asked": "how many memories do you hold?"}],
+              "tasks": [], "commands": [], "explicit": [], "offer": ""}
+    out = carry(me, "I confirm: run the commands", agreed)
+    if runs:
+        assert seen.messages == ['Tell me what the output of those commands shows, for what I asked: '
+                                 '"how many memories do you hold?"']
+        assert seen.agreed[0]["done"] == "memories 412" and "SHELL_EXEC" in seen.agreed[0]["ran"]
+        assert out["response"] == "memories 412\n\nYou hold 412 memories, and 3 were added today."
+    else:
+        assert seen.messages == [] and out["response"].startswith("Not run yet")
+
+
 def test_yes_to_an_explicit_only_offer_says_what_to_say_and_calls_no_model(monkeypatch):
     carry, me, seen = _engine(monkeypatch)
     out = carry(me, "yes", {"commands": [], "tasks": [], "explicit": ["clear the persona lock"], "offer": ""})

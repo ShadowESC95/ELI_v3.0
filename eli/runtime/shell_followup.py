@@ -91,11 +91,25 @@ def gives_commands(reply: Any) -> bool:
     return any(c["block"] for c in proposed(reply))
 
 
-def as_offers(commands: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The commands that can wait for the owner, as steps of what a reply leaves open."""
+def as_offers(commands: Sequence[Dict[str, Any]], asked: Optional[str] = None) -> List[Dict[str, Any]]:
+    """The commands that can wait for the owner, as steps of what a reply leaves open, each with what they were
+    offered for ("asked": the message the reply answered, this turn's unless given), which their output is read
+    against once they run (read_back)."""
     from eli.execution.shell_gate import REFUSED
+    if asked is None:
+        from eli.kernel import request_context as rc
+        facts = rc.turn_facts_var.get()
+        asked = str(facts.get("user_input") or "") if isinstance(facts, dict) else ""
+    asked = " ".join(str(asked or "").split())[:400]
     return [{"n": None, "command": c["command"], "action": "SHELL_EXEC", "kind": "shell", "class": c["class"],
-             "why": c["why"], "folder": c["folder"]} for c in commands if c["class"] != REFUSED]
+             "why": c["why"], "folder": c["folder"], "asked": asked} for c in commands if c["class"] != REFUSED]
+
+
+def read_back(commands: Sequence[Dict[str, Any]]) -> str:
+    """The task that follows commands run on the owner's word: what their output shows, for what they were offered
+    for. Their output alone was the whole reply, and the owner asked "and, so ??" twice for what it meant."""
+    asked = next((str(c.get("asked") or "") for c in commands if c.get("asked")), "")
+    return "Tell me what the output of those commands shows" + (f', for what I asked: "{asked}"' if asked else ".")
 
 
 # ── whose word counts ─────────────────────────────────────────────────────────────────────────────
@@ -197,7 +211,7 @@ def folder_in_talk() -> str:
 def given() -> List[Dict[str, Any]]:
     """The commands waiting for the owner, else those of ELI's last reply (after a restart, or once the wait
     lapsed)."""
-    return waiting() or as_offers(proposed(_last_assistant_text()))
+    return waiting() or as_offers(proposed(_last_assistant_text()), "")
 
 
 def picked(commands: Sequence[Dict[str, Any]], words: str) -> List[Dict[str, Any]]:
@@ -264,10 +278,11 @@ def ask_first(line: str) -> str:
     return waiting_line(item)
 
 
-def run(commands: Sequence[Dict[str, Any]], said: Any = "") -> str:
+def run(commands: Sequence[Dict[str, Any]], said: Any = "", ran: Optional[List[str]] = None) -> str:
     """Run the commands the owner agreed to, in order, and what each did. One that can't be put back waits for
     the word that confirms it; the commands after it, after one that is refused or after a change that failed,
-    were written to follow it, so they wait too. What is left waits for the owner's next message."""
+    were written to follow it, so they wait too. What is left waits for the owner's next message. Each command
+    that ran is added to `ran`."""
     from eli.execution.executor_enhanced import execute
     from eli.execution.shell_gate import CONFIRM, READS, REFUSED, classify, consent
     if not commands:
@@ -291,6 +306,8 @@ def run(commands: Sequence[Dict[str, Any]], said: Any = "") -> str:
         # on the owner's word a command runs to its end; one ELI runs by itself keeps the runner's time limit
         with consent(line) if said or kind != READS else nullcontext():
             result = execute("SHELL_EXEC", {"cmd": line, **({"cwd": item["folder"]} if item.get("folder") else {})}) or {}
+        if ran is not None:
+            ran.append(line)
         shown.append(str(result.get("response") or result.get("content") or result.get("error") or "").strip())
         if kind != READS and not result.get("ok"):
             left = list(commands[at + 1:])
@@ -367,5 +384,5 @@ def after_reply(reply: Any, asked: Any) -> str:
     return "\n\n".join(shown)
 
 
-__all__ = ["proposed", "gives_commands", "as_offers", "may_approve", "folder_in_talk", "given", "picked", "confirms", "waiting_line",
+__all__ = ["proposed", "gives_commands", "as_offers", "read_back", "may_approve", "folder_in_talk", "given", "picked", "confirms", "waiting_line",
            "ask_first", "run", "asks_of_the_machine", "after_reply", "said_in_talk", "printed_in_talk", "on_the_desktop", "waiting", "dismiss"]
