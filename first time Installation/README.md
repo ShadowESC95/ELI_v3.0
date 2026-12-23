@@ -1,6 +1,6 @@
 # ELI v3 — First-Time Installation
 
-**Current release: 3.0.197** — https://github.com/ShadowESC95/ELI_v3.0/releases/tag/v3.0.197
+**Current release: 3.0.198** — https://github.com/ShadowESC95/ELI_v3.0/releases/tag/v3.0.198
 
 | Document | Who it's for |
 |----------|----------------|
