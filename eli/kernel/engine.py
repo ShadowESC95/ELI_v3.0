@@ -2863,6 +2863,16 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 "(you are software: no body, sleep, food or caffeine), say so. Do not apologise for "
                 "something about the user that you never said."
             )
+        from eli.cognition.self_claims import asks_what_it_did
+        if asks_what_it_did(user_input):
+            # "why did you say it was christmas eve morning?" (on the 23rd, the date in the prompt) got "I reached
+            # for a seasonal vibe", and "two weeks into poking holes", neither of them on any record
+            _corr_system += (
+                " They ask why you said or did something. No reason for it is on record: what is on record is "
+                "the exchange above and the current time. Say plainly what those show your earlier words got "
+                "wrong, as your mistake. Do not give a cause you cannot see (a mood, a habit, the season), and "
+                "state no length of time, count or date that is not in the exchange or the time line."
+            )
         if _biographical_dispute:
             _corr_system += (
                 " The user is disputing a specific claim YOU made about their life, habits, or experiences. "

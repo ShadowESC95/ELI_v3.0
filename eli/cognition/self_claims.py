@@ -147,11 +147,16 @@ def asks_about_own_runtime(text: Any) -> bool:
     return names_eli(said)
 
 
+def asks_what_it_did(text: Any) -> bool:
+    """A question about what ELI did or said, or why: not a complaint or a bare reaction."""
+    return bool(_OWN_BEHAVIOUR_RE.search(without_address(text)))
+
+
 def asks_about_own_behaviour(text: Any) -> bool:
     """A question about what ELI did, why, or what it logs, a complaint about it, a bare reaction
     to its last reply, or a question about its own speed, model or load: the turns where it invents."""
     said = without_address(text)
-    return (bool(_OWN_BEHAVIOUR_RE.search(said)) or complains_about_eli(said)
+    return (asks_what_it_did(said) or complains_about_eli(said)
             or reacts_to_last_reply(said) or asks_about_own_runtime(said))
 
 

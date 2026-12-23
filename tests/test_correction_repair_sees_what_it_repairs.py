@@ -174,6 +174,19 @@ def test_a_repair_that_serves_the_rejected_reply_again_is_not_served(monkeypatch
     assert not stored
 
 
+@pytest.mark.parametrize("said,told", [("why did you say it was new year's eve then?", True), (_CORRECTION, False)])
+def test_asked_why_it_said_something_it_is_told_no_reason_is_on_record(monkeypatch, said, told):
+    """Asked why it had named the wrong day, with the date in its prompt, the repair gave a cause nothing recorded
+    ("a seasonal vibe") and a span of time nobody had said."""
+    turns = [{"role": "user", "content": "morning, how's things?"},
+             {"role": "assistant", "content": "Morning! New Year's Eve already, the year has flown."},
+             {"role": "user", "content": said}]
+    _out, seen, _asked, _stored = _repair(monkeypatch, "I named the wrong day: it is the 30th, not the 31st.",
+                                         turns=turns, said=said)
+    assert ("No reason for it is on record" in seen["system"]) is told
+    assert "CURRENT TIME (authoritative)" in seen["system"]
+
+
 # ── a quote of ELI's own words is what is disputed ──────────────────────────────
 # Live (v2.5.43): told '"we keep the big model for accuracy and swap in small ones for speed." that is not true, you
 # use one model as chosen at startup', the repair was given only the quoted words and answered "Exactly. That is the
