@@ -556,7 +556,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `mqtt_setup.py` | 401 | Cross-platform MQTT broker onboarding for ELI redistribution. |
 | `native_locks.py` | 119 | Process-wide locks for native llama.cpp and FAISS entry points, preventing cross-context heap corruption. |
 | `reflection.py` | 367 | Reflection engine — analyses memories, conversations, and patterns to extract insights. |
-| `lessons.py` | 846 | Expiring lessons from recurring failures, scoped, checked against their baseline and on sibling actions. |
+| `lessons.py` | 846 | Lessons from recurring failures, from the mistakes replies keep making and from finished tasks: each shown where it can change what is done, checked by what it was shown for, judged against before it. |
 | `relational_facts.py` | 83 | Extract relational facts the user mentions in passing. |
 | `repair_playbook.py` | 240 | ELI repair playbook — decision guide for self-maintenance, code examine, and upgrades. |
 | `report_pipeline.py` | 186 | Multi-stage grounded document pipeline (Report-Builder discipline, chat scale). |

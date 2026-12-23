@@ -271,7 +271,7 @@ terms:
 | **Tasks** | Scheduled & overnight jobs and their status. |
 | **Screen** | Watch/read your screen, take screenshots, OCR. |
 | **Coding** | Write, examine, and fix code; a built-in editor. |
-| **Self-Improve** | What ELI is proposing to improve in *itself* — approval-gated. |
+| **Self-Improve** | What ELI has learned and how each lesson has done, its failure record (each failure once, how often and when last), and the fixes it proposes to its own code, each waiting for your yes. |
 | **Report Builder** | Generate longer documents/reports with sources (evidence → outline → draft → revise). |
 | **Files** | Browse and open your files, and talk about one with File Chat. |
 | **Eli's World** | ELI's own world-model view: its rooms and what is in them. |

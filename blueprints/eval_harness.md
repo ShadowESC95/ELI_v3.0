@@ -114,7 +114,11 @@ List of case dicts:
 
 ### `run_eval.py` — the board
 CLI over the driver. Flags:
-- `--target router|engine|all` (default `router`)
+- `--target router|executor|engine|coding_agent|all|task|replay|learning` (default `router`)
+- `--seed <n>` (task, learning: the seed of the tasks' names and figures; a new one when not given)
+- `--rounds <n>` (task: the tasks again this many times in the same copy of ELI, the seed one higher each round;
+  learning: at least two)
+- `--history` (keep the run in `<data>/eval/history/` and one line of `trend.jsonl`)
 - `--cases <path>` (default `cases.yaml` next to the script)
 - `--filter <substr>` (match on case `id`)
 - `--json <path>` (machine-readable records)
@@ -190,13 +194,21 @@ python tools/eval/run_eval.py                      # router board, ~60ms, no mod
 python tools/eval/run_eval.py --target all         # + engine cases (needs a model)
 python tools/eval/run_eval.py --filter media       # subset by id
 python tools/eval/run_eval.py --target all --json out.json
+python tools/eval/run_eval.py --target task --seed 7          # tasks ELI finishes by itself (needs a model)
+python tools/eval/run_eval.py --target learning --rounds 3   # what ELI learns, shown and held back (needs a model)
 python tools/eval/run_eval.py || echo "EVAL FAILED"   # pre-push guard
 
 # optional Node UI:
 cd tools/eval/promptfoo && npx promptfoo@latest eval && npx promptfoo@latest view
 ```
 
-Sanity: the bare `run_eval.py` should print `10 passed  0 failed  0 skipped`.
+Sanity: the bare `run_eval.py` runs every router case (57 on 2026-12-23) and should print no failure.
+
+**The learning comparison** (`--target learning`): two fresh copies of ELI take the same rounds of tasks, one after
+the other, and differ only in `ELI_LESSONS` (what they learn is shown where it applies, or held back while still
+learned and judged). Nothing is learned before the first round, so `compare_arms` compares the rounds after it with
+`epistemics.compare`, overall and per faculty: what was learned helped, made it worse (exit 1), is no worse, or too
+few tasks were settled to say.
 Import error ⇒ not at repo root or venv not active.
 
 ---

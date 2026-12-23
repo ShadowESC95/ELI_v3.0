@@ -69,14 +69,26 @@ Background cognition + goal/queue machinery:
   `{suggested, shifts, lapsed}`. The scheduler keeps its run keys on disk so a restart in the same
   minute does not run a habit twice, and a plain-text reply from the engine is reported as unverified
   rather than as success.
-- **Lessons** (`runtime/lessons.py`): failures that recur (same action, same error, three or more
-  times) become lessons with a trigger, evidence, proposed change, predicted outcome and an expiry.
-  Each finished action of that kind gives its lessons one check; a lesson is retired when it expires
-  unconfirmed or its checks show it does not help, and renewed a few times when they do.
-- **Lessons, checked against the baseline.** A lesson records the action's success rate before it
-  existed and is retired unless later runs beat that rate by a margin. It is scoped to the argument
-  names all its failures shared and is checked on sibling actions with the same failure category,
-  so `transfers()` says whether the advice held elsewhere.
+- **Lessons** (`runtime/lessons.py`): changes to how ELI works, each with a trigger, evidence, proposed change,
+  predicted outcome and an expiry, kept only while the record bears it out. Each is shown only where it can change
+  what is done, checked only by what it was shown for, and judged against how that went before it by the one test
+  (`epistemics.compare`): shown worse, it is retired; shown no worse, it is renewed when it expires; shown neither,
+  it expires. Three kinds come from what ELI did:
+  - **Action lessons**: a failure that recurs (same action, same error, three or more times). The planner choosing a
+    step of ELI's own work among actions is shown the lessons of those actions (`for_choosing`, in `next_step`'s
+    action question), and the step's outcome checks those it was shown for the action it chose (`observe_step`). A
+    lesson is scoped to the argument names all its failures shared, and one learned on a sibling action with the
+    same failure category is shown too and counted apart, so `transfers()` says whether the advice held elsewhere.
+  - **Reply lessons** (`REPLY`): a mistake the reply checks keep catching, three or more times (one failure per
+    rule broken, `note_turn_anomalies`). It goes in the part of the system prompt that stays the same from turn to
+    turn (`reply_brief`), and each turn it was shown for is checked by that turn's own reply check
+    (`observe_reply`). Its baseline is the share of turns that did not make the mistake.
+  - **Task lessons** (`TASK`): every task ELI finished or gave up by itself, how each thing it asked for was done or
+    why it stopped and what was tried (`from_finished_task`). The planner of a later task that shares words with it
+    is shown it (`for_task`), and how that task ends checks it, against the share of tasks that were done.
+  `ELI_LESSONS=0` holds every lesson back while they are still learned, kept and judged: the eval's learning
+  comparison runs a copy of ELI that way beside one that is shown them. The Self-Improve tab lists each lesson
+  with how it has done (`lessons.lines`).
 - **Reliability and calibration** (`evidence_ledger.py`): `action_reliability` and `predict_success`
   give a recency-weighted success rate per action from the recorded tool runs; each run stores the
   prediction made before it, and `calibration_report` scores them (Brier score and predicted versus
@@ -155,6 +167,10 @@ goal ─► the things it asks for ─► next step ─► may it? ─► do it 
    one, looked for without that action, failed too, or when more of its steps failed or gave nothing new than it has
    things to do. There is no fixed number of attempts. The report
    says what was done, the step that shows it, what was not done and why.
+
+8. **What it learned before.** The planner is shown how tasks that share words with this one went, and what went
+   wrong before with the actions it chooses among (Lessons, above). When the task ends, done or given up, it is a
+   lesson for the next one like it.
 
 Steps run in the owner's pauses on the idle worker and give way when they speak. The record is in the goal, so a
 restart goes on where it was. A step that was cut off is marked so, and a step that starts a background job ends

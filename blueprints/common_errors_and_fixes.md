@@ -103,6 +103,19 @@ falls back to version ranges, then to one requirement at a time, as `install.sh`
 
 ---
 
+## Lessons were kept or retired on runs they could not have changed
+
+**Symptom:** the Upgrade Bay and the Evidence Wall showed lessons with many checks, but nothing ELI did changed with
+them, and the Self-Improve tab showed no lesson at all.
+**Cause:** a lesson about an action was put on the record of a run after the action and its arguments were already
+chosen, nothing read it there, and that run's outcome counted as its check. The mistakes ELI's replies made were each
+written with the reply's own sentence as the error, so no two were ever one failure and none became a lesson. The
+Self-Improve tab read failures from the memory database, where none are kept.
+**Fix (3.0.199):** action lessons are shown to the planner choosing a step and checked by that step; the mistakes a
+reply makes are written by the rule broken and become reply lessons in the system prompt; finished tasks become task
+lessons for the next task like them. The Self-Improve tab lists every lesson with how it has done and reads the one
+failure record. `run_eval.py --target learning` measures whether what is learned helps.
+
 ## The end-of-session note is always the short fallback (`session summary written (llm=False ...)`)
 
 **Symptom:** every close logs `llm=False`; the model is asked twice and returns nothing.
