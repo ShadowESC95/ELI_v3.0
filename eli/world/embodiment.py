@@ -476,7 +476,7 @@ def held_record(holding: Dict[str, Any]) -> List[str]:
                                  + (", from " + "; ".join(book["drawn_from"]) if book.get("drawn_from") else "") + ".")
                 if book.get("of") == "lesson" and isinstance(book.get("record"), dict):
                     rec = book["record"]
-                    lines.append(f"It is a lesson about {book.get('applies_to', '')}: {rec['status']}, checked {rec['checks']} "
+                    lines.append(f"It is a lesson about {book.get('spine') or book.get('applies_to', '')}: {rec['status']}, checked {rec['checks']} "
                                  f"time{'s' if rec['checks'] != 1 else ''}, it helped {rec['helped']} and harmed {rec['harmed']}"
                                  + (f"; retired because {rec['retired_reason']}" if rec.get("retired_reason") else "") + ".")
         elif kind in ("found", "written", "seen") and tail.isdigit():

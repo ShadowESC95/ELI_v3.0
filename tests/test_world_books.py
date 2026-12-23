@@ -71,7 +71,9 @@ def test_elis_own_room_keeps_its_likings_beliefs_doings_looking_back_goals_and_d
                                    "success_criteria": ["no duplicate rows"],
                                    "metadata": {"work": {"status": "active", "steps": [
                                        {"at": T0, "action": "SCAN", "outcome": "done", "detail": "found 3"},
-                                       {"at": T0 + 60, "action": "MERGE", "outcome": "failed", "detail": "locked"}]}}})
+                                       {"at": T0 + 60, "action": "MERGE", "outcome": "failed", "detail": "locked"},
+                                       {"at": T0 + 120, "action": "MERGE", "outcome": "failed", "detail": "locked"},
+                                       {"at": T0 + 180, "action": "REINDEX", "outcome": "done"}]}}})
     (records.root / "insight.json").write_text(json.dumps({"insight": "Mornings go better unhurried.", "ts": T0 + 70}))
     by = _by_of(books.listed())
     assert [b["title"] for b in by["likes"]] == ["I am fond of the sound of rain on a roof."]
@@ -85,10 +87,13 @@ def test_elis_own_room_keeps_its_likings_beliefs_doings_looking_back_goals_and_d
     assert reflections == {"Looking back, short answers landed better this week.", "Mornings go better unhurried."}
     [diary] = [b for b in by["diary"] if any("Ask before moving the desk." in s["text"] for s in b["sections"])]
     [goal_book] = by["goals"]
-    assert goal_book["title"] == "Tidy the index" and goal_book["about"] == "active, 1 of 2 steps done"
+    assert goal_book["title"] == "Tidy the index" and goal_book["about"] == "active, 2 of 4 steps done"
     assert goal_book["progress"] == 0.5 and goal_book["from"] == goal.created_at
     steps = next(s for s in goal_book["sections"] if s["heading"] == "Steps")
-    assert steps["text"].splitlines()[1].endswith("MERGE: failed — locked")
+    assert [line.split(" ", 1)[1] for line in steps["text"].splitlines()[1:]] == [
+        "scan (done): found 3", "merge (failed): locked", "merge (failed): locked",
+        "then, without merge: reindex (done)"], "each step as the Self-Improve tab says it, with where ELI changed approach"
+    assert steps["text"].splitlines()[0] == "being worked on"
     assert any(s["heading"] == "Done when" and s["text"] == "no duplicate rows" for s in goal_book["sections"])
     journal = [b for b in by["diary"] if any(s["heading"] == "A note from the rooms" for s in b["sections"])]
     assert journal and journal[0]["sections"][0]["text"] == "The reading corner is warmer now."

@@ -393,20 +393,21 @@ def _goals() -> List[Dict[str, Any]]:
     """A book for each goal and task ELI holds or held: what it is for, what would finish it, the steps
     taken with what came of each, and for a task what was decided, done and is still open."""
     from eli.planning.goal_store import load_goals
+    from eli.planning.work_loop import approach
     out = []
     for goal in load_goals():
         meta = dict(goal.metadata or {})
         work = dict(meta.get("work") or {})
         steps = [s for s in work.get("steps") or [] if isinstance(s, dict)]
+        went = approach(goal)
         sections = []
         if _plain(goal.objective):
             sections.append(_section(WORDS["what_for"], goal.created_at, goal.objective))
         if goal.success_criteria:
             sections.append(_section(WORDS["done_when"], None, "\n".join(str(c) for c in goal.success_criteria)))
-        if steps:
-            sections.append(_section(WORDS["steps"], steps[-1].get("at"), "\n".join(
-                f"{_clock(s.get('at'))} {s.get('action') or ''}: {s.get('outcome') or ''}"
-                + (f" — {_plain(s.get('detail'))}" if _plain(s.get("detail")) else "") for s in steps)))
+        if went["steps"]:
+            sections.append(_section(WORDS["steps"], went["at"], went["ended"] + "\n" + "\n".join(
+                f"{_clock(at)} {words}" for at, words in went["steps"])))
         for heading, key in (("decided", "decisions"), ("done", "steps_done"), ("open", "open_questions")):
             if meta.get(key):
                 sections.append(_section(WORDS[heading], None, "\n".join(str(x) for x in meta[key])))
@@ -445,7 +446,6 @@ def _diary() -> List[Dict[str, Any]]:
 def _lessons() -> List[Dict[str, Any]]:
     """A case file for every lesson ELI learned (eli/runtime/lessons.py), with its whole record."""
     from eli.runtime import lessons
-    from eli.runtime.action_outcomes import plain
     out = []
     for row in lessons.listed():
         checks, helped, harmed = int(row["checks"] or 0), int(row["helped"] or 0), int(row["harmed"] or 0)
@@ -457,8 +457,8 @@ def _lessons() -> List[Dict[str, Any]]:
                     _section(WORDS["change"], None, row["proposed_change"]),
                     _section(WORDS["expect"], None, row.get("predicted_outcome")),
                     _section(WORDS["record"], row.get("last_checked"), record)]
-        out.append(_book("lesson", int(row["id"]), title=f"{plain(row['applies_to'])}: {row['proposed_change']}",
-                         spine=plain(row["applies_to"]), about=record.split("\n")[0], start=row["created_at"],
+        out.append(_book("lesson", int(row["id"]), title=f"{lessons.about(row)}: {row['proposed_change']}",
+                         spine=lessons.about(row), about=record.split("\n")[0], start=row["created_at"],
                          end=row.get("last_checked") or row["created_at"], importance=(helped + 1.0) / (checks + 2.0),
                          sections=sections, applies_to=str(row["applies_to"]),
                          # what the lesson says to do, whole: the title is cut to a cover

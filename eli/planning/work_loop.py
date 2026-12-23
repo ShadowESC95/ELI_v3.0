@@ -775,24 +775,32 @@ def _pass() -> None:
         keep_working()
 
 
-def approach_lines(*, since: float = 0.0) -> List[str]:
-    """How ELI went about each task it worked on by itself since `since`, newest first: how it ended, each step it took
-    and what came of it, and where two alike failures made it look for another way."""
-    from eli.planning.goal_store import load_goals
+def approach(goal) -> Dict[str, Any]:
+    """How ELI went about a task: how it ended ("ended"), when it last worked on it ("at"), and each step it took
+    with when and what came of it ("steps": [(when, in words)]), marked where two alike failures made it look for
+    another way."""
     from eli.runtime.action_outcomes import plain
+    work = _work_state(goal)
+    steps = work["steps"]
+    said = []
+    for n, step in enumerate(steps):
+        turned = _tried_twice(steps[:n])
+        detail = " ".join(str(step.get("detail") or "").split())
+        said.append((step.get("at"), (f"then, without {plain(turned)}: " if turned else "")
+                     + f"{_step_words(step)} ({step.get('outcome')})" + (f": {detail}" if detail else "")))
+    return {"ended": {"done": "done", "stopped": f"given up: {work.get('stop_reason')}"}.get(
+                work["status"], "waits for your yes" if step_waiting(goal) else "being worked on"),
+            "at": float(work.get("updated_at") or (steps[-1].get("at") if steps else 0) or 0), "steps": said}
+
+
+def approach_lines(*, since: float = 0.0) -> List[str]:
+    """How ELI went about each task it worked on by itself since `since`, newest first (approach)."""
+    from eli.planning.goal_store import load_goals
     out = []
     for g in reversed(load_goals() or []):
-        work = _work_state(g)
-        steps = work["steps"]
-        if not steps or float(work.get("updated_at") or steps[-1].get("at") or 0) < since:
-            continue
-        ended = {"done": "done", "stopped": f"given up: {work.get('stop_reason')}"}.get(
-            work["status"], "waits for your yes" if step_waiting(g) else "being worked on")
-        said = []
-        for n, step in enumerate(steps):
-            turned = _tried_twice(steps[:n])
-            said.append((f"then, without {plain(turned)}: " if turned else "") + f"{_step_words(step)} ({step.get('outcome')})")
-        out.append(f"{g.title}: {ended}. " + "; ".join(said))
+        went = approach(g)
+        if went["steps"] and went["at"] >= since:
+            out.append(f"{g.title}: {went['ended']}. " + "; ".join(words for _, words in went["steps"]))
     return out
 
 
