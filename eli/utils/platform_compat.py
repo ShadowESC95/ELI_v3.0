@@ -20,6 +20,9 @@ import shutil
 import subprocess
 import threading
 import logging
+import functools
+import ctypes
+import ctypes.util
 from pathlib import Path
 from eli.plugins.sandbox import entry_point
 
@@ -1712,17 +1715,17 @@ def _xkey(key: str) -> str:
     return _XKEY_MAP.get(k.lower(), k)
 
 
-def _pyautogui_key(key: str, *, in_combo: bool = False) -> str:
-    """pyautogui's name for one key on this OS. In a combination a letter is the key, not the
+def _pyautogui_key(key: str, *, in_combo: bool = False, macos: bool = MACOS) -> str:
+    """pyautogui's name for one key, on macOS or not. In a combination a letter is the key, not the
     capital it types (shift is named when it is meant)."""
     k = str(key or "").strip()
     low = k.lower()
     if low == PRIMARY_MODIFIER:
-        return "command" if MACOS else "ctrl"
+        return "command" if macos else "ctrl"
     if low in ("super", "win", "windows", "cmd", "command", "meta"):
-        return "command" if MACOS else "win"
+        return "command" if macos else "win"
     if low == "option":
-        return "option" if MACOS else "alt"
+        return "option" if macos else "alt"
     return _PYAUTOGUI_ALIASES.get(low, low if (len(k) > 1 or in_combo) else k)
 
 
@@ -1731,24 +1734,230 @@ def _combo_parts(key: str) -> list[str]:
     return [p.strip() for p in re.split(r"(?<=[^+])\+", str(key or "").strip())]
 
 
-def key_combo(key: str) -> list[str]:
-    """The keys of `key` as this OS names them ("cmdorctrl+w" is ["command", "w"] on macOS)."""
+def key_combo(key: str, *, macos: bool = MACOS) -> list[str]:
+    """The keys of `key` as pyautogui names them on this OS ("cmdorctrl+w" is ["command", "w"] on macOS)."""
     parts = _combo_parts(key)
-    return [_pyautogui_key(p, in_combo=len(parts) > 1) for p in parts]
+    return [_pyautogui_key(p, in_combo=len(parts) > 1, macos=macos) for p in parts]
 
 
-def _native_input_tool() -> "tuple[str, str] | None":
-    """(tool, protocol) for the best native input tool, or None. Linux only: ydotool (uinput, works
-    under Wayland) or xdotool (X11); as subprocesses they leak no display handles."""
+def native_input_tools() -> list:
+    """The native input tools installed here, in the order to try them. Linux only: ydotool (uinput,
+    reaches native Wayland windows) first in a Wayland session, xdotool (X11) first otherwise. As
+    subprocesses they leak no display handles."""
     if not LINUX:
-        return None
+        return []
     from eli.system.portable_app_control import display_server   # the one rule for the session type
-    wayland = display_server() == "wayland"
-    order = ("ydotool", "xdotool") if wayland else ("xdotool", "ydotool")
-    for tool in order:
-        if shutil.which(tool):
-            return tool, ("wayland" if tool == "ydotool" else "x11")
-    return None
+    order = ("ydotool", "xdotool") if display_server() == "wayland" else ("xdotool", "ydotool")
+    return [tool for tool in order if shutil.which(tool)]
+
+
+def input_tool_available() -> bool:
+    """Whether anything here can press keys or drive the pointer."""
+    if native_input_tools():
+        return True
+    try:
+        import pyautogui  # type: ignore
+    except Exception:
+        return False
+    return pyautogui is not None
+
+
+# xdotool's modifier names as keysyms, for the keyboard map
+_MODIFIER_KEYSYMS = {"ctrl": "Control_L", "alt": "Alt_L", "shift": "Shift_L", "super": "Super_L", "meta": "Meta_L"}
+
+
+def _keyboard_layout() -> dict:
+    """This system's keyboard layout (model, layout, variant) as XKB names: XKB_DEFAULT_* when set, else
+    what localectl reports, else the library's own defaults."""
+    names = {k: os.environ.get(f"XKB_DEFAULT_{k.upper()}", "") for k in ("model", "layout", "variant")}
+    if not names["layout"] and shutil.which("localectl"):
+        try:
+            out = subprocess.run(["localectl", "status"], capture_output=True, text=True, timeout=5).stdout
+        except Exception:
+            out = ""
+        for line in out.splitlines():
+            key, _, value = line.strip().partition(":")
+            field = {"X11 Model": "model", "X11 Layout": "layout", "X11 Variant": "variant"}.get(key.strip())
+            if field and value.strip() and value.strip() != "n/a":
+                names[field] = names[field] or value.strip()
+    return names
+
+
+@functools.lru_cache(maxsize=1)
+def _xkb():
+    """libxkbcommon with the calls used here declared, or None where it is not installed."""
+    try:
+        lib = ctypes.CDLL(ctypes.util.find_library("xkbcommon") or "libxkbcommon.so.0")
+    except OSError:
+        return None
+    lib.xkb_context_new.restype = ctypes.c_void_p
+    lib.xkb_context_new.argtypes = [ctypes.c_int]
+    lib.xkb_context_unref.argtypes = [ctypes.c_void_p]
+    lib.xkb_keymap_new_from_names.restype = ctypes.c_void_p
+    lib.xkb_keymap_new_from_names.argtypes = [ctypes.c_void_p, ctypes.POINTER(_XkbRuleNames), ctypes.c_int]
+    lib.xkb_keymap_unref.argtypes = [ctypes.c_void_p]
+    for fn in ("xkb_keymap_min_keycode", "xkb_keymap_max_keycode"):
+        getattr(lib, fn).restype = ctypes.c_uint32
+        getattr(lib, fn).argtypes = [ctypes.c_void_p]
+    lib.xkb_keymap_key_get_syms_by_level.restype = ctypes.c_int
+    lib.xkb_keymap_key_get_syms_by_level.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32,
+                                                     ctypes.c_uint32, ctypes.POINTER(ctypes.POINTER(ctypes.c_uint32))]
+    lib.xkb_keysym_from_name.restype = ctypes.c_uint32
+    lib.xkb_keysym_from_name.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    lib.xkb_utf32_to_keysym.restype = ctypes.c_uint32
+    lib.xkb_utf32_to_keysym.argtypes = [ctypes.c_uint32]
+    lib.xkb_keysym_get_name.restype = ctypes.c_int
+    lib.xkb_keysym_get_name.argtypes = [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t]
+    return lib
+
+
+class _XkbRuleNames(ctypes.Structure):
+    _fields_ = [(f, ctypes.c_char_p) for f in ("rules", "model", "layout", "variant", "options")]
+
+
+@functools.lru_cache(maxsize=1)
+def _keysym_codes() -> dict:
+    """{keysym: (kernel key code, shift level)} from this system's keyboard map; {} without libxkbcommon."""
+    lib, codes = _xkb(), {}
+    ctx = lib.xkb_context_new(0) if lib else None
+    if not ctx:
+        return codes
+    layout = _keyboard_layout()
+    names = _XkbRuleNames(None, *(layout[k].encode() or None for k in ("model", "layout", "variant")), None)
+    keymap = lib.xkb_keymap_new_from_names(ctx, ctypes.byref(names), 0)
+    try:
+        if keymap:
+            syms = ctypes.POINTER(ctypes.c_uint32)()
+            # X keycodes are the kernel's plus 8 (the evdev rules every XKB map uses)
+            for xkb_code in range(lib.xkb_keymap_min_keycode(keymap), lib.xkb_keymap_max_keycode(keymap) + 1):
+                for level in (0, 1):
+                    for i in range(lib.xkb_keymap_key_get_syms_by_level(keymap, xkb_code, 0, level, ctypes.byref(syms))):
+                        codes.setdefault(syms[i], (xkb_code - 8, level))
+    finally:
+        if keymap:
+            lib.xkb_keymap_unref(keymap)
+        lib.xkb_context_unref(ctx)
+    return codes
+
+
+def _keysym(name: str) -> int:
+    lib = _xkb()
+    return (lib.xkb_keysym_from_name(name.encode(), 0) or lib.xkb_keysym_from_name(name.encode(), 1)) if lib else 0
+
+
+def combo_keysyms(parts: list) -> list:
+    """The keysym names of a key or combination ("ctrl++" is Control_L, plus). In a combination a letter
+    is its key ("ctrl+L" is ctrl+l); alone, a capital is the capital."""
+    names = []
+    for part in parts:
+        name = _xkey(part)
+        name = _MODIFIER_KEYSYMS.get(name.lower(), name)
+        if len(name) == 1 and len(parts) > 1:
+            name = name.lower()
+        lib = _xkb()
+        if len(name) == 1 and not name.isalnum() and lib:
+            buf = ctypes.create_string_buffer(64)        # xkbcommon: 64 bytes hold any keysym name
+            sym = lib.xkb_utf32_to_keysym(ord(name))
+            if sym and lib.xkb_keysym_get_name(sym, buf, len(buf)) > 0:
+                name = buf.value.decode()
+        names.append(name)
+    return names
+
+
+def _unknown_keys(names: list) -> bool:
+    """Whether a key named is no key at all: xdotool and ydotool both exit 0 on one and press nothing."""
+    return _xkb() is not None and any(not _keysym(n) for n in names)
+
+
+def kernel_key_events(names: list) -> "list[str] | None":
+    """ydotool's key events for keysyms (combo_keysyms): each key down in order, then up in reverse, as
+    kernel key codes from this system's keyboard map; a key on the shifted level is pressed with shift.
+    None when a key is not on the map."""
+    codes = _keysym_codes()
+    shift = codes.get(_keysym("Shift_L"))
+    pressed = []
+    for name in names:
+        found = codes.get(_keysym(name)) if name else None
+        if not found:
+            return None
+        code, level = found
+        if level and shift and shift[0] not in pressed:
+            pressed.append(shift[0])
+        pressed.append(code)
+    return [f"{c}:1" for c in pressed] + [f"{c}:0" for c in reversed(pressed)]
+
+
+def pointer_commands(tool: str, action: str, *, x=None, y=None, dx: int = 0, dy: int = 0, button: str = "left",
+                     double: bool = False, scroll: int = 3, direction: str = "down") -> list:
+    """The commands, run in order, that do one pointer action (move, click, scroll) with xdotool or ydotool."""
+    ydo = tool == "ydotool"
+    to = None
+    if x is not None and y is not None:
+        to = ([tool, "mousemove", "-a", "--", str(int(x)), str(int(y))] if ydo
+              else [tool, "mousemove", str(int(x)), str(int(y))])
+    if action == "move":
+        if to:
+            return [to]
+        return [[tool, "mousemove", "--", str(dx), str(dy)] if ydo
+                else [tool, "mousemove_relative", "--", str(dx), str(dy)]]
+    if action == "click":
+        if ydo:
+            # ydotool click: 0x40 down + 0x80 up on button left 0, right 1, middle 2
+            click = [tool, "click", *(["--repeat", "2"] if double else []),
+                     {"left": "0xC0", "right": "0xC1", "middle": "0xC2"}[button]]
+        else:
+            click = [tool, "click", "--clearmodifiers", *(["--repeat", "2"] if double else []),
+                     {"left": "1", "middle": "2", "right": "3"}[button]]
+        return ([to] if to else []) + [click]
+    if ydo:
+        # the wheel is a relative mousemove; positive is up
+        return [[tool, "mousemove", "--wheel", "--", "0", str(scroll if direction == "up" else -scroll)]]
+    # xdotool's wheel is buttons 4 (up) and 5 (down)
+    return [[tool, "click", "--clearmodifiers", "--repeat", str(scroll), "4" if direction == "up" else "5"]]
+
+
+@entry_point("os_control", "drive the pointer")
+def pointer(action: str, *, x=None, y=None, dx: int = 0, dy: int = 0, button: str = "left", double: bool = False,
+            scroll: int = 3, direction: str = "down") -> bool:
+    """Move, click or scroll the pointer: native tools first (Linux), pyautogui after. True only when one acted."""
+    for tool in native_input_tools():
+        if all(_run_native(cmd) for cmd in pointer_commands(tool, action, x=x, y=y, dx=dx, dy=dy, button=button,
+                                                            double=double, scroll=scroll, direction=direction)):
+            return True
+    try:
+        import pyautogui  # type: ignore
+    except Exception:
+        return False
+    try:
+        at = (int(x), int(y)) if x is not None and y is not None else None
+        if action == "move":
+            pyautogui.moveTo(*at) if at else pyautogui.moveRel(dx, dy)
+        elif action == "click":
+            if at:
+                pyautogui.moveTo(*at)
+            pyautogui.click(button=button, clicks=2 if double else 1)
+        else:
+            pyautogui.scroll(scroll if direction == "up" else -scroll)
+        return True
+    except Exception:
+        log.debug("pyautogui pointer action failed", exc_info=True)
+        return False
+
+
+def no_pointer_tool_advice(platform: str, display: str) -> str:
+    """What to install when nothing here can drive the pointer, for the platform it is said on."""
+    if platform.startswith("win"):
+        return "No pointer-control backend is available. Install one with `pip install pyautogui`."
+    if platform == "darwin":
+        return ("No pointer-control backend is available. Install one with `pip install pyautogui`, then allow "
+                "ELI under System Settings ▸ Privacy & Security ▸ Accessibility; macOS blocks synthetic input "
+                "until that is granted.")
+    if display == "wayland":
+        return ("No pointer-control backend is available for this Wayland session. xdotool and pyautogui drive "
+                "X11 only and cannot reach native Wayland windows; install ydotool (and run ydotoold with access "
+                "to /dev/uinput), or log in on X11.")
+    return ("No pointer-control backend is available. Install one: `pip install pyautogui`, or your "
+            "distribution's xdotool package (X11) / ydotool (Wayland).")
 
 
 def _run_native(args: list) -> bool:
@@ -1810,12 +2019,14 @@ def key_press(key: str) -> bool:
     if not k or not all(parts):
         return False
 
-    native = _native_input_tool()
-    if native:
-        tool, _proto = native
-        keys = "+".join(_xkey(p) for p in parts)
-        if _run_native([tool, "key", keys] if tool == "ydotool"
-                       else [tool, "key", "--clearmodifiers", keys]):
+    names = combo_keysyms(parts)
+    for tool in (native_input_tools() if not _unknown_keys(names) else ()):
+        if tool == "ydotool":
+            # ydotool takes kernel key codes; a name it cannot read is only a delay, and it exits 0
+            events = kernel_key_events(names)
+            if events and _run_native([tool, "key", *events]):
+                return True
+        elif _run_native([tool, "key", "--clearmodifiers", "+".join(names)]):
             return True
 
     try:
@@ -1846,11 +2057,9 @@ def type_text(text: str) -> bool:
     if not s:
         return False
 
-    native = _native_input_tool()
-    if native:
-        tool, _proto = native
-        if _run_native([tool, "type", s] if tool == "ydotool"
-                       else [tool, "type", "--clearmodifiers", "--delay", "12", s]):
+    for tool in native_input_tools():
+        if _run_native([tool, "type", "--", s] if tool == "ydotool"
+                       else [tool, "type", "--clearmodifiers", "--delay", "12", "--", s]):
             return True
 
     try:

@@ -26,55 +26,84 @@ from eli.utils import platform_compat as pc
 from eli.system import portable_app_control as pac
 
 
-# ── keyboard: native first on Linux ────────────────────────────────────────
-def test_key_press_prefers_native_tools_on_linux():
-    import inspect
-    src = inspect.getsource(pc.key_press)
-    idx_native = src.index("_native_input_tool()")
-    idx_pyauto = src.index("import pyautogui")
-    assert idx_native < idx_pyauto, "pyautogui is tried before the native tool again"
+# ── keyboard: native tools first on Linux, in the session's order ───────────
+def test_keys_and_combinations_reach_the_window_in_focus(x_display):
+    x_display.window()
+    before = set(sys.modules)
+    assert pc.key_press("Return") and pc.key_press("cmdorctrl+shift+tab") and pc.key_press("ctrl++")
+    assert x_display.presses() == [("key", "Return"), ("key", "Control_L"), ("key", "Shift_L"), ("key", "Tab"),
+                                   ("key", "Control_L"), ("key", "Shift_L"), ("key", "equal")]
+    assert not {m for m in set(sys.modules) - before if m.startswith("pyautogui")}, \
+        "pyautogui (Xlib handles that leak) was used where xdotool could press it"
 
 
-def test_wayland_selects_ydotool_over_xdotool(monkeypatch):
-    """xdotool speaks X11 only; under Wayland it cannot reach native windows."""
-    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
-    monkeypatch.setattr(pc.shutil, "which", lambda t: f"/usr/bin/{t}")
-    monkeypatch.setattr(pc, "LINUX", True)
-    tool, proto = pc._native_input_tool()
-    assert tool == "ydotool" and proto == "wayland"
+def test_typed_text_reaches_the_window(x_display):
+    x_display.window()
+    assert pc.type_text("-hi")          # a leading dash is text, not an option to the tool
+    assert [k for _kind, k in x_display.presses()] == ["minus", "h", "i"]
 
 
-def test_x11_selects_xdotool(monkeypatch):
-    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
-    monkeypatch.setattr(pc.shutil, "which", lambda t: f"/usr/bin/{t}")
-    monkeypatch.setattr(pc, "LINUX", True)
-    tool, proto = pc._native_input_tool()
-    assert tool == "xdotool" and proto == "x11"
+def test_a_key_that_is_no_key_is_not_reported_pressed(x_display):
+    """xdotool and ydotool both exit 0 on a key name they do not know, having pressed nothing."""
+    x_display.window()
+    assert pc.key_press("ctrl+nosuchkey") is False and pc.key_press("nosuchkey") is False
+    assert x_display.presses() == []
 
 
-def test_the_input_tool_follows_the_one_session_rule(monkeypatch):
-    """It had its own rule (WAYLAND_DISPLAY first), so an X11 session that also carries
+def test_with_no_native_tool_pyautogui_presses_the_combination_together(x_display, monkeypatch, tmp_path):
+    """pyautogui.press("ctrl+l") presses nothing, and every shortcut once did nothing where it was used."""
+    x_display.window()
+    monkeypatch.setenv("PATH", str(tmp_path))       # no xdotool or ydotool to be found
+    assert pc.native_input_tools() == []
+    assert pc.key_press("ctrl+l") is True
+    assert x_display.presses() == [("key", "Control_L"), ("key", "l")]
+    assert pc.key_press("ctrl+nosuchkey") is False and x_display.presses() == []
+
+
+def test_the_input_tools_follow_the_one_session_rule(monkeypatch):
+    """The input tool had its own rule (WAYLAND_DISPLAY first), so an X11 session that also carried
     WAYLAND_DISPLAY typed through ydotool while the window tools and the clipboard used X11."""
-    from eli.system import portable_app_control as pac
-    monkeypatch.setattr(pc.shutil, "which", lambda t: f"/usr/bin/{t}")
-    monkeypatch.setattr(pc, "LINUX", True)
-    monkeypatch.setattr(pac, "_system", lambda: "linux")
-    for env, tool in (({"XDG_SESSION_TYPE": "x11", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}, "xdotool"),
-                      ({"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0"}, "ydotool"),
-                      ({"WAYLAND_DISPLAY": "wayland-0"}, "ydotool"),
-                      ({"DISPLAY": ":0"}, "xdotool"), ({}, "xdotool")):
+    import shutil
+    if not (shutil.which("xdotool") and shutil.which("ydotool")):
+        pytest.skip("needs xdotool and ydotool installed")
+    for env, first in (({"XDG_SESSION_TYPE": "x11", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}, "xdotool"),
+                       ({"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0"}, "ydotool"),
+                       ({"WAYLAND_DISPLAY": "wayland-0"}, "ydotool"),
+                       ({"DISPLAY": ":0"}, "xdotool"), ({}, "xdotool")):
         for name in ("XDG_SESSION_TYPE", "WAYLAND_DISPLAY", "DISPLAY"):
             monkeypatch.delenv(name, raising=False)
         for name, value in env.items():
             monkeypatch.setenv(name, value)
-        assert pc._native_input_tool()[0] == tool, env
-        assert (pac.display_server() == "wayland") == (tool == "ydotool"), env
+        assert pc.native_input_tools()[0] == first, env
+        assert (pac.display_server() == "wayland") == (first == "ydotool"), env
 
 
-def test_native_tool_is_none_off_linux(monkeypatch):
-    monkeypatch.setattr(pc, "LINUX", False)
-    assert pc._native_input_tool() is None
+def test_ydotool_is_given_kernel_key_codes_from_the_keyboard_map(monkeypatch):
+    """ydotool 1.0 takes <code>:<1|0>; a key name it reads as a delay, and exits 0 having pressed nothing."""
+    monkeypatch.setenv("XKB_DEFAULT_LAYOUT", "us")
+    pc._keysym_codes.cache_clear()
+    try:
+        names = pc.combo_keysyms(pc._combo_parts("ctrl+L"))
+        assert names == ["Control_L", "l"]
+        # KEY_LEFTCTRL 29, KEY_L 38, KEY_LEFTSHIFT 42, KEY_ENTER 28 (linux/input-event-codes.h)
+        assert pc.kernel_key_events(names) == ["29:1", "38:1", "38:0", "29:0"]
+        assert pc.kernel_key_events(pc.combo_keysyms(["L"])) == ["42:1", "38:1", "38:0", "42:0"]
+        assert pc.kernel_key_events(pc.combo_keysyms(["enter"])) == ["28:1", "28:0"]
+        assert pc.kernel_key_events(["nosuchkey"]) is None
+    finally:
+        pc._keysym_codes.cache_clear()
+
+
+@pytest.mark.parametrize("key,mac,other", [
+    ("ctrl+l", ["ctrl", "l"], ["ctrl", "l"]),
+    ("Control+Shift+Tab", ["ctrl", "shift", "tab"], ["ctrl", "shift", "tab"]),
+    ("ctrl++", ["ctrl", "+"], ["ctrl", "+"]),
+    ("cmdorctrl+w", ["command", "w"], ["ctrl", "w"]),
+    ("super+d", ["command", "d"], ["win", "d"]),
+    ("Return", ["return"], ["return"]),
+])
+def test_pyautogui_gets_the_platforms_own_key_names(key, mac, other):
+    assert pc.key_combo(key, macos=True) == mac and pc.key_combo(key, macos=False) == other
 
 
 @pytest.mark.parametrize("word,keysym", [
@@ -89,63 +118,6 @@ def test_key_words_map_to_x_keysyms(word, keysym):
 def test_empty_key_is_rejected():
     assert pc.key_press("") is False
     assert pc.type_text("") is False
-
-
-def _pyautogui_on(monkeypatch, host, own_keys):
-    """pyautogui stood in for on `host`, knowing the keys that OS has; nothing reaches a desktop."""
-    import types
-    for flag in ("LINUX", "MACOS", "WINDOWS", "ANDROID"):
-        monkeypatch.setattr(pc, flag, flag == host)
-    pressed = []
-    monkeypatch.setitem(sys.modules, "pyautogui", types.SimpleNamespace(
-        isValidKey=lambda k: k in own_keys, press=lambda k: pressed.append((k,)),
-        hotkey=lambda *keys: pressed.append(keys)))
-    return pressed
-
-
-_WINDOWS_KEYS = {"ctrl", "alt", "shift", "win", "tab", "return", "l", "w", "d", "+"}
-_MACOS_KEYS = {"ctrl", "alt", "option", "shift", "command", "tab", "return", "l", "w", "d", "+"}
-
-
-def test_a_combination_is_pressed_together_on_windows_and_macos(monkeypatch):
-    """pyautogui.press("ctrl+l") presses nothing (no key has that name) and key_press said True:
-    on Windows and macOS every shortcut ELI sent did nothing."""
-    pressed = _pyautogui_on(monkeypatch, "WINDOWS", _WINDOWS_KEYS)
-    assert pc.key_press("ctrl+l") is True
-    assert pc.key_press("Control+Shift+Tab") is True
-    assert pc.key_press("ctrl++") is True
-    assert pc.key_press("Return") is True
-    assert pressed == [("ctrl", "l"), ("ctrl", "shift", "tab"), ("ctrl", "+"), ("return",)]
-
-
-@pytest.mark.parametrize("host,own,primary,os_key", [("WINDOWS", _WINDOWS_KEYS, "ctrl", "win"),
-                                                     ("MACOS", _MACOS_KEYS, "command", "command")])
-def test_the_shortcut_modifier_and_the_os_key_are_the_platforms_own(monkeypatch, host, own, primary, os_key):
-    pressed = _pyautogui_on(monkeypatch, host, own)
-    assert pc.key_press(f"{pc.PRIMARY_MODIFIER}+w") is True
-    assert pc.key_press("super+d") is True
-    assert pressed == [(primary, "w"), (os_key, "d")]
-    assert pc.key_combo("cmdorctrl+L") == [primary, "l"]
-
-
-def test_a_key_the_os_has_no_name_for_is_not_reported_pressed(monkeypatch):
-    pressed = _pyautogui_on(monkeypatch, "MACOS", _MACOS_KEYS)
-    assert pc.key_press("ctrl+nosuchkey") is False
-    assert pc.key_press("win+l") is True and pressed == [("command", "l")]
-    pressed.clear()
-    monkeypatch.setitem(sys.modules, "pyautogui", type(sys)("pyautogui"))   # one with no keys at all
-    sys.modules["pyautogui"].isValidKey = lambda k: False
-    assert pc.key_press("ctrl+l") is False and pressed == []
-    assert pc.key_press("ctrl+ ") is False
-
-
-def test_linux_tools_get_the_combination_in_x_keysyms(monkeypatch):
-    sent = []
-    monkeypatch.setattr(pc, "_native_input_tool", lambda: ("xdotool", "x11"))
-    monkeypatch.setattr(pc, "_run_native", lambda args: sent.append(args) or True)
-    assert pc.key_press("cmdorctrl+shift+tab") is True
-    assert pc.key_press("ctrl+l") is True
-    assert [a[-1] for a in sent] == ["ctrl+shift+Tab", "ctrl+l"]
 
 
 # ── app launch: no warning, no zombies ─────────────────────────────────────

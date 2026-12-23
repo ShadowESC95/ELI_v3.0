@@ -47,11 +47,14 @@ jobs:
       - name: Constraints from the lock (pip reads them through PIP_CONSTRAINT)
         run: python packaging/lock_constraints.py .build-constraints/lock.txt
 
-      - name: System libraries Qt needs with no display, and PortAudio's headers for PyAudio
+      - name: System libraries Qt needs with no display, PortAudio's headers for PyAudio, and an X server of its own for the input tests
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 \
-            portaudio19-dev
+            portaudio19-dev xvfb xdotool
+          # ydotool for the input-tool order tests; nothing runs its daemon here
+          sudo apt-get install -y --no-install-recommends ydotool \
+            || echo "::warning::ydotool is not packaged for this runner; the input-tool order test skips"
 
       - name: Install (what a release ships, and the tests' drivers; CPU only)
         run: |

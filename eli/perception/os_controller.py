@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""
-Cross-platform OS controller for ELI: native tools on Linux desktops, and platform-aware screenshot,
-volume, keyboard and clipboard paths on Windows and macOS.
-"""
+"""OS control for ELI: screenshots, volume, keyboard, mouse and clipboard on Linux, Windows and macOS."""
 
 import os
 import re
@@ -69,8 +66,7 @@ def _prune_own_captures(keep_path: str = "") -> None:
 
 
 def _written(path: str) -> bool:
-    """A capture counts only when its file is there: gnome-screenshot on GNOME 50 exits 0 having
-    written nothing, and that was reported as a screenshot."""
+    """A capture counts only if its file exists (some tools exit 0 having written nothing)."""
     try:
         return os.path.isfile(path) and os.path.getsize(path) > 0
     except OSError:
@@ -176,7 +172,7 @@ def _note_outcome(kind: str, outcome: Dict[str, Any]) -> None:
     import json
     import tempfile
     if outcome.get("status") in ("unavailable", "skipped", "cancelled"):
-        return        # not tried, or the user said no: neither says whether the way works here
+        return  # not tried, or refused: says nothing about whether it works
     with _RECORD_LOCK:
         data = _load_record()
         desktop = data.setdefault(_desktop_key(), {})
@@ -292,14 +288,12 @@ def _request_path(unique_name: str, token: str) -> str:
 
 def portal_request(interface: str, method: str, signature: str, body: list, options: Dict[str, Any],
                    *, limit: float) -> Dict[str, Any]:
-    """Ask the desktop portal for something and wait for its answer, on ONE D-Bus connection in this
-    process: the portal answers the connection that asked, so the match for its Response is set up on
-    that connection before the call goes out.
+    """Ask the desktop portal and wait for its answer on one D-Bus connection (the portal answers the
+    connection that asked, so the Response match is set up before the call).
 
-    `options` maps option names to dbus_fast Variants; handle_token is added here. Returns
-    {"status": "answered" | "timeout" | "refused" | "unavailable", "code": the portal's response
-    (0 done, 1 cancelled by the user, 2 ended another way), "results": {name: value},
-    "seconds": float, "detail": str, "version": the interface's version}."""
+    `options`: option name -> dbus_fast Variant (handle_token is added here). Returns {status: answered |
+    timeout | refused | unavailable, code: 0 done / 1 cancelled / 2 other, results, seconds, detail, version}.
+    """
     import asyncio
     started = time.monotonic()
 
@@ -397,10 +391,9 @@ def _take_portal_file(source: str, path: str) -> bool:
 
 
 def _capture_with_portal(path: str, *, interactive: bool, limit: float) -> Dict[str, Any]:
-    """The desktop's own screenshot service on Linux (xdg-desktop-portal: GNOME, KDE, wlroots
-    compositors through xdg-desktop-portal-wlr, Hyprland, and X11 desktops that run it). The first
-    time, the desktop may ask the user whether ELI may take screenshots. The picture it saves is
-    moved to `path`."""
+    """Screenshot through the desktop's portal (xdg-desktop-portal: GNOME, KDE, wlroots, Hyprland, some X11
+    desktops), moved to `path`. The desktop may ask the user the first time.
+    """
     way = "the desktop's screenshot portal"
     before = _portal_pictures()
     try:
@@ -464,11 +457,9 @@ def _portal_pictures() -> Dict[str, tuple]:
 
 
 def _portal_picture_since(before: Dict[str, tuple]) -> Optional[str]:
-    """The picture the portal saved since `before` (_portal_pictures() just before the request): one that
-    was not there then or has changed, the newest if there are several. Told by what the folder holds,
-    not by date: a file system dates a new file by its own clock (FAT to two seconds, a network share by
-    the server's, Linux to its last clock tick), so a picture saved just after the request could be
-    dated before it and missed, and one already there but dated ahead of ELI's clock was taken."""
+    """The picture the portal saved since `before` (the folder listing taken just before): new or changed,
+    newest first. Judged by the listing, not by file dates, which come from the file system's own clock.
+    """
     fresh = [(sig[2], path) for path, sig in _portal_pictures().items() if before.get(path) != sig]
     return max(fresh)[1] if fresh else None
 
@@ -524,10 +515,9 @@ _SCREEN_RECORDING_REFUSED = ("macOS has not allowed ELI to record the screen, so
 
 
 def _without_windows(path: str, way: str, attempts: list, *, keep: bool) -> Dict[str, Any]:
-    """A macOS capture taken while screen recording is refused: the desktop picture without its windows.
-    A screenshot the user asked for is kept and the reply says why the windows are missing, and what to
-    do; one ELI took to read the screen is no reading of it, so it is removed and the capture fails with
-    that reason."""
+    """A macOS capture with no windows in it means screen recording is refused. A screenshot the user asked
+    for is kept with the reason; one ELI took to read the screen is deleted and the capture fails.
+    """
     if keep:
         result = _saved(path)
         result.update(way=way, attempts=attempts, note=_SCREEN_RECORDING_REFUSED)
@@ -657,21 +647,18 @@ def _missing_advice(attempts: list, installed: list) -> str:
 @entry_point("screen_capture", "take a screenshot")
 def take_screenshot(region: str = "full", *, keep: bool = True) -> Dict[str, Any]:
     """Take a screenshot: region "full" (every screen) or "area" (the user picks one).
-    `keep`: a screenshot the user asked for goes to their Pictures folder; one ELI takes to read
-    the screen goes to its own data folder, kept for this run of ELI only. Returns
-    {ok, path, error, attempts}: `attempts` is what each way did (status, seconds, exit code, what it
-    said), and the error is built from it, so a way that timed out is reported as a timeout.
 
-    The ways for each OS and desktop:
-      Windows   Pillow (GDI, all monitors); an area through Windows' own snip overlay.
-      macOS     screencapture, then Pillow; says so when screen recording is not allowed.
-      Linux     on Wayland (GNOME, KDE, Sway, Hyprland, any compositor): the desktop's screenshot
-                portal, then grim (+slurp for an area), spectacle, gnome-screenshot.
-                On X11 (any desktop): Pillow (XCB), then scrot, maim, ImageMagick's import,
-                spectacle, gnome-screenshot, then the portal.
-    A record per desktop keeps which way worked and how long it took: that way is tried first, ways
-    that never worked here last, each way's time limit comes from its own measured times, and the
-    whole capture is bounded by FIRST_TRY_CEILING_S.
+    `keep`: shots the user asks for go to Pictures; ones ELI takes to read the screen go to its data folder
+    for this run only. Returns {ok, path, error, attempts}; each attempt records status, seconds, exit code
+    and output, and the error is built from them.
+
+    Ways per OS:
+      Windows   Pillow (GDI, all monitors); an area through Windows' snip overlay.
+      macOS     screencapture, then Pillow; says so when screen recording isn't allowed.
+      Linux     Wayland: the screenshot portal, then grim (+slurp for an area), spectacle, gnome-screenshot.
+                X11: Pillow (XCB), then scrot, maim, ImageMagick import, spectacle, gnome-screenshot, portal.
+    A per-desktop record keeps which way worked and how long it took: that way goes first, ways that never
+    worked go last, each time limit comes from measured times, and FIRST_TRY_CEILING_S bounds the whole.
     """
     area = (region or "full").lower() != "full"
     kind = "area" if area else "full"
@@ -725,10 +712,10 @@ def take_screenshot(region: str = "full", *, keep: bool = True) -> Dict[str, Any
 
 
 def _collect_late_portal_picture(before: Optional[Dict[str, tuple]], path: str, *, keep_as: Optional[str]) -> bool:
-    """A portal that did not answer in time may still save its picture in the Pictures folder. That
-    full-screen picture of whatever was on screen is not left there unannounced: it becomes the
-    capture (`keep_as`), or, when another way already gave one, it goes into ELI's own captures
-    folder, which is cleared on the next run. True when it became the capture."""
+    """A portal that timed out may still save a full-screen picture to Pictures. It becomes the capture
+    (`keep_as`), or, if another way already gave one, moves to ELI's captures folder (cleared next run).
+    True when it became the capture.
+    """
     if before is None:
         return False
     late = _portal_picture_since(before)
@@ -764,15 +751,9 @@ def get_volume() -> Optional[int]:
     return None
 
 def set_volume(level: Optional[int] = None, direction: Optional[str] = None, delta: int = 5) -> Dict[str, Any]:
-    """
-    Set or adjust volume.
-    - level: absolute percentage (0-100)
-    - direction: "up" or "down"
-    - delta: step percentage for up/down
+    """Set or change the volume: `level` (0-100), or `direction` up/down by `delta` percent.
 
-    NOTE: pactl is used as primary on both Wayland and X11.
-    wpctl (WirePlumber) normalises streams and can revert volume immediately,
-    so we only fall back to it if pactl is unavailable.
+    pactl first on Wayland and X11; wpctl only without it, since WirePlumber can revert the change at once.
     """
     if level is not None:
         lvl = max(0, min(100, int(level)))
@@ -870,103 +851,38 @@ def press_key(key: str) -> Dict[str, Any]:
     key_norm = key_raw.lower().replace("control", "ctrl").replace("cmd", "command")
     if platform.key_press(key_norm):
         return {"ok": True, "content": f"Pressed {key}", "response": f"Pressed {key}"}
-    if not LINUX:
-        return {
-            "ok": False,
-            "error": "Keyboard simulation requires pyautogui and OS accessibility permissions on this platform.",
-            "content": f"Failed to press {key}",
-            "response": f"Failed to press {key}",
-        }
-
-    key_map = {
-        "enter": "Return", "return": "Return", "tab": "Tab", "space": "space",
-        "backspace": "BackSpace", "delete": "Delete", "escape": "Escape",
-        "up": "Up", "down": "Down", "left": "Left", "right": "Right",
-        "home": "Home", "end": "End", "pageup": "Page_Up", "pagedown": "Page_Down",
-        "ctrl": "Ctrl", "alt": "Alt", "shift": "Shift", "super": "Super",
-    }
-    keyname = key_map.get(key.lower(), key)
-
-    if IS_WAYLAND and _check_tool("ydotool"):
-        try:
-            subprocess.run(["ydotool", "key", f"{keyname}:1", f"{keyname}:0"], check=True, capture_output=True)
-            return {"ok": True, "content": f"Pressed {key}", "response": f"Pressed {key}"}
-        except Exception as e:
-            log.debug("suppressed exception", exc_info=True)
-    if _check_tool("xdotool"):
-        try:
-            subprocess.run(["xdotool", "key", keyname], check=True, capture_output=True)
-            return {"ok": True, "content": f"Pressed {key}", "response": f"Pressed {key}"}
-        except Exception as e:
-            log.debug("suppressed exception", exc_info=True)
-    return {"ok": False, "error": "No keyboard simulation tool found (install ydotool or xdotool)", "content": f"Failed to press {key}", "response": f"Failed to press {key}"}
+    return {"ok": False, "error": ("Key not pressed: it has no name on this system, or no input tool "
+                                   "(pyautogui, xdotool or ydotool) could press it."),
+            "content": f"Failed to press {key}", "response": f"Failed to press {key}"}
 
 @entry_point("os_control", "move the mouse")
 def move_mouse(x: int, y: int) -> Dict[str, Any]:
-    """Move the cursor to absolute screen coordinates (pyautogui → xdotool/ydotool)."""
+    """Move the pointer to absolute screen coordinates."""
     x, y = int(x), int(y)
-    try:
-        import pyautogui  # type: ignore
-        pyautogui.moveTo(x, y)
+    if platform.pointer("move", x=x, y=y):
         return {"ok": True, "content": f"Moved cursor to ({x},{y})", "response": f"Moved cursor to ({x},{y})"}
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    if IS_WAYLAND and _check_tool("ydotool"):
-        try:
-            subprocess.run(["ydotool", "mousemove", "--absolute", "-x", str(x), "-y", str(y)],
-                           check=True, capture_output=True)
-            return {"ok": True, "content": f"Moved cursor to ({x},{y})", "response": f"Moved cursor to ({x},{y})"}
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-    if LINUX and _check_tool("xdotool"):
-        try:
-            subprocess.run(["xdotool", "mousemove", str(x), str(y)], check=True, capture_output=True)
-            return {"ok": True, "content": f"Moved cursor to ({x},{y})", "response": f"Moved cursor to ({x},{y})"}
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-    return {"ok": False, "error": "No mouse tool (install xdotool or ydotool, or pyautogui).",
+    return {"ok": False, "error": "No input tool could move the pointer (xdotool, ydotool or pyautogui).",
             "content": "Couldn't move the cursor.", "response": "Couldn't move the cursor."}
 
 
 @entry_point("os_control", "click the mouse")
 def mouse_click(button: str = "left", x: Optional[int] = None, y: Optional[int] = None,
                 double: bool = False) -> Dict[str, Any]:
-    """Click (optionally at x,y first). button: left|right|middle."""
+    """Click (at x,y first when given). button: left|right|middle."""
     btn = str(button or "left").lower().strip()
-    if x is not None and y is not None:
-        move_mouse(x, y)
-    _label = f"{'double-' if double else ''}{btn} click"
-    try:
-        import pyautogui  # type: ignore
-        pyautogui.click(button=("right" if btn == "right" else "middle" if btn == "middle" else "left"),
-                        clicks=2 if double else 1)
-        return {"ok": True, "content": f"Performed {_label}", "response": f"Performed {_label}"}
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    _xbtn = {"left": "1", "middle": "2", "right": "3"}.get(btn, "1")
-    if LINUX and _check_tool("xdotool"):
-        try:
-            subprocess.run(["xdotool", "click", "--repeat", "2" if double else "1", _xbtn],
-                           check=True, capture_output=True)
-            return {"ok": True, "content": f"Performed {_label}", "response": f"Performed {_label}"}
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-    if IS_WAYLAND and _check_tool("ydotool"):
-        _ybtn = {"left": "0xC0", "right": "0xC1", "middle": "0xC2"}.get(btn, "0xC0")
-        try:
-            args = ["ydotool", "click", _ybtn] + (["0xC0"] if double else [])
-            subprocess.run(args, check=True, capture_output=True)
-            return {"ok": True, "content": f"Performed {_label}", "response": f"Performed {_label}"}
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-    return {"ok": False, "error": "No mouse tool (install xdotool or ydotool, or pyautogui).",
-            "content": f"Couldn't {_label}.", "response": f"Couldn't {_label}."}
+    btn = btn if btn in ("left", "right", "middle") else "left"
+    at = x is not None and y is not None
+    label = f"{'double-' if double else ''}{btn} click"
+    if platform.pointer("click", x=int(x) if at else None, y=int(y) if at else None, button=btn, double=double):
+        said = f"Did a {label}" + (f" at ({int(x)},{int(y)})" if at else "")
+        return {"ok": True, "content": said, "response": said}
+    return {"ok": False, "error": "No input tool could click (xdotool, ydotool or pyautogui).",
+            "content": f"Couldn't {label}.", "response": f"Couldn't {label}."}
 
 
 @entry_point("os_control", "click where you look")
 def gaze_click(button: str = "left", double: bool = False) -> Dict[str, Any]:
-    """Click where the user is LOOKING — move the cursor to the live gaze point
-    (from the gaze engine) and click. Requires gaze tracking to be running."""
+    """Click where the user is looking (the gaze engine's live point). Needs gaze tracking running."""
     try:
         from eli.perception.gaze_engine import get_last_gaze, is_gaze_running
     except Exception as e:
@@ -998,27 +914,8 @@ def type_text(text: str) -> Dict[str, Any]:
     """Type a string."""
     if platform.type_text(text):
         return {"ok": True, "content": f"Typed: {text}", "response": f"Typed: {text}"}
-    if not LINUX:
-        return {
-            "ok": False,
-            "error": "Text entry requires pyautogui and OS accessibility permissions on this platform.",
-            "content": "Failed to type",
-            "response": "Failed to type",
-        }
-
-    if IS_WAYLAND and _check_tool("ydotool"):
-        try:
-            subprocess.run(["ydotool", "type", text], check=True, capture_output=True)
-            return {"ok": True, "content": f"Typed: {text}", "response": f"Typed: {text}"}
-        except Exception as e:
-            log.debug("suppressed exception", exc_info=True)
-    if _check_tool("xdotool"):
-        try:
-            subprocess.run(["xdotool", "type", text], check=True, capture_output=True)
-            return {"ok": True, "content": f"Typed: {text}", "response": f"Typed: {text}"}
-        except Exception as e:
-            log.debug("suppressed exception", exc_info=True)
-    return {"ok": False, "error": "No keyboard simulation tool found", "content": f"Failed to type", "response": f"Failed to type"}
+    return {"ok": False, "error": "No input tool could type (xdotool, ydotool or pyautogui).",
+            "content": "Failed to type", "response": "Failed to type"}
 
 # ── Clipboard: no timeouts, wl-copy in the foreground ──
 def set_clipboard(text: str) -> Dict[str, Any]:

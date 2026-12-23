@@ -71,6 +71,8 @@ for _launcher in ("xdg-open", "gio", "gtk-launch", "open"):
     (_no_launchers / _launcher).write_text("#!/bin/sh\nexit 0\n")
     (_no_launchers / _launcher).chmod(0o755)
 os.environ["PATH"] = str(_no_launchers) + os.pathsep + os.environ.get("PATH", "")
+# Nor its pointer or keyboard: ydotool needs no display, only the ydotoold socket, so point it at none.
+os.environ["YDOTOOL_SOCKET"] = str(ROOT / "artifacts" / "_pytest" / "no-ydotool-socket")
 # Nor its sound or mixer: the real audio libraries load in tests, so the sound servers are out of
 # reach and ALSA knows only a null device (as on a CI runner, PortAudio then does not start). Nor the internet: a request that is not stubbed fails at once.
 (ROOT / "artifacts" / "_pytest").mkdir(parents=True, exist_ok=True)
@@ -262,6 +264,20 @@ def free_on_the_main_thread() -> None:
 def _what_another_thread_collected_is_freed_on_the_main_thread():
     yield
     free_on_the_main_thread()
+
+
+@pytest.fixture
+def x_display(monkeypatch):
+    """A real X server of the test's own (Xvfb) as the display, an X11 session: xdotool and pyautogui act
+    on it, never on this machine's desktop. Skipped where Xvfb or xdotool is not installed (CI has both)."""
+    if not (shutil.which("Xvfb") and shutil.which("xdotool")):
+        pytest.skip("needs Xvfb and xdotool")
+    from tests._x_display import XDisplay
+    shown = XDisplay()
+    monkeypatch.setenv("DISPLAY", shown.name)
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    yield shown
+    shown.close()
 
 
 @pytest.fixture

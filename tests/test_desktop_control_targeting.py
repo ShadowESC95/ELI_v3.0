@@ -157,57 +157,94 @@ def test_impossible_mouse_requests_fail_honestly(args):
     assert str(res.get("content", "")).strip(), "failed silently with no explanation"
 
 
-def test_key_in_the_button_slot_is_pressed_not_clicked(monkeypatch):
-    """'click enter' is a keystroke. It used to be an unclickable button."""
-    import eli.perception.os_controller as osc
-    pressed = {}
-    monkeypatch.setattr(osc, "press_key",
-                        lambda k: pressed.setdefault("key", k) and None
-                        or {"ok": True, "content": f"Pressed {k}"})
+def _mouse(args):
+    from eli.execution.effectors.input_control import _h_mouse_control
+    return _h_mouse_control("MOUSE_CONTROL", args)
+
+
+def test_key_in_the_button_slot_is_pressed_not_clicked(x_display):
+    """'click enter' is a keystroke, not an unclickable button."""
+    x_display.window()
     res = ex.execute("MOUSE_CONTROL", {"action": "click", "button": "enter"})
-    assert pressed.get("key") == "enter", "the key was not routed to the keyboard"
-    assert res.get("ok") is True
-    assert res.get("rerouted_from") == "MOUSE_CONTROL"
+    assert res.get("ok") is True and res.get("rerouted_from") == "MOUSE_CONTROL"
+    assert x_display.presses() == [("key", "Return")]
 
 
-def _strip_comments(code: str) -> str:
-    """Structural checks must read code, not the comments describing the bug
-    being prevented — those legitimately quote the old broken values."""
-    return "\n".join(line.split("#", 1)[0] for line in code.splitlines())
+def test_the_pointer_goes_where_it_is_told(x_display):
+    res = _mouse({"action": "move", "x": 300, "y": 200})
+    assert res["ok"] and x_display.pointer() == (300, 200)
+    res = _mouse({"action": "move", "direction": "left", "amount": 40})
+    assert res["ok"] and x_display.pointer() == (260, 200) and "left by 40px" in res["content"]
 
 
-def _mouse_branch() -> str:
-    # MOUSE_CONTROL is handled by its effector since the inline executor branch was retired.
-    import inspect
-
-    from eli.execution.effectors import input_control
-    return _strip_comments(inspect.getsource(input_control._h_mouse_control))
-
-
-def test_mouse_branch_has_no_unconditional_success():
-    branch = _mouse_branch()
-    assert "performed" not in branch, "the phantom-success message is back"
-    # Every success return must be reached from a backend result, never from
-    # a bare else. The backends are the only places that build an ok=True.
-    assert branch.count('"ok": True') == 1, (
-        "more than one success path in MOUSE_CONTROL — the single one is the "
-        "backend loop, which only runs after a backend reports it acted"
-    )
+def test_clicks_and_scrolls_reach_the_window_under_the_pointer(x_display):
+    x_display.window()
+    assert _mouse({"action": "click", "x": 100, "y": 120})["ok"] and x_display.pointer() == (100, 120)
+    assert x_display.presses() == [("button", 1)]
+    assert _mouse({"action": "click", "button": "right", "double": True})["ok"]
+    assert x_display.presses() == [("button", 3), ("button", 3)]
+    assert _mouse({"action": "scroll", "direction": "up", "amount": 2})["ok"]
+    assert x_display.presses() == [("button", 4), ("button", 4)]
+    assert _mouse({"action": "scroll", "direction": "down"})["ok"]
+    assert x_display.presses() == [("button", 5)] * 3
 
 
-def test_mouse_branch_supports_relative_movement():
-    branch = _mouse_branch()
-    assert "mousemove_relative" in branch or "moveRel" in branch, \
-        "relative movement ('move cursor right') is unimplemented again"
+@pytest.mark.parametrize("args", [{"action": "move", "direction": "right"}, {"action": "click"},
+                                  {"action": "scroll", "direction": "up"}])
+def test_a_mouse_action_nothing_could_do_is_not_reported_done(args):
+    """The suite has no display and ydotool no daemon, so no tool can act here."""
+    res = _mouse(args)
+    assert res["ok"] is False and res["content"]
 
 
-def test_wayland_click_releases_the_button():
-    """The old ydotool codes sent a press with no release — a stuck button —
-    and named the wrong buttons (0x40001 is right-down, not left-click)."""
-    branch = _mouse_branch()
-    assert "0x40001" not in branch and "0x40002" not in branch, \
-        "the press-without-release ydotool codes are back"
-    assert "0xC0" in branch, "left click should be 0xC0 (down+up) for ydotool"
+def test_every_pointer_command_is_one_the_installed_tool_takes(request):
+    """xdotool's click has no --repeat-delay and ydotool 1.0 has no scroll: each failed every time."""
+    import shutil
+    import subprocess
+    from eli.utils.platform_compat import pointer_commands
+    checked = 0
+    for tool in ("xdotool", "ydotool"):
+        if not shutil.which(tool):
+            continue
+        if tool == "xdotool":
+            request.getfixturevalue("x_display")       # xdotool opens a display before it prints its usage
+        else:
+            # ydotool lists its commands without a daemon, but shows a command's usage only once connected
+            # to one, and none is in reach here: its usage texts are read from the program itself
+            listed = subprocess.run([tool], capture_output=True, text=True).stdout
+            built_in = Path(shutil.which(tool)).read_bytes().decode("latin-1")
+        for action, kw in (("move", {"x": 5, "y": 6}), ("move", {"dx": -4}), ("click", {"double": True}),
+                           ("click", {"x": 5, "y": 6, "button": "right"}), ("scroll", {"direction": "up"})):
+            for cmd in pointer_commands(tool, action, **kw):
+                if tool == "ydotool":
+                    assert f"  {cmd[1]}\n" in listed, cmd
+                    usage = built_in
+                else:
+                    said = subprocess.run([tool, cmd[1], "--help"], capture_output=True, text=True)
+                    usage = said.stdout + said.stderr
+                    assert "unrecognized" not in usage, cmd
+                for option in (c for c in cmd[2:] if c.startswith("-") and c != "--" and not c.lstrip("-").isdigit()):
+                    assert option in usage, (cmd, option)
+                checked += 1
+    if not checked:
+        pytest.skip("neither xdotool nor ydotool is installed")
+
+
+def test_ydotool_gets_its_button_codes_and_wheel():
+    """ydotool 1.0: a click is 0x40 (down) | 0x80 (up) | the button; the wheel is a relative mousemove."""
+    from eli.utils.platform_compat import pointer_commands
+    assert pointer_commands("ydotool", "click") == [["ydotool", "click", "0xC0"]]
+    assert pointer_commands("ydotool", "click", button="right", double=True) == [
+        ["ydotool", "click", "--repeat", "2", "0xC1"]]
+    assert pointer_commands("ydotool", "scroll", scroll=2) == [["ydotool", "mousemove", "--wheel", "--", "0", "-2"]]
+
+
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_with_no_pointer_tool_the_advice_fits_the_platform(platform):
+    from eli.utils.platform_compat import no_pointer_tool_advice
+    said = no_pointer_tool_advice(platform, "")
+    assert "pip install pyautogui" in said and "apt install" not in said and "xdotool" not in said
+    assert ("Accessibility" in said) == (platform == "darwin")
 
 
 @pytest.mark.parametrize("phrase,direction,amount", [
@@ -314,25 +351,6 @@ def test_wayland_capable_tools_are_attempted():
     src = Path("eli/system/portable_app_control.py").read_text(encoding="utf-8")
     block = src[src.index("def maximize_app"):]
     assert "_wayland_window_tools()" in block, "Wayland tools are never tried"
-
-
-@pytest.mark.parametrize("platform_marker,forbidden", [
-    ("win", "apt install"),
-    ("darwin", "apt install"),
-])
-def test_mouse_advice_is_not_linux_only(platform_marker, forbidden):
-    """The fallback told Windows and macOS users to `apt install xdotool`."""
-    branch = _mouse_branch()
-    idx = branch.index(platform_marker)
-    window = branch[idx:idx + 400]
-    assert forbidden not in window, f"{platform_marker} advice still says {forbidden!r}"
-
-
-def test_macos_mouse_advice_mentions_accessibility():
-    """macOS blocks synthetic input entirely until the app is granted
-    Accessibility permission — without that note the failure looks like a bug."""
-    branch = _mouse_branch()
-    assert "Accessibility" in branch
 
 
 # "Opened app: X" only when X is running afterwards.

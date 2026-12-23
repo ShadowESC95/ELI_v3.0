@@ -1,7 +1,6 @@
-"""Input-control effector — keyboard, mouse, and clipboard."""
+"""Input effector: keyboard, mouse and clipboard."""
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
 
 from eli.utils.log import get_logger
@@ -24,8 +23,7 @@ def _h_keyboard(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
 
 @entry_point("os_control", "move and click the mouse")
 def _h_mouse_control(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
-    # Nothing below reports success unless a backend actually acted.
-    import subprocess as _sp
+    # Nothing below reports success unless a tool actually acted.
     import sys as _sys
 
     _mc_action = str(args.get("action") or args.get("command") or "").strip().lower()
@@ -87,130 +85,22 @@ def _h_mouse_control(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         _mc_dir = "down"
     _mc_scroll_n = _mc_amount if _mc_amount > 0 else 3
 
-    def _mc_run(cmd) -> bool:
-        try:
-            return _sp.run(cmd, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL,
-                           timeout=8, check=False).returncode == 0
-        except Exception:
-            return False
-
-    def _mc_native():
-        """xdotool (X11) / ydotool (Wayland). Subprocesses, so no X11
-        display handles are leaked the way the pyautogui path leaks them."""
-        tool = ("ydotool" if shutil.which("ydotool")
-                else ("xdotool" if shutil.which("xdotool") else None))
-        if tool is None:
-            return None
-        wayland = tool == "ydotool"
-        if _mc_action == "move":
-            if _mc_x is not None and _mc_y is not None:
-                cmd = ([tool, "mousemove", "-a", "--", str(int(_mc_x)), str(int(_mc_y))]
-                       if wayland else
-                       [tool, "mousemove", str(int(_mc_x)), str(int(_mc_y))])
-                ok = _mc_run(cmd)
-                return (ok, f"Moved the pointer to ({int(_mc_x)}, {int(_mc_y)})." if ok
-                        else "The pointer did not move.")
-            cmd = ([tool, "mousemove", "--", str(_mc_dx), str(_mc_dy)] if wayland
-                   else [tool, "mousemove_relative", "--", str(_mc_dx), str(_mc_dy)])
-            ok = _mc_run(cmd)
-            return (ok, f"Moved the pointer {_mc_dir} by {_mc_step}px." if ok
-                    else "The pointer did not move.")
-        if _mc_action == "click":
-            if _mc_x is not None and _mc_y is not None:
-                _mc_run([tool, "mousemove", "-a", "--", str(int(_mc_x)), str(int(_mc_y))]
-                        if wayland else
-                        [tool, "mousemove", str(int(_mc_x)), str(int(_mc_y))])
-            if wayland:
-                # ydotool click <flags|button>: 0x40 down, 0x80 up; buttons left/right/middle = 0/1/2.
-                code = {"left": "0xC0", "right": "0xC1", "middle": "0xC2"}[_mc_button]
-                cmd = [tool, "click", code]
-            else:
-                num = {"left": "1", "middle": "2", "right": "3"}[_mc_button]
-                cmd = [tool, "click", "--clearmodifiers"]
-                if _mc_double:
-                    cmd += ["--repeat", "2", "--repeat-delay", "80"]
-                cmd += [num]
-            ok = _mc_run(cmd)
-            if ok and wayland and _mc_double:
-                _mc_run(cmd)
-            where = (f" at ({int(_mc_x)}, {int(_mc_y)})"
-                     if _mc_x is not None and _mc_y is not None else " where the pointer is")
-            return (ok, (f"{'Double-c' if _mc_double else 'C'}licked {_mc_button}{where}."
-                         if ok else "The click did not register."))
-        # scroll
-        if wayland:
-            cmd = [tool, "scroll", "--", "0",
-                   str(-_mc_scroll_n if _mc_dir == "down" else _mc_scroll_n)]
-        else:
-            cmd = [tool, "click", "--clearmodifiers", "--repeat", str(_mc_scroll_n),
-                   "--repeat-delay", "50", "4" if _mc_dir == "up" else "5"]
-        ok = _mc_run(cmd)
-        return (ok, f"Scrolled {_mc_dir} by {_mc_scroll_n}." if ok else "The scroll did not register.")
-
-    def _mc_pyautogui():
-        """Cross-platform path — the only one available on Windows/macOS."""
-        try:
-            import pyautogui
-        except Exception:
-            return None
-        try:
-            if _mc_action == "move":
-                if _mc_x is not None and _mc_y is not None:
-                    pyautogui.moveTo(int(_mc_x), int(_mc_y), duration=0.2)
-                    return (True, f"Moved the pointer to ({int(_mc_x)}, {int(_mc_y)}).")
-                pyautogui.moveRel(_mc_dx, _mc_dy, duration=0.15)
-                return (True, f"Moved the pointer {_mc_dir} by {_mc_step}px.")
-            if _mc_action == "click":
-                if _mc_x is not None and _mc_y is not None:
-                    pyautogui.moveTo(int(_mc_x), int(_mc_y), duration=0.1)
-                    where = f" at ({int(_mc_x)}, {int(_mc_y)})"
-                else:
-                    where = " where the pointer is"
-                if _mc_double:
-                    pyautogui.doubleClick(button=_mc_button)
-                else:
-                    pyautogui.click(button=_mc_button)
-                return (True, f"{'Double-c' if _mc_double else 'C'}licked {_mc_button}{where}.")
-            pyautogui.scroll(_mc_scroll_n if _mc_dir == "up" else -_mc_scroll_n)
-            return (True, f"Scrolled {_mc_dir} by {_mc_scroll_n}.")
-        except Exception as _pe:
-            return (False, f"Pointer control failed: {_pe}")
-
-    # On Linux the native tools first (the pyautogui/Xlib path leaked display sockets); elsewhere pyautogui only.
-    _mc_order = ((_mc_native, _mc_pyautogui) if _sys.platform.startswith("linux")
-                 else (_mc_pyautogui, _mc_native))
-
-    _mc_last = ""
-    for _backend in _mc_order:
-        _res = _backend()
-        if _res is None:          # backend unavailable — try the next
-            continue
-        _ok, _msg = _res
-        if _ok:
-            return {"ok": True, "action": a, "content": _msg, "response": _msg}
-        _mc_last = _msg
-
-    if not _mc_last:
-        # Install advice for the machine it is printed on.
-        if _sys.platform.startswith("win"):
-            _mc_last = ("No pointer-control backend is available. Install one with "
-                        "`pip install pyautogui`.")
-        elif _sys.platform == "darwin":
-            _mc_last = ("No pointer-control backend is available. Install one with "
-                        "`pip install pyautogui`, then allow ELI under System Settings ▸ "
-                        "Privacy & Security ▸ Accessibility — macOS blocks synthetic "
-                        "input until that is granted.")
-        else:
-            from eli.system.portable_app_control import display_server as _ds
-            if _ds() == "wayland":
-                _mc_last = ("No pointer-control backend is available for this Wayland "
-                            "session. xdotool and pyautogui drive X11 only and cannot "
-                            "reach native Wayland windows; install ydotool (and run "
-                            "ydotoold with access to /dev/uinput), or log in on X11.")
-            else:
-                _mc_last = ("No pointer-control backend is available. Install one: "
-                            "`pip install pyautogui`, or your distribution's xdotool "
-                            "package (X11) / ydotool (Wayland).")
+    from eli.utils import platform_compat as _pc
+    at = _mc_x is not None and _mc_y is not None
+    if _pc.pointer(_mc_action, x=_mc_x if at else None, y=_mc_y if at else None, dx=_mc_dx, dy=_mc_dy,
+                   button=_mc_button, double=_mc_double, scroll=_mc_scroll_n, direction=_mc_dir):
+        where = f" at ({int(_mc_x)}, {int(_mc_y)})" if at else " where the pointer is"
+        _msg = {"move": (f"Moved the pointer to ({int(_mc_x)}, {int(_mc_y)})." if at
+                         else f"Moved the pointer {_mc_dir} by {_mc_step}px."),
+                "click": f"{'Double-c' if _mc_double else 'C'}licked {_mc_button}{where}.",
+                }.get(_mc_action, f"Scrolled {_mc_dir} by {_mc_scroll_n}.")
+        return {"ok": True, "action": a, "content": _msg, "response": _msg}
+    if _pc.input_tool_available():
+        _mc_last = {"move": "The pointer did not move.", "click": "The click did not register."}.get(
+            _mc_action, "The scroll did not register.")
+    else:
+        from eli.system.portable_app_control import display_server as _ds
+        _mc_last = _pc.no_pointer_tool_advice(_sys.platform, _ds())
     return {"ok": False, "action": a, "error": _mc_last,
             "content": _mc_last, "response": _mc_last}
 
