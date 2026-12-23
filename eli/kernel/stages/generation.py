@@ -1670,7 +1670,6 @@ class GenerationMixin:
             )
             if _rm_private(reasoning_mode):
                 _rm_key = _rm_canonical(reasoning_mode)
-                _rm_profile = self._mode_profile(_rm_key)
                 _rm_gen_overrides = self._chat_generation_overrides(
                     prompt, memory_context, reasoning_mode=_rm_key,
                 )
@@ -1985,7 +1984,8 @@ class GenerationMixin:
                 _not_done = (self._say_in_own_words(user_input, _fact, already_said=full,
                                                     reasoning_mode=reasoning_mode)
                              or f"(I haven't done that: nothing ran for “{_clause}”.)")
-                _request_context.note_turn_fact("promise_unkept", str(commit["clause"]).strip())
+                _request_context.note_turn_fact("promise_unkept", {"clause": str(commit["clause"]).strip(),
+                                                                    "action": _ft_action})
                 yield "\n\n" + _not_done
                 self._store_followthrough_reply(full, _not_done)
                 return

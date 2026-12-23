@@ -356,3 +356,75 @@ def test_the_next_test_starts_with_no_daemon_thread_working():
     pd.start_daemon()
     assert pd._daemon_thread.is_alive()
 
+
+
+# ── what a turn that went wrong leaves on the record: the kind of mistake, not the turn's own words ──
+
+def _turn(said: str) -> dict:
+    import uuid
+    return {"user_input": said, "request_id": f"req-{uuid.uuid4().hex[:12]}"}
+
+
+def _failure(error: str):
+    """The failure row for an error, or None: (occurrences, context, examples)."""
+    from eli.runtime.self_improvement import get_self_improvement
+    row = get_self_improvement().memory._get_connection().execute(
+        "select occurrence_count, context, examples from failures where error = ?", (error,)).fetchone()
+    return None if row is None else (int(row[0]), json.loads(row[1] or "{}"), json.loads(row[2] or "[]"))
+
+
+def _checked(facts: dict, reply: str) -> None:
+    from eli.cognition import self_claims
+    from eli.kernel import request_context as rc
+    token = rc.turn_facts_var.set(facts)
+    try:
+        self_claims.drop_invented_self_claims(reply)
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
+def test_claims_cut_for_one_rule_are_one_failure_counted_each_time():
+    """Each claim failure was written with the dropped sentence as its error, so no two were ever one
+    failure, and nothing said which check had cut it: 184 conversation failures that could not be grouped."""
+    from eli.runtime.self_improvement import note_turn_anomalies
+    error = "anomaly (claim): the reply says a file is at {path}, and nothing is there"
+    before = (_failure(error) or (0,))[0]
+    for said, reply in (("did the export work?", "The export is at /srv/nothing-here/report-2.csv now."),
+                        ("where is the summary?", "I put the summary in /srv/empty-shelf/summary-9.md for you.")):
+        facts = _turn(said)
+        _checked(facts, reply)
+        assert note_turn_anomalies(facts, "CHAT", "ok") == ["claim"]
+    count, context, examples = _failure(error)
+    assert count == before + 2
+    assert context["rule"] == "says a file is at {path}, and nothing is there" and context["turn"] == facts["request_id"]
+    assert context["said"] == ["I put the summary in /srv/empty-shelf/summary-9.md for you."]
+    assert context["why"] == ["says a file is at /srv/empty-shelf/summary-9.md, and nothing is there"]
+    assert {"did the export work?", "where is the summary?"} <= set(examples)
+
+
+def test_each_rule_a_reply_broke_is_a_failure_of_its_own():
+    from eli.runtime.self_improvement import note_turn_anomalies
+    facts = _turn("where did you put my notes?")
+    _checked(facts, "I've changed my own code so this won't happen again. "
+                    "Your notes are saved at /srv/nowhere/notes-17.txt for you.")
+    assert note_turn_anomalies(facts, "CHAT", "ok") == ["claim", "claim"]
+    for rule in ("says it is changing its own code, and nothing did", "says a file is at {path}, and nothing is there"):
+        assert _failure(f"anomaly (claim): the reply {rule}")[1]["turn"] == facts["request_id"]
+
+
+def test_a_rejection_names_the_turn_it_rejects_and_a_broken_promise_what_it_needed():
+    """A rejection was written as the rejecting sentence with the turn before's action in prose; a broken
+    promise as its own clause."""
+    import uuid
+    from eli.runtime import orchestrator_audit_ledger as oal
+    from eli.runtime.self_improvement import note_turn_anomalies
+    earlier = f"req-{uuid.uuid4().hex[:12]}"
+    oal.record_turn(request_id=earlier, action="WEB_SEARCH", outcome="ok; 3 results")
+    facts = _turn("no, that's wrong")
+    assert note_turn_anomalies(facts, "CHAT", "ok") == ["rejected"]
+    _, context, _ = _failure("anomaly (rejected): the person rejected the reply to a WEB_SEARCH turn")
+    assert context["about"] == earlier and context["turn"] == facts["request_id"]
+    facts = {**_turn("what's on today?"), "promise_unkept": {"clause": "I'll open your calendar now", "action": "OPEN_CALENDAR"}}
+    assert note_turn_anomalies(facts, "CHAT", "ok") == ["promise"]
+    _, context, _ = _failure("anomaly (promise): the reply promised OPEN_CALENDAR and nothing ran")
+    assert context["said"] == "I'll open your calendar now" and context["turn"] == facts["request_id"]

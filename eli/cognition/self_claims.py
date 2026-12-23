@@ -1718,6 +1718,22 @@ def _clause_of(sentence: str, start: int, end: int) -> str:
     return sentence[(before[-1] if before else 0):(after.start() if after else len(sentence))]
 
 
+class Reason(str):
+    """Why a sentence was cut, read as that sentence ("gives a count of 12 layers, ..."). `rule` is the
+    check's wording without this reply's names and figures, so mistakes of one kind are counted together."""
+    rule: str
+
+    def __new__(cls, rule: str, **parts):
+        reason = super().__new__(cls, rule.format(**parts))
+        reason.rule = rule
+        return reason
+
+
+def rule_of(reason: str) -> str:
+    """The rule a reason comes from: its own words when it names nothing of the reply."""
+    return getattr(reason, "rule", "") or str(reason)
+
+
 def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", evidence: str = "") -> Optional[str]:
     """Why a sentence about ELI's own model, load or speed does not hold against the facts, or None.
     Figures are held to the model file, the load and the record's timing (a figure that is the user's own
@@ -1744,26 +1760,26 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
             for raw in (m.group(1), m.group(2)):
                 v = _count_of(raw) if raw else None
                 if v is not None and v not in facts.layers and not _in_words(raw, said_by_user):
-                    return f"gives a count of {raw} layers, which is no count of this load's layers"
+                    return Reason("gives a count of {count} layers, which is no count of this load's layers", count=raw)
 
     if facts.experts and load_talk:
         for m in _EXPERTS_SAID.finditer(s):
             for raw in (m.group(1), m.group(2)):
                 v = _count_of(raw) if raw else None
                 if v is not None and v not in (facts.experts | facts.layers) and not _in_words(raw, said_by_user):
-                    return f"gives a count of {raw} experts, which is not what the model file says"
+                    return Reason("gives a count of {count} experts, which is not what the model file says", count=raw)
 
     if facts.ctx and load_talk:
         for m in _CTX_SAID.finditer(s):
             raw, k = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
             scales = (1000.0, 1024.0) if k else (1.0,)
             if not any(_holds(raw, facts.ctx, sc) for sc in scales) and not _in_words(raw, said_by_user):
-                return f"gives a context of {raw}{k or ''}, which is not this load's"
+                return Reason("gives a context of {size}, which is not this load's", size=f"{raw}{k or ''}")
 
     if facts.batch and load_talk:
         for m in _BATCH_SAID.finditer(s):
             if not _holds(m.group(1), facts.batch) and not _in_words(m.group(1), said_by_user):
-                return f"gives a batch of {m.group(1)}, which is not this load's"
+                return Reason("gives a batch of {size}, which is not this load's", size=m.group(1))
 
     timing = facts.timing or {}
     for m in _RATE_SAID.finditer(s):
@@ -1807,7 +1823,7 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
                 if whole_turn and _in_words(raw, said_by_user):
                     continue                  # the time they saw the turn take, said back to them
                 if not values:
-                    return f"puts {raw} {m.group(3) or 's'} on the {measured[0]}, which the record did not time"
+                    return Reason("puts {time} on the {phase}, which the record did not time", time=f"{raw} {m.group(3) or 's'}", phase=measured[0])
                 if not _holds(raw, values, scale, at_least=at_least):
                     return (f"puts {raw} {m.group(3) or 's'} on the {measured[0]}, and the record timed it at "
                             + ", ".join(f"{v:.1f} s" if v >= 1 else f"{v * 1000:.0f} ms" for v in values[:4]))
@@ -1819,7 +1835,7 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
     if choke and not _NOT_ADVISED.search(s[max(0, choke.start() - 30):choke.start()]):
         named = [p for p in _phases_named(s) if p != "turn"]
         if not named and _UNMEASURED.search(s):
-            return f"puts the time on {_UNMEASURED.search(s).group(0).lower()}, which nothing measured"
+            return Reason("puts the time on {what}, which nothing measured", what=_UNMEASURED.search(s).group(0).lower())
         worst = {p: max(timing.get(p) or [0.0]) for p in ("retrieval", "prompt", "generation", "wait")}
         most = max(worst.values())
         if named and most > 0 and all(worst[p] < most for p in named):
@@ -1834,7 +1850,7 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
     if upkeep and not _NOT_ADVISED.search(s[:upkeep.start()]):
         thing = upkeep.group(0).lower().split()[0]
         if thing[:5] not in facts.text:
-            return f"advises upkeep ({upkeep.group(0)}) that nothing in the record calls for"
+            return Reason("advises upkeep ({upkeep}) that nothing in the record calls for", upkeep=upkeep.group(0))
 
     # A size holds when the load or a reading states that size: "~32GB total VRAM" passed on 2026-12-01 because
     # "32" was in the evidence ("tensor_split [32.0, 9.0]"), on two cards of 16 GB in all.
@@ -1846,7 +1862,7 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
         if not (_holds(m.group(1), stated, mb) or _holds(m.group(1), stated, mb * 1000 / 1024)
                 or _holds(m.group(1), _sizes_in(said_by_user), mb)):
             if facts.sizes_mb or known_text.strip():
-                return f"gives {m.group(1)} {m.group(2)}, which neither the load nor the reading shows"
+                return Reason("gives {figure}, which neither the load nor the reading shows", figure=f"{m.group(1)} {m.group(2)}")
     return None
 
 
@@ -1987,6 +2003,7 @@ class _Check:
         self._period_stems = _stems("\n".join(str(x) for x in (facts.get("_period_lines") or []))) - _stems(asked)
         self._line_open = False  # served text since the last newline
         self.dropped: List[str] = []
+        self.dropped_why: List[Dict[str, str]] = []
         self.kept_words = 0
         self.code_served = False
         self.claimed_acting = False
@@ -2170,15 +2187,15 @@ class _Check:
                 self._source = None            # a command printed it: a file of another copy or project
             elif ours and path is None:
                 self._source = as_named        # its lines are quoted from a file that is not there either
-                return f"names {as_named}, which is not in ELI's code"
+                return Reason("names {name}, which is not in ELI's code", name=as_named)
         if self._source is not None and _LINE_REF.search(s):
             if isinstance(self._source, str):
-                return f"quotes {self._source}, which is not in ELI's code"
+                return Reason("quotes {source}, which is not in ELI's code", source=self._source)
             for code in _QUOTED_CODE.findall(s):
                 if _SOURCE_REF.fullmatch(code.strip()):
                     continue                   # the file's own name in backticks
                 if not _code_in(self._source, code):
-                    return f"quotes code that is not in {self._source.name}"
+                    return Reason("quotes code that is not in {file}", file=self._source.name)
         return ""
 
     def _narrates(self, sentence: str) -> str:
@@ -2213,7 +2230,7 @@ class _Check:
             return "draws on output that was dropped"
         maker = self._invented_maker(s)
         if maker:
-            return f"names {maker} as its maker, and the licence names someone else"
+            return Reason("names {maker} as its maker, and the licence names someone else", maker=maker)
         source = self._against_the_source(s)
         if source:
             return source
@@ -2233,7 +2250,7 @@ class _Check:
         if _DENIES_A_READ.search(s) or _DENIES_AN_ABILITY.search(s):
             able = self._denies_what_it_can(s)
             if able:
-                return f"says it cannot do what it can ({able})"
+                return Reason("says it cannot do what it can ({able})", able=able)
         if self._facts.get("_period_found") and _denies_the_record(s):
             self.denied_record = True
             return "says it has no record of that period, and the record of it is in hand"
@@ -2244,7 +2261,7 @@ class _Check:
                 for d in missing:
                     if d not in self.unrecorded_days:
                         self.unrecorded_days.append(d)
-                return f"writes about {', '.join(missing)}, when nothing is recorded that day"
+                return Reason("writes about {days}, when nothing is recorded that day", days=", ".join(missing))
         try:
             from eli.cognition.output_governor import contradicts_the_loaded_placement
             if contradicts_the_loaded_placement(s, self._loaded):
@@ -2272,7 +2289,7 @@ class _Check:
             return "promises a standing change a reply cannot make"
         left = _states_a_thing_left(s)
         if left and not self._state_on_record(left):
-            return f"says {left[0]} is {left[1]}, and nothing read that"
+            return Reason("says {thing} is {state}, and nothing read that", thing=left[0], state=left[1])
         if _REPORTS_SEEING.search(s) and not self._looked():
             return "says what the screen or an image shows, and nothing looked at one"
         try:
@@ -2286,7 +2303,7 @@ class _Check:
         nowhere = _put_nowhere(s, self._evidence) or (self._locating and _invented_path(s, self._evidence))
         if nowhere:
             self.claimed_acting = True
-            return f"says a file is at {nowhere}, and nothing is there"
+            return Reason("says a file is at {path}, and nothing is there", path=nowhere)
         if _FROM_A_LOOKUP.search(s) and not self._looked_something_up():
             return "says its answer comes from a search, and none ran this turn"
         if self._yes_unbacked and _SAYS_YES.match(s):
@@ -2305,10 +2322,10 @@ class _Check:
             return ""
         name = _invented_identifier(s, self._evidence)
         if name:
-            return f"names `{name}`, which ELI does not have"
+            return Reason("names `{name}`, which ELI does not have", name=name)
         path = _invented_path(s, self._evidence)
         if path:
-            return f"names {path}, which does not exist"
+            return Reason("names {path}, which does not exist", path=path)
         if not ran and _INVENTED_FIX.search(s) and not any(
                 w.lower() in known_identifiers() for w in re.findall(r"\b[A-Z][A-Z_]{3,}\b", s)) and not (
                 self._given and _supported(s, self._record_stems | self._given_stems) >= _SUPPORT_NEEDED):
@@ -2329,7 +2346,7 @@ class _Check:
                 own = str((self._facts or {}).get("held_back") or "").lower()
                 term = _unrecorded_internal(s, f"{self._record_and_asked}\n{own}\n{self._given}")
                 if term:
-                    return f"gives '{term}' as a cause, which the record does not show"
+                    return Reason("gives '{term}' as a cause, which the record does not show", term=term)
                 # Held to the record's words: a cause, unless it is ELI's account of the conversation itself
                 # and names no part of it ("if it looks like a wall of text, that's because I dumped the
                 # internal state to answer your question" was cut the same day; the reply read as a list).
@@ -2337,7 +2354,7 @@ class _Check:
                 if _EXPLAINS.search(s) and not talk:
                     share = _supported(s, self._record_stems | _stems(own) | self._given_stems)
                     if share < _SUPPORT_NEEDED:
-                        return f"explains a cause the record does not carry ({share:.0%} of it is there)"
+                        return Reason("explains a cause the record does not carry ({share:.0%} of it is there)", share=share)
         if self._last_dropped and len(s.split()) <= 30 and _FOLLOWS.search(s):
             return "rests on a claim that was dropped"
         return ""
@@ -2383,12 +2400,12 @@ class _Check:
                 self._line_open = not piece.endswith("\n")
         return out
 
-    def _dropped(self, unit: str) -> List[str]:
+    def _dropped(self, unit: str, why: str = "") -> List[str]:
         self.dropped.append(unit)
-        # for the failure record: a reply that claimed what did not happen is a failure
+        # for the failure record: each sentence cut, with the check that cut it
+        self.dropped_why.append({"said": " ".join(unit.split()), "why": str(why), "rule": rule_of(why)})
         from eli.kernel.request_context import note_turn_fact
-        note_turn_fact("claims_dropped", len(self.dropped))
-        note_turn_fact("claim_dropped", " ".join(unit.split()))
+        note_turn_fact("claims_dropped", list(self.dropped_why))
         # the dropped sentence ended its line: end the line for what was served before it
         return ["\n"] if (self._line_open and "\n" in unit[len(unit.rstrip()):]) else []
 
@@ -2422,7 +2439,7 @@ class _Check:
             titled = self.why(unit)
             self._skip_section = bool(titled) and titled.startswith("writes about ")
             if titled:
-                out += self._dropped(unit)
+                out += self._dropped(unit, titled)
             self._heading, self._dropped_under_heading, self._last_dropped = (None if titled else unit), False, False
             return out
         if self._period_window and _is_day_label(unit, self._period_window):
@@ -2441,7 +2458,7 @@ class _Check:
                 self._echoed.append(unit)
             self._dropped_under_heading = True
             self._last_dropped = True
-            return self._dropped(unit)
+            return self._dropped(unit, reason)
         self._last_dropped = False
         from eli.cognition.reply_check import only_markup, words_of
         if only_markup(unit) and not self.kept_words:

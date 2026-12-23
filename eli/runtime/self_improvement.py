@@ -507,36 +507,57 @@ def note_turn_anomalies(facts: Dict[str, Any], action: str, outcome: str) -> Lis
     """Turns that went wrong without anything raising, put on the record self-analysis reads:
       - the person rejected the last reply (the turn being complained about is the one wrong);
       - an action the model chose was turned into chat;
-      - the reply claimed something and the claim was dropped;
+      - the reply claimed something and the claim was dropped, once for each check that dropped one;
       - the reply promised something and nothing ran.
-    """
+    The error is the kind and the rule broken, never this turn's own words, so mistakes of one kind are one
+    failure counted each time (Memory.failure_signature); what was said, why, and the turn it is about are
+    in its context."""
     said = str(facts.get("user_input") or "").strip()
     if not said or facts.get("parent_request_id"):
         return []
-    kinds: List[tuple] = []
+    turn = str(facts.get("request_id") or "")
+    found: List[tuple] = []          # (kind, rule, what of this turn)
     from eli.cognition.correction_patterns import rejects_reply
     if rejects_reply(said):
         try:
             from eli.runtime import orchestrator_audit_ledger as oal
-            last = next((r for r in oal.recent_turns(4) if not r.get("parent_request_id")), None)
-            if last:
-                kinds.append(("rejected", f"the person rejected the reply to the turn before: that turn was "
-                                          f"{last.get('action') or '?'}, {str(last.get('outcome') or '')}"))
+            last = next((r for r in oal.recent_turns(4) if not r.get("parent_request_id")
+                         and r.get("request_id") != turn), None)
         except Exception as e:
-            kinds.append(("rejected", f"the person rejected the reply to the turn before, which could not be read: {e}"))
+            last, why = None, f"the turn before could not be read: {e}"
+        else:
+            why = "" if last else "no turn before it is on record"
+        if last:
+            found.append(("rejected", f"the person rejected the reply to a {last.get('action') or 'CHAT'} turn",
+                          {"about": last.get("request_id"), "outcome": str(last.get("outcome") or "")}))
+        else:
+            found.append(("rejected", "the person rejected the reply to the turn before", {"why": why}))
     if facts.get("downgraded_from"):
-        kinds.append(("downgraded", f"the model chose {facts['downgraded_from']} and it was answered as chat"))
-    if facts.get("claim_dropped"):
-        kinds.append(("claim", f"the reply said what the record does not back: {facts['claim_dropped']}"))
-    if facts.get("promise_unkept"):
-        kinds.append(("promise", f"the reply promised something and nothing ran: {facts['promise_unkept']}"))
-    if not kinds:
+        found.append(("downgraded", f"the model chose {facts['downgraded_from']} and it was answered as chat", {}))
+    for rule, cut in _by_rule(facts.get("claims_dropped") or []).items():
+        found.append(("claim", f"the reply {rule}", {"rule": rule, "said": [c["said"] for c in cut],
+                                                      "why": [c["why"] for c in cut]}))
+    promise = facts.get("promise_unkept")
+    if promise:
+        found.append(("promise", f"the reply promised {promise.get('action') or 'an action'} and nothing ran",
+                      {"said": promise.get("clause", "")}))
+    if not found:
         return []
     memory = get_self_improvement().memory
-    for kind, what in kinds:
-        memory.log_failure(said, error=f"anomaly ({kind}): {what}", context={"action": action, "outcome": outcome},
-                           source="anomaly")
-    return [k for k, _ in kinds]
+    for kind, broke, what in found:     # what carries the check's own rule where there is one
+        memory.log_failure(said, error=f"anomaly ({kind}): {broke}",
+                           context={"action": action, "outcome": outcome, "kind": kind, "rule": broke,
+                                    "turn": turn, **what}, source="anomaly")
+    return [kind for kind, _, _ in found]
+
+
+def _by_rule(dropped: List[Dict[str, str]]) -> Dict[str, List[Dict[str, str]]]:
+    """The sentences a reply check cut, by the rule each broke (self_claims.Reason)."""
+    out: Dict[str, List[Dict[str, str]]] = {}
+    for cut in dropped:
+        if isinstance(cut, dict) and cut.get("said"):
+            out.setdefault(str(cut.get("rule") or "said what the record does not back"), []).append(cut)
+    return out
 
 
 class SelfImprovementEngine:
