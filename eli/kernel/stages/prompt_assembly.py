@@ -1,9 +1,5 @@
-"""Stage: prompt + evidence + persona-brief assembly.
-
-Builds the enhanced system prompt, gathers and attaches executor evidence,
-assembles the grounded evidence context and the precise working-memory context,
-and splices the persona hand-off. Composed onto CognitiveEngine as a mixin, so
-the methods here keep reading engine state through `self` exactly as before.
+"""Stage: building the prompt. The system prompt, the executor's evidence, the grounded evidence and working-memory
+context, and the persona hand-off. A mixin on CognitiveEngine, so it reads the engine's state through `self`.
 """
 from __future__ import annotations
 
@@ -34,9 +30,8 @@ log = get_logger(__name__)
 
 
 def _stored_suggestion_text(stored: Any) -> str:
-    """The words of an improvements row's suggestion: some writers store a JSON object with a
-    "suggestion" field, others the plain sentence. Every plain one was parsed as JSON and logged a
-    traceback, three to a turn."""
+    """The words of an improvements row's suggestion, stored either as a JSON object with a "suggestion" field or as
+    the plain sentence."""
     text = str(stored or "")
     if text.lstrip().startswith("{"):
         try:
@@ -66,8 +61,7 @@ def _date_facts_line(user_input: Any) -> str:
 
 
 def _users_own_words(text: str) -> str:
-    """What the user said this turn, not a reasoning pass's instructions to itself (read as the user's,
-    they set the reply's tone and went on the emotion timeline)."""
+    """What the user said this turn, without a reasoning pass's instructions to itself."""
     try:
         said = str((_request_context.turn_facts_var.get() or {}).get("user_input") or "").strip()
         if said:
@@ -79,9 +73,8 @@ def _users_own_words(text: str) -> str:
 
 
 def _follow_up_line() -> str:
-    """What this message is a reply to, said outright. A small model shown "yes please" under
-    its own offer went on describing what it could do; shown "B" under its own either/or, it
-    asked again."""
+    """What this message answers, said outright, so a short "yes please" or "B" is read against ELI's own offer or
+    question."""
     try:
         agreed = _request_context.agreed_task_var.get()
         facts = _request_context.turn_facts_var.get() or {}
@@ -112,9 +105,8 @@ def _follow_up_line() -> str:
 
 
 def _belief_line() -> str:
-    """What the user's message disagreed with, and what ELI made of it (eli/cognition/belief.voice):
-    kept what it holds, or found the evidence does not settle it. Said outright so the reply says it,
-    in ELI's own words, instead of the store deciding it silently."""
+    """What the user's message disagreed with, and what ELI made of it (eli/cognition/belief.voice): it keeps what it
+    holds, or the evidence does not settle it. Said outright, so the reply says it in ELI's own words."""
     try:
         verdicts = list((_request_context.turn_facts_var.get() or {}).get("belief_verdicts") or [])
     except Exception:
@@ -155,8 +147,7 @@ class PromptAssemblyMixin:
 
     @staticmethod
     def _cap_text(text: str, budget_chars: int, label: str = "evidence") -> str:
-        """Bound an evidence block to `budget_chars` characters, with a marker when the cap fires, so
-        prompt bloat cannot push past n_ctx and starve generation."""
+        """An evidence block cut to `budget_chars` characters, marked when cut, so it cannot push past the window."""
         if text is None:
             return ""
         s = str(text)
@@ -171,9 +162,8 @@ class PromptAssemblyMixin:
 
     @classmethod
     def _fit_blocks(cls, head: str, blocks: List[str], budget_chars: int, message: str) -> str:
-        """`head` and as many of `blocks` as fit `budget_chars`, whole, in their own order. A block
-        that has to go is the one least related to the message (scoring.term_overlap); `head` alone
-        over the budget is capped as before."""
+        """`head` and as many of `blocks` as fit `budget_chars`, whole, in their order. The ones dropped are those
+        least related to the message (scoring.term_overlap); `head` by itself over the budget is cut."""
         parts = [b for b in (blocks or []) if b]
         joined = "\n\n".join(filter(None, [head] + parts))
         if len(joined) <= budget_chars:
@@ -348,7 +338,7 @@ Answer:"""
                                situation_brief: str = "") -> str:
         # Every per-turn reading below is of what the user said this turn, not of the prompt (which can open with the recent conversation).
         said = _users_own_words(user_input)
-        # Phatic greetings skip the full persona/awareness/timeline stack (slow prompt eval on CPU-only laptops).
+        # A greeting skips the full persona, awareness and timeline blocks.
         try:
             if _is_brief_phatic_prompt(str(said or "").strip().lower()):
                 return self._build_phatic_minimal_system(
@@ -386,8 +376,8 @@ Answer:"""
         except Exception:
             log.debug("tone_adaptor situation brief skipped", exc_info=True)
 
-        # ── Proactive self-heal notice (recurring-error escalation) ──
-        # A recurring error ELI flagged (≥5×) or tried to self-fix (≥10×) is raised briefly, once, before the answer.
+        # A recurring error, raised
+        # A recurring error ELI flagged or tried to fix itself is said briefly, once, before the answer.
         try:
             from eli.runtime.self_improvement import consume_self_heal_notice as _csn
             _note = _csn()
@@ -414,7 +404,7 @@ Answer:"""
         persona = self._compact_persona() if compact else _load_persona_text()
         reasoning_instruction = self._reasoning_mode_instruction(
             reasoning_mode)
-        # Reasoning mode is a private strategy. On grounded/broker turns the persona is trimmed (head kept: VOICE + HARD CONSTRAINTS) to the room the evidence leaves.
+        # Reasoning mode is a private strategy. On grounded and broker turns the persona is trimmed to the room the evidence leaves (VOICE and HARD CONSTRAINTS kept).
         try:
             from eli.cognition.context_budget import chars_per_token, head_within, output_reserve_tokens
             _nctx = self._effective_n_ctx()
@@ -433,7 +423,7 @@ Answer:"""
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # Grounded runtime identity: always inject the mounted model name, so stale memory cannot cite a prior session's model.
+        # The loaded model's name always goes in, so an old memory cannot name another session's model.
         try:
             from eli.runtime.live_introspection import _runtime_core as _rc_id
             _core_id = _rc_id()
@@ -469,8 +459,8 @@ Answer:"""
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # Load user profile from user_profile.json — separate from ELI's persona.
-        # Injected prominently so quantized models see it near the top.
+        # The user's profile from user_profile.json, apart from ELI's persona,
+        # near the top, where a quantized model reads it.
         _user_profile_block = ""
         try:
             from eli.kernel.state import get_user_profile_text as _get_profile
@@ -478,7 +468,7 @@ Answer:"""
         except Exception:
             log.debug("suppressed exception", exc_info=True)
         if not _user_profile_block:
-            # Fallback: name only from state.json
+            # else the name alone, from state.json
             try:
                 from eli.kernel.state import get_user_name as _gun_early
                 _n = _gun_early().strip()
@@ -498,8 +488,7 @@ Answer:"""
             )
 
 
-        # Smalltalk/phatic prompts are not "nothing"; they are rapport, tone,
-        # chemistry, and local-user preference signals.
+        # Small talk still says something: rapport, tone and what the user likes.
         try:
             _is_phatic_smalltalk = _is_brief_phatic_prompt(str(said or "").strip().lower())
         except Exception:
@@ -552,11 +541,11 @@ Answer:"""
         if _phatic_style_rule or _opinion_style_rule:
             base_rules += "\n" + _phatic_style_rule + _opinion_style_rule
 
-        # Runtime facts come from the situation brief (context_synthesiser._get_runtime_state); this is a no-op.
+        # The runtime facts are in the situation brief (context_synthesiser._get_runtime_state).
         def inject_runtime_facts(prompt: str) -> str:
-            return prompt  # no-op — facts live in the SITUATION BRIEF now
+            return prompt  # nothing to do: the facts are in the situation brief
 
-        # ── Working memory block (session-pinned facts) ──
+        # Working memory: the facts pinned for the session
         _wm_block = ""
         try:
             if self._working_memory:
@@ -564,7 +553,7 @@ Answer:"""
         except Exception:
             _wm_block = ""
 
-        # ── Engagement/session narrative ──
+        # How the session is going
         _engagement_block = ""
         try:
             if self._engagement:
@@ -613,8 +602,8 @@ Answer:"""
                 "full list", "complete list", "full answer", "all of it", "full details",
                 "every detail", "nothing left out", "be thorough",
             ))
-            # Public mode names (Quick/Normal/Advanced/Research/Expert); keys are the
-            # stable internal strategy ids. The internal id is never shown to the user.
+            # The mode names the user sees (Quick, Normal, Advanced, Research, Expert), keyed by the internal strategy ids,
+            # which are never shown.
             _VALID_MODES_C = {
                 "quick":           "Quick",
                 "chain_of_thought":"Normal",
@@ -659,7 +648,7 @@ Answer:"""
                                 user_input, reasoning_instruction)
             return enhanced_system
 
-        # Non-compact branch
+        # the full prompt
         enhanced_system = f"{persona}\n\n{base_rules}\n"
         if reasoning_instruction:
             enhanced_system += reasoning_instruction + "\n\n"
@@ -692,7 +681,7 @@ Answer:"""
             "- For casual dialogue, jokes, callbacks, short fragments, and conversational continuity: use RECENT DIALOGUE plus ordinary conversational/common cultural knowledge. Do not treat banter as a support ticket.\n"
             "- Your response must begin with ELI's own words."
         )
-        # ── Response discipline rules (appended last so they override persona) ──
+        # The reply rules, last, so they win over the persona
         import time as _time
         _now = _time.strftime("%H:%M:%S UTC%z", _time.localtime())
         _date = _time.strftime("%A %d %B %Y", _time.localtime())
@@ -744,7 +733,7 @@ Answer:"""
             "\n- PAST SESSION MEMORY: Profile fields labelled 'Recalled past topics' or 'Recalled research areas' are from PREVIOUS sessions — treat as background recall context only. Never loop back to them when answering an unrelated question, never state them as your current ongoing activity, and do not repeat them across multiple turns. If relevant to the current question, reference them once as recalled context ('from a previous session...')."
             "\n- NO SOCIAL DEFLECTION: Do not end a substantive answer with 'How about you?', 'And yourself?', 'What about you?', or similar. Answer the question directly. ELI does not redirect questions back at the user to avoid answering."
         )
-        # Re-inject the mode names at the very end, quick included, so ELI knows all valid names.
+        # The mode names again at the end, Quick included, so ELI knows every one.
         _VALID_MODES = {
             "quick":           "Quick",
             "chain_of_thought":"Normal",
@@ -768,8 +757,8 @@ Answer:"""
         return enhanced_system
 
     def _note_scaffold(self, system: str, *parts) -> None:
-        """Keep how much of the prompt was rules, profile and scaffolding, so the next turn sizes
-        the persona against a measured figure (it was a fixed 12000 characters)."""
+        """Keep how much of the prompt was rules, profile and scaffolding, so the next turn sizes the persona against a
+        measured figure."""
         try:
             self._last_scaffold_chars = max(0, len(system or "") - sum(len(str(x or "")) for x in parts))
         except Exception:
@@ -832,7 +821,7 @@ Answer:"""
         )
         if any(x in low for x in _pipeline_triggers) or any(x in low for x in _agent_triggers):
             try:
-                # Live from the source: name + description only (file paths bloat the prompt).
+                # From the source: name and description only, no file paths.
                 from eli.kernel.pipeline import STEPS
                 from eli.cognition.agent_bus import _ALL_AGENTS
 
@@ -850,7 +839,7 @@ Answer:"""
             except Exception as _live_err:
                 lines.append(f"(live pipeline/agent data unavailable: {_live_err})")
 
-        # ── Error / log / glitch introspection ──
+        # Errors, logs and glitches
         _log_triggers = (
             "glitch", "error log", "what errors", "what went wrong", "failure log",
             "logs and timestamps", "show logs", "your logs", "what failures",
@@ -923,7 +912,7 @@ Answer:"""
                 if self._awareness.code_report_has_changes:
                     lines.append(self._awareness.code_report_briefing)
 
-        # Cap the grounded-evidence block (6 KB) so it cannot crowd out the persona, the query and the generation budget.
+        # The grounded evidence is capped so it leaves room for the persona, the message and the reply.
         return self._cap_text("\n".join(lines).strip(), 6144, "grounded_evidence")
 
     def _build_dynamic_status_evidence(self, user_input, proposed_response, trace=None) -> str:
@@ -963,8 +952,7 @@ Answer:"""
         )
 
     def _execution_grounding_block(self, bus_result) -> str:
-        """Factual ledger of what the executor ACTUALLY did this turn, plus a hard rule against claiming
-        unexecuted actions: the model may describe as done only what the executor confirms here."""
+        """What the executor did this turn, with the rule that only what it confirms here may be called done."""
         action = ""
         try:
             action = str(getattr(bus_result, "intent_action", "") or "").upper().strip()
@@ -1024,8 +1012,8 @@ Answer:"""
         if cached is not None:
             return cached
 
-        # Greetings/check-ins: skip the 10k+ synthesiser handoff (memory, runtime blocks,
-        # project recall) but keep ELI's rapport steering + name + recent thread.
+        # A greeting skips the synthesiser's hand-off (memory, runtime, projects) and keeps ELI's rapport, the name
+        # and the recent turns.
         try:
             if _is_brief_phatic_prompt(str(user_input or "").strip().lower()):
                 return self._build_phatic_handoff_brief(user_input, working_memory=working_memory)
@@ -1170,7 +1158,7 @@ Answer:"""
 
             return str(result).strip()
 
-        # DIAGNOSTIC_EVIDENCE (non-quick modes): the introspection layer's runtime facts, spliced in so the reply is grounded.
+        # DIAGNOSTIC_EVIDENCE (all but Quick): the introspection layer's runtime facts.
         try:
             _diag_block = str(getattr(self, "_diagnostic_evidence_block", "") or "").strip()
             if _diag_block:
@@ -1181,7 +1169,7 @@ Answer:"""
         except Exception as _diag_inject_err:
             log.debug(f"[COGNITIVE] diagnostic evidence inject skipped: {_diag_inject_err}")
 
-        # LAST_TURN_TRACE: meta-questions about the prior response grounded in AgentBus data (_prev_bus_result is the turn asked about).
+        # LAST_TURN_TRACE: a question about the last reply is answered from the agent bus (_prev_bus_result is that turn).
         try:
             prev = getattr(self, "_prev_bus_result", None)
             if prev is not None:
@@ -1212,7 +1200,7 @@ Answer:"""
         except Exception as _lt_err:
             log.debug(f"[COGNITIVE] last-turn trace inject skipped: {_lt_err}")
 
-        # Meta-conversation: inject the ACTUAL prior response text so ELI can explain or correct it.
+        # A question about the conversation gets the last reply's own text, so ELI can explain or correct it.
         try:
             from eli.cognition.correction_patterns import is_meta_conversation as _is_meta_conv
             if _is_meta_conv(user_input):
@@ -1253,10 +1241,10 @@ Answer:"""
             log.debug(f"[COGNITIVE] persona handoff build failed: {e}")
             brief = ""
 
-        # Proactive daemon output: the latest patterns/insights (under 30 min old), without a "proactive status" query.
+        # The proactive daemon's latest patterns and insights, while they are recent.
         _extra_blocks = []
-        _live_self_status = ""  # real telemetry — emitted ABOVE the cap (never truncated)
-        # Turn dossier awareness — insight/deepening only; orchestrator already retrieved memory.
+        _live_self_status = ""  # real telemetry, above the cap so it is never cut
+        # The turn dossier's insight only; the orchestrator already fetched the memory.
         try:
             from eli.cognition.turn_dossier import handoff_blocks_from_dossier
             _dossier = None
@@ -1300,18 +1288,18 @@ Answer:"""
             )
             if _pro_ctx_file.exists() and not _has_proactive_dossier:
                 _pro_age = _inj_time.time() - _pro_ctx_file.stat().st_mtime
-                if _pro_age < 1800:  # only inject if written within last 30 min
+                if _pro_age < 1800:  # under 30 minutes old
                     _pro_text = _pro_ctx_file.read_text(encoding="utf-8").strip()
                     if _pro_text:
                         _extra_blocks.append(f"[PROACTIVE AWARENESS]\n{_pro_text}")
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # ── Self-awareness: habit execution summary ──
+        # What the habits did
         try:
             _habit_file = _inj_paths().artifacts_dir / "proactive" / "latest_action.txt"
             if _habit_file.exists():
                 _habit_age = _inj_time.time() - _habit_file.stat().st_mtime
-                if _habit_age < 3600:  # inject if within last hour
+                if _habit_age < 3600:  # under an hour old
                     _habit_text = _habit_file.read_text(encoding="utf-8").strip()
                     if _habit_text:
                         _extra_blocks.append(f"[RECENT SELF-IMPROVEMENT SIGNALS]\n{_habit_text}")
@@ -1321,7 +1309,7 @@ Answer:"""
         # Computed once, outside the blocks that use it: a failed world-state read must not disarm the self-status guard.
         _ui_low = str(user_input or "").lower()
 
-        # Current-turn activity anchor — overrides stale profile/memory entertainment hits.
+        # What the user is doing now, which wins over older profile and memory hits.
         try:
             from eli.cognition.user_claim_validator import extract_current_user_activity
             _turn_activity = extract_current_user_activity(user_input or "")
@@ -1416,7 +1404,7 @@ Answer:"""
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # Real self-status (anti-confabulation): the real GPU temp/util/VRAM, uptime and model, so ELI cites the truth or says it does not track that.
+        # ELI's real status (GPU temperature, use and VRAM, uptime, model), so it says what is true or that it does not track it.
         try:
             _self_physical = bool(re.search(
                 r"\b(how (?:are|r) (?:you|u)|how(?:'?s| is) it going|how was your (?:sleep|night|day)|"
@@ -1525,7 +1513,7 @@ Answer:"""
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # ── Home awareness: on a home/device question, the REAL device state from ELI's own device server ──
+        # A question about the home gets the devices' real state from ELI's device server
         try:
             if re.search(r"\b(lights?|lamp|switch|plug|outlet|thermostat|heater|fan|"
                          r"devices?|rooms?|kitchen|living\s?room|bedroom|turn (?:on|off)|dim|"
@@ -1554,7 +1542,7 @@ Answer:"""
                 brief = brief + "\n\n" + _session_thread
         except Exception:
             log.debug("[COGNITIVE] session thread inject skipped", exc_info=True)
-        # Real self-status rides ABOVE the cap: truncation must never drop the measured telemetry.
+        # ELI's real status sits above the cap, so it is never cut.
         if _live_self_status:
             brief = brief + "\n\n" + _live_self_status
         if _verified_evidence_packet:
@@ -1585,13 +1573,8 @@ Answer:"""
     def assemble_precise_context(self, user_input: str, working_memory=None,
                                  short_term_memory=None, intent: Optional[Dict[str, Any]] = None,
                                  reasoning_mode: Optional[str] = None, **kwargs):
-        """
-        Public contract for orchestrator / GUI PATH2 compatibility.
-
-        This method must consume orchestrator-produced working memory first.
-        It should not re-run the retrieval pipeline unless no assembled state
-        exists at all.
-        """
+        """The context for the orchestrator and the GUI: the orchestrator's working memory when there is any, and the
+        retrieval run again only when nothing was assembled."""
         final_prompt = user_input
         blocks: List[str] = []
 
@@ -1681,7 +1664,7 @@ Answer:"""
 
         assembled_context = "\n\n".join(b for b in blocks if b).strip()
 
-        # Last-resort fallback only if orchestrator gave us nothing useful.
+        # Only when the orchestrator gave nothing to use.
         if not assembled_context:
             try:
                 recent = self.memory.get_recent_conversation(5, user_id=self.user_id) or []
@@ -1760,7 +1743,7 @@ Answer:"""
         limit_assistant: int = 3,
         scan_turns: int = 24,
     ) -> List[str]:
-        """Assistant replies from live session context first, then DB fallback."""
+        """ELI's replies from the live session, else from the database."""
         _prev_eli: List[str] = []
         _sources: List[Any] = []
         if recent_turns:
