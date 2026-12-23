@@ -541,6 +541,8 @@ def note_turn_anomalies(facts: Dict[str, Any], action: str, outcome: str) -> Lis
     if promise:
         found.append(("promise", f"the reply promised {promise.get('action') or 'an action'} and nothing ran",
                       {"said": promise.get("clause", "")}))
+    from eli.runtime.lessons import observe_reply
+    observe_reply(facts.get("reply_lessons") or [], {f"anomaly ({kind}): {broke}" for kind, broke, _ in found})
     if not found:
         return []
     memory = get_self_improvement().memory

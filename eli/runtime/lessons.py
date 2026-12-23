@@ -11,6 +11,12 @@ estimator, eli/runtime/action_outcomes.reliability). A lesson shown worse than t
 shown no worse is renewed when it expires; one nothing has shown either way (or with no baseline to
 hold it to) expires unconfirmed.
 
+**Reply lessons** (unit REPLY) are about ELI's own replies: a mistake the reply checks keep catching
+(note_turn_anomalies writes one counted failure per rule broken) is put in the system prompt (reply_brief)
+and checked on the turns it was shown for, helped when that turn's reply did not make it again
+(observe_reply). They are judged as action lessons are, against the share of turns that did not make
+the mistake before the lesson.
+
 **Lever lessons** change a part of ELI that its outcomes flag as worse than its peers
 (epistemics.rank: a router rule, a reply path; action_outcomes.unreliable: an action). Each pulls one
 lever, at most one open lesson per part:
@@ -37,6 +43,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -53,6 +60,10 @@ LEVERS = (PARSER_FIRST, HOLD, PROVEN_FIRST, REPAIR)
 OPEN, KEPT, REVERTED, LIFTED, RELEASED, CLOSED = "open", "kept", "reverted", "lifted", "released", "closed"
 # The kind of a lesson about an action (its unit is the action's name).
 ACTION = "action"
+# The kind and unit of a lesson about ELI's replies, and the mistakes one is learned from: those the
+# turn's own reply shows made or not, so the turn it is shown for checks it.
+REPLY = "REPLY"
+_REPLY_MISTAKES = ("claim", "promise")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS lessons (
@@ -147,7 +158,7 @@ def propose(applies_to: str, trigger: str, evidence: List[str], proposed_change:
             hypothesis: str = "", predicted_outcome: str = "", ttl_days: float = DEFAULT_TTL_DAYS,
             now: Optional[float] = None, conn: Optional[sqlite3.Connection] = None, category: str = "",
             scope: Optional[List[str]] = None, baseline: Optional[tuple] = None,
-            siblings: Optional[List[str]] = None) -> Optional[int]:
+            siblings: Optional[List[str]] = None, kind: str = ACTION) -> Optional[int]:
     """Record a lesson. The same trigger again adds evidence instead of a second lesson. `baseline` is
     (rate, runs) of the action before the lesson, what the lesson is judged against. A lesson is kept
     whole: its texts were cut to a length, mid-word, and one kept cut short before is the same lesson
@@ -163,7 +174,7 @@ def propose(applies_to: str, trigger: str, evidence: List[str], proposed_change:
             said = trigger.strip()
             row = next((r[:3] for r in conn.execute(
                 "SELECT id, evidence, status, trigger_text FROM lessons WHERE applies_to = ? AND kind = ? "
-                "AND status = 'active'", (applies_to.upper(), ACTION)).fetchall()
+                "AND status = 'active'", (applies_to.upper(), kind)).fetchall()
                 if r[3] and len(r[3]) < len(said) and said.startswith(str(r[3]))
                 and str(r[3])[-1].isalnum() and said[len(r[3])].isalnum()), None)      # it stops inside a word
             if row:
@@ -184,7 +195,7 @@ def propose(applies_to: str, trigger: str, evidence: List[str], proposed_change:
             (key, applies_to.upper(), trigger.strip(), json.dumps(list(evidence)[-6:]), hypothesis,
              proposed_change, predicted_outcome, now, now + float(ttl_days) * 86400.0, category,
              json.dumps(list(scope or [])), baseline[0] if baseline else None, baseline[1] if baseline else 0,
-             json.dumps(list(siblings or [])), ACTION, applies_to.upper()))
+             json.dumps(list(siblings or [])), kind, applies_to.upper()))
         conn.commit()
         return int(cur.lastrowid)
     finally:
@@ -384,6 +395,78 @@ def brief(action: Optional[str] = None, *, args: Optional[Dict[str, Any]] = None
     return "Lessons to apply:\n" + "\n".join(lines)
 
 
+def reply_brief(*, limit: int = 3) -> Tuple[str, List[int]]:
+    """The lessons about ELI's own replies as lines for the system prompt, and their ids for the turn's
+    record (observe_reply checks exactly those). In the order they were learned, so the lines stay the
+    same from turn to turn while the lessons do. ("", []) when there are none."""
+    try:
+        rows = sorted(applicable(REPLY, limit=limit), key=lambda r: r["id"])
+    except Exception:
+        log.debug("reply lessons not read", exc_info=True)
+        return "", []
+    if not rows:
+        return "", []
+    return ("MISTAKES YOUR REPLIES KEEP MAKING (each is checked on the replies it is shown for):\n"
+            + "\n".join(f"- {r['change']}" for r in rows)), [int(r["id"]) for r in rows]
+
+
+def observe_reply(shown: List[int], made: set) -> None:
+    """Called when a turn ends: each reply lesson shown for it gets one check, helped when the turn's reply
+    did not make the mistake the lesson is about. `made` holds the turn's mistakes as the failure record
+    words them (eli/runtime/self_improvement.note_turn_anomalies)."""
+    shown = [int(i) for i in shown or []]
+    if not shown:
+        return
+    conn = _connect()
+    try:
+        for lid, trigger in conn.execute(f"SELECT id, trigger_text FROM lessons WHERE kind = ? AND id IN "
+                                         f"({','.join('?' * len(shown))})", [REPLY, *shown]).fetchall():
+            record_outcome(lid, trigger not in made, conn=conn)
+    finally:
+        conn.close()
+
+
+def _reply_lessons(src: sqlite3.Connection, since: float, min_count: int, days: float, now: float) -> List[int]:
+    """Lessons from the reply mistakes made at least min_count times. The baseline is the share of turns that
+    did not make it, from the window's start or the first time it was made if that was earlier."""
+    have = {r[1] for r in src.execute("PRAGMA table_info(failures)")}
+    if not {"error", "context", "source", "occurrence_count", "first_seen", "last_seen"} <= have:
+        return []
+    rows = src.execute(
+        "SELECT error, context, occurrence_count, first_seen FROM failures WHERE source = 'anomaly' "
+        "AND last_seen >= ? AND occurrence_count >= ? AND COALESCE(status, 'open') NOT IN ('resolved', 'closed') "
+        "ORDER BY occurrence_count DESC", (since, int(min_count))).fetchall()
+    made: List[int] = []
+    for error, context, count, first in rows:
+        try:
+            ctx = json.loads(context or "{}")
+        except ValueError:
+            continue
+        kind = str(ctx.get("kind") or "") if isinstance(ctx, dict) else ""
+        mistake = str(error or "").partition(": ")[2].strip()
+        if kind not in _REPLY_MISTAKES or not mistake:
+            continue
+        base = None
+        try:
+            from eli.runtime.orchestrator_audit_ledger import turns_since
+            turns = turns_since(min(since, float(first or since)))
+            if turns >= int(count):
+                base = (round((turns - int(count)) / turns, 4), turns)
+        except Exception:
+            log.debug("turns since the mistake not counted", exc_info=True)
+        read = re.sub(r"\{[^{}]*\}", "…", mistake)
+        lid = propose(
+            REPLY, str(error), [f"{count} replies in the last {int(days)} days"],
+            f"{read[0].upper()}{read[1:]}. Say such a thing only when this turn's record shows it.",
+            hypothesis=f"Told of it before replying, the model makes this {kind} mistake less often.",
+            predicted_outcome=(f"Replies make it less often than the {1 - base[0]:.0%} of turns before this lesson."
+                               if base else "Replies stop making it."),
+            now=now, category=kind, baseline=base, kind=REPLY)
+        if lid:
+            made.append(lid)
+    return made
+
+
 def _failure_rows(src: sqlite3.Connection, since: float) -> List[tuple]:
     """(error, context, occurrence_count) of the open failures seen since `since`, from the one failure store
     (the failures table that Memory.log_failure writes). note_turn_anomalies rows are left out: their context
@@ -414,7 +497,8 @@ def _failure_action(context: Any) -> str:
 
 
 def from_failure_clusters(*, days: float = 14.0, min_count: int = 3, now: Optional[float] = None) -> List[int]:
-    """Lessons from failures that keep happening: same action and error, at least min_count times."""
+    """Lessons from failures that keep happening: same action and error, at least min_count times, and
+    the same mistake in ELI's replies at least min_count times (reply lessons)."""
     made: List[int] = []
     now = float(now if now is not None else time.time())
     try:
@@ -422,6 +506,7 @@ def from_failure_clusters(*, days: float = 14.0, min_count: int = 3, now: Option
         src = sqlite3.connect(str(agent_db_path()), timeout=10)
         try:
             rows = _failure_rows(src, now - days * 86400.0)
+            made += _reply_lessons(src, now - days * 86400.0, min_count, days, now)
         finally:
             src.close()
     except Exception:

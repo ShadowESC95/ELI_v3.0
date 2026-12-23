@@ -7,7 +7,6 @@ the methods here keep reading engine state through `self` exactly as before.
 """
 from __future__ import annotations
 
-import os
 import json
 import re
 import time
@@ -530,6 +529,15 @@ Answer:"""
         _mounted_auth = _mounted_model_authority_line()
         if _mounted_auth:
             base_rules += _mounted_auth + "\n\n"
+        try:
+            from eli.runtime.lessons import reply_brief
+            _reply_lessons, _reply_lesson_ids = reply_brief()
+            if _reply_lessons:
+                base_rules += _reply_lessons + "\n\n"
+                from eli.kernel.request_context import note_turn_fact
+                note_turn_fact("reply_lessons", _reply_lesson_ids)
+        except Exception:
+            log.debug("reply lessons left out of the prompt", exc_info=True)
         if _awareness_text and str(_awareness_text).strip():
             base_rules += str(_awareness_text).strip() + "\n\n"
         try:

@@ -360,9 +360,21 @@ def test_the_next_test_starts_with_no_daemon_thread_working():
 
 # ── what a turn that went wrong leaves on the record: the kind of mistake, not the turn's own words ──
 
-def _turn(said: str) -> dict:
+@pytest.fixture()
+def records(tmp_path, monkeypatch):
+    """This test's own failure record, turn ledger and lessons, read and written by the real code."""
+    import eli.runtime.self_improvement as SI
+    from eli.memory import Memory
+    agent = tmp_path / "agent.sqlite3"
+    monkeypatch.setattr("eli.core.paths.agent_db_path", lambda: agent)
+    monkeypatch.setattr("eli.core.paths.orchestrator_audit_db_path", lambda: tmp_path / "ledger.sqlite3")
+    monkeypatch.setattr(SI, "_self_engine", SI.SelfImprovementEngine(memory=Memory(db_path=str(agent), db_type="agent")))
+    return agent
+
+
+def _turn(said: str, **facts) -> dict:
     import uuid
-    return {"user_input": said, "request_id": f"req-{uuid.uuid4().hex[:12]}"}
+    return {"user_input": said, "request_id": f"req-{uuid.uuid4().hex[:12]}", **facts}
 
 
 def _failure(error: str):
@@ -373,58 +385,105 @@ def _failure(error: str):
     return None if row is None else (int(row[0]), json.loads(row[1] or "{}"), json.loads(row[2] or "[]"))
 
 
-def _checked(facts: dict, reply: str) -> None:
+def _replied(facts: dict, reply: str) -> list:
+    """The turn as the engine ends it: the reply check on its reply, its mistakes on the record, then the
+    turn on the ledger."""
     from eli.cognition import self_claims
     from eli.kernel import request_context as rc
+    from eli.runtime import orchestrator_audit_ledger as oal
+    from eli.runtime.self_improvement import note_turn_anomalies
     token = rc.turn_facts_var.set(facts)
     try:
         self_claims.drop_invented_self_claims(reply)
     finally:
         rc.turn_facts_var.reset(token)
+    made = note_turn_anomalies(facts, "CHAT", "ok")
+    oal.record_turn(request_id=facts["request_id"], action="CHAT", outcome="ok")
+    return made
 
 
-def test_claims_cut_for_one_rule_are_one_failure_counted_each_time():
+MISSING_FILE = "anomaly (claim): the reply says a file is at {path}, and nothing is there"
+
+
+def test_claims_cut_for_one_rule_are_one_failure_counted_each_time(records):
     """Each claim failure was written with the dropped sentence as its error, so no two were ever one
-    failure, and nothing said which check had cut it: 184 conversation failures that could not be grouped."""
-    from eli.runtime.self_improvement import note_turn_anomalies
-    error = "anomaly (claim): the reply says a file is at {path}, and nothing is there"
-    before = (_failure(error) or (0,))[0]
+    failure, and nothing said which check had cut it."""
     for said, reply in (("did the export work?", "The export is at /srv/nothing-here/report-2.csv now."),
                         ("where is the summary?", "I put the summary in /srv/empty-shelf/summary-9.md for you.")):
         facts = _turn(said)
-        _checked(facts, reply)
-        assert note_turn_anomalies(facts, "CHAT", "ok") == ["claim"]
-    count, context, examples = _failure(error)
-    assert count == before + 2
+        assert _replied(facts, reply) == ["claim"]
+    count, context, examples = _failure(MISSING_FILE)
+    assert count == 2
     assert context["rule"] == "says a file is at {path}, and nothing is there" and context["turn"] == facts["request_id"]
     assert context["said"] == ["I put the summary in /srv/empty-shelf/summary-9.md for you."]
     assert context["why"] == ["says a file is at /srv/empty-shelf/summary-9.md, and nothing is there"]
-    assert {"did the export work?", "where is the summary?"} <= set(examples)
+    assert examples == ["did the export work?", "where is the summary?"]
 
 
-def test_each_rule_a_reply_broke_is_a_failure_of_its_own():
-    from eli.runtime.self_improvement import note_turn_anomalies
+def test_each_rule_a_reply_broke_is_a_failure_of_its_own(records):
     facts = _turn("where did you put my notes?")
-    _checked(facts, "I've changed my own code so this won't happen again. "
-                    "Your notes are saved at /srv/nowhere/notes-17.txt for you.")
-    assert note_turn_anomalies(facts, "CHAT", "ok") == ["claim", "claim"]
-    for rule in ("says it is changing its own code, and nothing did", "says a file is at {path}, and nothing is there"):
-        assert _failure(f"anomaly (claim): the reply {rule}")[1]["turn"] == facts["request_id"]
+    assert _replied(facts, "I've changed my own code so this won't happen again. "
+                           "Your notes are saved at /srv/nowhere/notes-17.txt for you.") == ["claim", "claim"]
+    for error in ("anomaly (claim): the reply says it is changing its own code, and nothing did", MISSING_FILE):
+        assert _failure(error)[1]["turn"] == facts["request_id"]
 
 
-def test_a_rejection_names_the_turn_it_rejects_and_a_broken_promise_what_it_needed():
+def test_a_rejection_names_the_turn_it_rejects_and_a_broken_promise_what_it_needed(records):
     """A rejection was written as the rejecting sentence with the turn before's action in prose; a broken
     promise as its own clause."""
-    import uuid
     from eli.runtime import orchestrator_audit_ledger as oal
     from eli.runtime.self_improvement import note_turn_anomalies
-    earlier = f"req-{uuid.uuid4().hex[:12]}"
-    oal.record_turn(request_id=earlier, action="WEB_SEARCH", outcome="ok; 3 results")
+    earlier = _turn("find me a ferry timetable")
+    oal.record_turn(request_id=earlier["request_id"], action="WEB_SEARCH", outcome="ok; 3 results")
     facts = _turn("no, that's wrong")
     assert note_turn_anomalies(facts, "CHAT", "ok") == ["rejected"]
     _, context, _ = _failure("anomaly (rejected): the person rejected the reply to a WEB_SEARCH turn")
-    assert context["about"] == earlier and context["turn"] == facts["request_id"]
-    facts = {**_turn("what's on today?"), "promise_unkept": {"clause": "I'll open your calendar now", "action": "OPEN_CALENDAR"}}
+    assert context["about"] == earlier["request_id"] and context["turn"] == facts["request_id"]
+    facts = _turn("what's on today?", promise_unkept={"clause": "I'll open your calendar now", "action": "OPEN_CALENDAR"})
     assert note_turn_anomalies(facts, "CHAT", "ok") == ["promise"]
     _, context, _ = _failure("anomaly (promise): the reply promised OPEN_CALENDAR and nothing ran")
     assert context["said"] == "I'll open your calendar now" and context["turn"] == facts["request_id"]
+
+
+# ── reply lessons: a mistake the reply checks keep catching is put before the model and checked ──
+
+def test_a_reply_mistake_made_again_and_again_is_learned_shown_before_the_reply_and_checked_by_it(records):
+    """Lessons were only ever made from failed actions, and the mistakes ELI's replies made were left out
+    of them, so nothing it learned reached what it says. A mistake made three times is a lesson judged
+    against the share of turns that did not make it before; the system prompt carries it, the turn's
+    record says it was shown, and the turn's own reply check says whether it helped."""
+    from eli.kernel.engine import CognitiveEngine
+    from eli.kernel import request_context as rc
+    for n, said in enumerate(("did the export work?", "where is the summary?", "is the report saved?")):
+        _replied(_turn(said), f"It is saved at /srv/nothing-here/report-{n}.csv now.")
+    for said in ("how long do rivers take to cut a valley?", "and what about glaciers?"):
+        assert _replied(_turn(said), "Over thousands of years, faster where the rock is soft.") == []
+    made = lessons.from_failure_clusters(days=1.0, min_count=3)
+    assert len(made) == 1
+    lesson = sqlite3.connect(records).execute(
+        "select kind, applies_to, trigger_text, proposed_change, baseline_rate, baseline_n from lessons").fetchone()
+    assert lesson == (lessons.REPLY, lessons.REPLY, MISSING_FILE,
+                      "The reply says a file is at …, and nothing is there. "
+                      "Say such a thing only when this turn's record shows it.", 0.4, 5)
+    facts = _turn("where did it go?")
+    token = rc.turn_facts_var.set(facts)
+    try:
+        system = CognitiveEngine()._build_enhanced_system(user_input="where did it go?")
+    finally:
+        rc.turn_facts_var.reset(token)
+    assert "The reply says a file is at …, and nothing is there." in system
+    assert facts["reply_lessons"] == made
+    assert _replied(facts, "It is saved at /srv/nothing-here/report-9.csv now.") == ["claim"]
+    facts = _turn("and the other one?", reply_lessons=made)
+    assert _replied(facts, "I can't tell from here where that one went.") == []
+    assert sqlite3.connect(records).execute("select checks, helped, status from lessons").fetchone() == (2, 1, "active")
+
+
+def test_a_reply_lesson_the_replies_keep_breaking_is_retired():
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(lessons._SCHEMA)
+    lid = lessons.propose(lessons.REPLY, MISSING_FILE, ["5 replies"], "x", baseline=(0.9, 40), kind=lessons.REPLY, conn=conn)
+    status = "active"
+    for _ in range(12):
+        status = lessons.record_outcome(lid, False, conn=conn)
+    assert status == "retired"

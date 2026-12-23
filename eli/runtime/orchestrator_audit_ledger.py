@@ -227,6 +227,16 @@ def recent_turns(limit: int = 50, db_path: Optional[str | Path] = None) -> List[
     ]
 
 
+def turns_since(ts: float, db_path: Optional[str | Path] = None) -> int:
+    """How many turns were asked for since `ts`; a follow-through ELI ran on its own reply is not one."""
+    conn = _connect(db_path)
+    try:
+        return int(conn.execute("SELECT COUNT(*) FROM orchestrator_audit WHERE ts >= ? "
+                                "AND COALESCE(parent_request_id, '') = ''", (float(ts),)).fetchone()[0])
+    finally:
+        conn.close()
+
+
 def verify_chain(db_path: Optional[str | Path] = None) -> Dict[str, Any]:
     """Same shape as evidence_ledger.verify_chain — walk the chain, recompute
     each row's signature, report the first break if any."""
