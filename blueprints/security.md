@@ -128,21 +128,17 @@ matching safeguards:
      tolerated (never reject legit heavy scientific scripts). Disable with
      `ELI_GENSCRIPT_VERIFY_RUN=0`.
 2. **Self-patching** (`runtime/self_improvement.py` `SelfImprovementEngine`) —
-   ELI modifies its *own* source for recurring failures. Gated behind
-   `auto_patch_enabled` (**default off**), ≤2 patches/cycle. Safeguards:
-   verbatim-`old`-match → `ast.parse` → timestamped backup (+ canonical
-   `.eli_bak`) → write → `py_compile` → **differential import smoke-test
-   (added)**: the patched module is imported in an isolated subprocess and
-   **auto-reverted** if it no longer loads, but only when the module imported
-   cleanly *before* the patch (so missing optional deps don't cause false
-   reverts). Project-root-confined, `.py`-only, logged to the `code_patches`
-   table.
-
-
-> **Possible next step (not done):** the self-patch loop verifies the module
-> still *imports*; it does not yet re-run the original failing input to confirm
-> the patch actually *fixes* the failure. A behavioural/test re-run would close
-> that last gap.
+   ELI changes its *own* source for failures that keep recurring with a traceback into it. The coding agent
+   writes the fix, which is kept as a candidate with a self-repair goal; it reaches the source only through
+   `APPROVE_CANDIDATE`, which first checks it on a copy of the tree (the failure's reproducer, else the module's
+   tests: it must fix what failed and break nothing), then applies it through the gated applier: verbatim-`old`
+   match → `ast.parse` → backup (`.eli_bak`) → write → `py_compile` → a differential import test in a separate
+   process, **put back** if the module no longer loads (only when it loaded before, so a missing optional
+   dependency is no reason). A fix to a plugin is on probation: its actions are watched and the fix is put back if
+   they fail more than before. The owner's yes applies one; "yes, always" lets ELI apply such fixes by itself
+   (`authority_gate.own_work`, `work_loop.pre_approved`), and fixes the owner puts back ("undo") count against
+   that until ELI asks again (`authority_gate.doubted`). Confined to the project root, `.py` only, logged to the
+   `code_patches` table.
 
 ## Honest assessment
 

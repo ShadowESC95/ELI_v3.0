@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from eli.memory import get_agent_memory
-from eli.cognition.inference_broker import get_broker
 from eli.memory import Memory
 
 
@@ -662,20 +661,18 @@ class SelfImprovementEngine:
                              args=(error_type, int(new_count))).start()
 
     def _background_analyze(self, error_type: str = "", count: int = 0) -> None:
-        """Run analyze_and_improve, then try code patches for failures that keep recurring.
+        """Run analyze_and_improve, then make fixes for failures that keep recurring.
         An error seen 10+ times also gets a notice saying what was tried."""
-        _diagnosed = 0
-        _patched: List[str] = []
-        _outcome = "logged it for review — I couldn't auto-resolve it this pass"
+        _diagnosed = _proposed = 0
 
         def _report():
             if count >= 10:
-                if _patched:
-                    out = "applied a fix to " + ", ".join(_patched)
+                if _proposed:
+                    out = f"made {_proposed} fix{'es' if _proposed > 1 else ''} for it, each checked before it is applied"
                 elif _diagnosed:
                     out = f"diagnosed {_diagnosed} failure(s) behind it, with no fix made yet"
                 else:
-                    out = _outcome
+                    out = "logged it for review — I couldn't auto-resolve it this pass"
                 _push_self_heal_notice({
                     "error_type": (error_type or "a recurring error")[:140],
                     "count": int(count), "stage": "resolved",
@@ -691,60 +688,10 @@ class SelfImprovementEngine:
             _report()
             return
 
-        # Patches failures with file tracebacks and high recurrence; only with auto_patch_enabled (default off).
-        try:
-            from eli.core.full_control import is_full_control as _ifc
-        except Exception:
-            _ifc = lambda: False
-        try:
-            from eli.core.runtime_settings import _settings_file    # the settings file in force
-            _settings = json.loads(_settings_file().read_text(encoding="utf-8"))
-            if not _settings.get("auto_patch_enabled", False) and not _ifc():
-                log.debug("[SELF-IMPROVE] auto_patch_enabled is off — patch proposals logged but not applied")
-                _report()
-                return
-        except Exception:
-            if not _ifc():
-                log.debug("[SELF-IMPROVE] Could not read settings — skipping auto-patch for safety")
-                _report()
-                return
-
-        # Only runs when an inference broker is available (model loaded).
-        try:
-            broker = get_broker()
-            if broker is None:
-                _report()
-                return
-        except Exception:
-            _report()
-            return
-
-        try:
-            high_recurrence = self.analyze_failures(limit=5, days=14, min_cluster_size=5)
-            patchable = [
-                f for f in high_recurrence
-                if f.get("error") and 'File "' in str(f.get("error", ""))
-            ]
-            if not patchable:
-                _report()
-                return
-            log.debug(f"[SELF-IMPROVE] Attempting code patches for {len(patchable)} high-recurrence failure(s)")
-            for failure in patchable[:2]:  # cap at 2 patches per cycle to limit LLM load
-                try:
-                    patch = self.generate_code_patch(failure)
-                    if not patch.get("ok"):
-                        log.debug(f"[SELF-IMPROVE] Patch generation skipped: {patch.get('error', '?')}")
-                        continue
-                    apply_result = self.apply_autonomously(patch, failure)
-                    if apply_result.get("ok"):
-                        log.debug(f"[SELF-IMPROVE] Patch applied to {patch.get('file')}: {patch.get('description')}")
-                        _patched.append(str(patch.get("file") or "a file"))
-                    else:
-                        log.debug(f"[SELF-IMPROVE] Patch rejected: {apply_result.get('error', '?')}")
-                except Exception as _patch_err:
-                    log.debug(f"[SELF-IMPROVE] Patch attempt failed: {_patch_err}")
-        except Exception as _chain_err:
-            log.debug(f"[SELF-IMPROVE] Patch chain failed: {_chain_err}")
+        # A fix for each failure that keeps recurring with a traceback into ELI's own code, kept as a self-repair goal:
+        # the owner's yes applies it after a check on a copy of the tree, or ELI does by itself once they said it may
+        # always (work_loop.pre_approved), and what is put back counts against that (authority_gate.doubted).
+        _proposed = self._generate_and_persist_fix_proposals(max_items=2)
         _report()
 
     def log_improvement(self, category: str, description: str, area: str = "runtime",
@@ -1949,7 +1896,7 @@ def persist_fix_proposals(proposals: List[dict]) -> int:
                 "status": "active",
                 # What serves it is the owner's yes to the candidate (goal_execution routes it by this).
                 "metadata": ({"route": {"action": "APPROVE_CANDIDATE",
-                                        "args": {"candidate_id": int(pr["candidate_id"])}}}
+                                        "args": {"candidate_ids": [int(pr["candidate_id"])]}}}
                              if pr.get("candidate_id") else {}),
             }))
             made += 1

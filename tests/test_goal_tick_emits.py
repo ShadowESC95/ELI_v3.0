@@ -194,6 +194,40 @@ def test_work_the_owner_lets_stand_is_offered_to_be_done_by_itself(acts, tmp_pat
     assert "say \"always\"" not in work_loop.report(goal_store.load_goals()[0]), "it is not offered twice"
 
 
+def test_a_self_repair_is_suggested_until_the_owner_says_always_for_its_fix_then_started_by_itself(tmp_path, monkeypatch):
+    """A goal ELI set itself was suggested every time, though what it does was work the owner said ELI may always do;
+    "always" to a self-repair, which has no step waiting before it starts, was kept for nothing; and its route named
+    its fix by a key the approval does not read, so a yes asked again which fix was meant."""
+    from eli.cognition import epistemics
+    from eli.planning import proposal_queue, work_loop
+    from eli.runtime import evidence_ledger
+    from eli.runtime.self_improvement import persist_fix_proposals
+    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    monkeypatch.setattr(evidence_ledger, "_default_db_path", lambda: tmp_path / "ledger.sqlite3")
+    monkeypatch.setenv("ELI_AUTONOMY_TICK", "0")            # the yes is kept; the fix itself is not run here
+    epistemics.forget_fits()
+
+    def repair(n, error):
+        assert persist_fix_proposals([{"failure": f"OPEN_APP: {error}", "verified": True, "candidate_id": n,
+                                       "file": "eli/plugins/x/plugin.py"}]) == 1
+        return next(g for g in goal_store.load_goals() if (g.metadata.get("route") or {}).get("args") == {"candidate_ids": [n]})
+
+    first = repair(7, "KeyError: 'k'")
+    assert first.metadata["route"] == {"action": "APPROVE_CANDIDATE", "args": {"candidate_ids": [7]}}
+    assert not work_loop.may_work_on(first, "proposal_only"), "what ELI thought of itself is suggested first"
+    goal_tick.governed_goal_tick(now=10_000.0)
+    rec = next(r for r in proposal_queue.read_records() if (r.payload.get("metadata") or {}).get("goal_id") == first.goal_id)
+    assert goal_tick.answer_goal_proposal(rec.proposal_id, True, always=True)["ok"]
+    assert gate.own_work() == ["APPROVE_CANDIDATE"], "always is for the action the goal is done by"
+    later = repair(8, "TypeError: bad")
+    assert work_loop.may_work_on(later, "proposal_only"), "a fix like those it may always apply is started by itself"
+    for n in range(2):
+        epistemics.assess(epistemics.ACT, 1.0, request_id=f"act:t{n}:APPROVE_CANDIDATE", class_="APPROVE_CANDIDATE")
+        epistemics.settle(f"act:t{n}:APPROVE_CANDIDATE", False, how="undone", kind=epistemics.ACT)
+    assert not work_loop.may_work_on(later, "proposal_only"), "fixes the owner keeps putting back are asked about again"
+    epistemics.forget_fits()
+
+
 def test_one_thing_put_back_among_many_that_stood_is_not_held_against_it(acts):
     from eli.execution.executor_enhanced import execute
     for _ in range(4):

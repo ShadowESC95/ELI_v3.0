@@ -154,9 +154,11 @@ def answer_goal_proposal(proposal_id: str, yes: bool, *, always: bool = False) -
     if goal is None:
         return {"ok": False, "outcome": "not_found", "detail": "the goal it was for is no longer kept"}
     step = step_waiting(goal)
-    if yes and always and step:
+    # "always" is for the step that waits, or for a goal done by one action, that action
+    done_by = step or dict((goal.metadata or {}).get("route") or {})
+    if yes and always and done_by.get("action"):
         from eli.runtime.authority_gate import allow_own_work, kinds_of
-        allow_own_work(kinds_of(step["action"], step.get("args"))[0])
+        allow_own_work(kinds_of(done_by["action"], done_by.get("args"))[0])
     update_goal(goal_id, lambda g: answer(g, yes))
     keep_working()
     return {"ok": True, "goal_id": goal_id, "outcome": "agreed" if yes else "turned down",

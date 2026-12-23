@@ -7,7 +7,7 @@ self-editing gated, autonomy approval-gated, command safety fail-closed.
 When ON (the user's explicit, opt-in choice via the GUI toggle), every gate that
 consults this flag steps aside:
   • network gating (netguard / socket failsafe)  → network allowed
-  • self-code patching (auto_patch_enabled gate)  → ELI may apply verified patches
+  • its own fixes (self-repair goals)            → applied once checked on a copy, unasked
   • autonomy/proposal approval (approval_engine)  → proposals auto-approved
   • command/shell safety gate                      → commands run without the gate
 

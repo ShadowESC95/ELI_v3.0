@@ -451,11 +451,25 @@ def _plan_next(goal, work: Dict[str, Any]) -> Dict[str, Any]:
 def may_work_on(goal, mode: str = "goal_driven") -> bool:
     """Whether ELI carries this goal out without asking first: the owner approved it (its autonomy_mode is
     goal_driven), or the owner set it and ELI works through its goals by itself (the operator policy `mode`).
-    What ELI thought of itself is suggested first."""
+    What ELI thought of itself is suggested first, unless it is done by work the owner said ELI may always do and
+    does not keep putting back (pre_approved)."""
     from eli.planning.goal_execution import own_goal_kind
     if mode == "observe_only":
         return False
-    return getattr(goal, "autonomy_mode", "") == "goal_driven" or (mode == "goal_driven" and not own_goal_kind(goal))
+    if getattr(goal, "autonomy_mode", "") == "goal_driven":
+        return True
+    return pre_approved(goal) if own_goal_kind(goal) else mode == "goal_driven"
+
+
+def pre_approved(goal) -> bool:
+    """Whether a goal ELI set itself is done by one action of a kind the owner said it may always do, and has not put
+    back more of than they let stand (authority_gate): a self-repair's yes to its fix."""
+    from eli.runtime.authority_gate import doubted, kinds_of, own_work
+    route = dict((getattr(goal, "metadata", None) or {}).get("route") or {})
+    if not route.get("action"):
+        return False
+    this, kinds = kinds_of(route["action"], route.get("args"))
+    return this in own_work() and not doubted(kinds)
 
 
 def step_waiting(goal) -> Dict[str, Any]:

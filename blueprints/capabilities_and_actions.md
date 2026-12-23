@@ -248,7 +248,7 @@ evidence-planner first (real code/web/memory analysis) before synthesising.
 |---|---|---|---|
 | `SELF_ANALYZE` | Analyse own failures/metrics | “analyse your failures” | Core |
 | `SELF_IMPROVE` | Run a self-improvement patch cycle | “improve yourself” | Core |
-| `SELF_PATCH` | Propose fixes to ELI's own code, applied only on your yes | “patch yourself” | Core |
+| `SELF_PATCH` | Propose fixes to ELI's own code, applied on your yes, or by itself once you said always | “patch yourself” | Core |
 | `APPROVE_CANDIDATE` | Approve or decline a proposed fix to ELI's own code | “approve candidate 3” · “decline candidate 3” | Core |
 | `SELF_REPAIR_PLAYBOOK` | Grounded repair decision guide (self help) | “self help” · “repair playbook” · “maintenance playbook” | Core |
 | `AUTOPILOT_DEBUG` | Turn a failure into a plan: root cause, affected files from git history, rollback, patch and validation | “debug this error: ValueError x in eli/core/paths.py” · “autopilot debug this traceback” | Core |

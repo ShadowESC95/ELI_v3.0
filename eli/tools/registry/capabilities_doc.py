@@ -285,7 +285,7 @@ _add("Memory & profile", "SET_USER_NAME", "Set/correct the user's name", "“my 
 
 _add("Self-maintenance", "SELF_ANALYZE", "Analyse own failures/metrics", "“analyse your failures”", shown="always", direct=True, takes={})
 _add("Self-maintenance", "SELF_IMPROVE", "Run a self-improvement patch cycle", "“improve yourself”", shown="always", direct=True, effect="self-modification", takes={"mode": "propose, or nothing to apply"})
-_add("Self-maintenance", "SELF_PATCH", "Propose fixes to ELI's own code, applied only on your yes", "“patch yourself”", shown="always", direct=True, explicit=True, effect="self-modification", takes={})
+_add("Self-maintenance", "SELF_PATCH", "Propose fixes to ELI's own code, applied on your yes, or by itself once you said always", "“patch yourself”", shown="always", direct=True, explicit=True, effect="self-modification", takes={})
 _add("Self-maintenance", "APPROVE_CANDIDATE", "Approve or decline a proposed fix to ELI's own code", "“approve candidate 3”",
      "“decline candidate 3”", shown="always", direct=True, offered=False, effect="self-modification")
 _add("Self-maintenance", "SELF_REPAIR_PLAYBOOK", "Grounded repair decision guide (self help)", "“self help”", "“repair playbook”", "“maintenance playbook”", shown="quick", direct=True)

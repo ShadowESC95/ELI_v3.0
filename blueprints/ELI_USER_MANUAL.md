@@ -577,7 +577,9 @@ done and why.
 **If you do not like the result**, say "undo that". ELI keeps what was there before it changes a file.
 
 **What it thinks of itself it only suggests.** When something keeps failing, or it finds a weak spot in its own code,
-it suggests a goal. Nothing happens until you say yes, and what you turn down is not suggested again.
+it suggests a goal. Nothing happens until you say yes, and what you turn down is not suggested again. Say "yes, always"
+to a fix for its own code and it applies such fixes by itself from then on, each checked on a copy first; if you put
+back more of them than you let stand, it asks again.
 
 To have ELI start on your goals without a yes for each, set the operator policy to `goal_driven` in the Operator
 Console. `observe_only` there, or `ELI_AUTONOMY_TICK=0`, stops all of its own work.
