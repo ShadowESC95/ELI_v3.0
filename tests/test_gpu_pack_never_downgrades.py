@@ -116,6 +116,34 @@ def test_fallback_tells_the_user_what_happened():
     assert "--install-gpu-pack --force" in body, "no remedy offered"
 
 
+@pytest.mark.parametrize("outdated,warned", [("0.3.36.1", False), (None, True)])
+def test_the_retry_warning_is_only_for_a_pack_the_start_up_will_not_update(tmp_path, monkeypatch, outdated, warned):
+    """A pack of an earlier ELI's llama.cpp drew "installed but not active ... Retry ... --force", and the start-up then
+    updated it by itself and used it: the warning is for a pack of this build's runtime that still did not start."""
+    import importlib.util
+    import sys
+    import types
+    spec = importlib.util.spec_from_file_location("rthook_under_test", HOOK)
+    hook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hook)
+    root = tmp_path / "ELI_v3"
+    (root / "runtime" / "gpu" / "llama_cpp").mkdir(parents=True)
+    (root / "runtime" / "gpu" / ".gpu_pack_ok").write_text("ok")
+    (root / "runtime" / ".gpu_choice").write_text("gpu-vulkan")
+    pack = types.SimpleNamespace(activate_gpu_pack_runtime=lambda *a, **k: False, outdated_pack=lambda *a: outdated,
+                                 deactivate_gpu_pack_runtime=lambda *a: None)
+    monkeypatch.setitem(sys.modules, "eli_gpu_pack", pack)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.delenv("ELI_PROJECT_ROOT", raising=False)
+    monkeypatch.delenv("ELI_DISABLE_GPU_PACK", raising=False)
+    said = []
+    for name, value in (("_ensure_safe_cwd", lambda: None), ("_user_root", lambda: root), ("_seed", lambda *a: None),
+                        ("_bundle_dir", lambda: tmp_path), ("_pin_env_for_root", lambda *a: None), ("_warn", said.append)):
+        monkeypatch.setattr(hook, name, value)
+    hook._pin_frozen_root()
+    assert any("not active this session" in w for w in said) is warned, said
+
+
 def test_the_opt_out_still_exists():
     """A user must still be able to bypass a pack deliberately."""
     assert "ELI_DISABLE_GPU_PACK" in _code(HOOK)

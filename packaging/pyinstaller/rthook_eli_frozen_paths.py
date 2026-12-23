@@ -358,9 +358,12 @@ def _pin_frozen_root() -> None:
                 pass
         elif (gpu_dir / ".gpu_pack_ok").is_file():
             _pack_live = False
+            _outdated = None
             try:
                 import eli_gpu_pack
                 _pack_live = eli_gpu_pack.activate_gpu_pack_runtime(gpu_dir, verify=True)
+                # A pack of an earlier ELI's llama.cpp is updated by the start-up itself (eli_entry), which says so.
+                _outdated = None if _pack_live else eli_gpu_pack.outdated_pack(gpu_dir)
             except Exception:
                 _pack_live = False
             if not _pack_live:
@@ -371,7 +374,7 @@ def _pin_frozen_root() -> None:
                     pass
                 # Keep .gpu_pack_ok — the first-run chooser can retry activation
                 # without forcing a full re-download. Bundled CPU runtime stays active.
-                if _gpu_choice.startswith("gpu"):
+                if _gpu_choice.startswith("gpu") and not _outdated:
                     _warn(
                         "[ELI] GPU pack installed but not active this session — "
                         "using bundled CPU runtime. Retry from the app or: "
