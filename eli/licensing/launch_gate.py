@@ -6,7 +6,8 @@ Launch flow for a retail build with nothing activated:
 2. trial still valid  -> run (the activation state carries the expiry)
 3. trial expired      -> revoke it permanently, then show the purchase dialog,
                          which doubles as the "paste your purchased key" path
-4. key pasted         -> activate and run; cancelled -> exit with instructions
+4. key pasted         -> activate and run; refused -> say why and ask again;
+                         cancelled -> exit with instructions
 
 The prompt is offered whenever a display is available. It deliberately does not
 depend on ``sys.stdin.isatty()``: a GUI app started from a desktop icon or file
@@ -62,17 +63,18 @@ def _announce_trial(days: int, reference: str, *, allow_gui_prompt: bool = True)
         log.debug("trial-started notice could not be shown", exc_info=True)
 
 
-def _ask_for_key(*, reason: str, expired: bool) -> str | None:
-    """Ask for a license key via GUI if possible, else a tty prompt."""
+def _ask_for_key(*, reason: str, expired: bool, problem: str = "") -> str | None:
+    """Ask for a license key via GUI if possible, else a tty prompt. `problem` says why the key
+    entered before was refused."""
     if gui_prompt_available():
         try:
             if expired:
                 from eli.gui.license_dialog import prompt_purchase_or_key
 
-                return prompt_purchase_or_key(reason=reason)
+                return prompt_purchase_or_key(reason=reason, problem=problem)
             from eli.gui.license_dialog import prompt_for_license_key
 
-            return prompt_for_license_key(reason=reason)
+            return prompt_for_license_key(reason=reason, problem=problem)
         except Exception:
             log.debug("GUI key prompt failed; falling back to terminal", exc_info=True)
     if sys.stdin.isatty():
@@ -150,15 +152,20 @@ def ensure_license_or_exit(*, allow_gui_prompt: bool = True) -> None:
     )
 
     if allow_gui_prompt:
-        key = _ask_for_key(reason=reason, expired=expired)
-        if key:
+        # A refused key is answered in the dialog and asked for again until one works or the person quits:
+        # a windowed start has no visible stderr, so ELI just closed with no reason given.
+        problem = ""
+        while key := _ask_for_key(reason=reason, expired=expired, problem=problem):
             try:
                 activate_license_key(key)
             except Exception as exc:
-                _notify(f"Activation failed: {exc}")
+                problem = str(exc) or type(exc).__name__
             else:
-                if validate_activation().active:
+                now = validate_activation()
+                if now.active:
                     return
+                problem = now.message or "the key was taken but ELI is still not activated"
+            _notify(f"Activation failed: {problem}")
 
     raise _requirement_error(reason, expired=expired)
 

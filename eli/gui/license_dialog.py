@@ -75,8 +75,11 @@ def _open_purchase_page() -> None:
 
 
 def _key_dialog(
-    *, title: str, heading: str, body: str, buy_label: str, cancel_label: str = "Quit"
+    *, title: str, heading: str, body: str, buy_label: str, cancel_label: str = "Quit",
+    problem: str = "", code: str = "",
 ) -> Optional[str]:
+    """The key entered, or None when cancelled. `problem`: why the key entered before was refused.
+    `code`: this computer's activation code, for a button that copies it."""
     qt = _qt()
     if qt is None:
         return None
@@ -98,7 +101,18 @@ def _key_dialog(
     text = qt["QLabel"](body)
     text.setWordWrap(True)
     text.setOpenExternalLinks(True)
+    # the activation code in it can be selected, not only read
+    text.setTextInteractionFlags(qt["Qt"].TextInteractionFlag.TextBrowserInteraction)
     layout.addWidget(text)
+
+    if problem:
+        refused = qt["QLabel"](f"That key was not accepted: {problem}")
+        refused.setObjectName("licenceProblem")
+        refused.setTextFormat(qt["Qt"].TextFormat.PlainText)
+        refused.setTextInteractionFlags(qt["Qt"].TextInteractionFlag.TextSelectableByMouse)
+        refused.setWordWrap(True)
+        refused.setStyleSheet("color: #d64545; font-weight: 600;")
+        layout.addWidget(refused)
 
     field = qt["QLineEdit"]()
     field.setPlaceholderText("ELIV3-…  (paste your license key here)")
@@ -111,6 +125,11 @@ def _key_dialog(
     activate = qt["QPushButton"]("Activate")
     activate.setDefault(True)
     row.addWidget(buy)
+    if code:
+        copy = qt["QPushButton"]("Copy activation code")
+        copy.setAutoDefault(False)
+        copy.clicked.connect(lambda: qt["QApplication"].clipboard().setText(code))
+        row.addWidget(copy)
     row.addStretch(1)
     row.addWidget(quit_btn)
     row.addWidget(activate)
@@ -120,7 +139,10 @@ def _key_dialog(
     buy.clicked.connect(_open_purchase_page)
     activate.clicked.connect(dialog.accept)
     quit_btn.clicked.connect(dialog.reject)
-    field.returnPressed.connect(dialog.accept)
+    field.returnPressed.connect(activate.click)
+    # with nothing entered, Activate would close the dialog as if it had been cancelled
+    activate.setEnabled(False)
+    field.textChanged.connect(lambda entered: activate.setEnabled(bool(entered.strip())))
 
     accepted = _run(dialog) == int(qt["QDialog"].DialogCode.Accepted)
     if not accepted:
@@ -160,38 +182,49 @@ def enter_licence_key(*, label: str = "") -> Optional[str]:
     return f"{product_label(state.product)} licence activated ({state.tier})."
 
 
-def _this_computer() -> str:
-    """This computer's activation code, and what to do with it (nothing is sent anywhere)."""
+def _code() -> str:
+    """This computer's activation code, or "" when it cannot be read."""
     try:
         from eli.licensing.activation import activation_code
 
-        code = activation_code()
+        return activation_code()
     except Exception:
+        log.debug("activation code unavailable", exc_info=True)
+        return ""
+
+
+def _this_computer(code: str) -> str:
+    """This computer's activation code, and what to do with it (nothing is sent anywhere)."""
+    if not code:
         return ""
     return ("<p>Each computer has its own key. To get this computer's, send the seller your licence number "
             f"and this computer's activation code:<br><code>{code}</code></p>")
 
 
-def prompt_for_license_key(*, reason: str = "") -> Optional[str]:
+def prompt_for_license_key(*, reason: str = "", problem: str = "") -> Optional[str]:
     """Ask for a key on a build that requires activation."""
     detail = f"<p>{reason}</p>" if reason else ""
+    code = _code()
     return _key_dialog(
         title="ELI v3 — License required",
         heading="ELI v3 requires a paid license key on this build.",
         body=(
             f"{detail}"
             "<p>Paste this computer's key (it starts with <b>ELIV3-</b>).</p>"
-            f"{_this_computer()}"
+            f"{_this_computer(code)}"
             f'<p>Purchase: <a href="{PURCHASE_URL}">{PURCHASE_URL}</a><br>'
             '</p>'
         ),
         buy_label="Buy a license",
+        problem=problem,
+        code=code,
     )
 
 
 def prompt_for_product_key(*, label: str, reason: str = "") -> Optional[str]:
     """Ask, mid-session, for the key of a separately sold product such as ELI Legal."""
     detail = f"<p>{reason}</p>" if reason else ""
+    code = _code()
     return _key_dialog(
         title=f"{label} — License required",
         heading=f"{label} is a separate product with its own license key.",
@@ -199,18 +232,20 @@ def prompt_for_product_key(*, label: str, reason: str = "") -> Optional[str]:
             f"{detail}"
             f"<p>Paste this computer's {label} key (it starts with <b>ELIV3-</b>). Your ELI v3 key "
             "does not open it, unless it was sold with it included.</p>"
-            f"{_this_computer()}"
+            f"{_this_computer(code)}"
             f'<p>Purchase: <a href="{PURCHASE_URL}">{PURCHASE_URL}</a><br>'
             '</p>'
         ),
         buy_label="Buy a license",
         cancel_label="Cancel",
+        code=code,
     )
 
 
-def prompt_purchase_or_key(*, reason: str = "") -> Optional[str]:
+def prompt_purchase_or_key(*, reason: str = "", problem: str = "") -> Optional[str]:
     """Trial-over dialog: purchase the full platform, or paste a bought key."""
     detail = f"<p>{reason}</p>" if reason else ""
+    code = _code()
     return _key_dialog(
         title="ELI v3 — Trial ended",
         heading="Your ELI v3 trial has ended.",
@@ -222,9 +257,11 @@ def prompt_purchase_or_key(*, reason: str = "") -> Optional[str]:
             f'<p><b>Purchase:</b> <a href="{PURCHASE_URL}">{PURCHASE_URL}</a><br>'
             '</p>'
             "<p>Already bought one? Paste this computer's key below.</p>"
-            f"{_this_computer()}"
+            f"{_this_computer(code)}"
         ),
         buy_label="Buy now",
+        problem=problem,
+        code=code,
     )
 
 
