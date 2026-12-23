@@ -79,7 +79,8 @@ class SelfImproveMixin:
 
     def _si_run_cycle(self, *, diagnose: bool = True):
         """Diagnose the failures no diagnosis is open for (unless only what was learned is asked for), then what ELI has
-        learned and how each lesson has done, then the improvements logged in the analysis window."""
+        learned and how each lesson has done, how it went about its tasks, and the improvements logged, both in the
+        analysis window."""
         def worker():
             from eli.runtime import lessons
             from eli.runtime.self_improvement import DEFAULT_ANALYSIS_DAYS, analysis_lines, get_self_improvement
@@ -93,6 +94,13 @@ class SelfImproveMixin:
                 said += ["What ELI has learned:"] + (lessons.lines() or ["nothing yet"])
             except Exception as e:
                 said.append(f"The lessons could not be read: {e}")
+            try:
+                from eli.planning.work_loop import approach_lines
+                tasks = approach_lines(since=time.time() - DEFAULT_ANALYSIS_DAYS * 86400)
+            except Exception as e:
+                tasks = [f"The tasks could not be read: {e}"]
+            if tasks:
+                said += ["", f"How ELI went about its tasks in the last {DEFAULT_ANALYSIS_DAYS} days:"] + tasks
             try:
                 rows = get_self_improvement().memory._get_connection().execute(
                     "SELECT category, description, status FROM improvements WHERE timestamp >= ? ORDER BY timestamp DESC",
