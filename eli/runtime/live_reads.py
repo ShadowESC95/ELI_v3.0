@@ -27,6 +27,22 @@ _NAMES_OWN_WORK = re.compile(
     re.I)
 
 
+# ELI's own databases. Asked to pull its own records, it wrote a script that searched the home folder for "the four
+# stores by name" and read the blank templates kept beside them: where they are is one read of its paths.
+_ABOUT_OWN_STORES = re.compile(
+    r"\b(?:databases?|dbs?|sqlite\w*|(?:user|agent|memory|data|your|my|own|the|these|those)\s+stores?)\b", re.I)
+
+
+def _stores_line() -> str:
+    from eli.core.paths import agent_db_path, db_dir, user_db_path
+    folder = db_dir()
+    names = sorted(p.name for p in folder.glob("*.sqlite3")) if folder.is_dir() else []
+    return (f"ELI's own databases, where this install keeps them (read from its paths now): {folder}"
+            + (f", holding {', '.join(names)}" if names else ", which holds none yet")
+            + f". The user's memory is {user_db_path()} and ELI's own is {agent_db_path()}. A copy under "
+            "config/templates/db is a blank one a new install starts from, with no rows in it.")
+
+
 def about_own_work(text: Any) -> bool:
     """A message about work ELI has on record: the answer is in the job record, not out in the world."""
     if not _NAMES_OWN_WORK.search(str(text or "")):
@@ -79,6 +95,12 @@ def live_facts(text: Any) -> str:
         except Exception as e:
             log.debug("load read skipped", exc_info=True)
             out.append(f"The loader's report could not be read just now ({e}).")
+    if _ABOUT_OWN_STORES.search(said):
+        try:
+            out.append(_stores_line())
+        except Exception as e:
+            log.debug("store paths read skipped", exc_info=True)
+            out.append(f"Where ELI keeps its databases could not be read just now ({e}).")
     if _ABOUT_WORK.search(said):
         try:
             from eli.runtime.background_tasks import latest_report, work_block

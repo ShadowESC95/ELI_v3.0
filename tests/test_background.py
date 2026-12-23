@@ -292,6 +292,17 @@ def test_a_read_that_fails_is_said_in_the_prompt_not_left_out(monkeypatch):
     assert "could not be read" in live_reads.live_facts("what song is this?")
 
 
+def test_a_message_about_elis_own_databases_is_given_where_they_are(tmp_path, monkeypatch):
+    """Asked to pull its own records, ELI wrote a script that searched the home folder for its stores and read the
+    blank templates beside them; the person had to give it the folder."""
+    from eli.runtime import live_reads
+    monkeypatch.setattr("eli.core.paths.db_dir", lambda: tmp_path)
+    (tmp_path / "user.sqlite3").write_bytes(b"")
+    line = live_reads.live_facts("pull every dated row in the user store and the databases")
+    assert str(tmp_path) in line and "user.sqlite3" in line and "blank" in line
+    assert "databases" not in live_reads.live_facts("what song is this?").lower()
+
+
 def test_a_job_started_by_someones_own_message_tells_them_when_it_ends():
     """Only the PDF-folder reading asked to be told: a code examination someone asked for ended
     without a word, and asked where the results were, the model invented reasons."""
