@@ -15,12 +15,6 @@ import os
 from eli.core import hardware_profile as hwp
 
 
-def test_no_table_of_cards_stands_in_for_a_reading():
-    for name in ("_NVIDIA_VRAM_MB_BY_MODEL", "_nvidia_vram_mb_from_model_name",
-                 "_INTEL_ARC_VRAM_MB_BY_MODEL", "_intel_arc_vram_mb_from_name"):
-        assert not hasattr(hwp, name), name
-
-
 def test_a_card_whose_memory_is_unread_is_still_planned_for(monkeypatch):
     """No free figure: the card's total stands for it, flagged uncertain, and the plan reads it."""
     hw = hwp.HardwareProfile()

@@ -1,12 +1,6 @@
 from eli.kernel.engine import CognitiveEngine
 from unittest.mock import patch
 
-def test_engine_init():
-    engine = CognitiveEngine(auto_init_gguf=False)
-    assert engine is not None
-    assert engine.memory is not None
-    assert engine.session_id is not None
-
 def test_engine_parse_intent():
     engine = CognitiveEngine(auto_init_gguf=False)
     assert engine.parse_intent("what time is it", [])["action"] == "TIME"

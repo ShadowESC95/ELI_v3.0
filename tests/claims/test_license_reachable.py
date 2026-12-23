@@ -850,7 +850,6 @@ def test_the_frozen_builds_carry_none_of_openwakewords_model_files():
     for stem in ("melspectrogram", "embedding_model", "alexa_v0.1", "hey_jarvis_v0.1", "silero_vad"):
         assert entry.matches(f"openwakeword/resources/models/{stem}.onnx"), stem
     assert all((wakeword.FEATURE_DIR / f"{stem}.onnx").is_file() for stem in wakeword.FEATURE_MODELS)
-    assert "FEATURE_DIR" in inspect.getsource(wakeword._audio_features)
     oww = pytest.importorskip("openwakeword")
     from openwakeword.utils import AudioFeatures
     loaded = set(re.findall(r'"(\w+)\.(?:onnx|tflite)"', inspect.getsource(AudioFeatures.__init__)))

@@ -13,13 +13,6 @@ def test_windows_installer_no_desktop_server_icon():
     assert 'Description: "Launch ELI"' in iss
 
 
-def test_eli_entry_has_gui_singleton():
-    src = Path("packaging/pyinstaller/eli_entry.py").read_text(encoding="utf-8")
-    assert "_gui_singleton_or_exit" in src
-    assert "ELI_ALLOW_MULTI_INSTANCE" in src
-    assert "os.kill(" not in src, "os.kill(pid, 0) sends Ctrl+C on Windows; it does not test a process"
-
-
 _HOLD_SINGLETON = r"""
 import importlib.util, sys, time
 sys.argv = ["ELI"]

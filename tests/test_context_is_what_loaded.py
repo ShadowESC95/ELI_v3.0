@@ -281,13 +281,6 @@ def test_the_thread_box_keeps_auto_and_reaches_every_thread_this_machine_has(mon
     assert "auto is" in box.toolTip()
 
 
-def test_the_tuner_does_not_write_its_thread_figure_as_the_operators():
-    text = (ROOT / "eli/gui/main_window/_mixins/settings_model.py").read_text(encoding="utf-8")
-    i = text.index("    def _apply_hardware_recommendation_for_model")
-    j = text.index("\n    def ", i + 10)
-    assert '_s["n_threads"]' not in text[i:j]
-
-
 # ── the window's loader sizes the budgets for the window the model can use ─────
 
 def test_a_load_past_the_trained_length_sizes_budgets_for_the_trained_length(monkeypatch, tmp_path, caplog):

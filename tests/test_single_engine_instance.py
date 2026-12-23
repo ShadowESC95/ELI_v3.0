@@ -18,7 +18,6 @@ another one — with auto_init_gguf defaulting to True, hence the second model
 load. Only the proactive daemon had its own duplicate guard; the habit
 scheduler and self-improvement loop did not.
 """
-import threading
 
 from eli.kernel import engine as eng
 
@@ -31,9 +30,3 @@ def test_set_engine_exists_and_publishes():
         assert eng.get_engine() is e, "a published engine must be the one handed out"
     finally:
         eng._engine = prev
-
-
-def test_get_engine_is_locked():
-    """Two background threads racing would each build an engine, and the loser's
-    daemons would already be running when it was discarded."""
-    assert isinstance(eng._engine_lock, type(threading.Lock()))

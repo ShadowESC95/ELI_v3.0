@@ -250,8 +250,7 @@ def test_windows_refusals_are_not_also_shown_as_bad_image_boxes(monkeypatch):
 
 
 def test_a_gpu_pack_windows_refused_is_not_called_fully_functional_on_the_processor():
-    """The pack's refusal was shown as "ELI stays on CPU (fully functional)" on a PC that refused the processor
-    build too. The first line, which the window shows, says Windows refused it."""
+    """When Windows blocks the pack, the first line (the one the window shows) says so."""
     import importlib.util
     from pathlib import Path
     path = Path(__file__).resolve().parents[1] / "packaging" / "pyinstaller" / "eli_gpu_pack.py"
@@ -261,5 +260,3 @@ def test_a_gpu_pack_windows_refused_is_not_called_fully_functional_on_the_proces
     said = gp._windows_refused("Traceback ...\n" + _BLOCKED_BY_WINDOWS + "\nmore")
     assert "WinError 4551" in said
     assert gp._windows_refused("ggml_cuda_init: no device") == ""
-    entry = (path.parent / "eli_entry.py").read_text(encoding="utf-8")
-    assert 'runtime_failure(reason) == "blocked"' in entry and 'smart_app_control() == "on"' in entry

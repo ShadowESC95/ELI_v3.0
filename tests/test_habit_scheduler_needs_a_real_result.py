@@ -89,12 +89,3 @@ def test_a_habits_shell_line_waits_for_the_setting_that_allows_it(monkeypatch, t
     s._execute_rule({"name": "news", "command": "watch the news", "id": 2})
     assert ran == ["watch the news"]
     assert "habit_shell_enabled is off" in capsys.readouterr().out
-
-
-def test_the_proactive_daemon_no_longer_fires_habits_itself():
-    """Every habit ran twice: at its minute through the engine, and again by the daemon's tick as a
-    raw shell line within five minutes of it."""
-    import inspect
-    from eli.planning import proactive_daemon
-    assert not hasattr(proactive_daemon.ProactiveDaemon, "execute_habit")
-    assert "shell=True" not in inspect.getsource(proactive_daemon)

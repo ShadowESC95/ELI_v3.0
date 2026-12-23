@@ -34,23 +34,6 @@ def _get_persona():
         return persona_path.read_text(encoding="utf-8")
     return ""
 
-def test_persona_has_name_section():
-    text = _get_persona()
-    if text:
-        assert "ELI" in text or "eli" in text.lower()
-
-def test_persona_has_personality_description():
-    text = _get_persona()
-    if text:
-        assert len(text) > 200
-
-def test_persona_under_reasonable_size():
-    text = _get_persona()
-    if text:
-        # Comprehensive persona is intentional (rich emergent voice); cap only
-        # guards against runaway growth that would crowd the context window.
-        assert len(text) < 16000
-
 def test_persona_uses_english():
     text = _get_persona()
     if text:
@@ -88,13 +71,16 @@ def test_sanitizer_preserves_dry_tone():
 
 
 def test_the_persona_and_the_live_lines_give_one_stance_on_elis_world():
-    """The persona, in every prompt, called the rooms a metaphor and a UI feature not to be taken as
-    real, while the live lines from ELI VR say it is a real 3D place: asked about a past visit, ELI
-    said it had no body and the recorded visits were the user testing input routing."""
-    import inspect
+    """The persona and the live VR lines both treat ELI's rooms as a real place, not a metaphor."""
     from eli.world import embodiment
+    embodiment.forget()
+    embodiment.report({"surface": "eli_vr", "session": "s-1", "room": "workshop", "room_name": "Workshop",
+                       "headset": True})
+    try:
+        assert "real 3D place" in embodiment.context_block()
+    finally:
+        embodiment.forget()
     persona = (Path(__file__).parents[1] / "eli" / "cognition" / "persona.txt").read_text(encoding="utf-8")
-    assert "real 3D place" in inspect.getsource(embodiment.context_block)
     assert "real 3D place" in persona and "body of light" in persona
     assert "metaphor/visualisation" not in persona and "pretend it's literally real" not in persona
     assert "on record" in persona, "the visits the memory holds are the ones to answer from"

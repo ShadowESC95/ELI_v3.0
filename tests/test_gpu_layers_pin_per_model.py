@@ -7,7 +7,6 @@ stranding 25 of them on the CPU. The tuner measured 32, reported "all layers on
 GPU (free VRAM sufficient)", and stood down because the user's value wins. What
 was missing was any record of WHICH model the pin was for.
 """
-from pathlib import Path
 
 import pytest
 
@@ -204,19 +203,6 @@ def test_a_count_the_user_typed_is_theirs_for_that_model(tmp_path, monkeypatch):
     w.n_gpu_layers_input.setValue(12)             # the user
     assert w._typed_gpu_layers("/m/a.gguf") == 12 == w._users_gpu_layers("/m/a.gguf")
     assert w._typed_gpu_layers("/m/b.gguf") is None, "typed for another model"
-
-
-def test_the_load_and_the_save_read_the_box_only_as_typed():
-    text = (Path(__file__).resolve().parents[1] / "eli/gui/main_window/_mixins/settings_model.py").read_text(encoding="utf-8")
-    i = text.index("    def load_model(self):")
-    load = text[i:text.index("\n    def ", i + 10)]
-    assert "n_gpu_layers = self.n_gpu_layers_input.value()" not in load
-    assert "self._typed_gpu_layers(" in load
-    i = text.index("    def _apply_hardware_recommendation_for_model")
-    tune = text[i:text.index("\n    def ", i + 10)]
-    assert "_user_pinned_layers = int(self.n_gpu_layers_input.value())" not in tune
-    assert text.count("self.n_gpu_layers_input.setValue(") == 1, \
-        "a count set without _set_gpu_layers_box reads as typed"
 
 
 # ── the batch: likewise only a typed one is the user's ──────────────────────

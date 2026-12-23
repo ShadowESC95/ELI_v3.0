@@ -41,14 +41,19 @@ def test_search_memory(memory_instance):
     assert "Python" in results[0]["text"]
 
 def test_weight_decay(memory_instance):
+    """An old memory loses weight; a fresh one keeps more of it."""
     mem = memory_instance
     mem.init_db()
     conn = sqlite3.connect(str(mem.db_path))
-    conn.execute("INSERT INTO memories (ts, text) VALUES (?,?)", (time.time()-10*86400, "Old"))
+    conn.execute("INSERT INTO memories (ts, text, weight) VALUES (?,?,1.0)", (time.time() - 60 * 86400, "Old"))
+    conn.execute("INSERT INTO memories (ts, text, weight) VALUES (?,?,1.0)", (time.time() - 2 * 86400, "Recent"))
     conn.commit()
     conn.close()
     mem.apply_weight_decay(older_than_days=1)
-    # No assertion – just ensure no crash
+    conn = sqlite3.connect(str(mem.db_path))
+    weights = dict(conn.execute("SELECT text, weight FROM memories WHERE text IN ('Old', 'Recent')").fetchall())
+    conn.close()
+    assert weights["Old"] < 1.0 and weights["Old"] < weights["Recent"]
 
 
 # ── one user's memory is theirs ──────────────────────────────────────────────

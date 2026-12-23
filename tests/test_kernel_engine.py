@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import pytest
-from unittest.mock import MagicMock, patch
 
 
 # ── Import ────────────────────────────────────────────────────────────────
@@ -217,11 +216,9 @@ def test_blocks_that_do_not_fit_are_left_out_least_related_first(engine):
 
 
 def test_a_reply_that_announces_what_follows_is_finished_in_quick_mode_too():
-    """A reply visibly cut ('Here are the steps:') gets the completion pass in every mode; only a reply
-    that merely looks short is left alone in Quick (output_governor.announces_what_follows)."""
-    import inspect
+    """A reply cut off after 'Here are the steps:' gets a completion pass in every mode."""
+    from eli.cognition.output_governor import announces_what_follows
     from eli.kernel.stages.generation import GenerationMixin
+    assert announces_what_follows("Here are the steps:") and not announces_what_follows("Done.")
     prompt = GenerationMixin._completion_prompt("how do I re-pot it?", "Here are the steps:")
     assert "TRUNCATED DRAFT:\nHere are the steps:" in prompt and "USER REQUEST:\nhow do I re-pot it?" in prompt
-    src = inspect.getsource(GenerationMixin._finalize_chat_result)
-    assert "announces_what_follows" in src and "_completion_prompt(user_input, response)" in src

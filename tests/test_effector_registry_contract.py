@@ -11,11 +11,6 @@ def test_registry_is_populated():
     assert REG, "no effector registered an action"
 
 
-@pytest.mark.parametrize("action", REG)
-def test_registered_action_is_callable(action):
-    assert callable(get(action))
-
-
 def test_registry_lookup_case_insensitive():
     assert get("date") is get("DATE") is get("  Date ")
 

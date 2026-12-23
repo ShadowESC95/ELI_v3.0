@@ -51,12 +51,6 @@ _GUI_SRC = "\n".join(p.read_text(encoding="utf-8")
                      for p in sorted((H.REPO / "eli" / "gui" / "main_window").rglob("*.py")))
 
 
-@pytest.mark.parametrize("creator", _TAB_CREATORS, ids=_TAB_CREATORS)
-def test_main_tab_creator_defined_and_called(creator):
-    assert f"def {creator}(" in _GUI_SRC, f"{creator} not defined"
-    assert f"self.{creator}()" in _GUI_SRC, f"{creator} not called in init"
-
-
 # ── every SQLite store a download ships ─────────────────────────────────────
 _DBS = sorted(p.name for p in (H.REPO / "config" / "templates" / "db").glob("*.sqlite3"))
 

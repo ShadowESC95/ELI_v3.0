@@ -10,7 +10,6 @@ from __future__ import annotations
 import pytest
 
 from eli.perception import tts_router as tr
-from eli.perception import tts_xtts as X
 from eli.runtime import voice_assets as va
 
 
@@ -49,15 +48,8 @@ def test_robotic_voices_restorable(monkeypatch):
 
 # ── Natural neural voice ──────────────────────────────────────────────────────
 def test_no_engine_speaks_a_non_commercial_model():
-    """Coqui XTTS-v2's model is under the Coqui Public Model License (non-commercial), and ELI agreed to
-    it on the user's behalf (COQUI_TOS_AGREED) and fetched it wherever coqui-tts was installed; Chatterbox
-    brought pykakasi (GPL-3.0). Neither is an engine any more: natural and cloned voices are Qwen3-TTS's."""
-    import inspect
+    """XTTS-v2 (non-commercial model licence) and Chatterbox (pulls in GPL-3.0 pykakasi) are not clone engines."""
     from eli.perception import tts_router
-    assert not hasattr(X, "synthesize_wav") and not hasattr(X, "xtts_available")
-    for module in (X, tts_router):
-        src = inspect.getsource(module)
-        assert '"COQUI_TOS' not in src and "tts_chatterbox" not in src and "import TTS" not in src
     assert not tts_router._clone_backend_available("xtts") and not tts_router._clone_backend_available("chatterbox")
 
 

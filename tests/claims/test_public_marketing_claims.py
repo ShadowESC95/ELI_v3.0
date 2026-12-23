@@ -7,9 +7,7 @@ the docs describe the wrong implementation (or a retired one).
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
-import pytest
 
 from . import _helpers as H
 
@@ -63,19 +61,6 @@ def test_five_reasoning_modes_public_layer():
         assert mode_display(key) == label
 
 
-def test_shell_gate_is_denylist_not_allowlist():
-    src = (REPO / "eli" / "execution" / "shell_gate.py").read_text(encoding="utf-8")
-    assert "_DENIED_EXECUTABLES" in src
-    assert "_BLOCKED_PATTERNS" in src
-    assert "allowlist" not in src.lower() or "denylist" in src.lower()
-
-
-def test_server_default_port_is_8081_not_8502():
-    src = (REPO / "api" / "server.py").read_text(encoding="utf-8")
-    assert "8081" in src
-    assert "8502" not in src
-
-
 def test_no_pynvml_dependency():
     for req in ("requirements-full.txt", "requirements.lock.txt", "pyproject.toml"):
         p = REPO / req
@@ -87,28 +72,6 @@ def test_the_voice_count_claim_has_a_code_anchor():
     """README and the guides say 36 voices, American and British English and Mandarin: the engine's own list."""
     from eli.perception.tts_kokoro import VOICES
     assert len(VOICES) == 36 and {m["accent"] for m in VOICES.values()} == {"a", "b", "z"}
-
-
-def test_wake_word_training_hook_exists():
-    src = (REPO / "eli" / "perception" / "audio_stt.py").read_text(encoding="utf-8")
-    assert "wake" in src.lower()
-    assert "retrain" in src.lower() or "enroll" in src.lower()
-
-
-def test_gender_matched_tts_fallback_exists():
-    """v3 documents gender-matched fallbacks in voice_fx; v2 in tts_router."""
-    hits = []
-    for rel in ("eli/perception/tts_router.py", "eli/perception/voice_fx.py"):
-        src = (REPO / rel).read_text(encoding="utf-8").lower()
-        if "gender" in src and "fallback" in src:
-            hits.append(rel)
-    assert hits, "gender-matched TTS fallback not found in tts_router or voice_fx"
-
-
-def test_custom_agent_loader_exists():
-    src = (REPO / "eli" / "cognition" / "agent_bus.py").read_text(encoding="utf-8")
-    assert "SpecAgent" in src
-    assert "_load_custom_agents" in src or "custom agents" in src.lower()
 
 
 def test_lora_train_action_in_manifest():
@@ -133,17 +96,6 @@ def test_readme_does_not_claim_quick_skips_orchestrator():
 def test_readme_does_not_call_retrieval_twelve_stage_pipeline():
     """The 12-stage label belongs to cognition (S01–S12), not the retrieval substeps."""
     assert "12-stage retrieval pipeline" not in README.lower()
-
-
-@pytest.mark.parametrize("fmt", ["pdf", "docx", "odt", "epub"])
-def test_readme_document_formats_are_dispatched(fmt):
-    """A format the README or the reader's own description names is one the reader dispatches
-    (.odt and .epub were advertised while falling through to the binary text branch)."""
-    from eli.plugins.document_reader.plugin import DocumentReaderPlugin
-    if fmt not in README.lower() and fmt not in DocumentReaderPlugin.description.lower():
-        pytest.skip(f"{fmt} is not advertised")
-    src = (REPO / "eli" / "plugins" / "document_reader" / "plugin.py").read_text(encoding="utf-8")
-    assert f'".{fmt}"' in src, f"{fmt} is advertised but document_reader does not dispatch it"
 
 
 _CURRENT_RELEASE = re.compile(

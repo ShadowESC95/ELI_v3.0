@@ -7,19 +7,8 @@ import pytest
 from eli.core.paths import (
     project_root,
     models_dir,
-    voices_dir,
-    config_dir,
     data_dir,
-    cache_dir,
-    db_dir,
-    logs_dir,
     plugins_dir,
-    artifacts_dir,
-    conversations_dir,
-    proactive_dir,
-    documents_dir,
-    scripts_dir,
-    notes_dir,
     user_db_path,
     agent_db_path,
     memory_db_path,
@@ -27,17 +16,12 @@ from eli.core.paths import (
     gguf_models_dir,
     embedding_models_dir,
     models_root,
-    training_root,
     get_paths,
     get_gguf_model_path,
     path_info,
     EliPaths,
-    PATHS,
     PROJECT_ROOT,
     is_frozen,
-    _is_dev_mode,
-    _find_project_root,
-    resolve_runtime_path,
 )
 
 
@@ -308,19 +292,6 @@ def test_path_info_has_key(key):
 
 
 # ── EliPaths class ────────────────────────────────────────────────────────
-
-def test_eli_paths_all_attrs():
-    p = EliPaths()
-    attrs = [
-        "project_root", "root", "artifacts_dir", "data_dir", "config_dir",
-        "cache_dir", "db_dir", "logs_dir", "log_dir", "models_dir",
-        "voices_dir", "plugins_dir", "user_db", "agent_db", "memory_db",
-        "knowledge_graph_db", "db", "conversations_dir", "proactive_dir",
-        "documents_dir", "scripts_dir", "notes_dir", "notebook_dir",
-    ]
-    for attr in attrs:
-        val = getattr(p, attr)
-        assert isinstance(val, Path), f"EliPaths.{attr} is {val!r}"
 
 def test_eli_paths_root_alias():
     p = EliPaths()

@@ -374,8 +374,8 @@ def testhtml_to_text_resolves_entities():
     assert "AT&T" in html_to_text("<p>AT&amp;T</p>")
 
 
-def testhtml_to_text_survives_malformed_markup():
-    html_to_text("<p>unclosed <b>bold")   # must not raise
+def test_html_to_text_survives_malformed_markup():
+    assert html_to_text("<p>unclosed <b>bold").split() == ["unclosed", "bold"]
 
 
 # ── coverage matches what is advertised ─────────────────────────────────────

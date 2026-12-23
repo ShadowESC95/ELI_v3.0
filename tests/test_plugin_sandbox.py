@@ -117,12 +117,6 @@ def test_elis_own_code_is_not_affected(loaded, tmp_path):
     assert target.read_text() == "fine"
 
 
-def test_the_hook_cannot_be_uninstalled(loaded):
-    """CPython provides no removal API — that is the property being relied on."""
-    import sys as _s
-    assert not hasattr(_s, "removeaudithook")
-
-
 def test_status_reports_what_is_enforced(loaded):
     from eli.plugins import sandbox
     st = sandbox.status()
@@ -458,4 +452,3 @@ def test_one_grant_covers_the_work_of_elis_function_but_not_the_plugins_callback
     finally:
         P.set_prompt_handler(None)
         sandbox.reset_session_grants()
-

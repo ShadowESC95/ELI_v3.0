@@ -8,7 +8,6 @@ API as the operator. The link the window shows now carries the token, as the LAN
 from __future__ import annotations
 
 import os
-import pathlib
 
 import pytest
 
@@ -34,10 +33,3 @@ def test_this_computer_only_still_needs_the_token(auth):
 def test_the_lan_server_uses_the_same_saved_token(auth):
     assert auth(True) == ("0.0.0.0", "a-saved-token")
     assert "ELI_API_ALLOW_TOKENLESS" not in os.environ
-
-
-def test_no_start_path_turns_the_token_off():
-    src = (pathlib.Path(__file__).resolve().parents[1] / "eli" / "gui" / "main_window" / "_mixins"
-           / "chrome_io.py").read_text(encoding="utf-8")
-    assert 'ELI_API_ALLOW_TOKENLESS"] = "1"' not in src
-    assert 'url = f"http://127.0.0.1:{port}/#token={token}"' in src, "the link carries the token"

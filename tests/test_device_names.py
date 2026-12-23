@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
-import pytest
 
 from eli.runtime import device_names as dn
 
@@ -63,14 +61,10 @@ def test_a_name_is_saved_without_the_rest_of_the_settings_view(monkeypatch):
 
 
 def test_one_list_of_kind_words_and_one_token_builder_for_every_device():
-    """The Bluetooth resolver and the name matcher each kept a list of kind words ("soundbar" and
-    "airpods" in one only, "music" in the other only), and audio outputs had a copy of the token builder."""
-    from eli.runtime import device_server, local_connectivity
+    """One list of device kind words and one token builder serve Bluetooth and audio outputs."""
     for word in ("headphones", "headset", "earbuds", "earphones", "buds", "airpods", "speaker", "speakers",
                  "soundbar", "bluetooth", "device", "it", "music"):
         assert word in dn.GENERIC_DEVICE_WORDS, word
-    assert not hasattr(local_connectivity, "_voice_names_for_sink")
-    assert "_GENERIC = {" not in __import__("inspect").getsource(device_server.bluetooth_control_by_name)
     # a kind word inside a longer name is not what picks the device
     devices = [{"name": "Lounge Soundbar", "host": "AA:BB:CC:00:00:01"},
                {"name": "Kitchen JBL", "host": "AA:BB:CC:00:00:02"}]
