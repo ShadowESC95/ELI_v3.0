@@ -73,10 +73,12 @@ from eli.cognition.correction_patterns import _YOU_JUST_DID, complains_about_eli
 # Words that name nothing: a message made only of these ("what the hell is going on!?", "seriously??",
 # "why?!", "huh?") has no subject of its own, so it is about ELI's last reply. Live, a bare reaction like
 # that matched none of the patterns and the model invented a "RAG phase" and a "reflection agent".
+# The joining words are among them: "and, so ??" named nothing, and was put to the model to route.
 _REACTION_WORDS = frozenset("""
 a an the is was it its it's this that what what's whats why huh eh wtf fuck fucking fucked hell heck
 going on happening happened wrong now again really seriously actually even still just so oh god jesus
 christ come ok okay man dude bro mate sake for are you your me i am do does did of up with there here
+and but or then well anyway yet
 """.split())
 
 
