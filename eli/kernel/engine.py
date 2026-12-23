@@ -2748,12 +2748,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         response; returns None so the caller escalates to the GENERAL
         pipeline otherwise.
         """
-        # Wire correction into adaptation loop
-        try:
-            _si_corr = get_self_improvement()
-            _si_corr.handle_correction(user_input, "CORRECTION")
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
         _corr_target = user_input
         try:
             _quoted = re.findall(r'"([^"]{1,300})"', user_input or "")

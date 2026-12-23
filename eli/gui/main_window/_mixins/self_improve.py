@@ -100,19 +100,12 @@ class SelfImproveMixin:
             try:
                 lines = ["=== Self-Improvement Cycle ===\n"]
 
-                # Run the actual improvement engine (analyze failures → store improvements)
+                # Run the actual improvement engine (diagnose the failures no diagnosis is open for)
                 try:
-                    from eli.runtime.self_improvement import SelfImprovementEngine
+                    from eli.runtime.self_improvement import SelfImprovementEngine, analysis_lines
                     from eli.memory import get_agent_memory
                     engine = SelfImprovementEngine(memory=get_agent_memory())
-                    result = engine.analyze_and_improve()
-                    new_imps = result.get("improvements", [])
-                    if new_imps:
-                        lines.append(f"[Engine] Generated {len(new_imps)} new improvement records:")
-                        for imp in new_imps[:6]:
-                            lines.append(f"  • [{imp.get('category','?')}] {imp.get('description','')[:120]}")
-                    else:
-                        lines.append("[Engine] No new improvement records generated this cycle.")
+                    lines += [f"[Engine] {line}" for line in analysis_lines(engine.analyze_and_improve(), limit=6)]
                 except Exception as _eng_err:
                     lines.append(f"[Engine] Could not run SelfImprovementEngine: {_eng_err}")
 

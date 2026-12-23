@@ -279,10 +279,11 @@ def _as_dict(row) -> Dict[str, Any]:
 
 
 def recent(limit: int = 40, *, kinds: Optional[Iterable[str]] = None, room: str = "", user_id: Optional[str] = None,
-           since: Optional[float] = None, open_only: bool = False, db_path=None) -> List[Dict[str, Any]]:
+           since: Optional[float] = None, open_only: bool = False, refs: Optional[Iterable[str]] = None,
+           db_path=None) -> List[Dict[str, Any]]:
     """The latest thoughts of one reader, newest first, each with its reasons as a list and its words:
     their own and ELI's shared ones (SHARED_KINDS). `user_id` is the reader (None: the user of the turn
-    running in this context, which outside any turn is the owner)."""
+    running in this context, which outside any turn is the owner). `refs` limits it to those refs."""
     try:
         conn = _connect(db_path)
     except (sqlite3.Error, OSError) as failure:
@@ -298,6 +299,10 @@ def recent(limit: int = 40, *, kinds: Optional[Iterable[str]] = None, room: str 
         if room:
             sql += " AND room = ?"
             params.append(str(room))
+        if refs is not None:
+            refs = [str(r) for r in refs]
+            sql += " AND ref IN (%s)" % ",".join("?" * len(refs)) if refs else " AND 0"
+            params.extend(refs)
         key = _owner_key(user_id)
         from eli.memory.policy import scope_sql
         mine, mine_args = scope_sql("user_id", key, raw_ids=True)

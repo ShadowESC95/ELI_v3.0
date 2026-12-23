@@ -51,7 +51,7 @@ def run_maintenance_cycle(
         "mode": mode,
         "days": window_days,
         "failures": [],
-        "improvements": [],
+        "diagnosed": [],
         "proposals": [],
         "patch_cycle": {},
         "summary": "",
@@ -126,15 +126,15 @@ def run_maintenance_cycle(
 
     # Default: analyze and log; the coding agent never starts on the caller's thread ("propose" goes to the background queue).
     improve = engine.analyze_and_improve(repair=False)
-    imps = list(improve.get("improvements") or [])
-    result["improvements"] = imps
+    diagnosed = list(improve.get("diagnosed") or [])
+    result["diagnosed"] = diagnosed
     result["proposal_count"] = int(improve.get("proposals_made") or 0)
-    result["effect"] = bool(imps or result["proposal_count"])
+    result["effect"] = bool(diagnosed or result["proposal_count"])
     lines = [
         "Improvement cycle complete.",
         "- code_changes_made: 0",
         f"- failures_inspected: {len(failures)}",
-        f"- new_improvement_records: {len(imps)}",
+        f"- failures_diagnosed: {len(diagnosed)}",
         "- patch_cycle_run: false",
     ]
     if failures:
@@ -143,9 +143,9 @@ def run_maintenance_cycle(
         ui = " ".join(str(last.get("user_input") or "").split())
         lines.append(f"- last_failure_error: {err[:220] or '-'}")
         lines.append(f"- last_failure_input: {ui[:160] or '-'}")
-    if imps:
-        lines.append("- logged_improvements:")
-        lines.extend(f"  - {i.get('description', '')}" for i in imps[:5])
+    if diagnosed:
+        lines.append("- diagnosed:")
+        lines.extend(f"  - {i.get('description', '')}" for i in diagnosed[:5])
     lines.append('Next: "self fix" applies patches; "self upgrade" updates the install.')
     result["content"] = "\n".join(lines)
     result["summary"] = result["content"]

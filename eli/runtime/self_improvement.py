@@ -86,14 +86,13 @@ def _safe_str(x: Any) -> str:
 
 
 def _investigation(failure: Dict[str, Any]) -> str:
-    """The improvement a failure is logged as, the one name its diagnosis thought, its improvement
-    record and a fix made for it share."""
+    """Diagnosis text for a failure."""
     return f"Investigate failure: {_safe_str(failure.get('user_input'))} → {_safe_str(failure.get('error'))}".strip()
 
 
-def _diagnosis_ref(investigation: str) -> str:
-    """The ref the diagnosis thought of an improvement is kept and settled under."""
-    return f"diagnosis:{str(investigation or '')[:80]}"
+def _diagnosis_ref(failure_id: Any) -> str:
+    """Thought ref for a failure's diagnosis, one per failure row."""
+    return f"diagnosis:{int(failure_id)}"
 
 
 def _env_float(name: str, default: float) -> float:
@@ -264,8 +263,8 @@ def _ensure_failure_tables(conn: sqlite3.Connection) -> None:
     _ensure_columns(conn, "code_patches", {
         "hypothesis": "TEXT", "verdict": "TEXT", "results": "TEXT", "cost_s": "REAL", "parent_id": "INTEGER",
         "probation_actions": "TEXT", "probation_baseline": "TEXT", "probation_started": "REAL",
-        # The improvement the candidate was made for: its diagnosis is settled by what becomes of the candidate.
-        "diagnosis": "TEXT",
+        # failure the candidate was made for
+        "failure_id": "INTEGER",
     })
     conn.commit()
 
@@ -490,6 +489,20 @@ def compare_runs(baseline: Dict[str, Any], candidate: Dict[str, Any]) -> str:
         return "fixed" if candidate["returncode"] == 0 else "regression"
     return "unchanged"
 
+def analysis_lines(result: Dict[str, Any], *, limit: Optional[int] = None) -> List[str]:
+    """Text lines for an analyze_and_improve result."""
+    diagnosed = list((result or {}).get("diagnosed") or [])
+    made = int((result or {}).get("proposals_made") or 0)
+    if not diagnosed and not made:
+        return ["No failure needed a new diagnosis, and no fix was proposed."]
+    lines = []
+    if diagnosed:
+        lines.append(f"Diagnosed {len(diagnosed)} failure(s); a diagnosis is not a fix:")
+        lines += [f"  - [{d.get('category', '?')}] {d.get('description', '')}" for d in diagnosed[:limit]]
+    lines.append(f"Fix proposals made: {made}." if made else "No fix was proposed.")
+    return lines
+
+
 def note_turn_anomalies(facts: Dict[str, Any], action: str, outcome: str) -> List[str]:
     """Turns that went wrong without anything raising, put on the record self-analysis reads:
       - the person rejected the last reply (the turn being complained about is the one wrong);
@@ -584,10 +597,9 @@ class SelfImprovementEngine:
                              args=(error_type, int(new_count))).start()
 
     def _background_analyze(self, error_type: str = "", count: int = 0) -> None:
-        """Run analyze_and_improve then attempt code patches for high-recurrence failures.
-        For a ≥10× error this also records a user-facing OUTCOME notice so ELI can report
-        what it actually tried (proposals generated / patch applied / logged for review)."""
-        _proposals = 0
+        """Run analyze_and_improve, then try code patches for failures that keep recurring.
+        An error seen 10+ times also gets a notice saying what was tried."""
+        _diagnosed = 0
         _patched: List[str] = []
         _outcome = "logged it for review — I couldn't auto-resolve it this pass"
 
@@ -595,8 +607,8 @@ class SelfImprovementEngine:
             if count >= 10:
                 if _patched:
                     out = "applied a fix to " + ", ".join(_patched)
-                elif _proposals:
-                    out = f"worked up {_proposals} fix proposal(s) for it"
+                elif _diagnosed:
+                    out = f"diagnosed {_diagnosed} failure(s) behind it, with no fix made yet"
                 else:
                     out = _outcome
                 _push_self_heal_notice({
@@ -607,12 +619,8 @@ class SelfImprovementEngine:
 
         try:
             result = self.analyze_and_improve()
-            imps = result.get("improvements", [])
-            _proposals = len(imps)
-            if imps:
-                log.debug(f"[SELF-IMPROVE] Auto-analysis complete: {len(imps)} proposal(s) generated")
-            else:
-                log.debug("[SELF-IMPROVE] Auto-analysis complete: no new proposals")
+            _diagnosed = len(result.get("diagnosed") or [])
+            log.debug("[SELF-IMPROVE] Auto-analysis complete: %d failure(s) diagnosed", _diagnosed)
         except Exception as _ae:
             log.debug(f"[SELF-IMPROVE] Auto-analysis failed: {_ae}")
             _report()
@@ -679,10 +687,6 @@ class SelfImprovementEngine:
         self.memory.log_improvement(category, description, area=area,
                                     code_before=code_before, code_after=code_after)
 
-    def handle_correction(self, original: str, corrected_action: str, _corrected_args: dict = None):
-        self.memory.log_correction(_safe_str(original), _safe_str(corrected_action))
-        return {"ok": True}
-
     # Analysis
 
     def failures_outside_window(self, days: int = 7) -> Dict[str, Any]:
@@ -741,48 +745,27 @@ class SelfImprovementEngine:
                 log.debug("suppressed exception", exc_info=True)
 
     def analyze_and_improve(self, propose: Optional[bool] = None, *, repair: bool = False) -> Dict[str, Any]:
-        """Analyse recent failures and log improvement records.
+        """Diagnose open failures that have no open diagnosis; with `repair`, propose fixes too.
 
-        `repair=False` (the default) keeps this method what its name promises: a
-        fast, read-mostly pass over the failure table. `repair=True` (or the older
-        `propose=True`) belongs only on a BOUNDED BACKGROUND job — it invokes the coding agent, which fans out to
-        tens of sequential model calls (see propose_via_agent).
+        repair=True runs the coding agent (many model calls), so only call it from a bounded
+        background job. Returns {"diagnosed": [...], "proposals_made": n}.
         """
         try:
             self._check_probationary_patches()
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        failures = self.analyze_failures(limit=25, min_cluster_size=1)
-        improvements: List[Dict[str, Any]] = []
-
-        existing_descs: set = set()
-        try:
-            conn = self.memory._get_connection()
-            try:
-                # Skip failures investigated in the last 14 days; older ones are re-queued.
-                _cutoff = time.time() - (14 * 86400)
-                rows = conn.execute(
-                    "SELECT description FROM improvements "
-                    "WHERE COALESCE(timestamp, ts, 0) > ? "
-                    "ORDER BY COALESCE(timestamp, ts, 0) DESC LIMIT 50",
-                    (_cutoff,),
-                ).fetchall()
-                existing_descs = {str(r[0]).strip().lower() for r in rows if r[0]}
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
-            finally:
-                conn.close()
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-
+        from eli.cognition import thoughts as _th
+        # old diagnosis refs used the description text
+        _th.settle_prefix("diagnosis:Investigate failure:", "dropped", how="kept again under its failure's row")
+        failures = [f for f in self.analyze_failures(limit=25, min_cluster_size=1) if f.get("id") is not None]
+        under_way = {t.get("ref") for t in _th.recent(len(failures), kinds=["diagnosis"], open_only=True,
+                                                     refs=[_diagnosis_ref(f["id"]) for f in failures])}
+        diagnosed: List[Dict[str, Any]] = []
         for f in failures[:10]:
             ui = _safe_str(f.get("user_input"))
             err = _safe_str(f.get("error"))
-            if not ui and not err:
-                continue
-            desc = _investigation(f)
-            if desc.lower() in existing_descs:
+            if (not ui and not err) or _diagnosis_ref(f["id"]) in under_way:
                 continue
             # Classified from the failure itself.
             try:
@@ -792,41 +775,37 @@ class SelfImprovementEngine:
                 log.debug("failure classification unavailable", exc_info=True)
                 tags = {"category": "stability", "area": "runtime",
                         "severity": "unknown", "exception": ""}
-            improvements.append({
+            diagnosed.append({
+                "failure_id": int(f["id"]),
                 "category": tags["category"],
                 "area": tags["area"],
                 "severity": tags["severity"],
                 "exception": tags.get("exception", ""),
-                "description": desc,
+                "description": _investigation(f),
             })
 
         # Real defects before environmental noise; the order is stable within each group.
         try:
             from eli.runtime.failure_taxonomy import is_actionable
-            improvements.sort(key=lambda i: not is_actionable(i.get("category", "")))
+            diagnosed.sort(key=lambda i: not is_actionable(i.get("category", "")))
         except Exception:
-            log.debug("could not prioritise improvements", exc_info=True)
+            log.debug("could not prioritise the diagnoses", exc_info=True)
 
-        for imp in improvements[:5]:
+        diagnosed = diagnosed[:5]
+        for d in diagnosed:
             try:
-                self.log_improvement(imp["category"], imp["description"], area=imp.get("area", "runtime"))
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
-            try:
-                from eli.cognition.thoughts import record as _thought
-                _thought("diagnosis", str(imp.get("description") or "")[:140],
-                         why=[f"a {imp.get('category', 'stability')} failure in {imp.get('area', 'runtime')}",
-                              f"its severity is {imp.get('severity', 'unknown')}"],
-                         decision="proposed", reason="it recurred and is worth a fix" if imp.get("severity") in ("bug", "unknown")
-                         else "it is the environment's, not a defect",
-                         subject=str(imp.get("area") or ""), ref=_diagnosis_ref(str(imp.get("description") or "")))
+                _th.record("diagnosis", d["description"][:140],
+                           why=[f"a {d['category']} failure in {d['area']}", f"its severity is {d['severity']}"],
+                           decision="proposed", reason="it recurred and is worth a fix" if d["severity"] in ("bug", "unknown")
+                           else "it is the environment's, not a defect",
+                           subject=d["area"], ref=_diagnosis_ref(d["failure_id"]))
             except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
                 log.debug("diagnosis thought not kept", exc_info=True)
 
         # Repair through the coding agent is opt-in, propose-only, and bounded by the caller's wall-clock budget.
         repair = bool(repair or propose)
         proposals_made = 0
-        if improvements and repair:
+        if diagnosed and repair:
             try:
                 from eli.cognition import gguf_inference as _gi
                 _model_ready = bool(getattr(_gi, "is_loaded", lambda: False)())
@@ -841,7 +820,7 @@ class SelfImprovementEngine:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        return {"improvements": improvements, "proposals_made": proposals_made}
+        return {"diagnosed": diagnosed, "proposals_made": proposals_made}
 
     def _generate_and_persist_fix_proposals(self, max_items: int = 2,
                                             budget_s: Optional[float] = None) -> int:
@@ -1049,7 +1028,7 @@ class SelfImprovementEngine:
                         proposal["candidate_id"] = self.record_candidate(
                             {"file": patch["file"], "old": patch["old"], "new": patch["new"],
                              "description": f"coding-agent fix for {label}"[:300],
-                             "failure_ref": label, "diagnosis": _investigation(failure)},
+                             "failure_ref": label, "failure_id": failure.get("id")},
                             hypothesis=str(proposal["approach"] or "")[:400])
                         proposal["hunks"] = len(patch.get("hunks") or [])
                     elif isinstance(patch, dict):
@@ -1117,6 +1096,7 @@ class SelfImprovementEngine:
         if patch.get("ok"):
             patch.setdefault("description", "self-improvement patch")
             patch["failure_ref"] = f"{ev.get('action') or ev['file']}: {_error_summary(ev['error'])}"[:140]
+            patch["failure_id"] = failure.get("id")
         return patch
 
     def apply_code_patch(self, patch: dict, verify: bool = True) -> dict:
@@ -1383,10 +1363,10 @@ class SelfImprovementEngine:
             _ensure_failure_tables(conn)
             cur = conn.execute(
                 "INSERT INTO code_patches (file_path, description, old_code, new_code, status, timestamp, failure_ref, "
-                "hypothesis, parent_id, diagnosis) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "hypothesis, parent_id, failure_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (str(patch.get("file") or ""), str(patch.get("description") or "")[:300], str(patch.get("old", "")),
                  str(patch.get("new", "")), "proposed", time.time(), str(patch.get("failure_ref") or ""),
-                 hypothesis[:400], parent_id, str(patch.get("diagnosis") or "") or None))
+                 hypothesis[:400], parent_id, patch.get("failure_id")))
             conn.commit()
             return int(cur.lastrowid)
         finally:
@@ -1616,38 +1596,36 @@ class SelfImprovementEngine:
         self._settle_proposal(candidate_id, status)
 
     def _settle_proposal(self, candidate_id: int, status: str) -> None:
-        """What became of a proposal: adopted (and held through probation) is right, rolled back or
-        declined by the owner is wrong. The diagnosis it was made for (the improvement "Investigate
-        failure: ...", its thought under _diagnosis_ref) goes with it, and an adopted fix closes that
-        improvement as applied."""
+        """Settle a proposal and its failure's diagnosis. Adopted is right, rolled back or declined is wrong.
+        An adopted fix resolves the failure."""
         if status not in ("adopted", "rolled_back", "declined"):
             return
         right = status == "adopted"
-        diagnosis = ""
+        failure_id = None
         try:
             conn = self.memory._get_connection()
             try:
                 _ensure_failure_tables(conn)
-                row = conn.execute("SELECT diagnosis FROM code_patches WHERE id = ?", (int(candidate_id),)).fetchone()
+                row = conn.execute("SELECT failure_id FROM code_patches WHERE id = ?", (int(candidate_id),)).fetchone()
             finally:
                 conn.close()
-            diagnosis = str((row or [""])[0] or "")
+            failure_id = (row or [None])[0]
         except (sqlite3.Error, AttributeError, TypeError, ValueError):
-            log.debug("the proposal's diagnosis unreadable", exc_info=True)
+            log.debug("the proposal's failure unreadable", exc_info=True)
         try:
             from eli.cognition import epistemics as _ep, thoughts as _th
             _ep.settle(f"proposal:{int(candidate_id)}", right, how=status, kind=_ep.PROPOSAL)
             _th.settle(f"proposal:{int(candidate_id)}", "right" if right else "wrong", how=status)
-            if diagnosis:
-                _th.settle(_diagnosis_ref(diagnosis), "right" if right else "wrong",
+            if failure_id is not None:
+                _th.settle(_diagnosis_ref(failure_id), "right" if right else "wrong",
                            how=f"the fix made for it was {status.replace('_', ' ')}")
         except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
             log.debug("proposal not settled", exc_info=True)
-        if right and diagnosis:
+        if right and failure_id is not None:
             try:
-                self.memory.close_improvement(diagnosis, status="applied")
+                self.memory.mark_failure_resolved(id=int(failure_id))
             except (sqlite3.Error, AttributeError, TypeError, ValueError):
-                log.debug("the improvement a fix was adopted for not closed", exc_info=True)
+                log.debug("the failure a fix was adopted for not resolved", exc_info=True)
 
     def _check_probationary_patches(self) -> None:
         """Re-check every probationary patch's watched actions against its pre-adoption

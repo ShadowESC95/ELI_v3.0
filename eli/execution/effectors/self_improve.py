@@ -168,12 +168,8 @@ def _h_self_analyze(a, args):
                 f"  ({_older_n} further open failure(s) predate this window, "
                 f"oldest {_older.get('oldest_days')} days.)")
         if (args or {}).get("suggest"):
-            result = engine.analyze_and_improve()
-            imps = result.get("improvements", [])
-            if imps:
-                lines.append(f"\nSuggested improvements ({len(imps)}):")
-                for imp in imps[:5]:
-                    lines.append(f"  - {imp.get('description', '')}")
+            from eli.runtime.self_improvement import analysis_lines
+            lines += [""] + analysis_lines(engine.analyze_and_improve(), limit=5)
         # The live self-model block is private prompt context: never appended to this report.
 
         msg = "\n".join(lines)

@@ -184,7 +184,7 @@ _KNOWN_TABLES: frozenset = frozenset({
 })
 
 # Written on agent.sqlite3; user.sqlite3 carries empty copies from the shared schema, so reports read the agent database.
-AGENT_OWNED_TABLES = ("improvements", "failures", "corrections", "capability_proposals")
+AGENT_OWNED_TABLES = ("improvements", "failures", "capability_proposals")
 
 _IDENTIFIER_RE = _re_sql.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
@@ -722,18 +722,6 @@ def _ensure_full_memory_schema(conn):
         _add_column_if_missing(conn, "habits", n, d)
 
     conn.execute("""
-        CREATE TABLE IF NOT EXISTS corrections (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            original TEXT,
-            corrected TEXT,
-            timestamp REAL,
-            ts REAL
-        )
-    """)
-    for n, d in [("original", "TEXT"), ("corrected", "TEXT"), ("timestamp", "REAL"), ("ts", "REAL")]:
-        _add_column_if_missing(conn, "corrections", n, d)
-
-    conn.execute("""
         CREATE TABLE IF NOT EXISTS observations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             source TEXT,
@@ -808,6 +796,10 @@ def _ensure_full_memory_schema(conn):
         _add_column_if_missing(conn, "capability_proposals", n, d)
 
     conn.execute("DROP TABLE IF EXISTS error_tracking")     # the second failure store (see above)
+    # corrections log was never read (corrections are anomaly failures now)
+    conn.execute("DROP TABLE IF EXISTS corrections")
+    # failures used to be copied into improvements
+    conn.execute("DELETE FROM improvements WHERE description LIKE 'Investigate failure:%'")
     _ensure_owner_columns(conn)
     _ensure_conversation_search(conn)
     _ensure_memory_indexes(conn)
@@ -3162,9 +3154,8 @@ class Memory(metaclass=_MemoryMeta):
                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
                      (key, value, time.time()))
 
-    # Bookkeeping tables nothing learns from past epistemics.DAYS: the recall log, the learning replay buffer and the corrections log.
-    _LOGS = (("recall_log", "COALESCE(ts, timestamp, 0)"), ("learning_replay", "COALESCE(ts, timestamp, 0)"),
-             ("corrections", "COALESCE(ts, timestamp, 0)"))
+    # logs pruned after epistemics.DAYS
+    _LOGS = (("recall_log", "COALESCE(ts, timestamp, 0)"), ("learning_replay", "COALESCE(ts, timestamp, 0)"))
 
     def _prune_logs(self, conn, *, dry_run: bool = False, now: Optional[float] = None) -> Dict[str, int]:
         from eli.cognition.epistemics import DAYS
@@ -4703,18 +4694,6 @@ class Memory(metaclass=_MemoryMeta):
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
             return int(cur.lastrowid)
-        finally:
-            conn.close()
-
-    def log_correction(self, original: str, corrected: str):
-        now = time.time()
-        conn = self._get_connection()
-        try:
-            conn.execute(
-                "INSERT INTO corrections (original, corrected, timestamp, ts) VALUES (?, ?, ?, ?)",
-                (original, corrected, now, now),
-            )
-            conn.commit()
         finally:
             conn.close()
 

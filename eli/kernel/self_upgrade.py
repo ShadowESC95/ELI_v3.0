@@ -160,18 +160,10 @@ class SelfUpgrader:
         return self.upgrade(request)
 
     def generate_patch(self, request: str = "") -> str:
-        """Ask the self-improvement engine for proposals and format as a report."""
+        """Run the self-improvement engine's analysis and say what it did."""
         try:
-            from eli.runtime.self_improvement import get_self_improvement
-            engine = get_self_improvement()
-            result = engine.analyze_and_improve()
-            imps = result.get("improvements", [])
-            if not imps:
-                return "No improvement proposals generated. System appears healthy."
-            lines = [f"Generated {len(imps)} improvement proposal(s):"]
-            for i, imp in enumerate(imps, 1):
-                lines.append(f"  {i}. [{imp.get('category','?')}] {imp.get('description','')}")
-            return "\n".join(lines)
+            from eli.runtime.self_improvement import analysis_lines, get_self_improvement
+            return "\n".join(analysis_lines(get_self_improvement().analyze_and_improve()))
         except Exception as e:
             return f"Patch generation failed: {e}"
 

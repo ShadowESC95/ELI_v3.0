@@ -17,7 +17,7 @@ def test_report_names_both_layers_and_the_owner_of_self_improvement(tmp_path, mo
     assert "Conversation history" in text and "Distilled memory" in text
     user_part, agent_part = text.split("## agent.sqlite3")
     assert not any(f"- {t}:" in user_part for t in AGENT_OWNED_TABLES)
-    assert all(f"- {t}:" in agent_part for t in ("improvements", "failures", "corrections", "capability_proposals"))
+    assert all(f"- {t}:" in agent_part for t in ("improvements", "failures", "capability_proposals"))
 
 
 def test_a_learning_event_is_stored_once(tmp_path):

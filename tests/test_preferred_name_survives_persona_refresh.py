@@ -67,13 +67,10 @@ def test_correcting_the_name_supersedes_not_accumulates(db):
 # ── what the persona overlay carries, and how often it is rewritten ──────────
 
 def test_the_overlay_never_carries_the_owners_complaints_word_for_word():
-    """'Investigate failure: <the owner's sentence> -> anomaly (rejected): ...' rows and the raw
-    failure errors were rendered into the persona loaded into every prompt."""
+    """Raw failure errors never reach the persona overlay."""
     from eli.cognition import persona_updater as pu
     said = "why do you keep opening the wrong tide chart"
-    improvements = [{"description": f"Investigate failure: {said} -> anomaly (rejected): misroute", "category": "runtime"},
-                    {"description": "Anomaly read on a reply", "category": "anomaly"},
-                    {"description": "Cache the station list instead of fetching it each time", "category": "runtime"}]
+    improvements = [{"description": "Cache the station list instead of fetching it each time", "category": "runtime"}]
     failures = [{"user_input": said, "error": f"anomaly (rejected): {said}", "command": "", "occurrence_count": 1},
                 {"user_input": said, "error": "no player for that site", "command": "MEDIA_CONTROL pause",
                  "occurrence_count": 3}]

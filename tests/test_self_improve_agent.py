@@ -143,7 +143,7 @@ def test_a_whole_file_candidate_is_kept_for_approval_not_applied(contained, tmp_
         cr.patch = propose_file_patch(kw["target_file"], fixed)
         return cr
     eng = SI.get_self_improvement()
-    with patch.object(eng, "analyze_failures", return_value=[{"error": _tb(rel)}]):
+    with patch.object(eng, "analyze_failures", return_value=[{"id": 41, "error": _tb(rel)}]):
         with patch("eli.coding.agent.CodeAgent.solve", _solve):
             r = eng.propose_via_agent(max_items=1)
     assert Path(tasks["target_file"]) == target
@@ -151,10 +151,10 @@ def test_a_whole_file_candidate_is_kept_for_approval_not_applied(contained, tmp_
     assert target.read_text() == before and not list(d.glob("*.eli_bak*"))
     conn = eng.memory._get_connection()
     try:
-        kept = conn.execute("SELECT diagnosis FROM code_patches WHERE id = ?", (cid,)).fetchone()[0]
+        kept = conn.execute("SELECT failure_id FROM code_patches WHERE id = ?", (cid,)).fetchone()[0]
     finally:
         conn.close()
-    assert kept == SI._investigation({"error": _tb(rel)}), "the candidate names the diagnosis it was made for"
+    assert kept == 41, "the candidate names the failure it was made for"
     assert {c["id"]: c for c in eng.candidate_archive(limit=200)}.get(cid) is None, "no verdict until checked"
 
     # approval: the copy-of-the-tree check decides
@@ -246,11 +246,11 @@ def test_analyze_mode_never_invokes_the_coding_agent():
 
 
 def test_repair_opt_in_still_reaches_the_coding_agent():
-    """repair=True must still reach the agent — the fix bounds the path, not removes it."""
+    """repair=True still reaches the coding agent."""
     import uuid
     eng = SI.get_self_improvement()
-    # A unique failure so it can't be suppressed as already-investigated.
-    fails = [{"error": f"boom-{uuid.uuid4().hex[:8]}", "user_input": "do x"}]
+    # a failure with no open diagnosis
+    fails = [{"id": uuid.uuid4().int % 10**9, "error": f"boom-{uuid.uuid4().hex[:8]}", "user_input": "do x"}]
     with patch.object(eng, "analyze_failures", return_value=fails):
         with patch.object(eng, "propose_via_agent",
                           return_value={"ok": True, "proposals": []}) as spy:

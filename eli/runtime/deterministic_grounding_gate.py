@@ -977,7 +977,6 @@ def _eli_v8_collect_db_texts(limit_per_table: int = 600) -> list[str]:
         "memories",
         "observations",
         "user_patterns",
-        "corrections",
         "improvements",
     )
 

@@ -561,17 +561,9 @@ class AdvancedSettingsDialog(QDialog):
         self._log_upgrade("Starting self-improvement cycle\u2026")
         def worker():
             try:
-                from eli.runtime.self_improvement import SelfImprovementEngine
-                eng = SelfImprovementEngine()
-                result = eng.analyze_and_improve()
-                proposals = result.get("improvements", []) if isinstance(result, dict) else list(result or [])
-                if proposals:
-                    for p in proposals[:5]:
-                        desc = p.get("description", str(p))[:120] if isinstance(p, dict) else str(p)[:120]
-                        self._log_upgrade(f"  \U0001f4a1 {desc}")
-                    self._log_upgrade(f"\u2705 Cycle complete. {len(proposals)} proposal(s) generated.")
-                else:
-                    self._log_upgrade("\u2705 Cycle complete. No new proposals.")
+                from eli.runtime.self_improvement import SelfImprovementEngine, analysis_lines
+                for line in analysis_lines(SelfImprovementEngine().analyze_and_improve(), limit=5):
+                    self._log_upgrade(line)
             except Exception as e:
                 self._log_upgrade(f"\u274c Cycle error: {e}")
         threading.Thread(target=worker, daemon=True).start()

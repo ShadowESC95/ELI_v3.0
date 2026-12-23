@@ -48,7 +48,6 @@ MEMORY_STATE_TABLE_HINTS = {
     "habit_rules",
     "improvements",
     "failures",
-    "corrections",
     "kg_entities",
     "kg_entities_fts",
     "kg_relations",

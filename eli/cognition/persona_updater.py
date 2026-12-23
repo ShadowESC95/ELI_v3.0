@@ -74,7 +74,6 @@ def _top_lines(rows: Any, key: str, limit: int = 8) -> List[str]:
         r"echo\s+\S+\s*>|cat\s+/etc/|ls\s+-la|mkfs|fdisk|kill\s+-9)\b|"
         r"/etc/(?:passwd|shadow|sudoers|hosts)|"
         r"/dev/(?:null|zero|random)|"
-        r"investigate failure:\s*run_cmd|"
         # Test mocks, connection-error tracebacks, raw command-list reprs and probe flags: diagnostics, never persona signal.
         r"<MagicMock|MagicMock\s+name=|Mock\s+id=|"
         r"HTTPConnectionPool|Max\s+retries\s+exceeded|NewConnectionError|"
@@ -281,19 +280,8 @@ def _get_session_narrative(memory: Any, limit: int = 3) -> List[str]:
 
 
 def _improvement_lines(rows: Any, limit: int = 8) -> List[str]:
-    """What ELI changed or plans to change about itself. A failure under investigation is not one:
-    those rows ("Investigate failure: <the user's own sentence> -> anomaly ...") put the owner's
-    complaints, word for word, into ELI's persona, and an anomaly row is a reading, not a change."""
-    kept = []
-    for row in rows or []:
-        if not isinstance(row, dict):
-            continue
-        desc = _clean(row.get("description"))
-        kind = f"{row.get('category') or ''} {row.get('area') or ''}".lower()
-        if not desc or "anomaly" in kind or re.match(r"(?i)investigate failure\b", desc) or re.search(
-                r"(?i)\banomaly\s*\(", desc):
-            continue
-        kept.append(row)
+    """Lines for what ELI changed or plans to change about itself."""
+    kept = [row for row in rows or [] if isinstance(row, dict) and _clean(row.get("description"))]
     return _top_lines(kept, "description", limit=limit)
 
 

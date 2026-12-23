@@ -107,7 +107,7 @@ def test_the_daemons_rescan_closes_what_it_no_longer_finds_and_the_prompt_counts
     source.write_text("def run():\n    return 1\n", encoding="utf-8")
     assert daemon.analyze_code_quality() == []
     assert m.get_recent_improvements(open_only=True) == [] and m.get_recent_improvements()[0]["status"] == "obsolete"
-    m.log_improvement("bug", "Investigate failure: open the notes → KeyError: 'name'", area="executor")
+    m.log_improvement("code_quality", "Split the longest function in the notes module", area="code")
     from types import SimpleNamespace
     from eli.kernel.stages import prompt_assembly as pa
     monkeypatch.setattr("eli.memory.memory.get_agent_memory", lambda db_path=None: m)
@@ -126,5 +126,5 @@ def test_the_daemons_rescan_closes_what_it_no_longer_finds_and_the_prompt_counts
         def _recent_topic_summary(self, text):
             return ""
     told = Engine()._build_grounded_evidence_context("show me your improvement log")
-    assert "- improvements table: 1 open proposals" in told and "Investigate failure: open the notes" in told
+    assert "- improvements table: 1 open proposals" in told and "Split the longest function" in told
 

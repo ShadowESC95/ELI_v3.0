@@ -303,32 +303,51 @@ def test_a_proposal_is_a_figure_settled_by_its_adoption(db, monkeypatch, tmp_pat
     assert th.recent(5, kinds=["proposal"])[0]["outcome"] == "right"
 
 
-def test_the_fix_made_for_a_failure_settles_its_diagnosis_and_closes_its_improvement(db, monkeypatch, tmp_path):
-    """A diagnosis thought ("Investigate failure: ...") was never settled and its improvement stayed open
-    for ever: nothing tied the candidate the coding agent made for the failure back to them."""
+def test_a_failure_is_one_record_its_diagnosis_open_until_a_fix_made_for_it_settles_it(db, monkeypatch, tmp_path):
+    """A failure is diagnosed once, never copied into improvements, and an adopted fix resolves it."""
     from eli.memory.memory import Memory
     from eli.runtime import self_improvement as S
     mem = Memory(db_path=tmp_path / "agent.sqlite3")
     si = S.SelfImprovementEngine(memory=mem)
-    failure = {"user_input": "open the notes", "error": "KeyError: 'name'"}
-    told = S._investigation(failure)
-    si.log_improvement("bug", told, area="executor")
-    th.record("diagnosis", told, decision="proposed", ref=S._diagnosis_ref(told))
+    first = mem.log_failure("open the notes", error="KeyError: 'name'", context={"action": "OPEN_NOTES"})
+    other = mem.log_failure("play it", error="TimeoutError", context={"action": "MEDIA_CONTROL"})
+    th.record("diagnosis", "Investigate failure: open the notes", ref="diagnosis:Investigate failure: open the notes")
+    done = si.analyze_and_improve()
+    assert th.recent(5, kinds=["diagnosis"], refs=["diagnosis:Investigate failure: open the notes"])[0]["outcome"] == "dropped"
+    assert sorted(d["failure_id"] for d in done["diagnosed"]) == sorted([first, other])
+    assert mem.get_recent_improvements() == [], "a failure is not copied into improvements"
+    assert si.analyze_and_improve()["diagnosed"] == [], "an open diagnosis is not made again"
+    assert "a diagnosis is not a fix" in "\n".join(S.analysis_lines(done))
     monkeypatch.setattr(si, "verify_in_workspace", lambda patch, **k: {"verdict": "fixed", "cost_s": 1.0})
     made = si.propose_candidate({"file": "eli/x.py", "old": "a", "new": "b", "description": "use get",
-                                 "diagnosis": told}, hypothesis="h")
-    assert th.recent(5, kinds=["diagnosis"])[0]["status"] == "open"
+                                 "failure_id": first}, hypothesis="h")
     si._settle_proposal(made["candidate_id"], "adopted")
-    [diag] = th.recent(5, kinds=["diagnosis"])
-    assert diag["outcome"] == "right" and "adopted" in diag["how"]
-    assert [i for i in mem.get_recent_improvements(open_only=True) if i["description"] == told] == []
-    assert mem.get_recent_improvements()[0]["status"] == "applied"
-    other = S._investigation({"user_input": "play it", "error": "TimeoutError"})
-    th.record("diagnosis", other, decision="proposed", ref=S._diagnosis_ref(other))
+    diag = {t["ref"]: t for t in th.recent(5, kinds=["diagnosis"])}
+    assert diag[S._diagnosis_ref(first)]["outcome"] == "right" and "adopted" in diag[S._diagnosis_ref(first)]["how"]
+    assert [f["id"] for f in si.analyze_failures(min_cluster_size=1)] == [other], "the fixed failure is resolved"
     again = si.propose_candidate({"file": "eli/y.py", "old": "a", "new": "b", "description": "wait",
-                                  "diagnosis": other}, hypothesis="h")
+                                  "failure_id": other}, hypothesis="h")
     si._settle_proposal(again["candidate_id"], "rolled_back")
-    assert next(t for t in th.recent(5, kinds=["diagnosis"]) if t["what"] == other[:140])["outcome"] == "wrong"
+    assert {t["ref"]: t for t in th.recent(5, kinds=["diagnosis"])}[S._diagnosis_ref(other)]["outcome"] == "wrong"
+
+
+def test_the_old_copies_and_the_corrections_log_are_gone_from_a_store_once_it_opens(tmp_path):
+    """Opening an old store drops the corrections table and the failure copies in improvements."""
+    import sqlite3
+    from eli.memory.memory import Memory
+    path = tmp_path / "agent.sqlite3"
+    Memory(db_path=path).log_improvement("code_quality", "Refactor the longest function", area="code")
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE IF NOT EXISTS corrections (id INTEGER PRIMARY KEY, original TEXT, corrected TEXT)")
+    con.execute("INSERT INTO improvements (category, description, status) VALUES ('stability', "
+                "'Investigate failure: open the notes → KeyError', 'pending')")
+    con.commit()
+    con.close()
+    kept = [i["description"] for i in Memory(db_path=path).get_recent_improvements()]
+    assert kept == ["Refactor the longest function"]
+    con = sqlite3.connect(path)
+    assert not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'corrections'").fetchone()
+    con.close()
 
 
 # ── the executor: a result checked, and a proven alternative tried ────────────────────────────────

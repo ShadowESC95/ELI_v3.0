@@ -1336,11 +1336,7 @@ class HabitAgent(_BaseAgent):
 
 
 class SelfImprovementAgent(_BaseAgent):
-    """
-    Surfaces recent failures, improvement proposals, and corrections.
-    Also logs low-confidence responses back into the failure log so ELI
-    can learn from them over time.
-    """
+    """Recent failures and pending proposals, for turns about ELI's own faults or fixes."""
     name = "self_improvement"
     timeout_s = 3.0
 
