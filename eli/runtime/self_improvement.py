@@ -503,6 +503,24 @@ def analysis_lines(result: Dict[str, Any], *, limit: Optional[int] = None) -> Li
     return lines
 
 
+def failure_lines(rows: List[Dict[str, Any]]) -> List[str]:
+    """The failure record as the owner reads it (SelfImprovementEngine.analyze_failures): each failure once, how often
+    and when it last happened, and the action it was in. A mistake in a reply is the rule it broke."""
+    out = []
+    for row in rows or []:
+        try:
+            ctx = json.loads(row.get("context") or "{}")
+        except (TypeError, ValueError):
+            ctx = {}
+        ctx = ctx if isinstance(ctx, dict) else {}
+        action = str(ctx.get("action") or (ctx.get("intent") if isinstance(ctx.get("intent"), dict) else {}).get("action") or "")
+        error = next((line.strip() for line in str(row.get("error") or "").splitlines() if line.strip()), "no error text")
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(row.get("timestamp") or 0)))
+        out.append(f"{int(row.get('occurrence_count') or 1)}x {error}" + (f" ({action})" if action not in ("", "CHAT") else "")
+                   + f", last {when}")
+    return out
+
+
 def note_turn_anomalies(facts: Dict[str, Any], action: str, outcome: str) -> List[str]:
     """Turns that went wrong without anything raising, put on the record self-analysis reads:
       - the person rejected the last reply (the turn being complained about is the one wrong);
@@ -1530,18 +1548,6 @@ class SelfImprovementEngine:
             conn.commit()
         finally:
             conn.close()
-        if res.get("applied"):
-            # A verified fix becomes a lesson for that file.
-            try:
-                from eli.runtime import lessons as _lessons
-                _lessons.propose(
-                    applies_to=str(row[0]), trigger=f"recurrence of: {row[1][:200]}",
-                    evidence=[f"candidate {candidate_id} verified fixed, no regression"],
-                    proposed_change=str(row[1])[:400], hypothesis="same root cause as the verified candidate",
-                    predicted_outcome="fixed", category="self_repair",
-                )
-            except Exception:
-                log.debug("self_improvement: lesson recording failed", exc_info=True)
         return res
 
     def apply_autonomously(self, patch: dict, failure: Optional[dict] = None) -> dict:

@@ -1,7 +1,7 @@
 """TabsMixin — 21 EliMainWindow methods (v3 GUI mixin split)."""
 from __future__ import annotations
 from eli.gui.main_window._common import *  # noqa: F401,F403
-from eli.gui.main_window.widgets import _CapabilityList, _QABoard, _ZoomableImagePreview, _ZoomableSettingsView
+from eli.gui.main_window.widgets import _CapabilityList, _QABoard, _ZoomableSettingsView
 
 
 class TabsMixin:
@@ -355,7 +355,6 @@ class TabsMixin:
         fail_layout = QVBoxLayout(fail_group)
         self.failures_display = QTextEdit()
         self.failures_display.setReadOnly(True)
-        self.failures_display.setMaximumHeight(200)
         fail_layout.addWidget(self.failures_display)
         analyze_btn = QPushButton('🔍 Analyze Failures')
         analyze_btn.clicked.connect(self._si_analyze_failures)
@@ -389,6 +388,7 @@ class TabsMixin:
         cand_layout.addLayout(cand_row)
         layout.addWidget(cand_group)
         self._si_refresh_candidates()
+        self._si_run_cycle(diagnose=False)      # what ELI has learned, before anything is pressed
         return widget
 
     def _build_memory_panel(self) -> QWidget:

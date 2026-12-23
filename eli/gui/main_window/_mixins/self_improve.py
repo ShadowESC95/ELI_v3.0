@@ -1,5 +1,7 @@
 """SelfImproveMixin — 4 EliMainWindow methods (v3 GUI mixin split)."""
 from __future__ import annotations
+
+import time
 from eli.gui.main_window._common import *  # noqa: F401,F403
 
 
@@ -67,109 +69,39 @@ class SelfImproveMixin:
     def _si_analyze_failures(self):
         def worker():
             try:
-                from eli.core.paths import memory_db_path
-                import sqlite3
-                db = str(memory_db_path())
-                con = sqlite3.connect(db)
-                try:
-                    rows = con.execute(
-                        "SELECT user_input, error, ts FROM failures ORDER BY ts DESC LIMIT 20"
-                    ).fetchall()
-                except Exception:
-                    rows = []
-                con.close()
-                if not rows:
-                    self.self_improve_failures_signal.emit("No failures recorded yet — keep chatting!")
-                    return
-                import time as _time
-                def _fmt_ts(ts):
-                    try:
-                        return _time.strftime("%Y-%m-%d %H:%M", _time.localtime(float(ts)))
-                    except Exception:
-                        return str(ts or "")[:16]
-                out = [f"[{_fmt_ts(ts)}] {str(inp or '')[:70]} → {str(err or '')[:70]}"
-                       for inp, err, ts in rows]
-                self.self_improve_failures_signal.emit("\n".join(out))
+                from eli.runtime.self_improvement import failure_lines, get_self_improvement
+                said = failure_lines(get_self_improvement().analyze_failures(min_cluster_size=1))
+                self.self_improve_failures_signal.emit("\n".join(said) or "No failure on record.")
             except Exception as e:
-                self.self_improve_failures_signal.emit(f"Error: {e}")
+                self.self_improve_failures_signal.emit(f"The failure record could not be read: {e}")
         import threading
         threading.Thread(target=worker, daemon=True).start()
 
-    def _si_run_cycle(self):
+    def _si_run_cycle(self, *, diagnose: bool = True):
+        """Diagnose the failures no diagnosis is open for (unless only what was learned is asked for), then what ELI has
+        learned and how each lesson has done, then the improvements logged in the analysis window."""
         def worker():
+            from eli.runtime import lessons
+            from eli.runtime.self_improvement import DEFAULT_ANALYSIS_DAYS, analysis_lines, get_self_improvement
+            said = []
+            if diagnose:
+                try:
+                    said += analysis_lines(get_self_improvement().analyze_and_improve()) + [""]
+                except Exception as e:
+                    said += [f"The diagnosis could not run: {e}", ""]
             try:
-                lines = ["=== Self-Improvement Cycle ===\n"]
-
-                # Run the actual improvement engine (diagnose the failures no diagnosis is open for)
-                try:
-                    from eli.runtime.self_improvement import SelfImprovementEngine, analysis_lines
-                    from eli.memory import get_agent_memory
-                    engine = SelfImprovementEngine(memory=get_agent_memory())
-                    lines += [f"[Engine] {line}" for line in analysis_lines(engine.analyze_and_improve(), limit=6)]
-                except Exception as _eng_err:
-                    lines.append(f"[Engine] Could not run SelfImprovementEngine: {_eng_err}")
-
-                # Also read stored improvements from agent DB
-                import sqlite3
-                from eli.core.paths import agent_db_path
-                try:
-                    con = sqlite3.connect(str(agent_db_path()))
-                    imps = []
-                    try:
-                        imps = con.execute(
-                            "SELECT category, description, status FROM improvements ORDER BY timestamp DESC LIMIT 20"
-                        ).fetchall()
-                    except Exception:
-                        log.debug("suppressed exception", exc_info=True)
-                    fails = []
-                    try:
-                        fails = con.execute(
-                            "SELECT user_input, error, occurrence_count FROM failures ORDER BY timestamp DESC LIMIT 6"
-                        ).fetchall()
-                    except Exception:
-                        log.debug("suppressed exception", exc_info=True)
-                    con.close()
-                except Exception as _db_err:
-                    imps, fails = [], []
-                    lines.append(f"[DB] Could not read agent DB: {_db_err}")
-
-                if imps:
-                    lines.append(f"\n=== Stored Improvements ({len(imps)}) ===")
-                    for cat, desc, status in imps:
-                        lines.append(f"  [{status or 'pending'}] {cat}: {(desc or '')[:120]}")
-
-                if fails:
-                    lines.append(f"\n=== Recent Failures ({len(fails)}) ===")
-                    for ui, err, cnt in fails:
-                        lines.append(f"  (×{cnt}) {(ui or '')[:60]} → {(err or '')[:80]}")
-
-                # Model synthesis: concrete action suggestions for the top failures
-                backend = self._text_backend_ready(notify=False)
-                if backend and fails:
-                    fail_txt = "\n".join(
-                        f"- (×{c}) {str(i or '')[:60]}: {str(e or '')[:60]}"
-                        for i, e, c in fails[:4]
-                    )
-                    prompt = (
-                        f"ELI self-improvement analysis. Recent recurring errors:\n{fail_txt}\n\n"
-                        f"For each error, suggest ONE specific, actionable fix "
-                        f"(file path + what to change or add). Be concrete."
-                    )
-                    try:
-                        resp = backend.generate(prompt=prompt, max_tokens=400, temperature=0.4)
-                        lines.append("\n=== AI Action Plan ===")
-                        lines.append(resp.strip())
-                    except Exception as _ai_err:
-                        lines.append(f"\n[AI] Inference failed: {_ai_err}")
-
-                if not imps and not fails:
-                    lines.append("\nNo failures or improvements recorded yet.")
-                    lines.append("Generate some interactions with ELI to build improvement data.")
-
-                lines.append("\n--- Cycle complete ---")
-                log.debug(f"[PROACTIVE] Self-improvement cycle done: {len(imps)} improvements, {len(fails)} failures")
-                self.self_improve_improvements_signal.emit("\n".join(lines))
-            except Exception as exc:
-                self.self_improve_improvements_signal.emit(f"Error running cycle: {exc}")
+                said += ["What ELI has learned:"] + (lessons.lines() or ["nothing yet"])
+            except Exception as e:
+                said.append(f"The lessons could not be read: {e}")
+            try:
+                rows = get_self_improvement().memory._get_connection().execute(
+                    "SELECT category, description, status FROM improvements WHERE timestamp >= ? ORDER BY timestamp DESC",
+                    (time.time() - DEFAULT_ANALYSIS_DAYS * 86400,)).fetchall()
+            except Exception as e:
+                rows, said = [], said + [f"The improvements could not be read: {e}"]
+            if rows:
+                said += ["", f"Improvements logged in the last {DEFAULT_ANALYSIS_DAYS} days:"]
+                said += [f"[{status or 'pending'}] {category}: {description or ''}" for category, description, status in rows]
+            self.self_improve_improvements_signal.emit("\n".join(said))
         import threading
         threading.Thread(target=worker, daemon=True).start()

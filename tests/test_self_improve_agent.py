@@ -494,4 +494,4 @@ def test_the_self_improve_panel_lists_the_waiting_candidates_and_approves_throug
     panel._si_decline_candidate()
     assert decided == [("APPROVE_CANDIDATE", {"candidate_ids": [7], "decision": "approve"}),
                        ("APPROVE_CANDIDATE", {"candidate_ids": [7], "decision": "decline"})]
-    assert widget is not None and said == ["done", "done"]
+    assert widget is not None and said[0].startswith("What ELI has learned:") and said[1:] == ["done", "done"]

@@ -320,60 +320,6 @@ class _MiniTelemetryGraph(QWidget):
         p.drawPath(path)
 
 
-class _ZoomableImagePreview(QScrollArea):
-    """Scrollable image preview with Ctrl+wheel and button-driven zoom."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._zoom = 1.0
-        self._pixmap = QPixmap()
-        self._label = QLabel("Generate an image to preview it here.")
-        self._label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._label.setStyleSheet("color:#73839a;font-size:13px;padding:30px;")
-        self._label.setMinimumSize(420, 320)
-        self.setWidget(self._label)
-        self.setWidgetResizable(True)
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setStyleSheet(
-            "QScrollArea{background:#10141d;border:1px solid #283142;border-radius:10px;}"
-        )
-
-    def _render(self):
-        if self._pixmap.isNull():
-            return
-        target = self._pixmap.size() * self._zoom
-        scaled = self._pixmap.scaled(
-            target,
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
-        )
-        self._label.setPixmap(scaled)
-        self._label.resize(scaled.size())
-
-    def wheelEvent(self, event):
-        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            if event.angleDelta().y() > 0:
-                self.zoom_in()
-            else:
-                self.zoom_out()
-            event.accept()
-            return
-        super().wheelEvent(event)
-
-    def zoom_in(self):
-        self._zoom = min(6.0, self._zoom * 1.12)
-        self._render()
-
-    def zoom_out(self):
-        self._zoom = max(0.2, self._zoom / 1.12)
-        self._render()
-
-    def zoom_reset(self):
-        self._zoom = 1.0
-        self._render()
-
-
 class _GlobalScrollZoom(QObject):
     """Intercepts Ctrl+Wheel app-wide and zooms the application font, which cascades to every widget
     that has not locked its own point size."""

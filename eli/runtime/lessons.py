@@ -291,7 +291,9 @@ def lines(*, conn: Optional[sqlite3.Connection] = None) -> List[str]:
             seen = row["evidence"][-1] if row["evidence"] else ""
             out.append(f"{plain(row['kind'])} {row['unit']}: {plain(row['lever'])} ({row['state']}{f'; {seen}' if seen else ''})")
             continue
-        about = {REPLY: "replies", TASK: "tasks"}.get(str(row.get("kind")), plain(row["applies_to"]))
+        named = str(row["applies_to"])
+        about = {REPLY: "replies", TASK: "tasks"}.get(str(row.get("kind"))) or (
+            plain(named) if re.fullmatch(r"[A-Z][A-Z0-9_]*", named) else named)      # an action's name, else a file's
         checks, helped = int(row["checks"] or 0), int(row["helped"] or 0)
         record = [f"shown {checks} times, right {helped}" if checks else "not shown yet"]
         if int(row.get("baseline_n") or 0):

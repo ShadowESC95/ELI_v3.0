@@ -1,6 +1,6 @@
 """Checks that need the real Qt, run in a child process (conftest stubs PySide6 for the tests).
 
-    python -m tests._gui_runtime_checks names|methods|window <window module>
+    python -m tests._gui_runtime_checks names|methods|window|converse|learned <window module>
 
 Prints one JSON line starting with RESULT; {"skip": reason} when Qt cannot load here.
 """
@@ -163,6 +163,37 @@ def converse(window_module: str) -> dict:
     return {"seen": seen, "failed": built["failed"]}
 
 
+def learned(window_module: str) -> dict:
+    """Put a lesson and a failure on this run's own record, build the window, and report what its Self-Improve tab
+    says of them. Read off the tab's own signals as they are sent: going through the window's events would open the
+    model picker, which waits for a click."""
+    import threading
+    from PySide6.QtCore import Qt
+    from eli.runtime import lessons
+    from eli.runtime.self_improvement import get_self_improvement
+    lessons.propose("GET_TIME", "GET_TIME failed with: no clock", ["3 occurrences"], "Check the clock before GET_TIME",
+                    baseline=(0.75, 8))
+    for _ in range(2):
+        get_self_improvement().memory.log_failure(
+            "what time is it", error="anomaly (claim): the reply says a file is at {path}, and nothing is there",
+            context={"action": "CHAT", "kind": "claim"}, source="anomaly")
+    built = build_window(window_module)
+    w = built.pop("window")
+    said = {}
+
+    def heard(signal, name):
+        done = threading.Event()
+        signal.connect(lambda text: (said.__setitem__(name, text), done.set()), Qt.ConnectionType.DirectConnection)
+        return done
+    learned_now = heard(w.self_improve_improvements_signal, "learned")
+    w._si_run_cycle(diagnose=False)
+    failures_now = heard(w.self_improve_failures_signal, "failures")
+    w._si_analyze_failures()
+    for done in (learned_now, failures_now):
+        done.wait(float(os.environ.get("ELI_GUI_CHECK_SECONDS") or 60))
+    return {"said": said, "failed": built["failed"]}
+
+
 def main(argv: list) -> None:
     what, window_module = argv[0], (argv[1] if len(argv) > 1 else "")
     if os.environ.get("ELI_GUI_CHECK_SECONDS"):  # the test's time: where every thread is, then out
@@ -181,6 +212,8 @@ def main(argv: list) -> None:
             result = {"missing": missing_methods(window_module)}
         elif what == "converse":
             result = converse(window_module)
+        elif what == "learned":
+            result = learned(window_module)
         else:
             result = build_window(window_module)
             result.pop("window", None)

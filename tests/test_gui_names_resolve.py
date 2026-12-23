@@ -73,3 +73,13 @@ def test_the_window_builds_with_every_tab(tmp_path):
     # and on Windows the build waited on it past five minutes about one time in forty
     assert not built["microphone"], "building the window opened or probed a microphone"
     assert built["listener_owned"], "a server in the window's process (or one it starts) would open a second listener"
+
+
+def test_the_self_improve_tab_shows_what_was_learned_and_the_failure_record(tmp_path):
+    """The tab read failures from the memory database, where none are kept, cut every line at a fixed length, asked
+    the model for an unchecked "action plan", and showed no lesson at all."""
+    said = _run("learned", tmp_path)["said"]
+    assert said["learned"].startswith("What ELI has learned:\n")
+    assert ("get time: Check the clock before GET_TIME (not shown yet; before it 75% of 8; in force)"
+            in said["learned"].splitlines())
+    assert said["failures"].startswith("2x anomaly (claim): the reply says a file is at {path}, and nothing is there, last ")

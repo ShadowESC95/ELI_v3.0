@@ -521,3 +521,16 @@ def test_a_finished_task_is_learned_shown_to_the_planner_of_a_task_like_it_and_c
         rc.turn_facts_var.reset(token)
     checked = sqlite3.connect(records).execute("select checks, helped from lessons order by id").fetchall()
     assert checked == [(1, 1), (1, 1), (0, 0)]
+
+
+def test_each_lesson_is_one_line_saying_what_it_is_about_what_it_says_and_how_it_has_done(conn):
+    action = lessons.propose("OPEN_APP", "a", ["e"], "Check the app is installed", baseline=(0.5, 12), conn=conn)
+    lessons.propose(lessons.REPLY, "c", ["e"], "Say a file is there only when it is", kind=lessons.REPLY, conn=conn)
+    lessons.propose(lessons.TASK, "d", ["e"], "A task like this was done: list notes.", kind=lessons.TASK, conn=conn)
+    for _ in range(14):                     # retired once shown worse; checks after that are not counted
+        lessons.record_outcome(action, False, conn=conn)
+    assert lessons.lines(conn=conn) == [
+        "tasks: A task like this was done: list notes. (not shown yet; in force)",
+        "replies: Say a file is there only when it is (not shown yet; in force)",
+        "open app: Check the app is installed (shown 5 times, right 0; before it 50% of 12; retired: shown worse than "
+        "before the lesson: 0 of 5 checks against 50% of 12 runs)"]
