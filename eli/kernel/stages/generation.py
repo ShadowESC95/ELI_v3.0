@@ -232,6 +232,13 @@ def _eli_rapport_prompt_instruction(text: str) -> str:
     )
 
 
+def _note_reply_prompt(system: str, prompt: str) -> None:
+    """What the reply is asked with, kept on the turn, so a mistake in it can be replayed as it was asked
+    (lessons.try_reply_lesson)."""
+    from eli.kernel.request_context import note_turn_fact
+    note_turn_fact("reply_prompt", {"system": str(system or ""), "prompt": str(prompt or "")})
+
+
 def _without_new_promises(text: str) -> str:
     """`text` without its sentences that promise to do something (runtime.action_commitment)."""
     if not text:
@@ -570,6 +577,7 @@ class GenerationMixin:
     f"[COGNITIVE] Budget re-fitted after prompt truncation: "
     f"max_tokens→{_safe_max_pf1} (prompt≈{_pt_final} tok, n_ctx={_n_ctx_pf1})")
 
+                    _note_reply_prompt(enhanced_system, prompt)
                     response = broker.infer(
                         prompt,
                         system=enhanced_system,
@@ -597,6 +605,7 @@ class GenerationMixin:
                         prompt = _fit_exchange(prompt, _prompt_budget2)
                         log.debug(
     f"[COGNITIVE] Direct GGUF overflow: truncated to fit n_ctx={_n_ctx_pf2}")
+                    _note_reply_prompt(enhanced_system, prompt)
                     with self._gguf_lock:
                         response = gguf_inference.chat_completion(
                             prompt,
@@ -876,6 +885,7 @@ class GenerationMixin:
                     _stream_think_ctx = _fnt_stream if _is_phatic_stream else _nullctx_stream
                     # The reply's start is held until it is plainly a reply (eli/cognition/reply_check.py); one that is not stops the model and it is asked again.
                     from eli.cognition import reply_check as _reply_check
+                    _note_reply_prompt(enhanced_system, prompt)
                     _pieces = _read_within(_stream_think_ctx, lambda: generate(
                         prompt,
                         system=enhanced_system,
@@ -939,6 +949,7 @@ class GenerationMixin:
                             )
                             with _fnt_ph_fallback():
                                 with self._gguf_lock:
+                                    _note_reply_prompt(_phatic_sys, prompt)
                                     _ph_raw = generate(
                                         prompt,
                                         system=_phatic_sys,
@@ -992,6 +1003,7 @@ class GenerationMixin:
                 if broker and broker.gguf_ready:
                     log.debug(
                         "[COGNITIVE] Stream: generate() unavailable, falling back to broker (pseudo-stream)")
+                    _note_reply_prompt(enhanced_system, prompt)
                     response = broker.infer(
                         prompt,
                         system=enhanced_system,
@@ -2424,6 +2436,7 @@ class GenerationMixin:
                 "--- ELI RESPONSE ---\n"
             )
 
+            _note_reply_prompt("", direct_prompt)
             try:
                 direct_stream = _gi.generate(
                     direct_prompt,

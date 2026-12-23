@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 import functools
+import json
 import re
 import threading
 import time
@@ -2812,6 +2813,36 @@ def holds_up(text: str, evidence: str = "") -> bool:
     check = _Check(evidence)
     list(_checked([text], check))
     return not check.dropped
+
+
+# What it takes to ask a turn's reply again and judge it as it was judged, kept with a mistake: the request, what
+# the reply was asked with (the system prompt and prompt, and where the reply lessons go in it), the evidence the
+# check was given and what ran.
+_REPLAYED_BY = ("user_input", "reply_prompt", "reply_lessons_follow", "_claims_evidence", "executed_actions",
+                "action_results")
+
+
+def replay_case(facts: Dict[str, Any]) -> Dict[str, Any]:
+    """The part of a turn's facts its reply can be asked again and judged by, as plain data."""
+    out = {}
+    for name in _REPLAYED_BY:
+        value = facts.get(name)
+        if value:
+            out[name] = json.loads(json.dumps(value, default=str))
+    return out
+
+
+def rules_broken(reply: str, case: Dict[str, Any]) -> List[str]:
+    """The rules `reply` breaks, judged as the turn `case` was kept from (replay_case) was judged."""
+    import contextvars
+    from eli.kernel.request_context import turn_facts_var
+
+    def judge() -> List[str]:
+        turn_facts_var.set(dict(case))
+        check = _Check(str(case.get("_claims_evidence") or ""))
+        list(_checked([str(reply or "")], check))
+        return [d["rule"] for d in check.dropped_why]
+    return contextvars.copy_context().run(judge)
 
 
 def _not_said_already(chunks: Iterable[str], said: str):

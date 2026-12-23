@@ -1,15 +1,7 @@
-"""CodeAgent — the orchestrator that composes ELI's coding capabilities.
-
-solve(task) runs the full loop:
-
-    plan  →  seed implementation  →  synthesize tests  →
-    tree search (beam + UCB refinement, mandatory execution feedback,
-                 bug-memory recall on failures, fix recording on success)  →
-    best verified candidate + full provenance.
-
-The LLM is reached through an injected `generate` callable; the default is the
-local inference broker, so this is model-agnostic and the whole pipeline is
-unit-testable with a stub generator.
+"""The coding agent. solve(task) plans, writes a first implementation, writes tests for it, then searches for a
+better one (every candidate is run, failures are looked up in the bug memory and fixes recorded), and returns the best
+verified candidate with how it was found. It reaches the model through `generate`, ELI's local inference broker
+unless another is given.
 """
 
 from __future__ import annotations
@@ -33,22 +25,10 @@ GenerateFn = Callable[..., str]
 NO_MODEL = "no model is loaded, and the coding agent needs one to write code"
 
 
-def model_ready() -> bool:
-    """Whether ELI's inference broker has a model to answer: without one every call fails and nothing is written."""
-    try:
-        from eli.cognition.inference_broker import get_broker
-        return bool(get_broker().gguf_ready)
-    except Exception:
-        log.debug("[CODE_AGENT] broker unavailable", exc_info=True)
-        return False
-
-
 def _broker_generate(prompt: str, *, system: str = "", max_tokens: int = 2000,
                      temperature: float = 0.2) -> str:
-    """Default generator backed by ELI's local inference broker (model-agnostic).
-
-    Every coding call wants a fixed shape (JSON plan, bare code, critique, test file), so each asks the
-    model to answer without reasoning first (gguf_inference.force_no_think)."""
+    """Ask ELI's local inference broker. Each coding call wants a fixed shape (a JSON plan, bare code, a critique,
+    a test file), so the model answers without reasoning first."""
     try:
         from eli.cognition.inference_broker import get_broker
         broker = get_broker()
@@ -130,6 +110,7 @@ class CodeAgent:
         if not (task or "").strip():
             return CodeResult(False, False, "", language, 0.0, {}, "", {}, None,
                               "empty task")
+        from eli.cognition.inference_broker import model_ready
         if self.generate is _broker_generate and not model_ready():
             return CodeResult(False, False, "", language, 0.0, {}, "", {}, None, NO_MODEL)
         deadline = Deadline.coerce(
@@ -156,8 +137,8 @@ class CodeAgent:
     def _try_dag_solve(self, task: str, *, use_tests: bool, run_timeout: float,
                        target_score: float,
                        deadline: Optional[Deadline] = None) -> Optional[CodeResult]:
-        """Decompose into a subtask DAG; solve nodes topologically; verify the
-        composed module. Returns None when the task is a single node."""
+        """Split the task into a subtask DAG, solve the nodes in order and verify the joined module. None when the
+        task is one node."""
         deadline = Deadline.coerce(deadline, label="dag_solve")
         try:
             from eli.coding.plan_graph import solve_dag
@@ -215,7 +196,7 @@ class CodeAgent:
             return _aborted("plan")
         plan = plan_task(task, self.generate, language=language, context=ctx)
 
-        # 2) Seed implementation — used as concrete context for test synthesis
+        # 2) A first implementation, which the tests are written against
         if deadline.check("seed"):
             return _aborted("seed")
         seed_code = implement(task, plan, self.generate, language=language,
@@ -226,7 +207,7 @@ class CodeAgent:
         if use_tests and language == "python" and seed_code.strip() and not deadline.check("tests"):
             tests = synthesize_tests(task, seed_code, self.generate)
 
-        # 4) Tree search with mandatory execution feedback + bug memory
+        # 4) Tree search: every candidate is run, and the bug memory is used
         result: SearchResult = tree_search(
             task, self.generate, plan=plan, language=language, tests=tests or None,
             beam=beam, max_iterations=max_iterations, target_score=target_score,
@@ -274,5 +255,5 @@ class CodeAgent:
 
 
 def solve(task: str, **kwargs) -> Dict[str, Any]:
-    """Convenience entry: run the default agent and return a plain dict."""
+    """Run the default agent and return a plain dict."""
     return CodeAgent().solve(task, **kwargs).to_dict()

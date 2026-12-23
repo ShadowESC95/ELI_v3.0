@@ -320,8 +320,11 @@ exist, and said "the audit trail is now active" for logging that was always on.
   rule broken, never the turn's own words: every check that cuts a sentence gives its reason as a rule without this
   reply's names and figures (`self_claims.Reason`), so "says a file is at {path}, and nothing is there" is one failure
   counted each time it happens, whichever file it was. What was said, why it was cut and the turn are in the
-  failure's context; a rejection names the turn it rejects, an unkept promise the action it needed. A mistake made
-  three times becomes a reply lesson (runtime_planning_world.md, Lessons).
+  failure's context with what it takes to ask that reply again (`self_claims.replay_case`: the request, the system
+  prompt and prompt it was asked with, the check's evidence and what ran); a rejection names the turn it rejects, an
+  unkept promise the action it needed. A mistake made three times becomes a reply lesson, tried on a replay of those
+  turns before it is shown (runtime_planning_world.md, Lessons). Forgetting a memory takes what was made from it out
+  of the failure record too.
 - **A reply cannot say it did something when nothing ran.** On a turn in which no action was
   carried out, a sentence is dropped when it reports an act on the machine: "I've opened ...",
   "Spotify is opening now", "Scanning `/path` ...", "(Waiting for system execution

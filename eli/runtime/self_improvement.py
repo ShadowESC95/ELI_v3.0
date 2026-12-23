@@ -552,13 +552,17 @@ def note_turn_anomalies(facts: Dict[str, Any], action: str, outcome: str) -> Lis
             found.append(("rejected", "the person rejected the reply to the turn before", {"why": why}))
     if facts.get("downgraded_from"):
         found.append(("downgraded", f"the model chose {facts['downgraded_from']} and it was answered as chat", {}))
+    # a mistake in the reply keeps what it takes to replay the turn, to try a lesson on it (lessons.try_reply_lesson)
+    from eli.cognition.self_claims import replay_case
+    case = replay_case(facts)
     for rule, cut in _by_rule(facts.get("claims_dropped") or []).items():
-        found.append(("claim", f"the reply {rule}", {"rule": rule, "said": [c["said"] for c in cut],
-                                                      "why": [c["why"] for c in cut]}))
+        said_here = [c["said"] for c in cut]
+        found.append(("claim", f"the reply {rule}", {"rule": rule, "said": said_here, "why": [c["why"] for c in cut],
+                                                      "case": {**case, "said": said_here}}))
     promise = facts.get("promise_unkept")
     if promise:
         found.append(("promise", f"the reply promised {promise.get('action') or 'an action'} and nothing ran",
-                      {"said": promise.get("clause", "")}))
+                      {"said": promise.get("clause", ""), "case": {**case, "said": [promise.get("clause", "")]}}))
     from eli.runtime.lessons import observe_reply
     observe_reply(facts.get("reply_lessons") or [], {f"anomaly ({kind}): {broke}" for kind, broke, _ in found})
     if not found:
@@ -981,7 +985,8 @@ class SelfImprovementEngine:
                                   "so self-repair does not run it"}
         except Exception as exc:
             return {"ok": False, "proposals": [], "error": f"the code sandbox could not be checked: {exc}"}
-        from eli.coding.agent import NO_MODEL, model_ready
+        from eli.coding.agent import NO_MODEL
+        from eli.cognition.inference_broker import model_ready
         if not model_ready():
             # every step would end with nothing and be kept as finished, so a later run with a model would skip it
             return {"ok": True, "proposals": [], "reason": NO_MODEL}

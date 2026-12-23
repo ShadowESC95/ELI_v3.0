@@ -80,7 +80,15 @@ Background cognition + goal/queue machinery:
     lesson is scoped to the argument names all its failures shared, and one learned on a sibling action with the
     same failure category is shown too and counted apart, so `transfers()` says whether the advice held elsewhere.
   - **Reply lessons** (`REPLY`): a mistake the reply checks keep catching, three or more times (one failure per
-    rule broken, `note_turn_anomalies`). It goes in the part of the system prompt that stays the same from turn to
+    rule broken, `note_turn_anomalies`). Each time it is made, the failure keeps what it takes to ask that reply
+    again: the request, the system prompt and prompt the reply was asked with (`reply_prompt`), where the reply
+    lessons go in it, and what the check was given; the last five are kept. Before a lesson is kept it is tried in
+    ELI's idle time with the model (`try_reply_lesson`): each of those turns is asked again as it was asked, greedily,
+    without the lesson and with it, and judged by the same check. Two wordings are tried, the model's own general
+    instruction and the check's wording of the rule, and the first that makes the replayed turns make the mistake
+    less often is kept. When no turn could be replayed, or the replay made no mistake without the lesson either,
+    nothing was tested, and the rule's wording goes to the live check; when no wording helped, the lesson is kept
+    retired and never shown. A lesson in force goes in the part of the system prompt that stays the same from turn to
     turn (`reply_brief`), and each turn it was shown for is checked by that turn's own reply check
     (`observe_reply`). Its baseline is the share of turns that did not make the mistake.
   - **Task lessons** (`TASK`): every task ELI finished or gave up by itself, how each thing it asked for was done or

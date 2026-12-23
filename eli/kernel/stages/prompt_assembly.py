@@ -519,11 +519,13 @@ Answer:"""
         if _mounted_auth:
             base_rules += _mounted_auth + "\n\n"
         try:
+            from eli.kernel.request_context import note_turn_fact
             from eli.runtime.lessons import reply_brief
+            # the line the reply lessons follow, so a replayed turn puts one where this prompt would
+            note_turn_fact("reply_lessons_follow", base_rules.strip().rsplit("\n", 1)[-1])
             _reply_lessons, _reply_lesson_ids = reply_brief()
             if _reply_lessons:
                 base_rules += _reply_lessons + "\n\n"
-                from eli.kernel.request_context import note_turn_fact
                 note_turn_fact("reply_lessons", _reply_lesson_ids)
         except Exception:
             log.debug("reply lessons left out of the prompt", exc_info=True)

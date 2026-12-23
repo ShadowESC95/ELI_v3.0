@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from eli.cognition.inference_broker import run_idle_work
 from eli.runtime import lessons
 
 DAY = 86400.0
@@ -409,13 +410,18 @@ def test_a_reply_mistake_made_again_and_again_is_learned_shown_before_the_reply_
         _replied(_turn(said), f"It is saved at /srv/nothing-here/report-{n}.csv now.")
     for said in ("how long do rivers take to cut a valley?", "and what about glaciers?"):
         assert _replied(_turn(said), "Over thousands of years, faster where the rock is soft.") == []
-    made = lessons.from_failure_clusters(days=1.0, min_count=3)
-    assert len(made) == 1
+    assert lessons.from_failure_clusters(days=1.0, min_count=3) == [], "written and tried in ELI's idle time"
+    assert run_idle_work(60)
     lesson = sqlite3.connect(records).execute(
-        "select kind, applies_to, trigger_text, proposed_change, baseline_rate, baseline_n from lessons").fetchone()
-    assert lesson == (lessons.REPLY, lessons.REPLY, MISSING_FILE,
-                      "The reply says a file is at …, and nothing is there. "
-                      "Say such a thing only when this turn's record shows it.", 0.4, 5)
+        "select id, kind, applies_to, trigger_text, proposed_change, baseline_rate, baseline_n, evidence "
+        "from lessons").fetchone()
+    assert lesson[1:7] == (lessons.REPLY, lessons.REPLY, MISSING_FILE,
+                           "The reply says a file is at …, and nothing is there. "
+                           "Say such a thing only when this turn's record shows it.", 0.4, 5)
+    assert json.loads(lesson[7]) == ["3 replies in the last 1 days", "none of its 3 turns kept what its reply was "
+                                     "asked with, so the live check decides"], "nothing to replay: the rule's own words"
+    made = [lesson[0]]
+    assert lessons.from_failure_clusters(days=1.0, min_count=3) == made, "made again, it is evidence for the lesson"
     facts = _turn("where did it go?")
     token = rc.turn_facts_var.set(facts)
     try:
@@ -428,6 +434,35 @@ def test_a_reply_mistake_made_again_and_again_is_learned_shown_before_the_reply_
     facts = _turn("and the other one?", reply_lessons=made)
     assert _replied(facts, "I can't tell from here where that one went.") == []
     assert sqlite3.connect(records).execute("select checks, helped, status from lessons").fetchone() == (2, 1, "active")
+
+
+def test_a_mistake_whose_turns_can_be_asked_again_waits_for_the_model_to_try_its_lesson(records):
+    """A lesson put before every reply on a model's say-so was never tried: the turns that made the mistake keep what
+    their reply was asked with, and the lesson waits until the model can ask them again with it and without it."""
+    from eli.cognition.inference_broker import model_ready
+    assert not model_ready()
+    for n, said in enumerate(("did the export work?", "where is the summary?", "is the report saved?")):
+        asked = {"system": "You are ELI.\nAnswer from the record.", "prompt": f"User: {said}\nELI:"}
+        _replied(_turn(said, reply_prompt=asked, reply_lessons_follow="Answer from the record."),
+                 f"It is saved at /srv/nothing-here/report-{n}.csv now.")
+    _, context, _ = _failure(MISSING_FILE)
+    assert [c["reply_prompt"]["prompt"] for c in context["cases"]] == [
+        "User: did the export work?\nELI:", "User: where is the summary?\nELI:", "User: is the report saved?\nELI:"]
+    assert context["cases"][-1]["reply_lessons_follow"] == "Answer from the record."
+    for _ in range(2):
+        assert lessons.from_failure_clusters(days=1.0, min_count=3) == [] and run_idle_work(60)
+        assert sqlite3.connect(records).execute("select count(*) from lessons").fetchone() == (0,), \
+            "no lesson until the replay can run, and the next sweep tries again"
+
+
+def test_a_lesson_goes_where_the_reply_lessons_go_in_the_prompt_it_is_replayed_with():
+    system = "You are ELI.\nAnswer from the record.\n\nThe time is noon."
+    assert lessons._with_lesson(system, "Say a file is there only when it is.", "Answer from the record.") == (
+        "You are ELI.\nAnswer from the record.\n\n" + lessons.REPLY_HEADING
+        + "\n- Say a file is there only when it is.\n\nThe time is noon.")
+    held = system.replace("\n\nThe", "\n\n" + lessons.REPLY_HEADING + "\n- Check the date first.\n\nThe")
+    assert lessons._with_lesson(held, "Say a file is there only when it is.", "Answer from the record.") == held.replace(
+        "- Check the date first.", "- Check the date first.\n- Say a file is there only when it is.")
 
 
 def test_a_reply_lesson_the_replies_keep_breaking_is_retired():
@@ -543,7 +578,9 @@ def test_lessons_held_back_are_still_learned_and_judged_but_shown_nowhere(record
     monkeypatch.setenv("ELI_LESSONS", "0")
     for n, said in enumerate(("did the export work?", "where is the summary?", "is the report saved?")):
         _replied(_turn(said), f"It is saved at /srv/nothing-here/report-{n}.csv now.")
-    reply = lessons.from_failure_clusters(days=1.0, min_count=3)
+    lessons.from_failure_clusters(days=1.0, min_count=3)
+    assert run_idle_work(60)
+    reply = [r[0] for r in sqlite3.connect(records).execute("select id from lessons where kind = ?", (lessons.REPLY,))]
     step = lessons.propose("GET_TIME", "t", ["e"], "read the clock of this machine")
     task = lessons.from_finished_task("count my drafts", True, ["count my drafts: list notes"])
     assert len(reply) == 1 and step and task

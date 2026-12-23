@@ -607,3 +607,12 @@ class InferenceBroker:
 
 # the short name eli/coding/agent.py and the command dependency graph import
 get_broker = get_inference_broker
+
+
+def model_ready() -> bool:
+    """Whether a model is loaded to answer: without one every call fails and nothing comes of it."""
+    try:
+        return bool(get_inference_broker().gguf_ready)
+    except Exception:
+        log.debug("[BROKER] could not tell whether a model is loaded", exc_info=True)
+        return False

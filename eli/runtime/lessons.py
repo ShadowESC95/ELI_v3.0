@@ -47,6 +47,8 @@ lesson (settled kept or reverted) and a thought in the Upgrade Bay.
 from __future__ import annotations
 
 import hashlib
+import functools
+import threading
 import json
 import os
 import re
@@ -69,6 +71,10 @@ ACTION = "action"
 # turn's own reply shows made or not, so the turn it is shown for checks it.
 REPLY = "REPLY"
 _REPLY_MISTAKES = ("claim", "promise")
+REPLY_HEADING = "MISTAKES YOUR REPLIES KEEP MAKING (each is checked on the replies it is shown for):"
+# reply mistakes whose lesson is being written or tried now, so the next sweep does not queue them again
+_TRYING: set = set()
+_TRYING_LOCK = threading.Lock()
 # The kind and unit of a lesson from a finished task of ELI's own work.
 TASK = "TASK"
 
@@ -188,10 +194,7 @@ def propose(applies_to: str, trigger: str, evidence: List[str], proposed_change:
         if row:
             if row[2] != "active":
                 return None
-            seen = json.loads(row[1] or "[]")
-            merged = (seen + [e for e in evidence if e not in seen])[-6:]
-            conn.execute("UPDATE lessons SET evidence = ? WHERE id = ?", (json.dumps(merged), row[0]))
-            conn.commit()
+            _add_evidence(conn, int(row[0]), row[1], evidence)
             return int(row[0])
         cur = conn.execute(
             "INSERT INTO lessons (lesson_key, applies_to, trigger_text, evidence, hypothesis, proposed_change, "
@@ -206,6 +209,13 @@ def propose(applies_to: str, trigger: str, evidence: List[str], proposed_change:
     finally:
         if own:
             conn.close()
+
+
+def _add_evidence(conn: sqlite3.Connection, lesson_id: int, seen_json: Any, evidence: List[str]) -> None:
+    seen = json.loads(seen_json or "[]")
+    merged = (seen + [e for e in evidence if e not in seen])[-6:]
+    conn.execute("UPDATE lessons SET evidence = ? WHERE id = ?", (json.dumps(merged), lesson_id))
+    conn.commit()
 
 
 def applicable(action: str, *, now: Optional[float] = None, limit: int = 3, args: Optional[Dict[str, Any]] = None,
@@ -282,6 +292,14 @@ def _in_force(row: Dict[str, Any]) -> bool:
     return row.get("state") in (OPEN, KEPT) if row.get("lever") else row.get("status") == "active"
 
 
+def about(row: Dict[str, Any]) -> str:
+    """What a lesson is about, in words: "replies", "tasks", an action's name as words, else what it names (a file)."""
+    from eli.runtime.action_outcomes import plain
+    named = str(row.get("applies_to") or "")
+    return {REPLY: "replies", TASK: "tasks"}.get(str(row.get("kind"))) or (
+        plain(named) if re.fullmatch(r"[A-Z][A-Z0-9_]*", named) else named)
+
+
 def lines(*, conn: Optional[sqlite3.Connection] = None) -> List[str]:
     """Every lesson as one line for the owner: what it is about and says, and how it did on what it was shown for
     against before it. Those in force first, newest first within each."""
@@ -292,9 +310,6 @@ def lines(*, conn: Optional[sqlite3.Connection] = None) -> List[str]:
             seen = row["evidence"][-1] if row["evidence"] else ""
             out.append(f"{plain(row['kind'])} {row['unit']}: {plain(row['lever'])} ({row['state']}{f'; {seen}' if seen else ''})")
             continue
-        named = str(row["applies_to"])
-        about = {REPLY: "replies", TASK: "tasks"}.get(str(row.get("kind"))) or (
-            plain(named) if re.fullmatch(r"[A-Z][A-Z0-9_]*", named) else named)      # an action's name, else a file's
         checks, helped = int(row["checks"] or 0), int(row["helped"] or 0)
         record = [f"shown {checks} times, right {helped}" if checks else "not shown yet"]
         if int(row.get("baseline_n") or 0):
@@ -302,7 +317,7 @@ def lines(*, conn: Optional[sqlite3.Connection] = None) -> List[str]:
         if int(row.get("transfer_checks") or 0):
             record.append(f"on actions like it right {int(row['transfer_helped'] or 0)} of {int(row['transfer_checks'])}")
         record.append("in force" if _in_force(row) else f"retired: {row.get('retired_reason') or 'expired'}")
-        out.append(f"{about}: {row['proposed_change']} ({'; '.join(record)})")
+        out.append(f"{about(row)}: {row['proposed_change']} ({'; '.join(record)})")
     return out
 
 
@@ -445,8 +460,7 @@ def reply_brief(*, limit: int = 3) -> Tuple[str, List[int]]:
         return "", []
     if not rows:
         return "", []
-    return ("MISTAKES YOUR REPLIES KEEP MAKING (each is checked on the replies it is shown for):\n"
-            + "\n".join(f"- {r['change']}" for r in rows)), [int(r["id"]) for r in rows]
+    return (REPLY_HEADING + "\n" + "\n".join(f"- {r['change']}" for r in rows)), [int(r["id"]) for r in rows]
 
 
 def observe_reply(shown: List[int], made: set) -> None:
@@ -501,8 +515,10 @@ def for_task(task: str, *, limit: int = 3, now: Optional[float] = None) -> Tuple
 
 
 def _reply_lessons(src: sqlite3.Connection, since: float, min_count: int, days: float, now: float) -> List[int]:
-    """Lessons from the reply mistakes made at least min_count times. The baseline is the share of turns that
-    did not make it, from the window's start or the first time it was made if that was earlier."""
+    """The reply mistakes made at least min_count times. One with a lesson in force adds to its evidence (those ids are
+    returned); one with no lesson gets one written and tried on a replay of its turns in ELI's idle time
+    (try_reply_lesson). The baseline is the share of turns that did not make it, from the window's start or the first
+    time it was made if that was earlier."""
     have = {r[1] for r in src.execute("PRAGMA table_info(failures)")}
     if not {"error", "context", "source", "occurrence_count", "first_seen", "last_seen"} <= have:
         return []
@@ -510,7 +526,7 @@ def _reply_lessons(src: sqlite3.Connection, since: float, min_count: int, days: 
         "SELECT error, context, occurrence_count, first_seen FROM failures WHERE source = 'anomaly' "
         "AND last_seen >= ? AND occurrence_count >= ? AND COALESCE(status, 'open') NOT IN ('resolved', 'closed') "
         "ORDER BY occurrence_count DESC", (since, int(min_count))).fetchall()
-    made: List[int] = []
+    kept: List[int] = []
     for error, context, count, first in rows:
         try:
             ctx = json.loads(context or "{}")
@@ -520,6 +536,18 @@ def _reply_lessons(src: sqlite3.Connection, since: float, min_count: int, days: 
         mistake = str(error or "").partition(": ")[2].strip()
         if kind not in _REPLY_MISTAKES or not mistake:
             continue
+        evidence = f"{count} replies in the last {int(days)} days"
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT id, evidence, status FROM lessons WHERE lesson_key = ?",
+                               (_key(REPLY, str(error)),)).fetchone()
+            if row and row[2] == "active":
+                _add_evidence(conn, int(row[0]), row[1], [evidence])
+                kept.append(int(row[0]))
+        finally:
+            conn.close()
+        if row:
+            continue
         base = None
         try:
             from eli.runtime.orchestrator_audit_ledger import turns_since
@@ -528,18 +556,161 @@ def _reply_lessons(src: sqlite3.Connection, since: float, min_count: int, days: 
                 base = (round((turns - int(count)) / turns, 4), turns)
         except Exception:
             log.debug("turns since the mistake not counted", exc_info=True)
-        read = re.sub(r"\{[^{}]*\}", "…", mistake)
-        lid = propose(
-            REPLY, str(error), [f"{count} replies in the last {int(days)} days"],
-            f"{read[0].upper()}{read[1:]}. Say such a thing only when this turn's record shows it.",
-            hypothesis=f"Told of it before replying, the model makes this {kind} mistake less often.",
-            predicted_outcome=(f"Replies make it less often than the {1 - base[0]:.0%} of turns before this lesson."
-                               if base else "Replies stop making it."),
-            now=now, category=kind, baseline=base, kind=REPLY)
-        if lid:
-            made.append(lid)
-    return made
+        with _TRYING_LOCK:
+            if str(error) in _TRYING:
+                continue
+            _TRYING.add(str(error))
+        from eli.cognition.inference_broker import when_idle
+        when_idle(functools.partial(try_reply_lesson, str(error), kind, str(ctx.get("rule") or mistake), mistake,
+                                    list(ctx.get("cases") or []), evidence, base))
+    return kept
 
+
+class _HeldBack(Exception):
+    """A replayed call came back without the model answering it (a turn took the model): the try is left for later."""
+
+
+def _reply_tokens() -> int:
+    """As long as the owner lets a reply be (settings max_tokens), so a replayed reply is as long as a live one."""
+    from eli.core import config, runtime_settings
+    return int((runtime_settings.load_settings() or {}).get("max_tokens") or config.get_num_predict())
+
+
+def _ask(prompt: str, system: str) -> str:
+    from eli.cognition import gguf_inference as gi
+    from eli.cognition.inference_broker import get_broker
+    with gi.force_no_think():
+        said = get_broker().infer(prompt, system=system, max_tokens=_reply_tokens(), temperature=0.0) or ""
+    if not said.strip() or gi.last_call_held_back():
+        raise _HeldBack(gi.last_call_held_back() or "the model gave nothing")
+    return said
+
+
+def _with_lesson(system: str, lesson: str, follow: str) -> str:
+    """`system` with `lesson` among the reply lessons, where the live prompt puts them (reply_brief): in their list when
+    the turn was shown some, else after the line they follow (`follow`), else first."""
+    line = f"- {lesson}\n"
+    at = system.find(REPLY_HEADING + "\n")
+    if at >= 0:
+        end = at + len(REPLY_HEADING) + 1
+        while system.startswith("- ", end):
+            nl = system.find("\n", end)
+            end = len(system) if nl < 0 else nl + 1
+        return system[:end] + ("" if system[:end].endswith("\n") else "\n") + line + system[end:]
+    block = f"{REPLY_HEADING}\n{line}\n"
+    if follow and follow in system:
+        after = system.index(follow) + len(follow)
+        return system[:after] + "\n\n" + block + system[after:].lstrip("\n")
+    return block + system
+
+
+def _replayable(case: Dict[str, Any]) -> bool:
+    asked = case.get("reply_prompt")
+    return isinstance(asked, dict) and bool(str(asked.get("prompt") or "").strip())
+
+
+def _replayed(case: Dict[str, Any], lesson: str) -> str:
+    """The turn's reply asked again as it was asked (its system prompt and prompt), with `lesson` among the reply lessons
+    when one is given. Decoded greedily, so the same turn asked with and without the lesson differs only by it."""
+    asked = case["reply_prompt"]
+    system = str(asked.get("system") or "")
+    if lesson:
+        system = _with_lesson(system, lesson, str(case.get("reply_lessons_follow") or ""))
+    return _ask(str(asked.get("prompt") or ""), system)
+
+
+def _made_again(kind: str, rule: str, reply: str, case: Dict[str, Any]) -> bool:
+    if kind == "claim":
+        from eli.cognition.self_claims import rules_broken
+        return rule in rules_broken(reply, case)
+    from eli.runtime.action_commitment import detect_action_commitment
+    return detect_action_commitment(reply) is not None
+
+
+def _readable(mistake: str) -> str:
+    return re.sub(r"\{[^{}]*\}", "…", mistake)
+
+
+def _rule_lesson(mistake: str) -> str:
+    read = _readable(mistake)
+    return f"{read[0].upper()}{read[1:]}. Say such a thing only when this turn's record shows it."
+
+
+def _written_lesson(mistake: str, cases: List[Dict[str, Any]]) -> str:
+    """The model's own wording of what would stop the mistake, from the turns that made it; "" when it names
+    something of those turns (a lesson is general) or gives nothing."""
+    asked = [str(c.get("user_input") or "") for c in cases]
+    said = [str(x) for c in cases for x in (c.get("said") or []) if x]
+    text = _ask("The mistake: " + _readable(mistake) + ".\nWhat was asked in the turns that made it:\n"
+                + "\n".join(f"- {a}" for a in asked) + "\nThe sentences that made it, each cut from its reply:\n"
+                + "\n".join(f"- {x}" for x in said) + "\n\nThe instruction:",
+                "You write one instruction to yourself, ELI, that would stop a mistake your replies keep making. It is an "
+                "order you give yourself, not a description of the mistake, and it is general: no file, figure or name "
+                "from these turns. One or two sentences, nothing else.")
+    text = text.strip().split("\n\n")[0].strip().strip('"“”').lstrip("-•* ").strip()
+    from eli.cognition.self_claims import _specifics
+    named = {x.lower() for line in asked + said for x in _specifics(line)}
+    return "" if not text or any(x in text.lower() for x in named) else text
+
+
+def try_reply_lesson(error: str, kind: str, rule: str, mistake: str, cases: List[Dict[str, Any]], evidence: str,
+                     baseline: Optional[tuple]) -> Optional[int]:
+    """A lesson for a mistake ELI's replies keep making, tried before it is kept: each turn that made it is asked again
+    as it was asked (_replayed), without the lesson and with it. The model writes a wording in general terms from those
+    turns, and the check's own wording of the rule is the other; the first that makes the replayed turns make the
+    mistake less often is kept. When no turn can be replayed, or the replay does not make the mistake without the
+    lesson either, nothing was tested, and the rule's wording goes to the live check. Kept retired, never shown, when
+    no wording helped. A replay needs the model: with none loaded, or a try a turn cut short, it is left for the next
+    sweep."""
+    try:
+        cases = [c for c in cases if isinstance(c, dict) and c.get("user_input")]
+        replayable = [c for c in cases if _replayable(c)]
+        from eli.cognition.inference_broker import model_ready
+        if not cases or (replayable and not model_ready()):
+            return None
+        n = len(replayable)
+        text, without, with_it = _rule_lesson(mistake), 0, 0
+        if replayable:
+            from eli.cognition import gguf_inference as gi
+            was_job = gi.is_job_inference()
+            gi.set_job_inference(True)      # a background call is cut short; a replayed reply is as long as a live one
+            try:
+                without = sum(_made_again(kind, rule, _replayed(c, ""), c) for c in replayable)
+                if without:
+                    for text in dict.fromkeys(filter(None, (_written_lesson(mistake, replayable), _rule_lesson(mistake)))):
+                        with_it = sum(_made_again(kind, rule, _replayed(c, text), c) for c in replayable)
+                        if with_it < without:
+                            break
+            except _HeldBack as why:
+                log.debug("reply lesson not tried now (%s): %s", why, error)
+                return None
+            finally:
+                gi.set_job_inference(was_job)
+        # a wording the replay did not test is not shown: the check's own wording of the rule goes to the live check
+        if not replayable:
+            replay = f"none of its {len(cases)} turns kept what its reply was asked with, so the live check decides"
+        elif not without:
+            replay = f"a replay of its {n} turns made it in none without the lesson either, so the live check decides"
+        else:
+            replay = f"on a replay of its {n} turns: made in {without} without the lesson, {with_it} with it"
+        lid = propose(
+            REPLY, error, [evidence, replay], text,
+            hypothesis=f"Told of it before replying, the model makes this {kind} mistake less often.",
+            predicted_outcome=(f"Replies make it less often than the {1 - baseline[0]:.0%} of turns before this lesson."
+                               if baseline else "Replies stop making it."),
+            category=kind, baseline=baseline, kind=REPLY)
+        if lid and without and with_it >= without:
+            conn = _connect()
+            try:
+                conn.execute("UPDATE lessons SET status = 'retired', retired_reason = ? WHERE id = ?",
+                             (f"no wording helped on a replay of its turns ({replay})", lid))
+                conn.commit()
+            finally:
+                conn.close()
+        return lid
+    finally:
+        with _TRYING_LOCK:
+            _TRYING.discard(error)
 
 def _failure_rows(src: sqlite3.Connection, since: float) -> List[tuple]:
     """(error, context, occurrence_count) of the open failures seen since `since`, from the one failure store
@@ -1002,4 +1173,4 @@ def report(*, conn: Optional[sqlite3.Connection] = None) -> List[Dict[str, Any]]
 
 __all__ = ["ACTION", "HOLD", "LEVERS", "PARSER_FIRST", "PROVEN_FIRST", "REPAIR", "REPLY", "applicable", "for_choosing",
            "from_failure_clusters", "held", "judge", "lever", "levers", "listed", "observe_reply", "observe_step", "open_lever",
-           "propose", "record_outcome", "reply_brief", "TASK", "for_task", "from_finished_task", "lines", "showing", "report", "review", "scope_from_history", "transfers"]
+           "propose", "record_outcome", "about", "reply_brief", "REPLY_HEADING", "try_reply_lesson", "TASK", "for_task", "from_finished_task", "lines", "showing", "report", "review", "scope_from_history", "transfers"]
