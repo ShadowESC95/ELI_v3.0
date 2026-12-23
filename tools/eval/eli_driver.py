@@ -502,9 +502,10 @@ def _told(value: Any, values: Dict[str, Any]) -> Any:
 
 def task_values(case: Dict[str, Any], seed: int, folder: Path) -> Dict[str, Any]:
     """What a task's text is filled with at this seed: its folder, each `vary` drawn (a range of two whole numbers, or
-    one of a list), then each `derive` worked out from those, in order."""
+    one of a list), then each `derive` worked out from those, in order. A case that `draws_as` another draws what that
+    one draws, so a later task can need what an earlier one told ELI."""
     import random
-    rng = random.Random(f"{case.get('id')}:{seed}")
+    rng = random.Random(f"{case.get('draws_as') or case.get('id')}:{seed}")
     values: Dict[str, Any] = {"folder": str(folder)}
     for name, of in (case.get("vary") or {}).items():
         values[name] = rng.randint(*of) if all(isinstance(x, int) for x in of) else rng.choice(of)

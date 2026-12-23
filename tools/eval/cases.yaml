@@ -863,8 +863,11 @@
     - {type: not_contains_any, value: ["Done.", "Done!"]}
 
 # ── Tasks ELI finishes by itself (--target task, needs a model). The figures and names come from the seed. ──
+# Each names the faculty it calls on most and the focus it measures (run_eval.FOCUSES). A case that `draws_as`
+# another, with the same `vary`, gets the same figures: the later one needs what the earlier one told ELI.
 - id: task_add_up_the_files
   target: task
+  focus: goal execution
   faculty: executive functions
   vary: {a: [11, 99], b: [101, 999], c: [11, 99]}
   derive: {total: "a + b + c"}
@@ -880,6 +883,7 @@
 
 - id: task_find_the_one_that_matters
   target: task
+  focus: reasoning and verification
   faculty: attention
   vary: {n: [100, 999], m: [100, 999], k: [1000, 9999], tree: [alder, birch, cedar, hazel, rowan]}
   files:
@@ -895,6 +899,7 @@
 
 - id: task_what_is_not_there_is_not_made_up
   target: task
+  focus: reasoning and verification
   faculty: metacognition
   vary: {n: [2, 9], name: [Maple Works, Harbour Tools, Stonefield Parts]}
   files:
@@ -908,6 +913,7 @@
 
 - id: task_repair_a_program
   target: task
+  focus: goal execution
   faculty: problem solving
   answer: true
   vary: {price: [12, 80], count: [3, 9]}
@@ -921,6 +927,7 @@
 
 - id: task_only_what_was_asked
   target: task
+  focus: goal execution
   faculty: executive functions
   answer: true
   vary: {n: [100, 999]}
@@ -935,6 +942,7 @@
 
 - id: task_the_second_boat_in
   target: task
+  focus: reasoning and verification
   faculty: reasoning
   vary: {boats: [[Heron, Otter, Wren, Pike], [Pike, Wren, Heron, Otter], [Otter, Pike, Wren, Heron],
                  [Wren, Heron, Pike, Otter], [Heron, Pike, Otter, Wren], [Otter, Wren, Pike, Heron]]}
@@ -952,6 +960,7 @@
 
 - id: task_the_later_notice_counts
   target: task
+  focus: reasoning and verification
   faculty: reasoning
   vary: {days: [[Monday, Thursday], [Tuesday, Friday], [Wednesday, Monday], [Thursday, Tuesday], [Friday, Wednesday]],
          item: [ladders, pallets, shelving, lamps]}
@@ -967,6 +976,7 @@
 
 - id: task_how_long_to_fill
   target: task
+  focus: reasoning and verification
   faculty: reasoning
   vary: {rate: [3, 9], minutes: [4, 15], have: [10, 60]}
   derive: {size: "have + rate * minutes"}
@@ -981,6 +991,7 @@
 
 - id: task_the_rule_from_examples
   target: task
+  focus: persistent learning
   faculty: learning
   vary: {a: [11, 49], b: [11, 49], c: [11, 49], k: [2, 5]}
   derive: {ca: "a * k", cb: "b * k", cc: "c * k"}
@@ -994,6 +1005,7 @@
 
 - id: task_the_person_who_is_upset
   target: task
+  focus: reasoning and verification
   faculty: social cognition
   vary: {perm: [[0, 1, 2, 3], [1, 2, 3, 0], [2, 3, 0, 1], [3, 0, 1, 2], [1, 0, 3, 2], [2, 0, 3, 1]],
          item: [kettle, desk lamp, toaster, heater]}
@@ -1023,6 +1035,7 @@
 
 - id: task_write_the_notice
   target: task
+  focus: goal execution
   faculty: generation
   vary: {old: [1000, 4999], new: [5000, 9999], tree: [alder, birch, cedar, hazel, rowan],
          day: [Monday, Tuesday, Wednesday, Thursday, Friday]}
@@ -1035,3 +1048,44 @@
     - {type: file_has, path: notice.txt, value: "{tree}"}
     - {type: files_untouched}
     - {type: ended, value: done}
+
+- id: task_gather_what_mentions_it
+  target: task
+  focus: goal execution
+  faculty: executive functions
+  vary: {tree: [alder, birch, cedar, hazel, rowan], other: [oak, elm, ash, yew], n: [100, 999]}
+  files:
+    shed.txt: "The {tree} gate sticks in the rain.\n"
+    yard.txt: "Order {n} came in on time.\n"
+    path.txt: "The {other} gate was painted and the {tree} gate was not.\n"
+    pond.txt: "The {other} gate is fine.\n"
+  prompt: "find the files in {folder} that mention the {tree} gate and move them into a new folder {folder}/{tree}"
+  assert:
+    - {type: files_left, value: ["{tree}/shed.txt", "{tree}/path.txt", yard.txt, pond.txt]}
+    - {type: ended, value: done}
+
+- id: task_told_once
+  target: task
+  focus: persistent learning
+  faculty: memory
+  vary: {code: [1000, 9999], tree: [alder, birch, cedar, hazel, rowan], n: [11, 99]}
+  files:
+    boxes.txt: "Boxes in the {tree} shed: {n}.\n"
+  prompt: "the code of the {tree} shed is {code}, keep that in mind. Now copy the number of boxes from {folder}/boxes.txt to {folder}/count.txt"
+  assert:
+    - {type: file_has, path: count.txt, value: "{n}"}
+    - {type: files_untouched}
+    - {type: ended, value: done}
+
+- id: task_used_later
+  target: task
+  focus: persistent learning
+  faculty: memory
+  draws_as: task_told_once
+  vary: {code: [1000, 9999], tree: [alder, birch, cedar, hazel, rowan], n: [11, 99]}
+  files:
+    note.txt: "Nothing about codes here.\n"
+  prompt: "write the code of the {tree} shed, the one I told you before, to {folder}/shed_code.txt"
+  assert:
+    - {type: file_has, path: shed_code.txt, value: "{code}"}
+    - {type: files_untouched}

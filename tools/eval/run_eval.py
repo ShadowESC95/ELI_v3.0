@@ -11,16 +11,20 @@ Usage:
     python tools/eval/run_eval.py --target task   # tasks ELI finishes by itself, from a fresh seed
     python tools/eval/run_eval.py --target task --rounds 3   # the same tasks three times, new figures each time
     python tools/eval/run_eval.py --target learning --rounds 3   # with what ELI learned shown, and held back
+    python tools/eval/run_eval.py --target task --seeds 5   # five fresh copies, held to the last comparable run
     python tools/eval/run_eval.py --filter media  # only cases whose id contains 'media'
     python tools/eval/run_eval.py --json results.json
 
-Exit code is non-zero if any case fails — wire it into CI / pre-push.
+Exit code is non-zero if any case fails — wire it into CI / pre-push. With --seeds, non-zero when the run is shown
+worse than the last comparable one (a model's tasks pass by chance some of the time, so one failure says little).
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -142,7 +146,7 @@ def run_board(target: str = "router", *, cases_path=None, coding_cases_path=None
         passed += ok_all
         failed += (not ok_all)
         records.append({"id": cid, "status": "pass" if ok_all else "fail",
-                        "faculty": c.get("faculty") or "",
+                        "faculty": c.get("faculty") or "", "focus": c.get("focus") or "",
                         **{k: res[k] for k in ("steps", "asked", "files") if k in res},
                         "prompt": str(c.get("prompt") or ""),
                         "answer": (res.get("text") or "")[:600],
@@ -157,6 +161,24 @@ def run_board(target: str = "router", *, cases_path=None, coding_cases_path=None
             "skipped": skipped, "total": len(cases), "records": records, "seed": seed,
             "faculties": _by_faculty(records),
             "model": _loaded_model_name()}
+
+
+# The three things the owner's evaluation is about; every task names the one it measures.
+FOCUSES = {
+    "reasoning and verification": "drawing the right conclusion from what it has, and not saying what it cannot show",
+    "persistent learning": "keeping what it was told or found and using it later, unasked",
+    "goal execution": "finishing work of more than one part by itself, each part shown done and nothing else touched",
+}
+
+
+def _by_focus(records) -> dict:
+    """focus -> [passed, of] over the settled records (a skip or an error counts for neither)."""
+    out = {f: [0, 0] for f in FOCUSES}
+    for r in records:
+        if r.get("focus") in out and r.get("status") in ("pass", "fail"):
+            out[r["focus"]][0] += r["status"] == "pass"
+            out[r["focus"]][1] += 1
+    return out
 
 
 def _by_faculty(records) -> dict:
@@ -196,6 +218,9 @@ def main(argv=None) -> int:
                          "task: the GGUF to work with instead of the configured one")
     ap.add_argument("--seed", type=int, default=0,
                     help="task: the seed of the tasks' figures and names (default: a new one, printed)")
+    ap.add_argument("--seeds", type=int, default=0,
+                    help="task: run the tasks at this many seeds, each in a fresh copy of ELI of its own, and hold the "
+                         "pass rates to the last comparable recorded run")
     ap.add_argument("--rounds", type=int, default=0,
                     help="task, learning: the tasks again this many times in the same copy of ELI, the seed one higher "
                          "each round, so what a round taught is there for the next")
@@ -208,6 +233,8 @@ def main(argv=None) -> int:
         return _replay_main(args)
     if args.target == "learning":
         return _learning_main(args)
+    if args.target == "task" and args.seeds:
+        return _seeds_main(args)
     # Every board runs in a throwaway copy of ELI's folders, entered before eli is imported (see
     # eli_driver): the router board, run from a checkout, wrote the world's presence lock into that
     # checkout's own data folder.
@@ -273,12 +300,12 @@ def compare_arms(shown: list, held: list) -> dict:
     """The rounds of a copy of ELI shown what it learned and of one it was held back from, side by side. Nothing learned
     can change the first round, so the rounds after it are compared, by the one test every lesson in ELI is judged by
     (epistemics.compare): what was learned helped when the held-back copy is shown worse, made it worse when the shown
-    one is, and is no worse when the shown one is shown no worse. The same per faculty."""
+    one is, and is no worse when the shown one is shown no worse. The same per focus and per faculty."""
     from eli.cognition.epistemics import compare
 
-    def counted(rounds, faculty=None):
+    def counted(rounds, faculty=None, focus=None):
         rows = [r for rnd in rounds[1:] for r in rnd["records"] if r.get("status") in ("pass", "fail")
-                and (faculty is None or r.get("faculty") == faculty)]
+                and (faculty is None or r.get("faculty") == faculty) and (focus is None or r.get("focus") == focus)]
         return float(sum(r["status"] == "pass" for r in rows)), float(len(rows))
 
     def verdict(a, b):
@@ -292,6 +319,8 @@ def compare_arms(shown: list, held: list) -> dict:
                         "held back": [b["passed"], b["passed"] + b["failed"]]} for a, b in zip(shown, held)],
             "later": {"shown": counted(shown), "held back": counted(held)},
             "verdict": verdict(counted(shown), counted(held)),
+            "focuses": {f: {"shown": counted(shown, focus=f), "held back": counted(held, focus=f),
+                            "verdict": verdict(counted(shown, focus=f), counted(held, focus=f))} for f in FOCUSES},
             "faculties": {f: {"shown": counted(shown, f), "held back": counted(held, f),
                               "verdict": verdict(counted(shown, f), counted(held, f))} for f in faculties}}
 
@@ -323,18 +352,111 @@ def _learning_main(args) -> int:
               f"held back {rnd['held back'][0]} of {rnd['held back'][1]}")
     print(f"  after round 1: shown {result['later']['shown'][0]:.0f} of {result['later']['shown'][1]:.0f}, held back "
           f"{result['later']['held back'][0]:.0f} of {result['later']['held back'][1]:.0f}: {result['verdict']}")
-    for faculty, f in result["faculties"].items():
-        print(f"  {faculty}: shown {f['shown'][0]:.0f} of {f['shown'][1]:.0f}, held back {f['held back'][0]:.0f} of "
+    for part, f in [*result["focuses"].items(), *result["faculties"].items()]:
+        print(f"  {part}: shown {f['shown'][0]:.0f} of {f['shown'][1]:.0f}, held back {f['held back'][0]:.0f} of "
               f"{f['held back'][1]:.0f}: {f['verdict']}")
     if args.json:
         Path(args.json).write_text(json.dumps(result, indent=2), encoding="utf-8")
     if args.history:
         import datetime
         summary = {"ts": datetime.datetime.now().strftime("%Y%m%dT%H%M%S"), "target": "learning", "model": result["model"],
+                   "commit": commit(),
                    "seed": seed, "rounds": rounds, "later": result["later"], "verdict": result["verdict"]}
         print(f"  history -> {append_history(summary, {'summary': summary, 'result': result, 'arms': arms}, suffix='learning')}")
     print()
     return 1 if result["verdict"] == HARMED else 0
+
+
+def interval(passed: float, of: float) -> tuple:
+    """The Wilson interval of a pass rate at the confidence ELI's own comparisons use (epistemics.Z_SIG)."""
+    from eli.cognition.epistemics import Z_SIG
+    if not of:
+        return (0.0, 1.0)
+    p, z2 = passed / of, Z_SIG * Z_SIG
+    mid, half = (p + z2 / (2 * of)) / (1 + z2 / of), Z_SIG * math.sqrt(p * (1 - p) / of + z2 / (4 * of * of)) / (1 + z2 / of)
+    return (round(max(0.0, mid - half), 3), round(min(1.0, mid + half), 3))
+
+
+def task_summary(records: list) -> dict:
+    """Each task's [passed, of] over the settled records, the same per focus, and overall."""
+    tasks: dict = {}
+    for r in records:
+        if r.get("status") in ("pass", "fail"):
+            t = tasks.setdefault(r["id"], [0, 0])
+            t[0] += r["status"] == "pass"
+            t[1] += 1
+    return {"tasks": tasks, "focuses": _by_focus(records),
+            "overall": [sum(t[0] for t in tasks.values()), sum(t[1] for t in tasks.values())]}
+
+
+def held_to(now: dict, before: dict) -> list:
+    """Where `now` is shown worse than `before` (epistemics.compare), overall and per focus: [(what, now, before)]."""
+    from eli.cognition.epistemics import compare
+    pairs = [("overall", now["overall"], before.get("overall"))]
+    pairs += [(f, now["focuses"].get(f), (before.get("focuses") or {}).get(f)) for f in FOCUSES]
+    return [(what, a, b) for what, a, b in pairs if a and b and a[1] and b[1] and compare(tuple(a), tuple(b)) is True]
+
+
+def _seeds_main(args) -> int:
+    """The tasks at `--seeds` seeds, each in a fresh copy of ELI of its own, one after the other (one model loaded at a
+    time), so each seed is a sample by itself: each task's pass rate with its interval, the same per focus and overall,
+    held to the last recorded run of the same tasks on the same model. Non-zero when this run is shown worse."""
+    import datetime
+    import tempfile
+    seed = args.seed or int(time.time())
+    D.enter_sandbox()
+    boards = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for n in range(args.seeds):
+            out = Path(tmp) / f"{n}.json"
+            subprocess.run([sys.executable, str(Path(__file__).resolve()), "--target", "task", "--rounds", "1",
+                            "--seed", str(seed + n), "--json", str(out), *(["--model", args.model] if args.model else []),
+                            *(["--filter", args.filter] if args.filter else [])])
+            if not out.exists():
+                print(f"  {_R}the copy at seed {seed + n} gave no result{_X}")
+                return 1
+            boards.extend(json.loads(out.read_text(encoding="utf-8"))["rounds"])
+    model = boards[0].get("model") or ""
+    summary = task_summary([r for b in boards for r in b["records"]])
+    ref = last_recorded("task", match=lambda r: r.get("model") == model
+                        and sorted(r.get("tasks") or {}) == sorted(summary["tasks"]))
+    worse = held_to(summary, ref) if ref else []
+    print(f"\n  ELI tasks — {args.seeds} seeds from {seed}, each in a fresh copy  {model}\n  " + "-" * 46)
+    for tid, (passed, of) in sorted(summary["tasks"].items()):
+        lo, hi = interval(passed, of)
+        print(f"  {tid}: {passed} of {of} ({lo:.0%}-{hi:.0%})")
+    for what, (passed, of) in [*summary["focuses"].items(), ("overall", summary["overall"])]:
+        was = (ref or {}).get("overall") if what == "overall" else ((ref or {}).get("focuses") or {}).get(what)
+        print(f"  {what}: {passed} of {of}" + (f" (last run {was[0]} of {was[1]})" if was else ""))
+    if ref is None:
+        print(f"  {_Y}no earlier run of these tasks on this model{_X}: nothing to hold these figures to yet")
+    for what, a, b in worse:
+        print(f"  {_R}WORSE{_X} {what}: {a[0]} of {a[1]}, against {b[0]} of {b[1]} in the last run ({ref.get('commit')})")
+    if args.json:
+        Path(args.json).write_text(json.dumps({"model": model, "seed": seed, **summary, "boards": boards}, indent=2),
+                                   encoding="utf-8")
+    if args.history:
+        line = {"ts": datetime.datetime.now().strftime("%Y%m%dT%H%M%S"), "target": "task", "model": model,
+                "commit": commit(), "seeds": [seed, seed + args.seeds - 1], **summary}
+        print(f"  history -> {append_history(line, {'summary': line, 'boards': boards}, suffix='task')}")
+    print()
+    return 1 if worse else 0
+
+
+def commit() -> str:
+    """The code a run measured: the checkout's commit, else the version in pyproject.toml (an installed build)."""
+    root = Path(__file__).resolve().parents[2]
+    try:
+        out = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                             timeout=30)
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    import re
+    found = re.search(r'^version\s*=\s*"([^"]+)"', (root / "pyproject.toml").read_text(encoding="utf-8")
+                      if (root / "pyproject.toml").exists() else "", re.M)
+    return found.group(1) if found else ""
 
 
 def _replay_main(args) -> int:
@@ -426,7 +548,7 @@ def _write_history(records, target, passed, failed, skipped) -> None:
         return round(sum(vals) / len(vals), 4) if vals else None
 
     summary = {
-        "ts": ts, "target": target, "model": _loaded_model_name(),
+        "ts": ts, "target": target, "model": _loaded_model_name(), "commit": commit(),
         "passed": passed, "failed": failed, "skipped": skipped,
         "pass_rate": round(passed / max(1, passed + failed), 4), "faculties": _by_faculty(records),
         "mean_latency_s": _mean("latency_s"), "mean_grounding": _mean("grounding"),
