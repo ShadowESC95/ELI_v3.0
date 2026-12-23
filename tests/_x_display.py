@@ -49,9 +49,11 @@ class XDisplay:
         return win
 
     def presses(self) -> list:
-        """The key and button presses the window got since last asked: ("key", keysym) or ("button", n)."""
+        """What the windows got since last asked: ("key", keysym), ("button", n), or ("close", window id)
+        for a window manager asking a window to close (WM_DELETE_WINDOW)."""
         from Xlib import X
         self.x.sync()          # a round trip: every event sent before it has arrived
+        delete = self.x.intern_atom("WM_DELETE_WINDOW")
         got = []
         while self.x.pending_events():
             event = self.x.next_event()
@@ -59,9 +61,76 @@ class XDisplay:
                 got.append(("key", _keysym_name(self.x.keycode_to_keysym(event.detail, 0))))
             elif event.type == X.ButtonPress:
                 got.append(("button", event.detail))
+            elif event.type == X.ClientMessage and event.data[1][0] == delete:
+                got.append(("close", event.window.id))
         return got
 
+    def start_window_manager(self):
+        """openbox on this display, once it has started: it runs its --startup command then. A window
+        mapped before that is lost (openbox has taken the screen but drops the request)."""
+        ready = "x-display-wm-ready"
+        self.wm = subprocess.Popen([shutil.which("openbox"), "--startup", f"echo {ready}"],
+                                   env={**os.environ, "DISPLAY": self.name}, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        for line in self.wm.stdout:        # openbox's own messages come first
+            if line.strip() == ready:
+                return
+        raise RuntimeError("openbox did not start")
+
+    def app_window(self, title: str, wm_class: str):
+        """A top-level window as an app opens one (name, class, machine), once the window manager (if one
+        runs) lists it."""
+        import socket
+        from Xlib import Xatom
+        screen = self.x.screen()
+        win = screen.root.create_window(20, 20, 300, 200, 0, screen.root_depth)
+        win.set_wm_name(title)
+        win.change_property(self.x.intern_atom("_NET_WM_NAME"), self.x.intern_atom("UTF8_STRING"), 8, title.encode())
+        win.set_wm_class(wm_class.lower(), wm_class)
+        win.set_wm_client_machine(socket.gethostname())
+        win.set_wm_protocols([self.x.intern_atom("WM_DELETE_WINDOW")])   # closed by asking, as apps are
+        win.map()
+        self.x.sync()
+        listed = self.x.intern_atom("_NET_CLIENT_LIST")
+        if getattr(self, "wm", None) and not self.until(lambda: win.id in (getattr(screen.root.get_full_property(listed, Xatom.WINDOW), "value",
+                                                     None) or ())):
+            raise RuntimeError(f"the window manager did not take {title!r}")
+        return win
+
+    def state(self, win) -> set:
+        """The window manager's _NET_WM_STATE of a window, as atom names."""
+        from Xlib import Xatom
+        self.x.sync()
+        prop = win.get_full_property(self.x.intern_atom("_NET_WM_STATE"), Xatom.ATOM)
+        return {self.x.get_atom_name(a) for a in (prop.value if prop else ())}
+
+    def active(self) -> int:
+        """The window the window manager says has the focus (_NET_ACTIVE_WINDOW)."""
+        from Xlib import Xatom
+        self.x.sync()
+        prop = self.x.screen().root.get_full_property(self.x.intern_atom("_NET_ACTIVE_WINDOW"), Xatom.WINDOW)
+        return prop.value[0] if prop else 0
+
+    def position(self, win) -> tuple:
+        """Where a window's top-left corner is on the screen."""
+        at = win.translate_coords(self.x.screen().root, 0, 0)
+        return -at.x, -at.y
+
+    def until(self, check, seconds: float = 5.0) -> bool:
+        """Whether `check()` comes true within `seconds`: the window manager acts on a request after the
+        tool that sent it has exited."""
+        import time
+        end = time.monotonic() + seconds
+        while not check():
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.02)
+        return True
+
     def close(self):
+        if getattr(self, "wm", None):
+            self.wm.terminate()
+            self.wm.communicate()
         self.x.close()
         self.server.terminate()
         self.server.wait()

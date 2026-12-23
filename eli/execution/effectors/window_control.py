@@ -1,9 +1,8 @@
-"""Window-control effector — minimise/maximise/focus/close/cycle/workspace."""
+"""Window effector: minimise, maximise, focus, close, cycle, tile, workspaces."""
 from __future__ import annotations
 import os
 
 import shutil
-import subprocess
 from typing import Any, Dict
 
 from eli.execution.effectors._base import _run_ok
@@ -99,14 +98,14 @@ def _h_close_app(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
     if not name:
         return {"ok": False, "action": a, "error": "missing app name", "content": "Specify app to close.", "response": "Specify app to close."}
 
-    # Window-scoped close first (Linux); reported closed once the app's processes are gone.
+    # Linux: close the window first, reported closed once the app's processes are gone.
     from eli.utils import platform_compat as _pc_close
     if _pc_close.LINUX and shutil.which("wmctrl") and _run_ok(["wmctrl", "-c", name]):
         from eli.system.portable_app_control import _closed_once_gone, _process_needles, resolve_app
         target = resolve_app(name)
         return {**_closed_once_gone(target, _process_needles(target), "its window"), "action": a}
 
-    # Process kills only when the user said to force it; otherwise reported as needing it.
+    # Processes are killed only when the user said to force it; otherwise the reply says it needs that.
     from eli.system.process_guard import check_kill_pattern
     force = bool(args.get("force"))
     refusals = []

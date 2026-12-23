@@ -88,59 +88,101 @@ def test_named_browsers_still_launch_as_apps():
     assert "firefox" in str(out.get("args"))
 
 
-# ── maximise must act on the named window, or on nothing ───────────────────
-def test_maximise_uses_the_named_window(monkeypatch):
-    seen = {}
+# ── window control, on a real window manager ───────────────────────────────
+_MAXIMISED = {"_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ"}
 
-    def _fake_maximize(name):
-        seen["name"] = name
-        return {"ok": True, "action": "MAXIMIZE_APP", "content": f"Maximised {name}."}
 
-    monkeypatch.setattr(pac, "maximize_app", _fake_maximize)
-    res = ex.execute("MAXIMISE_WINDOW", {"window_name": "prime video"})
-    assert seen.get("name") == "prime video", "the named window was discarded again"
-    assert res.get("ok") is True
+def test_maximise_acts_on_the_named_window_only(x_desktop):
+    notes = x_desktop.app_window("Quillpad Notes", "Quillpad")
+    other = x_desktop.app_window("Ledgerly", "Ledgerly")
+    res = ex.execute("MAXIMISE_WINDOW", {"window_name": "quillpad notes"})
+    assert res.get("ok") is True, res
+    assert x_desktop.until(lambda: _MAXIMISED <= x_desktop.state(notes))
+    assert not x_desktop.state(other) & _MAXIMISED
 
 
 @pytest.mark.parametrize("key", ["name", "target", "app", "window_name", "window"])
-def test_maximise_reads_every_target_key_the_router_emits(monkeypatch, key):
-    seen = {}
-    monkeypatch.setattr(pac, "maximize_app",
-                        lambda name: seen.setdefault("name", name) and None
-                        or {"ok": True, "action": "MAXIMIZE_APP", "content": "ok"})
-    ex.execute("MAXIMISE_WINDOW", {key: "prime video"})
-    assert seen.get("name") == "prime video", f"args[{key!r}] ignored"
+def test_maximise_reads_every_target_key_the_router_emits(x_desktop, key):
+    notes = x_desktop.app_window("Quillpad Notes", "Quillpad")
+    x_desktop.app_window("Ledgerly", "Ledgerly")
+    ex.execute("MAXIMISE_WINDOW", {key: "quillpad"})
+    assert x_desktop.until(lambda: _MAXIMISED <= x_desktop.state(notes)), f"args[{key!r}] ignored"
 
 
-def test_maximise_does_not_fall_back_to_the_active_window(monkeypatch):
+def test_a_named_window_that_is_not_open_maximises_nothing(x_desktop):
     """Acting on a different window than the one named is the defect itself."""
-    monkeypatch.setattr(pac, "maximize_app",
-                        lambda name: {"ok": False, "action": "MAXIMIZE_APP",
-                                      "content": f"Could not find a window for: {name}"})
-    res = ex.execute("MAXIMISE_WINDOW", {"window_name": "prime video"})
-    assert res.get("ok") is False, "a missing named window silently maximised something else"
-    assert "prime video" in str(res.get("content", ""))
+    other = x_desktop.app_window("Ledgerly", "Ledgerly")
+    res = ex.execute("MAXIMISE_WINDOW", {"window_name": "quillpad notes"})
+    assert res.get("ok") is False, res
+    assert "quillpad notes" in str(res.get("content", "")).lower()
+    assert not x_desktop.state(other) & _MAXIMISED
 
 
-@pytest.mark.parametrize("bare", [{}, {"name": ""}, {"name": "current window"},
-                                  {"name": "it"}, {"name": "this"}])
-def test_bare_maximise_still_means_the_active_window(monkeypatch, bare):
-    called = {"n": 0}
-
-    def _fake(name):
-        called["n"] += 1
-        return {"ok": True, "content": "should not be reached"}
-
-    monkeypatch.setattr(pac, "maximize_app", _fake)
-    ex.execute("MAXIMISE_WINDOW", bare)
-    assert called["n"] == 0, f"{bare!r} was treated as a named target"
+@pytest.mark.parametrize("bare", [{}, {"name": ""}, {"name": "current window"}, {"name": "it"}, {"name": "this"}])
+def test_bare_maximise_means_the_active_window(x_desktop, bare):
+    other = x_desktop.app_window("Ledgerly", "Ledgerly")
+    notes = x_desktop.app_window("Quillpad Notes", "Quillpad")
+    assert x_desktop.until(lambda: x_desktop.active() == notes.id)
+    assert ex.execute("MAXIMISE_WINDOW", bare).get("ok") is True
+    assert x_desktop.until(lambda: _MAXIMISED <= x_desktop.state(notes))
+    assert not x_desktop.state(other) & _MAXIMISED
 
 
-def test_maximize_app_exists_for_every_platform():
-    src = Path("eli/system/portable_app_control.py").read_text(encoding="utf-8")
-    block = src[src.index("def maximize_app"):]
-    for plat in ('"linux"', '"darwin"', '"windows"', '"android"'):
-        assert plat in block, f"maximize_app has no {plat} branch"
+def test_a_window_is_found_by_class_or_title_not_by_the_machine_it_runs_on(x_desktop):
+    import socket
+    x_desktop.app_window("Quillpad Notes", "Quillpad")
+    assert pac.window_exists("quillpad") and pac.window_exists("Quillpad Notes")
+    assert not pac.window_exists("ledgerly")
+    assert not pac.window_exists(socket.gethostname()), "every window matched the host name in wmctrl's listing"
+
+
+def test_a_player_is_found_by_its_class_when_its_title_is_the_track(x_desktop):
+    """Media players put the track in the title; WM_CLASS stays the app's."""
+    player = x_desktop.app_window("Harbour Lights - Night Ferry", "Quillpad")
+    other = x_desktop.app_window("Ledgerly", "Ledgerly")
+    assert x_desktop.until(lambda: x_desktop.active() == other.id)
+    assert pac.focus_app("quillpad")["ok"]
+    assert x_desktop.until(lambda: x_desktop.active() == player.id)
+    assert pac.active_window_matches("quillpad") and pac.active_window_matches("night ferry")
+    assert not pac.active_window_matches("ledgerly")
+    assert pac.focus_app("ledgerly notes app")["ok"] is False
+
+
+def test_with_no_window_manager_a_window_is_still_found(x_display):
+    x_display.app_window("Quillpad Notes", "Quillpad")
+    assert pac.window_exists("quillpad") and not pac.window_exists("ledgerly")
+
+
+def test_minimise_hides_the_named_window_only(x_desktop):
+    notes = x_desktop.app_window("Quillpad Notes", "Quillpad")
+    other = x_desktop.app_window("Ledgerly", "Ledgerly")
+    assert pac.minimize_app("quillpad")["ok"]
+    assert x_desktop.until(lambda: "_NET_WM_STATE_HIDDEN" in x_desktop.state(notes))
+    assert "_NET_WM_STATE_HIDDEN" not in x_desktop.state(other)
+
+
+def test_closing_asks_the_named_window_to_close(x_desktop):
+    """Asked the way its own close button asks, so an app can offer to save first."""
+    notes = x_desktop.app_window("Quillpad Notes", "Quillpad")
+    x_desktop.app_window("Ledgerly", "Ledgerly")
+    target = pac.resolve_app("quillpad")
+    assert pac._ask_linux_app_to_close(target, pac._process_needles(target)) == "its window"
+    got = []
+    assert x_desktop.until(lambda: got.extend(x_desktop.presses()) or ("close", notes.id) in got)
+    assert [e for e in got if e[0] == "close"] == [("close", notes.id)]
+
+
+def test_tiling_puts_each_window_in_its_own_place_on_the_screen(x_desktop):
+    windows = [x_desktop.app_window(f"Sheet {n}", f"Sheet{n}") for n in "ABC"]
+    res = pac.tile_windows()
+    assert res["ok"] and res["count"] == 3 and res["grid"] == [2, 2], res
+    screen = x_desktop.x.screen()
+
+    def placed():
+        at = [x_desktop.position(w) for w in windows]
+        return len(set(at)) == 3 and all(0 <= x < screen.width_in_pixels and 0 <= y < screen.height_in_pixels
+                                         for x, y in at)
+    assert x_desktop.until(placed)
 
 
 # ── the mouse must not report work it did not do ───────────────────────────

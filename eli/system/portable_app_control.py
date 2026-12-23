@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import difflib
+import math
 import os
 import re
 import shlex
@@ -98,10 +99,8 @@ def _popen(args: list[str]) -> bool:
 
 
 def _osa_quote(name: str) -> str:
-    """Escape a string for safe embedding inside a double-quoted AppleScript literal.
-
-    Every osascript call here that interpolates an app name must go through this: the name can be
-    the caller's raw query, and a `"` in it would break out and run arbitrary AppleScript.
+    """Escape a string for a double-quoted AppleScript literal. Every osascript call that puts an app name in
+    a script goes through this: a `"` in the name would otherwise end the string and run what follows.
     """
     return str(name or "").replace("\\", "\\\\").replace('"', '\\"')
 
@@ -277,21 +276,27 @@ _NOT_THE_APP = frozenset({"desktop", "client", "application", "flatpak", "snap",
                           "github", "mozilla", "google", "microsoft", "apple"})
 
 
-def _process_needles(target: "AppCandidate") -> list[str]:
-    """Words a running copy of this app has in its command line: the binary's name, the desktop
-    id's parts, the app name's longer words."""
+def _id_words(target: "AppCandidate", *, name_words: bool = False) -> list[str]:
+    """The app's binary name and desktop-id parts (and its name's words with `name_words`), lower case,
+    leaving out short words and maker or packaging words."""
     words: list[str] = []
     if target.command:
         words.append(os.path.basename(str(target.command[0])))
     if target.desktop_id:
         words += re.split(r"[._\-]+", Path(str(target.desktop_id)).stem)
-    words += re.split(r"\W+", str(target.name or ""))
+    if name_words:
+        words += re.split(r"\W+", str(target.name or ""))
     out: list[str] = []
     for w in words:
         w = w.strip().lower()
-        if len(w) >= 4 and w not in _NOT_THE_APP and w not in out:
+        if len(w) >= 4 and w not in _NOT_THE_APP and w not in _NOT_AN_APP and w not in out:
             out.append(w)
     return out
+
+
+def _process_needles(target: "AppCandidate") -> list[str]:
+    """Words a running copy of this app has in its command line."""
+    return _id_words(target, name_words=True)
 
 
 # Launchers, and tools that name an app in their arguments without being it ("playerctl -p spotify").
@@ -549,23 +554,19 @@ def _close_by_program(target: AppCandidate) -> Optional[dict]:
 
 
 def _ask_linux_app_to_close(target: AppCandidate, needles: list[str]) -> str:
-    """Ask the app itself to close, the way its own close button or Quit would, so it can ask about
-    unsaved work: its window through the window manager (X11/XWayland), a Wayland compositor's tool,
-    the app's own quit action (GApplication, which native GNOME apps on Wayland have), or its media
-    player's Quit (MPRIS). What was asked, or "" when no way reached it."""
-    q = target.name.lower()
-    wmctrl = shutil.which("wmctrl")
-    if wmctrl:
-        for line in _run([wmctrl, "-lx"]).stdout.splitlines():
-            if q in line.lower() and _run([wmctrl, "-i", "-c", line.split(None, 1)[0]]).returncode == 0:
-                return "its window"
+    """Ask the app to close as its own close button or Quit would, so it can ask about unsaved work: its window
+    (window manager, or a Wayland compositor's tool), its GApplication quit action, or its MPRIS Quit.
+    Returns what was asked, or "" when nothing reached it.
+    """
+    for wid in _found_windows(target, target.name):
+        if _run(["wmctrl", "-i", "-c", wid]).returncode == 0:
+            return "its window"
     for tool in _wayland_window_tools():
         if tool == "wlrctl" and _run([tool, "toplevel", "close", target.name]).returncode == 0:
             return "its window"
-        if tool == "kdotool":
-            ids = [x.strip() for x in _run([tool, "search", "--class", target.name]).stdout.splitlines() if x.strip()]
-            if ids and _run([tool, "windowclose", ids[0]]).returncode == 0:
-                return "its window"
+        ids = _found_windows(target, target.name, tool) if tool == "kdotool" else []
+        if ids and _run([tool, "windowclose", ids[0]]).returncode == 0:
+            return "its window"
     # Only an app that is running: asking a D-Bus-activatable app that is not would start it.
     if not _app_running(needles, loose=False):
         return ""
@@ -782,23 +783,13 @@ def minimize_app(name: str) -> dict:
         return _result(False, "MINIMIZE_APP", "No app name supplied.")
 
     if sysname == "linux":
-        # Found by class as well as title (Spotify's title is the song); xdotool minimises, as GNOME ignores wmctrl's hidden.
-        ids: list = []
-        wmctrl = shutil.which("wmctrl")
-        if wmctrl:
-            q = target.name.lower()
-            ids = [line.split(None, 1)[0] for line in _run([wmctrl, "-lx"]).stdout.splitlines() if q in line.lower()]
+        # xdotool minimises: GNOME ignores wmctrl's hidden.
         for tool in [t for t in ("xdotool", *_wayland_window_tools()) if shutil.which(t)]:
             if tool == "wlrctl":
                 if _run([tool, "toplevel", "minimize", target.name]).returncode == 0:
                     return _result(True, "MINIMIZE_APP", f"Minimized app/window: {target.name}", resolved=target.__dict__)
                 continue
-            found = [str(int(i, 16)) for i in ids] if tool == "xdotool" else []
-            for flag in ("--class", "--name"):
-                if found:
-                    break
-                found = [x.strip() for x in _run([tool, "search", "--onlyvisible", flag, target.name]).stdout.splitlines()
-                         if x.strip()]
+            found = _found_windows(target, name, tool)
             if found and _run([tool, "windowminimize", found[0]]).returncode == 0:
                 return _result(True, "MINIMIZE_APP", f"Minimized app/window: {target.name}", resolved=target.__dict__)
 
@@ -854,13 +845,44 @@ def display_server() -> str:
     return ""
 
 
+def _found_windows(target: AppCandidate, name: str, tool: str = "wmctrl") -> list[str]:
+    """The app's windows, WM_CLASS matches before title ones (a media player's title is the track), as ids
+    `tool` takes. WM_CLASS is matched against the names asked for and the app's binary and desktop id; the
+    title against the names. wmctrl's listing when installed, else `tool`'s own search (xdotool, kdotool)."""
+    names = {str(n).strip().lower() for n in (target.name, name) if str(n or "").strip()}
+    classes = names | set(_id_words(target))
+    wmctrl = shutil.which("wmctrl")
+    listing = _run([wmctrl, "-lx"]) if wmctrl and tool in ("wmctrl", "xdotool") else None
+    if listing is not None and listing.returncode == 0:   # fails with no window manager running
+        by_class, by_title = [], []
+        for line in listing.stdout.splitlines():
+            parts = line.split(None, 4)
+            if len(parts) < 4:
+                continue
+            title = parts[4].lower() if len(parts) > 4 else ""
+            if any(k in parts[2].lower() for k in classes):
+                by_class.append(parts[0])
+            elif any(k in title for k in names):
+                by_title.append(parts[0])
+        ids = by_class + by_title
+        return [str(int(i, 16)) for i in ids] if tool == "xdotool" else ids
+    if tool in ("xdotool", "kdotool") and shutil.which(tool):
+        ids: list[str] = []
+        for flag, keys in (("--class", classes), ("--name", names)):
+            for key in sorted(keys):
+                ids += [x.strip() for x in _run([tool, "search", "--onlyvisible", flag, re.escape(key)]).stdout.splitlines()
+                        if x.strip()]
+        return list(dict.fromkeys(ids))
+    return []
+
+
 def _wayland_window_tools() -> list[str]:
     """Compositor-specific window tools that do work under Wayland."""
     return [t for t in ("kdotool", "wlrctl") if shutil.which(t)]
 
 
 def _wayland_window_advice(what: str) -> str:
-    """Explain the limitation instead of returning a bare failure."""
+    """Why a window action failed under Wayland, and what would make it work."""
     tools = _wayland_window_tools()
     if tools:
         return (f"Could not {what} — this is a Wayland session and neither "
@@ -888,10 +910,8 @@ BARE_WINDOW_TARGETS = frozenset({
 
 
 def maximize_app(name: str) -> dict:
-    """Maximise a *named* window, on every platform (mirrors minimize_app).
-
-    Returns ok=False when the named window cannot be found. Callers must not fall back to the
-    active window.
+    """Maximise the named window on any platform. ok=False when no such window is open: the active window
+    is never maximised instead.
     """
     target = resolve_app(name)
     sysname = _system()
@@ -899,19 +919,11 @@ def maximize_app(name: str) -> dict:
         return _result(False, "MAXIMIZE_APP", "No app name supplied.")
 
     if sysname == "linux":
-        wmctrl = shutil.which("wmctrl")
-        if wmctrl:
-            cp = _run([wmctrl, "-lx"])
-            q = target.name.lower()
-            for line in cp.stdout.splitlines():
-                if q in line.lower():
-                    win_id = line.split(None, 1)[0]
-                    # Raise it before resizing, or a maximised window behind another looks unchanged.
-                    _run([wmctrl, "-i", "-a", win_id])
-                    rc = _run([wmctrl, "-i", "-r", win_id, "-b",
-                               "add,maximized_vert,maximized_horz"]).returncode
-                    if rc == 0:
-                        return _result(True, "MAXIMIZE_APP", f"Maximised app/window: {target.name}", resolved=target.__dict__)
+        for wid in _found_windows(target, name)[:1]:
+            # Raise it before resizing, or a maximised window behind another looks unchanged.
+            _run(["wmctrl", "-i", "-a", wid])
+            if _run(["wmctrl", "-i", "-r", wid, "-b", "add,maximized_vert,maximized_horz"]).returncode == 0:
+                return _result(True, "MAXIMIZE_APP", f"Maximised app/window: {target.name}", resolved=target.__dict__)
 
         # kdotool mirrors xdotool's CLI but reaches native Wayland windows on KDE.
         for tool in [t for t in ("xdotool", *_wayland_window_tools()) if shutil.which(t)]:
@@ -919,8 +931,7 @@ def maximize_app(name: str) -> dict:
                 if _run([tool, "toplevel", "maximize", target.name]).returncode == 0:
                     return _result(True, "MAXIMIZE_APP", f"Maximised app/window: {target.name}", resolved=target.__dict__)
                 continue
-            cp = _run([tool, "search", "--name", target.name])
-            ids = [x.strip() for x in cp.stdout.splitlines() if x.strip()]
+            ids = _found_windows(target, name, tool)
             if ids:
                 _run([tool, "windowactivate", ids[0]])
                 if _run([tool, "windowsize", ids[0], "100%", "100%"]).returncode == 0:
@@ -1054,22 +1065,12 @@ def focus_app(name: str) -> dict:
         return _result(False, "FOCUS_APP", "No app name supplied.")
     sysname = _system()
     if sysname == "linux":
-        wmctrl = shutil.which("wmctrl")
-        if wmctrl:
-            # -x matches WM_CLASS, which stays fixed; media players rewrite the title to the playing track.
-            if _run([wmctrl, "-x", "-a", target.name]).returncode == 0:
+        for wid in _found_windows(target, name)[:1]:
+            if _run(["wmctrl", "-i", "-a", wid]).returncode == 0:
                 return _result(True, "FOCUS_APP", f"Focused {target.name}.", resolved=target.__dict__)
-            if _run([wmctrl, "-a", target.name]).returncode == 0:
-                return _result(True, "FOCUS_APP", f"Focused {target.name}.", resolved=target.__dict__)
-        xdotool = shutil.which("xdotool")
-        if xdotool:
-            cp = _run([xdotool, "search", "--class", target.name])
-            ids = [x.strip() for x in cp.stdout.splitlines() if x.strip()]
-            if not ids:
-                cp = _run([xdotool, "search", "--name", target.name])
-                ids = [x.strip() for x in cp.stdout.splitlines() if x.strip()]
-            if ids and _run([xdotool, "windowactivate", ids[0]]).returncode == 0:
-                return _result(True, "FOCUS_APP", f"Focused {target.name}.", resolved=target.__dict__)
+        ids = _found_windows(target, name, "xdotool") if shutil.which("xdotool") else []
+        if ids and _run(["xdotool", "windowactivate", ids[0]]).returncode == 0:
+            return _result(True, "FOCUS_APP", f"Focused {target.name}.", resolved=target.__dict__)
     if sysname == "darwin":
         osascript = shutil.which("osascript")
         if osascript and _run([osascript, "-e", f'tell application "{_osa_quote(target.name)}" to activate']).returncode == 0:
@@ -1090,17 +1091,40 @@ def focus_app(name: str) -> dict:
     return _result(False, "FOCUS_APP", f"Could not focus {name}.", resolved=target.__dict__)
 
 
-def active_window_matches(name: str) -> bool:
-    """Confirm the window that has input focus right now names `name`.
+def _x11_active_window() -> Optional[tuple[str, str]]:
+    """(WM_CLASS, title) of the window the window manager says has the focus, lower case, read from the X
+    server: xdotool before 3.2021 has no getwindowclassname. None with no X display or window manager."""
+    try:
+        from Xlib import Xatom, display as _xdisplay
+        x = _xdisplay.Display()
+    except Exception:
+        return None
+    try:
+        active = x.screen().root.get_full_property(x.intern_atom("_NET_ACTIVE_WINDOW"), Xatom.WINDOW)
+        if not (active and len(active.value) and active.value[0]):
+            return None
+        win = x.create_resource_object("window", active.value[0])
+        title = win.get_full_property(x.intern_atom("_NET_WM_NAME"), x.intern_atom("UTF8_STRING"))
+        title = title.value.decode("utf-8", "replace") if title else (win.get_wm_name() or "")
+        return " ".join(win.get_wm_class() or ()).lower(), str(title).lower()
+    except Exception:
+        return None
+    finally:
+        x.close()
 
-    focus_app() succeeding does not mean the window got input focus; anything about to send
-    keystrokes must check this first and refuse to type otherwise.
+
+def active_window_matches(name: str) -> bool:
+    """Whether the window with the keyboard focus right now is `name`'s (WM_CLASS first, then title).
+    focus_app() succeeding doesn't mean the focus moved: check this before sending keystrokes.
     """
     needle = str(name or "").strip().lower()
     if not needle:
         return False
     sysname = _system()
     if sysname == "linux":
+        active = _x11_active_window()
+        if active is not None:
+            return needle in active[0] or needle in active[1]
         xdotool = shutil.which("xdotool")
         if xdotool:
             # WM_CLASS first; the title is a weaker fallback, as media players rewrite it to the track.
@@ -1137,9 +1161,8 @@ def active_window_matches(name: str) -> bool:
 
 
 def window_exists(name: str) -> bool:
-    """True when a window matching `name` exists at all (mapped, not necessarily focused).
-
-    A launched app can take seconds before its window appears; poll this before focusing it.
+    """Whether a window of `name` is open (mapped, focused or not). A launched app's window can take a while
+    to appear: poll this before focusing it.
     """
     target = resolve_app(name)
     needle = (target.name or str(name or "")).strip().lower()
@@ -1147,18 +1170,7 @@ def window_exists(name: str) -> bool:
         return False
     sysname = _system()
     if sysname == "linux":
-        xdotool = shutil.which("xdotool")
-        if xdotool:
-            cp = _run([xdotool, "search", "--class", needle])
-            if any(x.strip() for x in cp.stdout.splitlines()):
-                return True
-            cp = _run([xdotool, "search", "--name", needle])
-            return any(x.strip() for x in cp.stdout.splitlines())
-        wmctrl = shutil.which("wmctrl")
-        if wmctrl:
-            cp = _run([wmctrl, "-l"])
-            return needle in cp.stdout.lower()
-        return False
+        return bool(_found_windows(target, str(name or ""), "xdotool"))
     if sysname == "darwin":
         osascript = shutil.which("osascript")
         if osascript:
@@ -1205,22 +1217,22 @@ def tile_windows() -> dict:
         return _result(False, "TILE_WINDOWS", "wmctrl not installed; cannot tile windows.")
     try:
         listing = _run([wmctrl, "-l"])
-        window_ids = [line.split()[0] for line in (listing.stdout or "").splitlines() if line.strip()]
+        # windows on every desktop (-1) are panels and docks, not ones to tile
+        window_ids = [p[0] for p in (line.split() for line in (listing.stdout or "").splitlines()) if len(p) > 1 and p[1] != "-1"]
         count = len(window_ids)
         if count == 0:
             return _result(False, "TILE_WINDOWS", "No visible windows to tile.")
-        geom = ""
-        xdpy = shutil.which("xdpyinfo")
-        if xdpy:
-            geom = _run([xdpy]).stdout
-        m = re.search(r"dimensions:\s*(\d+)x(\d+)", geom or "")
-        sw, sh = (int(m.group(1)), int(m.group(2))) if m else (1920, 1080)
-        cols = 2 if count <= 4 else 3
-        rows = (count + cols - 1) // cols
-        cw, rh = sw // cols, sh // rows
+        # the current desktop's work area: the screen less its panels
+        area = re.search(r"^\S+\s+\*.*?WA:\s*(\d+),(\d+)\s+(\d+)x(\d+)", _run([wmctrl, "-d"]).stdout or "", re.M)
+        if not area:
+            return _result(False, "TILE_WINDOWS", "The window manager did not give the screen's size, so nothing was moved.")
+        ax, ay, aw, ah = map(int, area.groups())
+        cols = math.ceil(math.sqrt(count))
+        rows = math.ceil(count / cols)
+        cw, rh = aw // cols, ah // rows
         for i, wid in enumerate(window_ids):
             row, col = divmod(i, cols)
-            x, y = col * cw, row * rh
+            x, y = ax + col * cw, ay + row * rh
             _run([wmctrl, "-i", "-r", wid, "-b", "remove,maximized_vert,maximized_horz"])
             _run([wmctrl, "-i", "-r", wid, "-e", f"0,{x},{y},{cw},{rh}"])
         msg = f"Tiled {count} window{'s' if count != 1 else ''} into a {cols}×{rows} grid."

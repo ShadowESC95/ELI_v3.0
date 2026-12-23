@@ -281,6 +281,20 @@ def x_display(monkeypatch):
 
 
 @pytest.fixture
+def x_desktop(x_display, monkeypatch, tmp_path):
+    """x_display with a window manager (openbox), so wmctrl and the desktop's window rules work as on a
+    real X11 desktop. Installed apps are only the ones a test writes into `x_display.apps`. Skipped where
+    openbox or wmctrl is not installed (CI has both)."""
+    if not (shutil.which("openbox") and shutil.which("wmctrl")):
+        pytest.skip("needs openbox and wmctrl")
+    x_display.start_window_manager()
+    x_display.apps = tmp_path / "share" / "applications"
+    x_display.apps.mkdir(parents=True)
+    monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path / "share"))
+    return x_display
+
+
+@pytest.fixture
 def workspace():
     """A throwaway folder inside the project, for tests of code that only writes inside it (FIX_FILE,
     the patch-set engine and self-repair refuse a path outside it): in this run's sandbox, which is

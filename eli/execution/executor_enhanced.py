@@ -5018,29 +5018,6 @@ except NameError:
                 return _r
             return None
 
-        if action_name in {
-            "MINIMIZE_APP", "MINIMISE_APP", "HIDE_APP",
-            "MINIMIZE_WINDOW", "MINIMISE_WINDOW",
-        }:
-            from eli.system.portable_app_control import minimize_app
-            _r = minimize_app(data.get("name") or data.get("target") or data.get("app") or "")
-            if isinstance(_r, dict) and _r.get("ok"):
-                return _r
-            return None
-
-        # Only a named target is maximised here; a bare "maximise" is the active window, the executor's branch.
-        if action_name == "MAXIMISE_WINDOW":
-            from eli.system.portable_app_control import BARE_WINDOW_TARGETS as _BWT
-            _mx_target = (data.get("name") or data.get("target") or data.get("app")
-                          or data.get("window_name") or data.get("window") or "")
-            # A deictic target is not a named window: it goes to the active-window branch.
-            if str(_mx_target).strip() and str(_mx_target).strip().lower() not in _BWT:
-                from eli.system.portable_app_control import maximize_app
-                _r = maximize_app(str(_mx_target).strip())
-                if isinstance(_r, dict) and _r.get("ok"):
-                    return _r
-            return None
-
         return None
 
     if callable(_ELI_PORTABLE_V3_ORIG_EXECUTE):
