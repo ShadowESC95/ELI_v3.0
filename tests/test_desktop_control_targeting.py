@@ -245,15 +245,17 @@ def test_every_pointer_command_is_one_the_installed_tool_takes(request):
     import subprocess
     from eli.utils.platform_compat import pointer_commands
     checked = 0
+    from eli.utils.platform_compat import old_ydotool
     for tool in ("xdotool", "ydotool"):
-        if not shutil.which(tool):
+        if not shutil.which(tool) or (tool == "ydotool" and old_ydotool()):     # 0.1.x is never sent these
             continue
         if tool == "xdotool":
             request.getfixturevalue("x_display")       # xdotool opens a display before it prints its usage
         else:
             # ydotool lists its commands without a daemon, but shows a command's usage only once connected
             # to one, and none is in reach here: its usage texts are read from the program itself
-            listed = subprocess.run([tool], capture_output=True, text=True).stdout
+            said = subprocess.run([tool], capture_output=True, text=True)
+            listed = said.stdout + said.stderr
             built_in = Path(shutil.which(tool)).read_bytes().decode("latin-1")
         for action, kw in (("move", {"x": 5, "y": 6}), ("move", {"dx": -4}), ("click", {"double": True}),
                            ("click", {"x": 5, "y": 6, "button": "right"}), ("scroll", {"direction": "up"})):

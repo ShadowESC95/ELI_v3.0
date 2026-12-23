@@ -1,4 +1,4 @@
-import gc, shutil, sys, os, threading, pytest
+import gc, shutil, subprocess, sys, os, threading, pytest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -278,6 +278,77 @@ def x_display(monkeypatch):
     monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
     yield shown
     shown.close()
+
+
+@pytest.fixture
+def session_bus(monkeypatch):
+    """A D-Bus session bus of the test's own with MPRIS players on it (`session_bus.player(...)`):
+    playerctl and dbus-send reach them, never this machine's players. Skipped without dbus-daemon and
+    playerctl (CI has both)."""
+    if not (shutil.which("dbus-daemon") and shutil.which("playerctl")):
+        pytest.skip("needs dbus-daemon and playerctl")
+    pytest.importorskip("dbus_fast")
+    from tests._session_bus import SessionBus
+    bus = SessionBus()
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", bus.address)
+    yield bus
+    bus.close()
+
+
+@pytest.fixture
+def running_program(tmp_path):
+    """Start a real program under a given name (a copy of `sleep`), as an app's process shows to ps and
+    psutil; all are stopped after the test."""
+    started, sleep = [], shutil.which("sleep")     # found before a test narrows PATH
+
+    def run(name: str):
+        program = tmp_path / "programs" / name
+        program.parent.mkdir(exist_ok=True)
+        shutil.copy(sleep, program)
+        started.append(subprocess.Popen([str(program), "600"]))
+        return started[-1]
+    yield run
+    for proc in started:
+        proc.kill()
+        proc.wait()
+
+
+class _Programs:
+    """What only_programs set up: `bin` (the whole PATH) and what the kept stand-ins were run with."""
+
+    def __init__(self, root):
+        self.bin, self.log = root / "bin", root / "ran.log"
+
+    def ran(self) -> list:
+        """Each kept stand-in's run, as [name, arg, ...]."""
+        return [line.split("\x1f") for line in self.log.read_text().splitlines()] if self.log.exists() else []
+
+
+@pytest.fixture
+def only_programs(tmp_path, monkeypatch):
+    """only_programs(real=(...), kept=(...)): PATH holds the real programs named and stand-ins that keep the
+    arguments they are run with, and nothing else; HOME and the XDG folders are the test's own, so no app,
+    browser or player of this machine can start."""
+    def make(*, real=(), kept=()):
+        progs = _Programs(tmp_path / "only-programs")
+        progs.bin.mkdir(parents=True)
+        for name in real:
+            found = shutil.which(name)
+            if not found:
+                pytest.skip(f"needs {name}")
+            os.symlink(found, progs.bin / name)
+        for name in kept:
+            stand_in = progs.bin / name
+            stand_in.write_text(f"#!/bin/sh\n{{ printf '%s' '{name}'; for a in \"$@\"; do printf '\\037%s' \"$a\"; done; "
+                                f"echo; }} >> '{progs.log}'\n")
+            stand_in.chmod(0o755)
+        monkeypatch.setenv("PATH", str(progs.bin))
+        for var, sub in (("HOME", "home"), ("XDG_DATA_HOME", "home/.local/share"), ("XDG_CONFIG_HOME", "home/.config"),
+                         ("XDG_DATA_DIRS", "share")):
+            (tmp_path / sub).mkdir(parents=True, exist_ok=True)
+            monkeypatch.setenv(var, str(tmp_path / sub))
+        return progs
+    return make
 
 
 @pytest.fixture

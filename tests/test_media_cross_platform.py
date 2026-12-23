@@ -1,24 +1,23 @@
-"""Cross-platform media backend tests (mocked OS primitives)."""
+"""The media backend: Spotify, mpv and the OS media session."""
+import os
+import shutil
+import subprocess
+import time
+
+import pytest
 
 from eli.integrations.media import cross_platform as cp
 
 
-def test_is_process_running_linux_pgrep(monkeypatch):
-    monkeypatch.setattr(cp.pc, "LINUX", True)
-    monkeypatch.setattr(cp.pc, "MACOS", False)
-    monkeypatch.setattr(cp.pc, "WINDOWS", False)
-    monkeypatch.setattr(cp, "_run", lambda argv, **k: (True, "1234", ""))
-    assert cp.is_process_running("spotify") is True
-
-
-def test_spotify_open_uri_macos_uses_osascript(monkeypatch):
-    monkeypatch.setattr(cp.pc, "LINUX", False)
-    monkeypatch.setattr(cp.pc, "MACOS", True)
-    monkeypatch.setattr(cp.pc, "WINDOWS", False)
-    calls = []
-    monkeypatch.setattr(cp, "_macos_osascript", lambda s: calls.append(s) or (True, ""))
-    assert cp.spotify_open_uri("spotify:search:test") is True
-    assert calls and "open location" in calls[0]
+def test_a_program_runs_by_its_own_name_not_by_a_command_line_that_mentions_it(running_program):
+    running_program("quillpad")
+    assert cp.is_process_running("quillpad") is True
+    mention = subprocess.Popen(["sh", "-c", "sleep 600; : ledgerly"])
+    try:
+        assert cp.is_process_running("ledgerly") is False, "a command line naming it is not the program"
+    finally:
+        mention.kill()
+        mention.wait()
 
 
 def test_mpv_apply_browser_autoplay():
@@ -29,203 +28,113 @@ def test_mpv_apply_browser_autoplay():
     assert "start_radio=1" in url
 
 
-def test_mpv_ipc_send_unix_socket(monkeypatch, tmp_path):
+def test_mpv_takes_commands_and_answers_over_its_ipc_socket(tmp_path):
+    """A real mpv, idle, with no audio or video out."""
+    if not shutil.which("mpv"):
+        pytest.skip("needs mpv")
     sock = tmp_path / "mpv.sock"
-
-    class _Sock:
-        def __init__(self, *a, **k):
-            self._buf = b""
-
-        def settimeout(self, _t):
-            return None
-
-        def connect(self, _p):
-            return None
-
-        def sendall(self, data):
-            self._buf = data
-
-        def recv(self, _n):
-            return b'{"data": 123.0}\n'
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-    monkeypatch.setattr(cp.os.path, "exists", lambda p: True)
-    monkeypatch.setattr(cp, "_is_windows_pipe", lambda _p: False)
-    import socket as _socket
-    monkeypatch.setattr(_socket, "socket", lambda *a, **k: _Sock())
-
-    out = cp.mpv_ipc_send(["get_property", "duration"], sock_path=str(sock), want_response=True)
-    assert out == 123.0
+    mpv = subprocess.Popen(["mpv", "--idle=yes", "--no-terminal", "--no-config", "--vo=null", "--ao=null",
+                            f"--input-ipc-server={sock}"], stdin=subprocess.DEVNULL)
+    try:
+        end = time.monotonic() + 10
+        while cp.mpv_ipc_send(["get_property", "idle-active"], sock_path=str(sock), want_response=True) is not True:
+            assert time.monotonic() < end and mpv.poll() is None, "mpv did not open its socket"
+            time.sleep(0.05)
+        assert cp.mpv_ipc_send(["set_property", "volume", 37], sock_path=str(sock)) is True
+        assert cp.mpv_ipc_send(["get_property", "volume"], sock_path=str(sock), want_response=True) == 37.0
+        assert cp.mpv_ipc_send(["set_property", "no-such-property", 1], sock_path=str(sock)) is False
+        assert cp.mpv_ipc_send(["get_property", "volume"], sock_path=str(tmp_path / "none.sock"),
+                               want_response=True) is None
+    finally:
+        mpv.kill()
+        mpv.wait()
 
 
-def test_spotify_search_type_and_play_drives_real_search_box(monkeypatch):
-    """The scrape-based resolvers return nothing against the real site (its
-    search page is a JS shell with no server-rendered track data) — this is
-    the real mechanism: type into Spotify's own search and play the top hit,
-    using its documented Ctrl+L shortcut then Down+Enter. Reuses the existing,
-    already Wayland/pyautogui-aware key_press/type_text in platform_compat
-    rather than a second, Linux-only input layer."""
-    monkeypatch.setattr(cp, "spotify_launch_if_needed", lambda: True)
-    monkeypatch.setattr(cp, "spotify_wait_running", lambda timeout=8.0: True)
-    monkeypatch.setattr(cp, "spotify_play", lambda: True)
-    monkeypatch.setattr(cp, "track_query_matches_now_playing", lambda query, player="spotify": True)
-    monkeypatch.setattr(cp.time, "sleep", lambda _s: None)
-
-    calls = []
-    import eli.system.portable_app_control as pac
-    import eli.utils.platform_compat as platc
-    monkeypatch.setattr(pac, "focus_app", lambda name: calls.append(("focus", name)))
-    monkeypatch.setattr(pac, "active_window_matches", lambda name: True)
-    monkeypatch.setattr(pac, "window_exists", lambda name: True)
-    monkeypatch.setattr(platc, "key_press", lambda keys: calls.append(("key", keys)) or True)
-    monkeypatch.setattr(platc, "type_text", lambda text: calls.append(("type", text)) or True)
-
-    assert cp.spotify_search_type_and_play("silver lanterns by veridian") is True
-    assert ("key", "cmdorctrl+l") in calls
-    assert ("type", "silver lanterns by veridian") in calls
-    assert calls.index(("key", "cmdorctrl+l")) < calls.index(("type", "silver lanterns by veridian"))
-    assert ("key", "Down") in calls
-    assert ("key", "Return") in calls
-    assert calls.index(("key", "Return")) > calls.index(("key", "Down"))
+# ── typing into Spotify's own search box: a real desktop, session bus and process ──
+_FERRY = {"title": "Night Ferry", "artist": "Harbour Lights", "album": "Tides"}
+_ASKED = "night ferry by harbour lights"
 
 
-def test_spotify_search_type_and_play_false_when_search_shortcut_unavailable(monkeypatch):
-    """No native input tool and no pyautogui means key_press itself returns
-    False — the caller must bail rather than type into whatever has focus."""
-    monkeypatch.setattr(cp, "spotify_launch_if_needed", lambda: True)
-    monkeypatch.setattr(cp, "spotify_wait_running", lambda timeout=8.0: True)
-    monkeypatch.setattr(cp.time, "sleep", lambda _s: None)
-    import eli.system.portable_app_control as pac
-    import eli.utils.platform_compat as platc
-    monkeypatch.setattr(pac, "focus_app", lambda name: None)
-    monkeypatch.setattr(pac, "active_window_matches", lambda name: True)
-    monkeypatch.setattr(pac, "window_exists", lambda name: True)
-    monkeypatch.setattr(platc, "key_press", lambda keys: False)
-    assert cp.spotify_search_type_and_play("anything") is False
+def _spotify(x_desktop, session_bus, running_program, track, *, window=True):
+    """Spotify as ELI sees it: a program called spotify, its MPRIS player, and its window."""
+    running_program("spotify")
+    player = session_bus.player("spotify", "Spotify", status="Paused", track=track)
+    return (x_desktop.app_window("Spotify Premium", "Spotify") if window else None), player
 
 
-def test_spotify_search_type_and_play_refuses_to_type_without_confirmed_focus(monkeypatch):
-    """Regression: focus_app() reporting success ("I raised the window") is not
-    the same as Spotify actually having input focus. A prior build trusted it
-    blindly and sent a real user's play request straight into ELI's own chat
-    box instead of Spotify. No keystroke may be sent unless
-    active_window_matches() independently confirms focus first."""
-    monkeypatch.setattr(cp, "spotify_launch_if_needed", lambda: True)
-    monkeypatch.setattr(cp, "spotify_wait_running", lambda timeout=8.0: True)
-    monkeypatch.setattr(cp.time, "sleep", lambda _s: None)
-
-    calls = []
-    import eli.system.portable_app_control as pac
-    import eli.utils.platform_compat as platc
-    monkeypatch.setattr(pac, "focus_app", lambda name: {"ok": True})
-    monkeypatch.setattr(pac, "active_window_matches", lambda name: False)
-    monkeypatch.setattr(pac, "window_exists", lambda name: True)
-    monkeypatch.setattr(platc, "key_press", lambda keys: calls.append(("key", keys)) or True)
-    monkeypatch.setattr(platc, "type_text", lambda text: calls.append(("type", text)) or True)
-
-    assert cp.spotify_search_type_and_play("lantern paradise by mirelo") is False
-    assert calls == []
+def _typed(events, win) -> str:
+    """The key presses `win` got, as text: letters as typed, other keys as <Name>."""
+    return "".join(k if len(k) == 1 else " " if k == "space" else f"<{k}>"
+                   for wid, kind, k in events if kind == "key" and wid == win.id)
 
 
-def test_spotify_search_type_and_play_aborts_if_focus_lost_before_typing(monkeypatch):
-    """Focus can be confirmed right after focus_app() and still be gone a beat
-    later (another window steals it). Re-checked right before type_text()."""
-    monkeypatch.setattr(cp, "spotify_launch_if_needed", lambda: True)
-    monkeypatch.setattr(cp, "spotify_wait_running", lambda timeout=8.0: True)
-    monkeypatch.setattr(cp.time, "sleep", lambda _s: None)
-
-    import itertools
-    focus_checks = itertools.cycle([True, False])  # confirmed, then lost — every attempt
-    typed = []
-    import eli.system.portable_app_control as pac
-    import eli.utils.platform_compat as platc
-    monkeypatch.setattr(pac, "focus_app", lambda name: {"ok": True})
-    monkeypatch.setattr(pac, "active_window_matches", lambda name: next(focus_checks))
-    monkeypatch.setattr(pac, "window_exists", lambda name: True)
-    monkeypatch.setattr(platc, "key_press", lambda keys: True)
-    monkeypatch.setattr(platc, "type_text", lambda text: typed.append(text) or True)
-
-    assert cp.spotify_search_type_and_play("lantern paradise by mirelo") is False
-    assert typed == []
+def test_the_query_is_typed_into_spotifys_search_and_the_track_is_checked(x_desktop, session_bus, running_program):
+    spotify, player = _spotify(x_desktop, session_bus, running_program, _FERRY)
+    other = x_desktop.app_window("Ledgerly", "Ledgerly")
+    assert x_desktop.until(lambda: x_desktop.active() == other.id)
+    assert cp.spotify_search_type_and_play(_ASKED) is True
+    events = x_desktop.received()
+    typed = _typed(events, spotify)
+    assert typed.index("<Control_L>l") < typed.index(_ASKED) < typed.index("<Down>") < typed.index("<Return>")
+    assert _typed(events, other) == ""
+    assert "Play" in player.asked and player.status == "Playing"
 
 
-def test_spotify_search_type_and_play_false_when_launch_fails(monkeypatch):
-    monkeypatch.setattr(cp, "spotify_launch_if_needed", lambda: False)
-    assert cp.spotify_search_type_and_play("anything") is False
+def test_nothing_is_typed_while_spotify_has_no_window_to_focus(x_desktop, session_bus, running_program):
+    """A build that trusted focus_app() typed a play request into ELI's own chat box."""
+    _spotify(x_desktop, session_bus, running_program, _FERRY, window=False)
+    other = x_desktop.app_window("Ledgerly", "Ledgerly")
+    assert cp.spotify_search_type_and_play(_ASKED) is False
+    assert _typed(x_desktop.received(), other) == ""
 
 
-def test_spotify_search_type_and_play_does_not_claim_success_without_metadata_match(monkeypatch):
-    """Regression (live session, 2026-10-01): "play orlo trouble on spotify"
-    sent Ctrl+L, typed, Down, Enter with no refusal logged — but only opened
-    the search page and played nothing. Spotify's search suggestions are a
-    live, debounced network call; Down+Enter can fire before they populate
-    and select nothing. spotify_play() still reports "Playing" (whatever was
-    already queued resumes), so success must be gated on the live track
-    actually matching the request, not just the transport status."""
-    monkeypatch.setattr(cp, "spotify_launch_if_needed", lambda: True)
-    monkeypatch.setattr(cp, "spotify_wait_running", lambda timeout=8.0: True)
-    monkeypatch.setattr(cp, "spotify_play", lambda: True)
-    monkeypatch.setattr(cp, "track_query_matches_now_playing", lambda query, player="spotify": False)
-    monkeypatch.setattr(cp.time, "sleep", lambda _s: None)
+def test_typing_stops_when_another_window_takes_the_focus(x_desktop, session_bus, running_program):
+    """Focus confirmed and then taken before the query is typed: re-checked, nothing typed."""
+    import threading
+    from Xlib import X, display
+    spotify, _ = _spotify(x_desktop, session_bus, running_program, _FERRY)
+    other = x_desktop.app_window("Ledgerly", "Ledgerly")
+    watcher = display.Display(x_desktop.name)
+    watcher.create_resource_object("window", spotify.id).change_attributes(event_mask=X.KeyPressMask)
+    watcher.sync()
 
-    import eli.system.portable_app_control as pac
-    import eli.utils.platform_compat as platc
-    monkeypatch.setattr(pac, "focus_app", lambda name: {"ok": True})
-    monkeypatch.setattr(pac, "active_window_matches", lambda name: True)
-    monkeypatch.setattr(pac, "window_exists", lambda name: True)
-    monkeypatch.setattr(platc, "key_press", lambda keys: True)
-    monkeypatch.setattr(platc, "type_text", lambda text: True)
-
-    assert cp.spotify_search_type_and_play("orlo trouble") is False
-
-
-def test_spotify_search_type_and_play_retries_once_then_succeeds(monkeypatch):
-    """The first pass can lose the race against Spotify's search suggestions;
-    a second full pass (re-focus, re-open search, re-type) gets a fresh shot
-    rather than blindly re-pressing Down+Enter into an unknown UI state."""
-    monkeypatch.setattr(cp, "spotify_launch_if_needed", lambda: True)
-    monkeypatch.setattr(cp, "spotify_wait_running", lambda timeout=8.0: True)
-    monkeypatch.setattr(cp, "spotify_play", lambda: True)
-    monkeypatch.setattr(cp.time, "sleep", lambda _s: None)
-
-    match_results = iter([False, True])  # first attempt loses the race, second confirms
-    monkeypatch.setattr(cp, "track_query_matches_now_playing",
-                         lambda query, player="spotify": next(match_results))
-
-    import eli.system.portable_app_control as pac
-    import eli.utils.platform_compat as platc
-    monkeypatch.setattr(pac, "focus_app", lambda name: {"ok": True})
-    monkeypatch.setattr(pac, "active_window_matches", lambda name: True)
-    monkeypatch.setattr(pac, "window_exists", lambda name: True)
-    type_calls = []
-    monkeypatch.setattr(platc, "key_press", lambda keys: True)
-    monkeypatch.setattr(platc, "type_text", lambda text: type_calls.append(text) or True)
-
-    assert cp.spotify_search_type_and_play("orlo trouble") is True
-    assert type_calls == ["orlo trouble", "orlo trouble"], "must re-type on retry, not just re-press Enter"
+    def take_focus():      # another app raising itself the moment Spotify gets a key
+        try:
+            while True:
+                if watcher.next_event().type == X.KeyPress:
+                    subprocess.run(["wmctrl", "-i", "-a", hex(other.id)], env={**os.environ, "DISPLAY": x_desktop.name})
+        except Exception:
+            return
+    threading.Thread(target=take_focus, daemon=True).start()
+    try:
+        assert cp.spotify_search_type_and_play(_ASKED) is False
+        events = x_desktop.received()
+        assert _ASKED not in _typed(events, spotify) and _typed(events, other) == ""
+    finally:
+        watcher.close()
 
 
-def test_track_query_matches_now_playing_true_on_token_overlap(monkeypatch):
-    monkeypatch.setattr(cp, "spotify_live_meta",
-                         lambda player="spotify": ("▶ Playing", "Orlo", "Trouble"))
-    assert cp.track_query_matches_now_playing("orlo trouble") is True
-    assert cp.track_query_matches_now_playing("trouble by orlo") is True
+def test_a_search_that_leaves_another_track_playing_is_retried_then_not_claimed(x_desktop, session_bus,
+                                                                                 running_program):
+    """Down+Enter can fire before the suggestions load; Play then resumes whatever was queued."""
+    spotify, player = _spotify(x_desktop, session_bus, running_program,
+                               {"title": "Paper Boats", "artist": "Ledger Kites", "album": "Shore"})
+    assert cp.spotify_search_type_and_play(_ASKED) is False
+    assert _typed(x_desktop.received(), spotify).count(_ASKED) == 2, "the retry types the query again"
+    assert player.status == "Playing"
 
 
-def test_track_query_matches_now_playing_false_on_unrelated_track(monkeypatch):
-    monkeypatch.setattr(cp, "spotify_live_meta",
-                         lambda player="spotify": ("▶ Playing", "Quiet Machine", "Edge Of The Map"))
-    assert cp.track_query_matches_now_playing("evil by orlo") is False
+def test_the_playing_track_is_matched_against_what_was_asked_for(session_bus):
+    player = session_bus.player("spotify", "Spotify", status="Playing", track=_FERRY)
+    assert cp.track_query_matches_now_playing("night ferry harbour lights") is True
+    assert cp.track_query_matches_now_playing("night ferry by harbour lights") is True
+    assert cp.track_query_matches_now_playing("paper boats by ledger kites") is False
+    player.track = {}
+    assert cp.track_query_matches_now_playing("night ferry by harbour lights") is False
 
 
-def test_track_query_matches_now_playing_false_when_nothing_live(monkeypatch):
-    monkeypatch.setattr(cp, "spotify_live_meta", lambda player="spotify": ("", "", ""))
-    assert cp.track_query_matches_now_playing("evil by orlo") is False
+def test_with_no_player_on_the_bus_nothing_matches(session_bus):
+    assert cp.track_query_matches_now_playing("night ferry by harbour lights") is False
 
 
 # ── Windows: Spotify is read through the OS media session, not playerctl ──────────────────────────
@@ -285,31 +194,16 @@ def test_windows_play_does_not_press_the_toggle_on_a_playing_spotify(monkeypatch
 
 
 # ── shuffle is off while one particular thing is started, then put back ──────────────────────────
-def test_shuffle_is_held_off_and_put_back(monkeypatch):
-    monkeypatch.setattr(cp.pc, "LINUX", True)
-    monkeypatch.setattr(cp.pc, "MACOS", False)
-    monkeypatch.setattr(cp.pc, "WINDOWS", False)
-    monkeypatch.setattr(cp.shutil, "which", lambda tool: f"/usr/bin/{tool}")
-    state = {"shuffle": "On"}
-    sent = []
-
-    def run(argv, **k):
-        if argv[:4] == ["playerctl", "-p", "spotify", "shuffle"]:
-            if len(argv) == 5:
-                sent.append(argv[4])
-                state["shuffle"] = argv[4]
-            return True, state["shuffle"], ""
-        return True, "", ""
-
-    monkeypatch.setattr(cp, "_run", run)
+def test_shuffle_is_held_off_and_put_back(session_bus):
+    player = session_bus.player("spotify", "Spotify", status="Playing", track=_FERRY, shuffle=True)
     with cp.spotify_shuffle_held_off() as held:
-        assert held.was_on is True and state["shuffle"] == "Off"
-    assert sent == ["Off", "On"] and state["shuffle"] == "On"
-    state["shuffle"] = "Off"
-    sent.clear()
+        assert held.was_on is True and player.shuffle is False
+    assert player.shuffle is True
+    assert [a for a in player.asked if a[0] == "Shuffle"] == [("Shuffle", False), ("Shuffle", True)]
+    player.shuffle, player.asked[:] = False, []
     with cp.spotify_shuffle_held_off():
         pass
-    assert sent == []
+    assert [a for a in player.asked if a[0] == "Shuffle"] == []
 
 
 # ── an album is judged by its album ────────────────────────────────────────────────────────────────
@@ -321,45 +215,22 @@ def test_album_is_judged_by_the_playing_tracks_album():
 
 
 # ── shuffle says what the player reports, and "shuffle on/off" sets it ───────────────────────────────
-def _linux_player(monkeypatch, shuffle, takes=True):
-    monkeypatch.setattr(cp.pc, "LINUX", True)
-    monkeypatch.setattr(cp.pc, "MACOS", False)
-    monkeypatch.setattr(cp.pc, "WINDOWS", False)
-    monkeypatch.setattr(cp.shutil, "which", lambda tool: f"/usr/bin/{tool}")
-    state = {"shuffle": shuffle}
-    sent = []
-
-    def run(argv, **k):
-        if argv[:4] == ["playerctl", "-p", "spotify", "shuffle"]:
-            if len(argv) == 5:                     # setting prints nothing, as playerctl does
-                sent.append(argv[4])
-                if takes:
-                    state["shuffle"] = {"On": "On", "Off": "Off"}.get(argv[4]) or (
-                        "Off" if state["shuffle"] == "On" else "On")
-                return True, "", ""
-            return True, state["shuffle"], ""
-        return True, "", ""
-
-    monkeypatch.setattr(cp, "_run", run)
-    return state, sent
-
-
-def test_a_shuffle_toggle_says_the_state_the_player_reports_after(monkeypatch):
+def test_a_shuffle_toggle_says_the_state_the_player_reports_after(session_bus):
     """"Shuffle toggle — spotify" said nothing of whether shuffle was now on, and a reply claiming it
     was off had nothing to be held to."""
-    state, sent = _linux_player(monkeypatch, "On")
+    player = session_bus.player("spotify", "Spotify", status="Playing", track=_FERRY, shuffle=True)
     r = cp.spotify_shuffle("spotify")
-    assert sent == ["Toggle"] and r["ok"] is True and r["shuffle"] is False
+    assert r["ok"] is True and r["shuffle"] is False and player.shuffle is False
     assert r["content"] == "🔀 Shuffle off — spotify"
 
 
-def test_shuffle_on_or_off_sets_it_and_a_change_not_taken_is_a_failure(monkeypatch):
-    state, sent = _linux_player(monkeypatch, "On")
-    assert cp.spotify_shuffle("spotify", "On")["shuffle"] is True and sent == ["On"], "on stays on, never toggled off"
-    assert cp.spotify_shuffle("spotify", "off")["shuffle"] is False and state["shuffle"] == "Off"
-    state, sent = _linux_player(monkeypatch, "On", takes=False)
-    r = cp.spotify_shuffle("spotify", "Off")
-    assert r["ok"] is False and r["shuffle"] is True and "still on" in r["content"]
+def test_shuffle_on_or_off_sets_it_and_a_change_not_taken_is_a_failure(session_bus):
+    player = session_bus.player("spotify", "Spotify", status="Playing", track=_FERRY, shuffle=True)
+    assert cp.spotify_shuffle("spotify", "On")["shuffle"] is True and player.shuffle is True, "on stays on"
+    assert cp.spotify_shuffle("spotify", "off")["shuffle"] is False and player.shuffle is False
+    stuck = session_bus.player("vlc", "VLC", status="Playing", track=_FERRY, shuffle=True, takes_shuffle=False)
+    r = cp.spotify_shuffle("vlc", "Off")
+    assert r["ok"] is False and r["shuffle"] is True and "still on" in r["content"] and stuck.shuffle is True
 
 
 def test_shuffle_on_where_the_os_session_only_toggles_toggles_only_when_it_differs(monkeypatch):
@@ -375,16 +246,15 @@ def test_shuffle_on_where_the_os_session_only_toggles_toggles_only_when_it_diffe
     assert cp.spotify_shuffle(None, "off")["shuffle"] is False and toggled == [1]
 
 
-def test_the_shuffle_action_passes_the_state_it_was_asked_for(monkeypatch):
+def test_the_shuffle_action_passes_the_state_it_was_asked_for(session_bus):
     from eli.execution.effectors import media
-    import eli.integrations.media.cross_platform as cross
-    asked = []
-    monkeypatch.setattr(media, "_resolve_media_target", lambda target, what: "spotify")
-    monkeypatch.setattr(cross, "spotify_shuffle", lambda p, mode="Toggle": asked.append(mode) or {"ok": True})
+    player = session_bus.player("spotify", "Spotify", status="Playing", track=_FERRY, shuffle=True)
     media._h_shuffle_media("SHUFFLE_MEDIA", {"state": "off"})
+    assert player.shuffle is False
     media._h_shuffle_media("SHUFFLE_MEDIA", {})
+    assert player.shuffle is True
     media._h_media_control("MEDIA_CONTROL", {"command": "shuffle", "state": True})
-    assert asked == ["Off", "Toggle", "On"]
+    assert player.shuffle is True and player.asked[-1] == ("Shuffle", True)
 
 
 def test_a_transport_command_on_a_named_player_that_is_not_running_starts_it_first(monkeypatch):

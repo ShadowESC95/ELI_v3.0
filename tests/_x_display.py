@@ -48,9 +48,9 @@ class XDisplay:
         self.x.sync()
         return win
 
-    def presses(self) -> list:
-        """What the windows got since last asked: ("key", keysym), ("button", n), or ("close", window id)
-        for a window manager asking a window to close (WM_DELETE_WINDOW)."""
+    def received(self) -> list:
+        """What the windows got since last asked, as (window id, kind, detail): ("key", keysym name),
+        ("button", n), or ("close", None) for a window manager asking the window to close."""
         from Xlib import X
         self.x.sync()          # a round trip: every event sent before it has arrived
         delete = self.x.intern_atom("WM_DELETE_WINDOW")
@@ -58,12 +58,16 @@ class XDisplay:
         while self.x.pending_events():
             event = self.x.next_event()
             if event.type == X.KeyPress:
-                got.append(("key", _keysym_name(self.x.keycode_to_keysym(event.detail, 0))))
+                got.append((event.window.id, "key", _keysym_name(self.x.keycode_to_keysym(event.detail, 0))))
             elif event.type == X.ButtonPress:
-                got.append(("button", event.detail))
+                got.append((event.window.id, "button", event.detail))
             elif event.type == X.ClientMessage and event.data[1][0] == delete:
-                got.append(("close", event.window.id))
+                got.append((event.window.id, "close", None))
         return got
+
+    def presses(self) -> list:
+        """received() without the window: ("key", keysym), ("button", n), ("close", window id)."""
+        return [(kind, wid if kind == "close" else detail) for wid, kind, detail in self.received()]
 
     def start_window_manager(self):
         """openbox on this display, once it has started: it runs its --startup command then. A window
@@ -83,7 +87,8 @@ class XDisplay:
         import socket
         from Xlib import Xatom
         screen = self.x.screen()
-        win = screen.root.create_window(20, 20, 300, 200, 0, screen.root_depth)
+        from Xlib import X
+        win = screen.root.create_window(20, 20, 300, 200, 0, screen.root_depth, event_mask=X.KeyPressMask)
         win.set_wm_name(title)
         win.change_property(self.x.intern_atom("_NET_WM_NAME"), self.x.intern_atom("UTF8_STRING"), 8, title.encode())
         win.set_wm_class(wm_class.lower(), wm_class)

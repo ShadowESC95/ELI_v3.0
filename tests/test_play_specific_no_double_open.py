@@ -48,66 +48,60 @@ def _has_youtube(calls):
     return ("youtube" in blob) or ("ytsearch" in blob) or ("ytdl" in blob)
 
 
-def test_spotify_target_plays_and_never_opens_youtube(monkeypatch):
-    # Spotify reachable; status reports Playing AND live metadata matches the
-    # requested track -> honest played=True. Status alone ("Playing") isn't
-    # enough on its own — that's also true of a stale, already-playing track
-    # that the request never touched; live metadata is what actually confirms
-    # the right song loaded (see test_now_playing_matches_query regression).
-    monkeypatch.setattr(shutil, "which",
-                        lambda c: f"/usr/bin/{c}" if c in
-                        {"xdg-open", "dbus-send", "playerctl"} else None)
-    calls = _install_capture(monkeypatch, run_rc=0, run_stdout="Playing")
-    # the player as it reports itself (spotify_live_meta and the search's own check read this)
-    monkeypatch.setattr(cp, "spotify_live_track", lambda player="spotify": {
-        "status": "playing", "artist": "The Notorious B.I.G.", "title": "Juicy", "album": ""})
+# ── an explicit Spotify target: the test's own session bus, a program called spotify, and a PATH of
+# playerctl, dbus-send and an xdg-open that keeps what it was asked to open ──
+_ASKED = "night ferry by harbour lights"
 
-    res = ex.play_specific("juicy by notorious big", "spotify")
 
-    assert res["action"] == "PLAY_MEDIA"
-    assert res.get("played") is True
-    assert not _has_youtube(calls), "Spotify request must not open YouTube"
+def _on_spotify(only_programs, session_bus, running_program, track=None):
+    progs = only_programs(real=("playerctl", "dbus-send"), kept=("xdg-open",))
+    player = None
+    if track is not None:
+        running_program("spotify")
+        player = session_bus.player("spotify", "Spotify", status="Playing", track=track)
+    return progs, player
+
+
+def _opened_youtube(progs) -> bool:
+    return any(w in " ".join(run).lower() for run in progs.ran() for w in ("youtube", "ytsearch", "ytdl"))
+
+
+def test_spotify_target_plays_and_never_opens_youtube(only_programs, session_bus, running_program):
+    """Status alone ("Playing") is also true of a stale track the request never touched: the live
+    metadata is what confirms the right song is playing."""
+    progs, player = _on_spotify(only_programs, session_bus, running_program,
+                                {"title": "Night Ferry", "artist": "Harbour Lights", "album": "Tides"})
+    res = ex.play_specific(_ASKED, "spotify")
+    assert res["action"] == "PLAY_MEDIA" and res.get("played") is True, res
+    assert not _opened_youtube(progs), "Spotify request must not open YouTube"
     # what played, as fields the record keeps (the reply's wording is not what is read back)
     assert res["track"]["source"] == "spotify" and res["track"]["confirmed"] is True
-    assert res["track"].get("title") == "Juicy" and res["track"].get("artist") == "The Notorious B.I.G."
+    assert res["track"].get("title") == "Night Ferry" and res["track"].get("artist") == "Harbour Lights"
 
 
-def test_spotify_unreachable_reports_search_only_not_youtube(monkeypatch):
-    # Every dbus/playerctl call fails and Spotify is not running -> must NOT
-    # fall through to YouTube; must return an honest search_only/failure result.
-    monkeypatch.setattr(shutil, "which",
-                        lambda c: f"/usr/bin/{c}" if c in
-                        {"xdg-open", "dbus-send", "playerctl"} else None)
-    calls = _install_capture(monkeypatch, run_rc=1, run_stdout="")
-
-    res = ex.play_specific("juicy by notorious big", "spotify")
-
-    assert res["action"] == "PLAY_MEDIA"
-    assert res.get("played") is not True
-    assert res.get("search_only") is True
-    assert res.get("target") == "spotify"
+def test_spotify_unreachable_reports_search_only_not_youtube(only_programs, session_bus, running_program):
+    """No Spotify running and no player on the bus: an honest search-only answer, never YouTube."""
+    progs, _ = _on_spotify(only_programs, session_bus, running_program)
+    res = ex.play_specific(_ASKED, "spotify")
+    assert res["action"] == "PLAY_MEDIA" and res.get("played") is not True
+    assert res.get("search_only") is True and res.get("target") == "spotify"
+    assert not _opened_youtube(progs)
 
 
-def test_spotify_stale_track_resuming_is_not_reported_as_the_requested_song(monkeypatch):
-    """Regression (live session, 2026-10-01): "play evil by orlo on spotify"
-    opened a spotify:search: URI then hit MPRIS Play. Spotify had an unrelated
-    track already queued from earlier and just resumed it — playerctl status
-    correctly says "Playing", but it's the wrong track. The old code trusted
-    status alone and told the user "Playing 'evil by orlo' on Spotify" when
-    nothing of the sort had happened. Now it must report search_only instead."""
-    monkeypatch.setattr(shutil, "which",
-                        lambda c: f"/usr/bin/{c}" if c in
-                        {"xdg-open", "dbus-send", "playerctl"} else None)
-    calls = _install_capture(monkeypatch, run_rc=0, run_stdout="Playing")
-    monkeypatch.setattr(cp, "spotify_live_track", lambda player="spotify": {
-        "status": "playing", "artist": "Edge Of The Map", "title": "Quiet Machine", "album": ""})
-
-    res = ex.play_specific("evil by orlo", "spotify")
-
+def test_spotify_stale_track_resuming_is_not_reported_as_the_requested_song(only_programs, session_bus,
+                                                                            running_program):
+    """Spotify resumed a track queued earlier: playerctl says "Playing", but it is not the song asked
+    for, and ELI said it was."""
+    progs, player = _on_spotify(only_programs, session_bus, running_program,
+                                {"title": "Paper Boats", "artist": "Ledger Kites", "album": "Shore"})
+    res = ex.play_specific(_ASKED, "spotify")
     assert res["action"] == "PLAY_MEDIA"
     assert res.get("played") is not True, "must not claim success for an unrelated stale track"
     assert res.get("search_only") is True
-    assert not _has_youtube(calls), "must not fall through to YouTube either"
+    assert not _opened_youtube(progs), "must not fall through to YouTube either"
+    # the song was searched for, not the queued track resumed
+    searched = [asked[1] for asked in player.asked if isinstance(asked, tuple) and asked[0] == "OpenUri"]
+    assert any(uri.startswith("spotify:search:") and "night ferry" in uri for uri in searched), player.asked
 
 
 # ── YouTube continuous play: watch URL becomes a Mix/radio so it autoplays ────

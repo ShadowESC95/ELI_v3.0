@@ -64,8 +64,8 @@ def test_the_input_tools_follow_the_one_session_rule(monkeypatch):
     """The input tool had its own rule (WAYLAND_DISPLAY first), so an X11 session that also carried
     WAYLAND_DISPLAY typed through ydotool while the window tools and the clipboard used X11."""
     import shutil
-    if not (shutil.which("xdotool") and shutil.which("ydotool")):
-        pytest.skip("needs xdotool and ydotool installed")
+    if not (shutil.which("xdotool") and shutil.which("ydotool")) or pc.old_ydotool():
+        pytest.skip("needs xdotool and a ydotool of 1.0 or newer installed")
     for env, first in (({"XDG_SESSION_TYPE": "x11", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}, "xdotool"),
                        ({"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0"}, "ydotool"),
                        ({"WAYLAND_DISPLAY": "wayland-0"}, "ydotool"),
@@ -92,6 +92,19 @@ def test_ydotool_is_given_kernel_key_codes_from_the_keyboard_map(monkeypatch):
         assert pc.kernel_key_events(["nosuchkey"]) is None
     finally:
         pc._keysym_codes.cache_clear()
+
+
+def test_a_ydotool_too_old_for_elis_commands_is_left_out():
+    """Ubuntu 24.04 and Debian 12 ship ydotool 0.1.8, which takes none of the 1.0 commands ELI sends
+    (key codes, button masks, the wheel): it is not used, and the advice says which version is needed."""
+    import shutil
+    import subprocess
+    if not shutil.which("ydotool"):
+        pytest.skip("needs ydotool installed")
+    said = subprocess.run(["ydotool"], capture_output=True, text=True, timeout=8)
+    old = "recorder" in (said.stdout + said.stderr).split()     # the tool's own command list
+    assert ("ydotool" in pc.native_input_tools()) is not old
+    assert ("1.0 or newer" in pc.no_pointer_tool_advice("linux", "wayland")) is old
 
 
 @pytest.mark.parametrize("key,mac,other", [

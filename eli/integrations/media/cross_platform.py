@@ -6,6 +6,7 @@ and termux-open-url. All paths degrade gracefully — never raise.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -43,41 +44,11 @@ def _run(argv: list[str], *, timeout: float = 5.0) -> tuple[bool, str, str]:
 
 
 def is_process_running(name: str) -> bool:
-    """True when a process whose name contains `name` is running."""
+    """True when a program called `name` runs: its process name or program path is `name`, not a command
+    line that only mentions it ("playerctl -p spotify", an editor with a file of that name)."""
+    from eli.system.portable_app_control import _app_running
     needle = (name or "").strip().lower()
-    if not needle:
-        return False
-
-    if pc.LINUX or pc.MACOS:
-        ok, out, _ = _run(["pgrep", "-if", needle], timeout=4)
-        if ok and out:
-            return True
-        ok, out, _ = _run(["ps", "-A", "-o", "comm="], timeout=4)
-        if ok:
-            return any(needle in ln.strip().lower() for ln in out.splitlines())
-        return False
-
-    if pc.WINDOWS:
-        ps = shutil.which("powershell") or shutil.which("pwsh")
-        if ps:
-            script = (
-                f"if (Get-Process -ErrorAction SilentlyContinue | "
-                f"Where-Object {{ $_.ProcessName -like '*{needle}*' }}) "
-                f"{{ exit 0 }} else {{ exit 1 }}"
-            )
-            ok, _, _ = _run([ps, "-NoProfile", "-Command", script], timeout=5)
-            return ok
-        ok, out, _ = _run(["tasklist"], timeout=5)
-        return ok and needle in out.lower()
-
-    if pc.ANDROID:
-        ok, out, _ = _run(["pidof", needle], timeout=3)
-        if ok and out.strip():
-            return True
-        ok, out, _ = _run(["ps"], timeout=3)
-        return ok and needle in out.lower()
-
-    return False
+    return bool(needle) and _app_running([needle], loose=False)
 
 
 def _macos_osascript(script: str) -> tuple[bool, str]:
@@ -838,53 +809,53 @@ def mpv_alive(sock_path: str | None = None) -> bool:
         return False
 
 
+_MPV_REQUESTS = itertools.count(1)     # request ids, so each answer is told from events
+
+
 def mpv_ipc_send(
     command: list[Any],
     *,
     sock_path: str | None = None,
     want_response: bool = False,
 ) -> Any:
-    """Send one mpv JSON IPC command. Returns True/data or False/None."""
+    """Send one mpv JSON IPC command and wait for mpv's answer to it (matched by request_id: events can
+    come first). With `want_response` the answer's data, None on failure; otherwise True only once mpv
+    says it succeeded (a command written to a socket that closed at once could be dropped unread)."""
     p = sock_path or mpv_socket_path()
-    payload = json.dumps({"command": command}) + "\n"
+    rid = next(_MPV_REQUESTS)
+    payload = (json.dumps({"command": command, "request_id": rid}) + "\n").encode()
 
-    if _is_windows_pipe(p):
-        try:
-            with open(p, "r+b", buffering=0) as pipe:
-                pipe.write(payload.encode())
-                if want_response:
-                    buf = pipe.read(8192).decode("utf-8", "ignore")
-                    for line in buf.splitlines():
-                        try:
-                            j = json.loads(line)
-                            if isinstance(j, dict) and "data" in j:
-                                return j["data"]
-                        except Exception:
-                            log.debug("suppressed exception", exc_info=True)
-                    return None
-                return True
-        except Exception:
-            return None if want_response else False
-
-    if not os.path.exists(p):
-        return None if want_response else False
-
-    import socket as _sock
-    try:
-        with _sock.socket(_sock.AF_UNIX, _sock.SOCK_STREAM) as s:
-            s.settimeout(2.0)
-            s.connect(p)
-            s.sendall(payload.encode())
-            if want_response:
-                buf = s.recv(8192).decode("utf-8", "ignore")
-                for line in buf.splitlines():
-                    try:
-                        j = json.loads(line)
-                        if isinstance(j, dict) and "data" in j:
-                            return j["data"]
-                    except Exception:
-                        log.debug("suppressed exception", exc_info=True)
+    def answer(read) -> Optional[dict]:
+        buf = b""
+        while True:
+            chunk = read()
+            if not chunk:
                 return None
-        return True
+            *lines, buf = (buf + chunk).split(b"\n")
+            for line in lines:
+                try:
+                    reply = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(reply, dict) and reply.get("request_id") == rid:
+                    return reply
+
+    reply = None
+    try:
+        if _is_windows_pipe(p):
+            with open(p, "r+b", buffering=0) as pipe:
+                pipe.write(payload)
+                reply = answer(lambda: pipe.read(8192))
+        elif os.path.exists(p):
+            import socket as _sock
+            with _sock.socket(_sock.AF_UNIX, _sock.SOCK_STREAM) as s:
+                s.settimeout(2.0)
+                s.connect(p)
+                s.sendall(payload)
+                reply = answer(lambda: s.recv(8192))
     except Exception:
-        return None if want_response else False
+        log.debug("mpv did not answer %s", command, exc_info=True)
+    done = isinstance(reply, dict) and reply.get("error") == "success"
+    if want_response:
+        return reply.get("data") if done else None
+    return done

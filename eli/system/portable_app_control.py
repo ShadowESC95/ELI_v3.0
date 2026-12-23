@@ -327,6 +327,7 @@ def _app_running(needles: list[str], *, loose: bool = True) -> bool:
                 found = any(n in " ".join([name] + argv) for n in needles)
             else:
                 parts = set(re.split(r"[\\/]+", argv[0] if argv else name)) | {name}
+                parts |= {part[:-len(".exe")] for part in parts if part.endswith(".exe")}   # Windows programs
                 found = any(n in parts for n in needles)
             if found:
                 return True

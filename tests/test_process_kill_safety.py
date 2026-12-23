@@ -215,11 +215,11 @@ def test_a_close_is_done_only_when_the_process_is_gone(monkeypatch):
     import subprocess
     import sys
 
-    stubborn = subprocess.Popen([sys.executable, "-c",
-                                 "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)"])
+    stubborn = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, "
+                                 "signal.SIG_IGN); print('ignoring', flush=True); time.sleep(120)"],
+                                stdout=subprocess.PIPE, text=True)
     try:
-        import time
-        time.sleep(0.5)          # its handler is in place
+        assert stubborn.stdout.readline().strip() == "ignoring"     # its handler is in place
         monkeypatch.setattr(pg, "check_kill_pattern", lambda pattern, full_cmdline=False: pg.KillPlan(
             allowed=True, reason="test", pattern=pattern, full_cmdline=full_cmdline, pids=[stubborn.pid]))
         res = pg.safe_pkill("stubborn-test-app", timeout=1.0)

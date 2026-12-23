@@ -1748,7 +1748,21 @@ def native_input_tools() -> list:
         return []
     from eli.system.portable_app_control import display_server   # the one rule for the session type
     order = ("ydotool", "xdotool") if display_server() == "wayland" else ("xdotool", "ydotool")
-    return [tool for tool in order if shutil.which(tool)]
+    return [tool for tool in order if shutil.which(tool) and (tool != "ydotool" or not old_ydotool())]
+
+
+@functools.lru_cache(maxsize=1)
+def old_ydotool() -> bool:
+    """Whether the ydotool installed is 0.1.x (Ubuntu 24.04, Debian 12): ELI sends ydotool 1.0's commands
+    (key codes, button masks, the wheel), which 0.1.x does not take. 0.1.x still lists its recorder."""
+    path = shutil.which("ydotool")
+    if not path:
+        return False
+    try:
+        listed = subprocess.run([path], capture_output=True, text=True, timeout=8)
+    except Exception:
+        return False
+    return "recorder" in (listed.stdout + listed.stderr).split()
 
 
 def input_tool_available() -> bool:
@@ -1953,8 +1967,10 @@ def no_pointer_tool_advice(platform: str, display: str) -> str:
                 "ELI under System Settings ▸ Privacy & Security ▸ Accessibility; macOS blocks synthetic input "
                 "until that is granted.")
     if display == "wayland":
+        need = ("the ydotool installed is 0.1.x, whose commands ELI does not use: install ydotool 1.0 or newer"
+                if old_ydotool() else "install ydotool")
         return ("No pointer-control backend is available for this Wayland session. xdotool and pyautogui drive "
-                "X11 only and cannot reach native Wayland windows; install ydotool (and run ydotoold with access "
+                f"X11 only and cannot reach native Wayland windows; {need} (and run ydotoold with access "
                 "to /dev/uinput), or log in on X11.")
     return ("No pointer-control backend is available. Install one: `pip install pyautogui`, or your "
             "distribution's xdotool package (X11) / ydotool (Wayland).")
