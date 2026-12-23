@@ -73,6 +73,7 @@ def ensure_tables(cur: sqlite3.Cursor) -> None:
             cur.execute(stmt)
         except Exception:
             pass  # already present on an existing install
+    _ensure_words(cur)
 
 
 def _link_stance_to_claim(cur: sqlite3.Cursor, topic_n: str, position: str,
@@ -137,8 +138,8 @@ def _overlap(a: str, b: str) -> float:
 
 def _ensure_words(cur: sqlite3.Cursor) -> None:
     """The index of the words of every topic held, so finding a topic reads only the topics that share
-    a word with it. Made when a stance is first looked up or written, and filled once from the stances
-    held before it existed."""
+    a word with it. Made with the stance tables (ensure_tables) and when a stance is looked up, and filled
+    once from the stances held before it existed."""
     cur.execute("CREATE TABLE IF NOT EXISTS eli_stance_words (word TEXT NOT NULL, topic TEXT NOT NULL, "
                 "PRIMARY KEY (word, topic))")
     if cur.execute("SELECT 1 FROM eli_stance_words LIMIT 1").fetchone():

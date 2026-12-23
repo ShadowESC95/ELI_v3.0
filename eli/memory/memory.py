@@ -472,7 +472,8 @@ def _ensure_contract_schema(conn):
             signature TEXT,
             status TEXT,
             count INTEGER DEFAULT 1,
-            traceback TEXT
+            traceback TEXT,
+            examples TEXT
         )
     """)
     for name, decl in [
@@ -482,7 +483,7 @@ def _ensure_contract_schema(conn):
         ("first_seen", "REAL"), ("last_seen", "REAL"), ("failure", "TEXT"), ("name", "TEXT"),
         ("text", "TEXT"), ("content", "TEXT"), ("details", "TEXT"), ("description", "TEXT"),
         ("source", "TEXT"), ("signature", "TEXT"), ("status", "TEXT"), ("count", "INTEGER DEFAULT 1"),
-        ("traceback", "TEXT"),
+        ("traceback", "TEXT"), ("examples", "TEXT"),
     ]:
         _add_column_if_missing(conn, "failures", name, decl)
 
@@ -774,77 +775,7 @@ def _ensure_full_memory_schema(conn):
     ]:
         _add_column_if_missing(conn, "session_summaries", n, d)
 
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS improvements (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            ts REAL,
-            timestamp REAL,
-            category TEXT,
-            area TEXT,
-            description TEXT,
-            priority INTEGER DEFAULT 1,
-            status TEXT DEFAULT 'pending',
-            created_at REAL,
-            title TEXT,
-            name TEXT,
-            improvement TEXT,
-            text TEXT,
-            content TEXT,
-            details TEXT,
-            source TEXT,
-            count INTEGER DEFAULT 1,
-            suggestion TEXT,
-            applied INTEGER DEFAULT 0
-        )
-    """)
-    for n, d in [
-        ("ts", "REAL"), ("timestamp", "REAL"), ("category", "TEXT"), ("area", "TEXT"),
-        ("description", "TEXT"), ("priority", "INTEGER DEFAULT 1"), ("status", "TEXT"),
-        ("created_at", "REAL"), ("title", "TEXT"), ("name", "TEXT"),
-        ("improvement", "TEXT"), ("text", "TEXT"), ("content", "TEXT"),
-        ("details", "TEXT"), ("source", "TEXT"), ("count", "INTEGER DEFAULT 1"),
-        ("suggestion", "TEXT"), ("applied", "INTEGER DEFAULT 0")
-    ]:
-        _add_column_if_missing(conn, "improvements", n, d)
-
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS failures (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            ts REAL,
-            timestamp REAL,
-            user_input TEXT,
-            command TEXT,
-            error TEXT,
-            traceback TEXT,
-            confidence REAL,
-            low_confidence INTEGER DEFAULT 0,
-            context TEXT,
-            context_json TEXT,
-            occurrence_count INTEGER DEFAULT 1,
-            first_seen REAL,
-            last_seen REAL,
-            failure TEXT,
-            name TEXT,
-            text TEXT,
-            content TEXT,
-            details TEXT,
-            description TEXT,
-            source TEXT,
-            signature TEXT,
-            status TEXT,
-            count INTEGER DEFAULT 1
-        )
-    """)
-    for n, d in [
-        ("ts", "REAL"), ("timestamp", "REAL"), ("user_input", "TEXT"), ("command", "TEXT"),
-        ("error", "TEXT"), ("traceback", "TEXT"), ("confidence", "REAL"),
-        ("low_confidence", "INTEGER DEFAULT 0"), ("context", "TEXT"), ("context_json", "TEXT"),
-        ("occurrence_count", "INTEGER DEFAULT 1"), ("first_seen", "REAL"), ("last_seen", "REAL"),
-        ("failure", "TEXT"), ("name", "TEXT"), ("text", "TEXT"), ("content", "TEXT"),
-        ("details", "TEXT"), ("description", "TEXT"), ("source", "TEXT"),
-        ("signature", "TEXT"), ("status", "TEXT"), ("count", "INTEGER DEFAULT 1")
-    ]:
-        _add_column_if_missing(conn, "failures", n, d)
+    _ensure_contract_schema(conn)    # improvements and failures: one definition for every caller
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS capability_proposals (
@@ -4696,7 +4627,6 @@ class Memory(metaclass=_MemoryMeta):
         conn = self._get_connection()
         try:
             _ensure_contract_schema(conn)
-            _add_column_if_missing(conn, "failures", "examples", "TEXT")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_failures_signature ON failures(signature)")
 
             row = conn.execute(

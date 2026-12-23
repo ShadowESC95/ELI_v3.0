@@ -174,6 +174,9 @@ def ensure_profile_tables(db_path: Path | None = None) -> None:
         )
         """
     )
+    # How far each source has been read by the pattern backfill, and which sessions the fact backfill has mined.
+    cur.execute("CREATE TABLE IF NOT EXISTS pattern_backfill_log (source TEXT PRIMARY KEY, upto REAL)")
+    cur.execute("CREATE TABLE IF NOT EXISTS fact_backfill_log (session_id TEXT PRIMARY KEY, ts REAL)")
 
     # Belief storage and provenance columns, migrated before the backfill so it sees the new shape.
     try:
@@ -1058,7 +1061,6 @@ def backfill_user_patterns(db_path: Path | None = None, limit: int = 2500) -> di
     con = sqlite3.connect(str(db))
     con.row_factory = sqlite3.Row
     cur = con.cursor()
-    cur.execute("CREATE TABLE IF NOT EXISTS pattern_backfill_log (source TEXT PRIMARY KEY, upto REAL)")
 
     def _upto(source: str) -> float:
         row = cur.execute("SELECT upto FROM pattern_backfill_log WHERE source = ?", (source,)).fetchone()
@@ -1968,13 +1970,6 @@ def backfill_facts_from_sessions(
             """
         ).fetchall()
 
-        # An explicit log of backfilled sessions; the stored summary is not the raw sectioned output.
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS fact_backfill_log (
-                session_id TEXT PRIMARY KEY,
-                ts REAL
-            )""")
-        con.commit()
         done: set = set()
         try:
             done = {str(r[0]) for r in
