@@ -229,13 +229,10 @@ def resolve_lan_ip() -> str:
             pass
     if platform.system().lower() == "windows":
         try:
-            out = subprocess.run(
-                ["powershell", "-NoProfile", "-Command",
-                 "(Get-NetIPAddress -AddressFamily IPv4 | "
-                 "Where-Object { $_.IPAddress -notlike '127.*' -and $_.PrefixOrigin -ne 'WellKnown' } "
-                 "| Select-Object -ExpandProperty IPAddress)"],
-                capture_output=True, text=True, timeout=4,
-            )
+            from eli.utils.platform_compat import powershell
+            out = powershell("(Get-NetIPAddress -AddressFamily IPv4 | "
+                             "Where-Object { $_.IPAddress -notlike '127.*' -and $_.PrefixOrigin -ne 'WellKnown' } "
+                             "| Select-Object -ExpandProperty IPAddress)", timeout=4)
             cands += [ln.strip() for ln in (out.stdout or "").splitlines() if ln.strip()]
         except Exception:
             pass

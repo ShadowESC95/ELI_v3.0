@@ -972,11 +972,8 @@ def notify(title: str, message: str) -> bool:
                 return True
             except Exception:
                 log.debug("plyer could not notify, using a PowerShell toast", exc_info=True)
-            ps = shutil.which("powershell")
-            if ps:
-                env = dict(os.environ, ELI_NOTE_TITLE=str(title), ELI_NOTE_TEXT=str(message))
-                return subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command", WINDOWS_TOAST_SCRIPT],
-                                      env=env, timeout=15, capture_output=True).returncode == 0
+            return powershell(WINDOWS_TOAST_SCRIPT, timeout=15, winrt=True,
+                              env={"ELI_NOTE_TITLE": str(title), "ELI_NOTE_TEXT": str(message)}).returncode == 0
         return False
     except Exception as e:
         log.warning(f"Notification failed: {e}")
@@ -985,6 +982,27 @@ def notify(title: str, message: str) -> bool:
 
 # PowerShell pipes in the console code page; this prefix makes it write UTF-8 for callers decoding with encoding="utf-8".
 POWERSHELL_UTF8 = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); "
+
+
+def powershell(script: str, *, timeout: float | None, winrt: bool = False,
+               env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    """Run a PowerShell script and return what it wrote, read as UTF-8 (accented names came back in the
+    console's code page). Windows PowerShell first: PowerShell 7 has no WinRT bridge, so a `winrt` script
+    gets only Windows PowerShell. `env`: values the script reads as $env:NAME, never pasted into its source
+    (a path with a $ or a quote in it was run as code). Return code 127 with no PowerShell, 1 when it ran
+    past `timeout` seconds."""
+    exe = shutil.which("powershell") or (None if winrt else shutil.which("pwsh"))
+    argv = [exe or "powershell", "-NoProfile", "-NonInteractive", "-Command", POWERSHELL_UTF8 + script]
+    if not exe:
+        return subprocess.CompletedProcess(argv, 127, "", "Windows PowerShell not found" if winrt else "PowerShell not found")
+    try:
+        return subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
+                              env=dict(os.environ, **env) if env else None, check=False)
+    except subprocess.TimeoutExpired:
+        log.warning("PowerShell did not finish within %g s and was ended", timeout)
+        return subprocess.CompletedProcess(argv, 1, "", f"did not finish within {timeout:g} s")
+    except OSError as e:
+        return subprocess.CompletedProcess(argv, 1, "", str(e))
 
 
 @entry_point("clipboard", "write the clipboard")
@@ -1064,10 +1082,8 @@ def get_clipboard() -> str:
         elif MACOS:
             return subprocess.check_output(["pbpaste"], text=True).strip()
         elif WINDOWS:
-            return subprocess.check_output(
-                ["powershell", "-NoProfile", "-Command", POWERSHELL_UTF8 + "Get-Clipboard -Raw"],
-                encoding="utf-8", errors="replace"
-            ).strip()
+            read = powershell("Get-Clipboard -Raw", timeout=None)
+            return read.stdout.strip() if read.returncode == 0 else ""
     except Exception as e:
         log.warning(f"Clipboard read failed: {e}")
     return ""
@@ -2014,15 +2030,7 @@ def windows_press_keys(*vks: int, times: int = 1) -> bool:
     as the keyboard would. For what SendKeys cannot send: the Windows key, media and volume keys."""
     if not WINDOWS or not vks:
         return False
-    ps = shutil.which("powershell") or shutil.which("pwsh")
-    if not ps:
-        return False
-    try:
-        return subprocess.run([ps, "-NoProfile", "-Command", windows_keys_script(*vks, times=times)],
-                              capture_output=True, timeout=15).returncode == 0
-    except Exception:
-        log.debug("Windows key press failed", exc_info=True)
-        return False
+    return powershell(windows_keys_script(*vks, times=times), timeout=15).returncode == 0
 
 
 @entry_point("os_control", "press a key")

@@ -297,16 +297,28 @@ def session_bus(monkeypatch):
 
 @pytest.fixture
 def running_program(tmp_path):
-    """Start a real program under a given name (a copy of `sleep`), as an app's process shows to ps and
-    psutil; all are stopped after the test."""
-    started, sleep = [], shutil.which("sleep")     # found before a test narrows PATH
+    """Start a real program under a given name, as an app's process shows to ps and psutil: a Python script
+    of that name (a copy of sleep is not sleep where coreutils is one program for every tool). Returned once
+    it runs under that name; all are stopped after the test."""
+    import psutil
+    import time
+    started = []
 
     def run(name: str):
         program = tmp_path / "programs" / name
         program.parent.mkdir(exist_ok=True)
-        shutil.copy(sleep, program)
-        started.append(subprocess.Popen([str(program), "600"]))
-        return started[-1]
+        program.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(600)\n")
+        program.chmod(0o755)
+        started.append(subprocess.Popen([str(program)]))
+        end = time.monotonic() + 30
+        while time.monotonic() < end and started[-1].poll() is None:
+            try:
+                if psutil.Process(started[-1].pid).name() == name:
+                    return started[-1]
+            except psutil.Error:
+                pass
+            time.sleep(0.05)
+        raise RuntimeError(f"{name} did not start: exit {started[-1].poll()}")
     yield run
     for proc in started:
         proc.kill()

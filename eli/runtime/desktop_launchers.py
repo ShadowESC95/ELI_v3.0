@@ -646,35 +646,24 @@ def _write_windows_shortcuts(root: Path) -> list[Path]:
 
 def _write_windows_shortcuts_ps(root: Path, eli_run: Path) -> list[Path]:
     """Create Start Menu .lnk via PowerShell when pywin32 is unavailable."""
-    import subprocess
+    from eli.utils.platform_compat import powershell
     programs = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
     programs.mkdir(parents=True, exist_ok=True)
     for label in _LEGACY_LABELS.values():
         old = programs / f"{label}.lnk"
         if old.is_file():
             # removed only when it leads to this product's own runner
-            subprocess.run(
-                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                 f'$s = (New-Object -ComObject WScript.Shell).CreateShortcut("{old}"); '
-                 f'if ($s.TargetPath -eq "{eli_run}") {{ Remove-Item -LiteralPath "{old}" }}'],
-                capture_output=True, check=False)
+            powershell("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:ELI_PS_LNK); "
+                       "if ($s.TargetPath -eq $env:ELI_PS_TARGET) { Remove-Item -LiteralPath $env:ELI_PS_LNK }",
+                       timeout=None, env={"ELI_PS_LNK": str(old), "ELI_PS_TARGET": str(eli_run)})
     written: list[Path] = []
     for action, label in _shortcut_labels(("gui", "serve", "uninstall")).items():
         path = programs / f"{label}.lnk"
-        wd = str(stable_user_root())
-        ps = (
-            f'$ws = New-Object -ComObject WScript.Shell; '
-            f'$s = $ws.CreateShortcut("{path}"); '
-            f'$s.TargetPath = "{eli_run}"; '
-            f'$s.Arguments = "{action}"; '
-            f'$s.WorkingDirectory = "{wd}"; '
-            f'$s.Save()'
-        )
-        subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
-            capture_output=True,
-            check=False,
-        )
+        powershell("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:ELI_PS_LNK); "
+                   "$s.TargetPath = $env:ELI_PS_TARGET; $s.Arguments = $env:ELI_PS_ARGS; "
+                   "$s.WorkingDirectory = $env:ELI_PS_DIR; $s.Save()", timeout=None,
+                   env={"ELI_PS_LNK": str(path), "ELI_PS_TARGET": str(eli_run), "ELI_PS_ARGS": action,
+                        "ELI_PS_DIR": str(stable_user_root())})
         if path.is_file():
             written.append(path)
     return written
@@ -715,11 +704,9 @@ def _lnk_target(path: Path) -> str:
         try:
             import win32com.client  # type: ignore
         except ImportError:
-            import subprocess
-            done = subprocess.run(
-                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                 f'(New-Object -ComObject WScript.Shell).CreateShortcut("{path}").TargetPath'],
-                capture_output=True, text=True, check=False)
+            from eli.utils.platform_compat import powershell
+            done = powershell("(New-Object -ComObject WScript.Shell).CreateShortcut($env:ELI_PS_LNK).TargetPath",
+                              timeout=None, env={"ELI_PS_LNK": str(path)})
             return (done.stdout or "").strip()
         return str(win32com.client.Dispatch("WScript.Shell").CreateShortcut(str(path)).TargetPath or "")
     except Exception:

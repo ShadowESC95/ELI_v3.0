@@ -138,15 +138,13 @@ def _h_cpu_usage(a, args):
                     "temperature_c": _cpu_temp, "content": msg, "response": msg}
         except ImportError:
             # without psutil: the load average (Linux, macOS) or Windows' own processor load
-            import subprocess as _sp
             from eli.utils import platform_compat as _pc_cpu
             # psutil is a required dependency: a reading that can't be taken is a failure, not an answer
             msg = ""
             try:
                 if _pc_cpu.WINDOWS:
-                    out = _sp.check_output(["powershell", "-NoProfile", "-Command",
-                                            "(Get-CimInstance Win32_Processor | Measure-Object -Property "
-                                            "LoadPercentage -Average).Average"], text=True, timeout=15).strip()
+                    out = _pc_cpu.powershell("(Get-CimInstance Win32_Processor | Measure-Object -Property "
+                                             "LoadPercentage -Average).Average", timeout=15).stdout.strip()
                     msg = f"CPU usage: {out}%" if out else ""
                 else:
                     one, five, _ = os.getloadavg()

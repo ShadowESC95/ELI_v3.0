@@ -38,16 +38,16 @@ def _system() -> str:
     return "linux"
 
 
-def _run(args: list[str], timeout: float = 8.0, *, encoding: Optional[str] = None) -> subprocess.CompletedProcess:
+_TOOL_WAIT_S = 8.0     # what a tool here is given before it is taken as failed
+
+
+def _run(args: list[str], timeout: float = _TOOL_WAIT_S) -> subprocess.CompletedProcess:
     """Run a tool for `timeout` seconds at most; one still running then is ended and taken as
-    failed, so the caller goes on to its fallback. `encoding`: what the tool writes, when it is
-    not this system's own (a PowerShell made to write UTF-8)."""
+    failed, so the caller goes on to its fallback."""
     try:
         return subprocess.run(
             args,
             text=True,
-            encoding=encoding,
-            errors="replace" if encoding else None,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=timeout,
@@ -188,14 +188,12 @@ def _iter_windows_apps() -> Iterable[AppCandidate]:
     """The Start menu's apps. Listing them starts a PowerShell, which on a slow machine can take longer
     than the other tools' limit: it is given what wait_bound allows from its own times here."""
     import time as _time
-    powershell = shutil.which("powershell") or shutil.which("pwsh")
-    if not powershell:
-        return
+    from eli.utils.platform_compat import powershell
     start = _time.monotonic()
-    from eli.utils.platform_compat import POWERSHELL_UTF8
-    cp = _run([powershell, "-NoProfile", "-Command",
-               POWERSHELL_UTF8 + "Get-StartApps | ForEach-Object { $_.Name + '||' + $_.AppID }"],
-              timeout=wait_bound("list", _START_MENU), encoding="utf-8")
+    cp = powershell("Get-StartApps | ForEach-Object { $_.Name + '||' + $_.AppID }",
+                    timeout=wait_bound("list", _START_MENU))
+    if cp.returncode == 127:
+        return
     if cp.returncode != 0:
         log.debug("The Start menu's apps were not listed: %s", (cp.stderr or "").strip()[:200])
         return
@@ -468,16 +466,11 @@ def open_app(name: str) -> dict:
             return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__)
 
     if sysname == "windows":
-        powershell = shutil.which("powershell") or shutil.which("pwsh")
-        if powershell:
-            if target.app_id:
-                cmd = f'Start-Process "shell:AppsFolder\\{target.app_id}"'
-            else:
-                safe = target.name.replace("'", "''")
-                cmd = f"Start-Process -FilePath '{safe}'"
-            cp = _run([powershell, "-NoProfile", "-Command", cmd])
-            if cp.returncode == 0:
-                return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__)
+        from eli.utils.platform_compat import powershell
+        cmd = ('Start-Process ("shell:AppsFolder\\" + $env:ELI_PS_APP)' if target.app_id
+               else "Start-Process -FilePath $env:ELI_PS_APP")
+        if powershell(cmd, timeout=_TOOL_WAIT_S, env={"ELI_PS_APP": target.app_id or target.name}).returncode == 0:
+            return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__)
 
     if sysname == "android":
         monkey = shutil.which("monkey")
@@ -639,14 +632,65 @@ def _closed_once_gone(target: AppCandidate, needles: list[str], how: str, *, pid
                    **({"closed": len(pids)} if pids is not None else {}))
 
 
-def windows_close_script(name: str) -> str:
-    """PowerShell that asks each window whose title or program names `name` to close, as its close
-    button would (CloseMainWindow: the app may ask "save your changes?"), and writes the process ids
-    of those that took the message; exit 2 when none did. Public for the CI parse check."""
-    safe = str(name).replace("'", "''")
-    return ("$q='" + safe + "'; $asked = Get-Process | Where-Object { $_.MainWindowTitle -like \"*$q*\" "
-            "-or $_.ProcessName -like \"*$q*\" } | Where-Object { $_.CloseMainWindow() } | "
-            "ForEach-Object { $_.Id }; if ($asked) { $asked } else { exit 2 }")
+# user32's window calls, for the Windows window scripts
+_WINDOWS_USER32 = (
+    "Add-Type -Namespace EliWin -Name User32 -MemberDefinition '"
+    "[DllImport(\"user32.dll\")] public static extern bool ShowWindowAsync(IntPtr h, int show); "
+    "[DllImport(\"user32.dll\")] public static extern bool IsIconic(IntPtr h); "
+    "[DllImport(\"user32.dll\")] public static extern bool IsZoomed(IntPtr h); "
+    "[DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h); "
+    "[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); "
+    "[DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);'; "
+)
+# The app's windows as _found_windows finds them on Linux: the processes whose name holds one of
+# $env:ELI_PS_CLASSES, else those whose title holds one of $env:ELI_PS_NAMES (one per line, lower case).
+# Exit 2 when there is none; $h is the first one's window.
+_WINDOWS_FOUND = (
+    "$classes = @($env:ELI_PS_CLASSES -split \"`n\" | Where-Object { $_ }); "
+    "$names = @($env:ELI_PS_NAMES -split \"`n\" | Where-Object { $_ }); "
+    "$shown = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 }); "
+    "$found = @($shown | Where-Object { $n = $_.ProcessName.ToLower(); @($classes | Where-Object { $n.Contains($_) }).Count }); "
+    "if (-not $found) { $found = @($shown | Where-Object { $t = $_.MainWindowTitle.ToLower(); "
+    "@($names | Where-Object { $t.Contains($_) }).Count }) }; "
+    "if (-not $found) { exit 2 }; $h = $found[0].MainWindowHandle; "
+)
+# Each action on the window found, done only once Windows shows it done (ShowWindowAsync returns whether the
+# window was visible, and SetForegroundWindow is often refused); one never done runs out of its time.
+# close asks each window as its close button would (the app may ask "save your changes?") and writes the
+# process ids of those that took it.
+WINDOWS_WINDOW_ACTIONS = {
+    "exists": "exit 0",
+    "minimise": "[EliWin.User32]::ShowWindowAsync($h, 6) | Out-Null; "
+                "while (-not [EliWin.User32]::IsIconic($h)) { Start-Sleep -Milliseconds 50 }",
+    "maximise": "[EliWin.User32]::ShowWindowAsync($h, 3) | Out-Null; "
+                "while (-not [EliWin.User32]::IsZoomed($h)) { Start-Sleep -Milliseconds 50 }",
+    "focus": "if ([EliWin.User32]::IsIconic($h)) { [EliWin.User32]::ShowWindowAsync($h, 9) | Out-Null }; "
+             "while ([EliWin.User32]::GetForegroundWindow() -ne $h) { "
+             "[EliWin.User32]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 50 }",
+    "close": "$asked = @($found | Where-Object { $_.CloseMainWindow() } | ForEach-Object { $_.Id }); "
+             "if ($asked) { $asked } else { exit 2 }",
+}
+
+
+WINDOWS_FOREGROUND_PROGRAM = (_WINDOWS_USER32 + "$h = [EliWin.User32]::GetForegroundWindow(); $procId = 0; "
+                              "[EliWin.User32]::GetWindowThreadProcessId($h, [ref]$procId) | Out-Null; "
+                              "(Get-Process -Id $procId).ProcessName")
+WINDOWS_MAXIMISE_FOREGROUND = (_WINDOWS_USER32 + "$h = [EliWin.User32]::GetForegroundWindow(); "
+                               "if ($h -eq [IntPtr]::Zero) { exit 2 }; " + WINDOWS_WINDOW_ACTIONS["maximise"])
+
+
+def windows_window_script(action: str) -> str:
+    """The PowerShell for a window action on an app's windows. Public for the CI parse check."""
+    return _WINDOWS_USER32 + _WINDOWS_FOUND + WINDOWS_WINDOW_ACTIONS[action]
+
+
+def _windows_window(target: AppCandidate, name: str, action: str) -> subprocess.CompletedProcess:
+    """A window action on Windows, on the app's windows found by process name, else by title."""
+    from eli.utils.platform_compat import powershell
+    names = {str(n).strip().lower() for n in (target.name, name) if str(n or "").strip()}
+    classes = {k[:-len(".exe")] if k.endswith(".exe") else k for k in names | set(_id_words(target))}
+    return powershell(windows_window_script(action), timeout=_TOOL_WAIT_S,
+                      env={"ELI_PS_CLASSES": "\n".join(sorted(classes)), "ELI_PS_NAMES": "\n".join(sorted(names))})
 
 
 def close_app(name: str, force: bool = False) -> dict:
@@ -690,12 +734,10 @@ def close_app(name: str, force: bool = False) -> dict:
                 return _result(True, "CLOSE_APP", f"Closed app: {target.name}", resolved=target.__dict__)
 
     if sysname == "windows":
-        powershell = shutil.which("powershell") or shutil.which("pwsh")
-        if powershell:
-            cp = _run([powershell, "-NoProfile", "-Command", windows_close_script(target.name)])
-            pids = [int(x) for x in cp.stdout.split() if x.isdigit()]
-            if cp.returncode == 0 and pids:
-                return _closed_once_gone(target, [], "its window", pids=pids)
+        cp = _windows_window(target, name, "close")
+        pids = [int(x) for x in cp.stdout.split() if x.isdigit()]
+        if cp.returncode == 0 and pids:
+            return _closed_once_gone(target, [], "its window", pids=pids)
 
     if sysname == "android":
         am = shutil.which("am")
@@ -806,20 +848,8 @@ def minimize_app(name: str) -> dict:
             if cp.returncode == 0:
                 return _result(True, "MINIMIZE_APP", f"Minimized app/window: {target.name}", resolved=target.__dict__)
 
-    if sysname == "windows":
-        powershell = shutil.which("powershell") or shutil.which("pwsh")
-        if powershell:
-            safe = target.name.replace("'", "''")
-            cmd = (
-                "$sig='[DllImport(\"user32.dll\")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);'; "
-                "Add-Type -MemberDefinition $sig -Name Win32ShowWindowAsync -Namespace Win32; "
-                "$q='" + safe + "'; "
-                "$p=Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.MainWindowTitle -like \"*$q*\" -or $_.ProcessName -like \"*$q*\") } | Select-Object -First 1; "
-                "if($p){ [Win32.Win32ShowWindowAsync]::ShowWindowAsync($p.MainWindowHandle, 6) | Out-Null; exit 0 } else { exit 2 }"
-            )
-            cp = _run([powershell, "-NoProfile", "-Command", cmd])
-            if cp.returncode == 0:
-                return _result(True, "MINIMIZE_APP", f"Minimized app/window: {target.name}", resolved=target.__dict__)
+    if sysname == "windows" and _windows_window(target, name, "minimise").returncode == 0:
+        return _result(True, "MINIMIZE_APP", f"Minimized app/window: {target.name}", resolved=target.__dict__)
 
     if sysname == "android":
         input_bin = shutil.which("input")
@@ -954,21 +984,8 @@ def maximize_app(name: str) -> dict:
             if cp.returncode == 0:
                 return _result(True, "MAXIMIZE_APP", f"Maximised app/window: {target.name}", resolved=target.__dict__)
 
-    if sysname == "windows":
-        powershell = shutil.which("powershell") or shutil.which("pwsh")
-        if powershell:
-            safe = target.name.replace("'", "''")
-            cmd = (
-                "$sig='[DllImport(\"user32.dll\")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);'; "
-                "Add-Type -MemberDefinition $sig -Name Win32ShowWindowMax -Namespace Win32; "
-                "$q='" + safe + "'; "
-                "$p=Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.MainWindowTitle -like \"*$q*\" -or $_.ProcessName -like \"*$q*\") } | Select-Object -First 1; "
-                # 3 = SW_MAXIMIZE (minimize_app uses 6 = SW_MINIMIZE)
-                "if($p){ [Win32.Win32ShowWindowMax]::ShowWindowAsync($p.MainWindowHandle, 3) | Out-Null; exit 0 } else { exit 2 }"
-            )
-            cp = _run([powershell, "-NoProfile", "-Command", cmd])
-            if cp.returncode == 0:
-                return _result(True, "MAXIMIZE_APP", f"Maximised app/window: {target.name}", resolved=target.__dict__)
+    if sysname == "windows" and _windows_window(target, name, "maximise").returncode == 0:
+        return _result(True, "MAXIMIZE_APP", f"Maximised app/window: {target.name}", resolved=target.__dict__)
 
     if sysname == "android":
         return _result(False, "MAXIMIZE_APP", "Android apps are always full-screen; nothing to maximise.",
@@ -993,21 +1010,14 @@ def _xdotool_key(keys: str) -> bool:
 def _windows_shell(method: str) -> bool:
     """One of Windows' own window commands on the shell (Shell.Application): MinimizeAll,
     UndoMinimizeALL, TileVertically, TileHorizontally, CascadeWindows."""
-    ps = shutil.which("powershell") or shutil.which("pwsh")
-    return bool(ps and _run([ps, "-NoProfile", "-Command",
-                             f"(New-Object -ComObject Shell.Application).{method}()"]).returncode == 0)
+    from eli.utils.platform_compat import powershell
+    return powershell(f"(New-Object -ComObject Shell.Application).{method}()", timeout=_TOOL_WAIT_S).returncode == 0
 
 
 def _windows_send_keys(keys: str) -> bool:
-    ps = shutil.which("powershell") or shutil.which("pwsh")
-    if not ps:
-        return False
-    safe = keys.replace("'", "''")
-    cmd = (
-        "Add-Type -AssemblyName System.Windows.Forms; "
-        f"[System.Windows.Forms.SendKeys]::SendWait('{safe}')"
-    )
-    return _run([ps, "-NoProfile", "-Command", cmd]).returncode == 0
+    from eli.utils.platform_compat import powershell
+    return powershell("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait($env:ELI_PS_KEYS)",
+                      timeout=_TOOL_WAIT_S, env={"ELI_PS_KEYS": keys}).returncode == 0
 
 
 def _macos_keystroke(keys: str) -> bool:
@@ -1076,19 +1086,8 @@ def focus_app(name: str) -> dict:
         osascript = shutil.which("osascript")
         if osascript and _run([osascript, "-e", f'tell application "{_osa_quote(target.name)}" to activate']).returncode == 0:
             return _result(True, "FOCUS_APP", f"Focused {target.name}.", resolved=target.__dict__)
-    if sysname == "windows":
-        ps = shutil.which("powershell") or shutil.which("pwsh")
-        if ps:
-            safe = target.name.replace("'", "''")
-            cmd = (
-                "$sig='[DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr hWnd);'; "
-                "Add-Type -MemberDefinition $sig -Name Win32FG -Namespace Win32; "
-                f"$q='{safe}'; "
-                "$p=Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.MainWindowTitle -like \"*$q*\" -or $_.ProcessName -like \"*$q*\") } | Select-Object -First 1; "
-                "if($p){ [Win32.Win32FG]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; exit 0 } else { exit 2 }"
-            )
-            if _run([ps, "-NoProfile", "-Command", cmd]).returncode == 0:
-                return _result(True, "FOCUS_APP", f"Focused {target.name}.", resolved=target.__dict__)
+    if sysname == "windows" and _windows_window(target, name, "focus").returncode == 0:
+        return _result(True, "FOCUS_APP", f"Focused {target.name}.", resolved=target.__dict__)
     return _result(False, "FOCUS_APP", f"Could not focus {name}.", resolved=target.__dict__)
 
 
@@ -1144,20 +1143,9 @@ def active_window_matches(name: str) -> bool:
             return cp.returncode == 0 and needle in cp.stdout.strip().lower()
         return False
     if sysname == "windows":
-        ps = shutil.which("powershell") or shutil.which("pwsh")
-        if ps:
-            cmd = (
-                "Add-Type @'\nusing System;\nusing System.Runtime.InteropServices;\n"
-                "public class W32F { [DllImport(\"user32.dll\")] public static extern "
-                "IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static "
-                "extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid); }\n'@; "
-                "$h=[W32F]::GetForegroundWindow(); $procId=0; "
-                "[W32F]::GetWindowThreadProcessId($h, [ref]$procId) | Out-Null; "
-                "(Get-Process -Id $procId).ProcessName"
-            )
-            cp = _run([ps, "-NoProfile", "-Command", cmd])
-            return cp.returncode == 0 and needle in cp.stdout.strip().lower()
-        return False
+        from eli.utils.platform_compat import powershell
+        cp = powershell(WINDOWS_FOREGROUND_PROGRAM, timeout=_TOOL_WAIT_S)
+        return cp.returncode == 0 and needle in cp.stdout.strip().lower()
     return False
 
 
@@ -1180,17 +1168,7 @@ def window_exists(name: str) -> bool:
             return cp.returncode == 0 and cp.stdout.strip().lower() == "true"
         return False
     if sysname == "windows":
-        ps = shutil.which("powershell") or shutil.which("pwsh")
-        if ps:
-            safe = needle.replace("'", "''")
-            cmd = (
-                f"$q='{safe}'; (Get-Process | Where-Object {{ $_.MainWindowHandle -ne 0 -and "
-                "($_.MainWindowTitle -like \"*$q*\" -or $_.ProcessName -like \"*$q*\") } | "
-                "Measure-Object).Count -gt 0"
-            )
-            cp = _run([ps, "-NoProfile", "-Command", cmd])
-            return cp.returncode == 0 and cp.stdout.strip().lower() == "true"
-        return False
+        return _windows_window(target, str(name or ""), "exists").returncode == 0
     return False
 
 
@@ -1286,17 +1264,9 @@ def maximise_active_window() -> dict:
             return _result(True, "MAXIMISE_WINDOW", "Triggered maximise shortcut.")
         return _result(False, "MAXIMISE_WINDOW", "wmctrl or xdotool required to maximise.")
     if sysname == "windows":
-        ps = shutil.which("powershell") or shutil.which("pwsh")
-        if ps:
-            cmd = (
-                "$sig='[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); "
-                "[DllImport(\"user32.dll\")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);'; "
-                "Add-Type -MemberDefinition $sig -Name Win32Max -Namespace Win32; "
-                "$h=[Win32.Win32Max]::GetForegroundWindow(); "
-                "if($h -ne [IntPtr]::Zero){ [Win32.Win32Max]::ShowWindowAsync($h, 3) | Out-Null; exit 0 } else { exit 2 }"
-            )
-            if _run([ps, "-NoProfile", "-Command", cmd]).returncode == 0:
-                return _result(True, "MAXIMISE_WINDOW", "Maximised current window.")
+        from eli.utils.platform_compat import powershell
+        if powershell(WINDOWS_MAXIMISE_FOREGROUND, timeout=_TOOL_WAIT_S).returncode == 0:
+            return _result(True, "MAXIMISE_WINDOW", "Maximised current window.")
     if sysname == "darwin":
         cp = _macos_script("maximise_front")
         if cp is not None and cp.returncode == 0:

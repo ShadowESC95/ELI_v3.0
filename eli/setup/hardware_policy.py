@@ -20,6 +20,12 @@ import sys
 from typing import Optional
 
 
+def _ps(script: str, timeout: float = 4.0) -> str:
+    from eli.utils.platform_compat import powershell
+    ran = powershell(script, timeout=timeout)
+    return (ran.stdout or "") + (ran.stderr or "")
+
+
 def _run(cmd: list[str], timeout: float = 4.0) -> str:
     try:
         proc = subprocess.run(
@@ -81,14 +87,7 @@ class AcceleratorInventory:
 
 def _ram_gb() -> Optional[int]:
     if sys.platform == "win32":
-        out = _run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory",
-            ]
-        )
+        out = _ps("(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory")
         try:
             bytes_total = int(re.sub(r"\D", "", out.splitlines()[0]) or "0")
             if bytes_total > 0:
@@ -190,14 +189,7 @@ def detect_accelerators() -> AcceleratorInventory:
             amd = True
 
     if sys.platform == "win32":
-        out = _run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name",
-            ]
-        )
+        out = _ps("Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name")
         for ln in out.splitlines():
             name = ln.strip()
             if not name:

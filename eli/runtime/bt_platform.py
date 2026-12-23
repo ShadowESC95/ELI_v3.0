@@ -62,15 +62,12 @@ def _powershell(script: str, timeout: float = 30.0, *, values: Optional[Dict[str
     and are never pasted into its source: an address with a quote in it closed the script's string
     and ran whatever followed as the ELI user. `winrt`: the snippet uses the WinRT API, which Windows
     PowerShell (powershell.exe) reaches and PowerShell 7 does not."""
-    exe = (shutil.which("powershell") if winrt else (shutil.which("pwsh") or shutil.which("powershell")))
-    if not exe:
-        return 127, ("Windows PowerShell (powershell.exe) not found: the Bluetooth API is reached through it"
-                     if winrt else "powershell not found")
-    env = None
-    if values:
-        env = dict(os.environ)
-        env.update({f"ELI_BT_{k.upper()}": str(v) for k, v in values.items()})
-    return _sh([exe, "-NoProfile", "-NonInteractive", "-Command", script], timeout=timeout, env=env)
+    from eli.utils.platform_compat import powershell
+    ran = powershell(script, timeout=timeout, winrt=winrt,
+                     env={f"ELI_BT_{k.upper()}": str(v) for k, v in (values or {}).items()})
+    if ran.returncode == 127 and winrt:
+        return 127, "Windows PowerShell (powershell.exe) not found: the Bluetooth API is reached through it"
+    return ran.returncode, (ran.stdout or "") + (ran.stderr or "")
 
 
 @dataclass

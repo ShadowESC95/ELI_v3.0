@@ -1,5 +1,4 @@
 """The media backend: Spotify, mpv and the OS media session."""
-import os
 import shutil
 import subprocess
 import time
@@ -91,18 +90,32 @@ def test_nothing_is_typed_while_spotify_has_no_window_to_focus(x_desktop, sessio
 def test_typing_stops_when_another_window_takes_the_focus(x_desktop, session_bus, running_program):
     """Focus confirmed and then taken before the query is typed: re-checked, nothing typed."""
     import threading
-    from Xlib import X, display
+    from Xlib import X, XK, Xatom, display
     spotify, _ = _spotify(x_desktop, session_bus, running_program, _FERRY)
     other = x_desktop.app_window("Ledgerly", "Ledgerly")
     watcher = display.Display(x_desktop.name)
-    watcher.create_resource_object("window", spotify.id).change_attributes(event_mask=X.KeyPressMask)
+    watcher.create_resource_object("window", spotify.id).change_attributes(event_mask=X.KeyPressMask | X.KeyReleaseMask)
+    l_key = watcher.keysym_to_keycode(XK.string_to_keysym("l"))
+    active, root = watcher.intern_atom("_NET_ACTIVE_WINDOW"), watcher.screen().root
+    taker = watcher.create_resource_object("window", other.id)
     watcher.sync()
 
-    def take_focus():      # another app raising itself the moment Spotify gets a key
+    def take_focus():
+        """Another app takes the focus each time Ctrl+L ends (its L let go after it was pressed: the typing tool
+        lets each key go before pressing it too), on its own connection, so it is never late."""
+        pressed = False
         try:
             while True:
-                if watcher.next_event().type == X.KeyPress:
-                    subprocess.run(["wmctrl", "-i", "-a", hex(other.id)], env={**os.environ, "DISPLAY": x_desktop.name})
+                event = watcher.next_event()
+                if getattr(event, "detail", None) != l_key:
+                    continue
+                if event.type == X.KeyPress:
+                    pressed = True
+                elif pressed:
+                    pressed = False
+                    taker.set_input_focus(X.RevertToParent, X.CurrentTime)
+                    root.change_property(active, Xatom.WINDOW, 32, [other.id])
+                    watcher.sync()
         except Exception:
             return
     threading.Thread(target=take_focus, daemon=True).start()
@@ -154,22 +167,6 @@ def test_windows_spotify_playback_is_confirmed_from_the_media_session(monkeypatc
                                                          "artist": "Veridian", "title": "Silver Lanterns"})
     assert cp.spotify_is_playing() is True
     assert cp.spotify_live_meta() == ("▶ Playing", "Veridian", "Silver Lanterns")
-
-
-def test_windows_track_titles_keep_their_accents(monkeypatch):
-    """The session's JSON came back through two different code pages: a title with an accent was
-    another word, and one in another script was question marks."""
-    import subprocess
-    from eli.integrations.media import system_session
-    from tests.test_cross_platform_apps import _windows_pipe
-    monkeypatch.setattr(system_session.pc, "WINDOWS", True)
-    monkeypatch.setattr(system_session.pc, "MACOS", False)
-    monkeypatch.setattr(system_session.shutil, "which", lambda name: "powershell.exe")
-    said = '{"player":"Spotify.exe","status":"Playing","artist":"Zoë Ångström","title":"Café ☕"}'
-    monkeypatch.setattr(system_session.subprocess, "run", lambda argv, **k: subprocess.CompletedProcess(
-        argv, 0, stdout=_windows_pipe(argv, k, said), stderr=""))
-    now = system_session.info()
-    assert now["title"] == "Café ☕" and now["artist"] == "Zoë Ångström"
 
 
 def test_windows_another_apps_session_is_not_spotify(monkeypatch):

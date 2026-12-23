@@ -59,14 +59,6 @@ def _macos_osascript(script: str) -> tuple[bool, str]:
     return ok, out or err
 
 
-def _windows_powershell(script: str) -> tuple[bool, str]:
-    ps = shutil.which("powershell") or shutil.which("pwsh")
-    if not ps:
-        return False, "PowerShell not available"
-    ok, out, err = _run([ps, "-NoProfile", "-Command", script], timeout=8)
-    return ok, out or err
-
-
 def _open_uri_fallback(uri: str) -> bool:
     u = str(uri or "").strip()
     if not u:
@@ -330,8 +322,7 @@ def spotify_open_uri(uri: str) -> bool:
     if pc.WINDOWS:
         if _open_uri_fallback(u):
             return True
-        ok, _ = _windows_powershell(f'Start-Process "{u.replace(chr(34), "")}"')
-        return ok
+        return pc.powershell("Start-Process $env:ELI_PS_URI", timeout=8, env={"ELI_PS_URI": u}).returncode == 0
 
     if pc.ANDROID:
         return _android_open_uri(u)
@@ -825,7 +816,7 @@ def mpv_ipc_send(
     rid = next(_MPV_REQUESTS)
     payload = (json.dumps({"command": command, "request_id": rid}) + "\n").encode()
 
-    def answer(read) -> Optional[dict]:
+    def answer(read) -> dict | None:
         buf = b""
         while True:
             chunk = read()

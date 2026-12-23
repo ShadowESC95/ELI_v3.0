@@ -13,7 +13,6 @@ default browser on every OS.
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -193,23 +192,18 @@ def test_closing_settings_never_matches_gsd_xsettings():
     assert [h for h in hit if h] == lines[:2]
 
 
-def test_closing_an_app_no_window_tool_reaches_needs_force_and_then_uses_its_program(monkeypatch):
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the Linux close")
+def test_closing_an_app_with_no_window_needs_force_and_then_ends_its_program(only_programs, running_program):
     """With no window or quit command to ask, a plain close used to end the app by a signal, which
     skips its "save your changes?". That is a forced close now, by the program it runs."""
-    from eli.system import portable_app_control as pac, process_guard
-    seen = []
-    monkeypatch.setattr(pac, "_system", lambda: "linux")
-    monkeypatch.setattr(pac, "resolve_app", lambda q: pac.AppCandidate("Settings", command=["gnome-control-center"],
-                                                                      desktop_id="org.gnome.Settings", source="linux-desktop"))
-    monkeypatch.setattr(pac.shutil, "which", lambda name: None)
-    monkeypatch.setattr(pac, "_app_running", lambda needles, loose=True: True)
-    monkeypatch.setattr(process_guard, "safe_pkill",
-                        lambda pattern, full_cmdline=False: seen.append((pattern, full_cmdline)) or
-                        {"ok": True, "killed": 1, "plan": {"pids": [1]}})
-    r = pac.close_app("settings")
-    assert not r["ok"] and r["needs_force"] and r["handled"] and seen == []
-    r = pac.close_app("settings", force=True)
-    assert r["ok"] and seen == [(pac._posix_program_pattern("gnome-control-center"), True)]
+    from eli.system import portable_app_control as pac
+    only_programs(real=("pgrep", "kill"))          # no window tool, nothing else of this machine
+    app = running_program("quillpad")
+    r = pac.close_app("quillpad")
+    assert not r["ok"] and r["needs_force"] and r["handled"] and app.poll() is None, r
+    r = pac.close_app("quillpad", force=True)
+    assert r["ok"], r
+    assert app.wait(timeout=10) is not None
 
 
 # ── the real Windows and macOS (their CI runners) ───────────────────────────
@@ -230,21 +224,128 @@ def test_every_macos_script_compiles(tmp_path):
         assert cp.returncode == 0, (script, cp.stderr)
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+
+
+@windows_only
 def test_every_windows_script_parses_and_the_media_session_answers():
     from eli.integrations.media import system_session
     from eli.system import portable_app_control as pac
     from eli.utils import platform_compat as pc
     scripts = [system_session.windows_script(w) for w in system_session._WIN_BODY]
     scripts += [pc.WINDOWS_TOAST_SCRIPT, pc.windows_keys_script(0x11, 0x5B, 0x27),
-                pac.windows_close_script("an app's name")]
+                pac.WINDOWS_FOREGROUND_PROGRAM, pac.WINDOWS_MAXIMISE_FOREGROUND]
+    scripts += [pac.windows_window_script(action) for action in pac.WINDOWS_WINDOW_ACTIONS]
+    check = ("$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseInput($env:ELI_PS_CHECKED, "
+             "[ref]$null, [ref]$e); if ($e) { $e | ForEach-Object { $_.Message }; exit 1 }")
     for script in scripts:
-        check = ("$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseInput($env:ELI_PS, "
-                 "[ref]$null, [ref]$e); if ($e) { $e | ForEach-Object { $_.Message }; exit 1 }")
-        cp = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", check],
-                            env=dict(os.environ, ELI_PS=script), capture_output=True, text=True, timeout=60)
+        cp = pc.powershell(check, timeout=120, env={"ELI_PS_CHECKED": script})
         assert cp.returncode == 0, (script[:200], cp.stdout, cp.stderr)
     # the WinRT media session loads and answers on a real Windows (nothing is playing on a runner)
     now = system_session.info()
     assert now is None or isinstance(now, dict)
     assert re.match(r"^(ms-settings:|code\.cmd)", pc.WINDOWS_APP_CANDIDATES["sound settings"][0])
+
+
+@windows_only
+def test_powershell_output_and_values_reach_eli_as_they_are():
+    """PowerShell wrote in the console's code page and ELI read another (accents and emoji changed), and
+    names were pasted into scripts, so a $ or a quote in one was run as code."""
+    from eli.utils import platform_compat as pc
+    value = "Lecteur de médias ☕ $HOME `n 'single' \"double\""
+    cp = pc.powershell("'Café déjà vu ☕'; $env:ELI_PS_SAID", timeout=120, env={"ELI_PS_SAID": value})
+    assert cp.returncode == 0 and cp.stdout.splitlines() == ["Café déjà vu ☕", value], (cp.stdout, cp.stderr)
+    exe = pc.powershell("(Get-Process -Id $PID).Path", timeout=120, winrt=True).stdout.strip()
+    assert exe.lower().endswith("powershell.exe"), "WinRT needs Windows PowerShell"
+    slow = pc.powershell("Start-Sleep -Seconds 600", timeout=5)
+    assert slow.returncode == 1 and "did not finish" in slow.stderr
+    assert pc.copy_to_clipboard("Café déjà vu ☕") is True and pc.get_clipboard() == "Café déjà vu ☕"
+
+
+@windows_only
+def test_bluetooth_on_windows_takes_the_address_as_a_value_and_says_what_windows_said():
+    from eli.runtime import bt_platform as bp
+    rc, out = bp._powershell("$env:ELI_BT_ADDR", values={"addr": "AABBCCDDEEFF"}, winrt=True)
+    assert rc == 0 and out.strip() == "AABBCCDDEEFF"
+    ok, said = bp.windows_bt_action("AA:BB:CC:DD:EE:FF", "pair")     # no such device near a runner
+    assert ok is False and said
+
+
+@pytest.fixture
+def windows_program():
+    """Start a real Windows program; all are ended after the test."""
+    started = []
+
+    def start(*argv):
+        started.append(subprocess.Popen(list(argv)))
+        return started[-1]
+    yield start
+    for proc in started:
+        proc.kill()
+        proc.wait()
+
+
+def _until(check, seconds=60.0):
+    import time
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if check():
+            return True
+        time.sleep(0.25)
+    return bool(check())
+
+
+def _window_state(program: str) -> dict:
+    """What Windows says of `program`'s window: minimised, maximised, in front."""
+    from eli.system import portable_app_control as pac
+    from eli.utils import platform_compat as pc
+    cp = pc.powershell(pac._WINDOWS_USER32 + "$h = @(Get-Process -Name $env:ELI_PS_PROGRAM | Where-Object { "
+                       "$_.MainWindowHandle -ne 0 })[0].MainWindowHandle; '{0} {1} {2}' -f [EliWin.User32]::IsIconic($h), "
+                       "[EliWin.User32]::IsZoomed($h), ([EliWin.User32]::GetForegroundWindow() -eq $h)",
+                       timeout=120, env={"ELI_PS_PROGRAM": program})
+    minimised, maximised, front = (cp.stdout.split() + ["", "", ""])[:3]
+    return {"minimised": minimised == "True", "maximised": maximised == "True", "in front": front == "True"}
+
+
+@windows_only
+def test_window_actions_on_windows_are_done_on_a_real_window(windows_program):
+    """Each action said done when it was sent: ShowWindowAsync returns whether the window was visible, and
+    Windows often refuses SetForegroundWindow."""
+    from eli.system import portable_app_control as pac
+    windows_program("notepad.exe")
+    assert _until(lambda: pac.window_exists("notepad"))
+    assert pac.minimize_app("notepad")["ok"] and _window_state("notepad")["minimised"]
+    assert pac.maximize_app("notepad")["ok"] and _window_state("notepad")["maximised"]
+    assert pac.focus_app("notepad")["ok"] and _window_state("notepad")["in front"]
+    assert pac.active_window_matches("notepad")
+    r = pac.close_app("notepad")
+    assert r["ok"] is True, r
+    assert not pac.window_exists("notepad")
+
+
+_STUBBORN = ("Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; "
+             "$f.Text = 'Quillpad draft'; $f.add_FormClosing({ $_.Cancel = $true }); [void]$f.ShowDialog()")
+
+
+@windows_only
+def test_a_window_on_windows_that_stays_open_is_said_to_and_a_program_with_none_needs_force(windows_program):
+    """Windows said "Closed" as soon as it had asked, over a window asking whether to save; and a program
+    with no window was asked nothing and needs a forced close."""
+    from eli.system import portable_app_control as pac
+    windows_program("powershell", "-NoProfile", "-Command", _STUBBORN)      # found by its title
+    assert _until(lambda: pac.window_exists("quillpad"))
+    r = pac.close_app("quillpad")
+    assert r["ok"] is False and r["asked_to_close"] and r["still_open"] == 1, r
+    assert pac.window_exists("quillpad")
+    windows_program("ping", "-n", "600", "127.0.0.1")
+    r = pac.close_app("ping")
+    assert r["ok"] is False and r["needs_force"], r
+
+
+@windows_only
+def test_the_start_menu_is_listed_and_its_time_kept():
+    from eli.system import portable_app_control as pac
+    apps = pac.iter_installed_apps()
+    assert any(a.app_id for a in apps), "Get-StartApps listed nothing"
+    taken = pac._timings()["list"][pac._START_MENU]
+    assert taken and pac.wait_bound("list", pac._START_MENU) == pac._WAIT_FACTOR * max(taken)

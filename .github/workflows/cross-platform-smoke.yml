@@ -204,6 +204,7 @@ jobs:
           tests/test_intel_igpu_detection.py
           tests/test_document_formats.py
           tests/test_cross_platform_apps.py
+          tests/test_every_capability_on_every_os.py
           tests/test_gpu_detection_cross_platform.py
           tests/test_media_cross_platform_smoke.py
           tests/test_media_capabilities.py

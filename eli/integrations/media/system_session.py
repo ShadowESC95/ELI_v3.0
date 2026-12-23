@@ -22,7 +22,7 @@ log = get_logger(__name__)
 
 # Windows
 
-_WIN_PRELUDE = pc.POWERSHELL_UTF8 + r"""$ErrorActionPreference = 'Stop'
+_WIN_PRELUDE = r"""$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
   $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
@@ -60,16 +60,12 @@ def windows_script(what: str) -> str:
 
 
 def _windows(what: str) -> Optional[Dict[str, Any]]:
-    ps = shutil.which("powershell")
-    if not ps:
-        return None
+    cp = pc.powershell(windows_script(what), timeout=20, winrt=True)
+    out = (cp.stdout or "").strip().splitlines()
     try:
-        cp = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command", windows_script(what)],
-                            capture_output=True, encoding="utf-8", errors="replace", timeout=20)
-        out = (cp.stdout or "").strip().splitlines()
         return json.loads(out[-1]) if cp.returncode == 0 and out else None
-    except Exception:
-        log.debug("Windows media session unavailable", exc_info=True)
+    except ValueError:
+        log.debug("Windows media session gave no answer: %s", out[-1][:200])
         return None
 
 
