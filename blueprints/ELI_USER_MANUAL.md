@@ -141,10 +141,11 @@ model can promise perfection, so ELI is built to fail loudly rather than quietly
 Get the latest from **GitHub Releases**. Every release is built in CI and **launch-tested on
 Windows, macOS and Linux** before it can publish.
 
-- **Windows:** run `ELI-Setup-<version>.exe` — installs per-user, no admin password. If it sees
-  an NVIDIA card it offers GPU acceleration during setup; if it finds an older ELI it offers a
-  **fresh install** (resets settings & memory; keeps downloaded models). You get three
-  shortcuts: **ELI**, **ELI Server**, **Uninstall ELI**.
+- **Windows:** run `ELI-Setup-<version>.exe` — installs per-user, no admin password. ELI offers GPU
+  acceleration at its first start, for any card; with Smart App Control on, Windows keeps the GPU pack
+  off (the pack is not code-signed), and ELI says so, that models run on the processor, and where the
+  setting is. If Setup finds an older ELI it offers a **fresh install** (resets settings & memory;
+  keeps downloaded models). You get three shortcuts: **ELI**, **ELI Server**, **Uninstall ELI**.
 - **macOS (Apple Silicon):** open the `.dmg`, drag **ELI** into Applications. First launch is
   right-click → **Open** (the app is unsigned). Apple-GPU acceleration is built in — nothing to
   set up.
@@ -175,7 +176,7 @@ flowchart TD
 | **The Kokoro voice** (speech out) | already inside the installer (a source install fetches it on first use) | ~340 MiB |
 | **Memory embedder** (memory/recall) | the one chosen at first launch (nomic-embed-text v1.5 unless you choose another) | ~70 MiB – ~640 MiB |
 | **Vision model** (images, the screen; optional) | if you choose one at first launch | ~0.7 – ~17 GiB |
-| **Whisper** (speech in) | fetched on first voice use | ~460 MiB |
+| **Whisper** (speech in) | the one chosen at first launch, or fetched on first voice use while the network is on | ~460 MiB |
 | **GPU engine** (optional) | if you accept the GPU offer | ~90 MiB (AMD) · ~1–2 GiB (NVIDIA) |
 | **Chat model** | if you accept the model offer | sized to your hardware (e.g. ~4.7 GiB) |
 
@@ -576,6 +577,11 @@ done and why.
 
 **If you do not like the result**, say "undo that". ELI keeps what was there before it changes a file.
 
+**It learns from the replies you turn down.** When your next message rejects a reply ("no, that's not what I
+asked"), ELI keeps that turn with what you said of it. A lesson from it is kept only when, tried on the turn as you
+asked it, it gives a better reply, and it counts as helping while your message after a reply it was used for does not
+reject that one too. The **Self-Improve** tab lists every lesson and how it has done.
+
 **What it thinks of itself it only suggests.** When something keeps failing, or it finds a weak spot in its own code,
 it suggests a goal. Nothing happens until you say yes, and what you turn down is not suggested again. Say "yes, always"
 to a fix for its own code and it applies such fixes by itself from then on, each checked on a copy first; if you put
@@ -868,9 +874,11 @@ choose another (BGE small, EmbeddingGemma 2, nomic-embed-text v2, Qwen3-Embeddin
 rebuilds the memory index from your stored memories by itself.
 
 ### Downloading
-- **At first launch** ELI shows three tabs (the chat model, vision, memory), each with the recommended
-  one chosen; *Download* fetches what is chosen, *Later* nothing. The start-up window lists the chat
-  models under *download one now*.
+- **At first launch** ELI shows four tabs (the chat model, vision, memory, speech to text), each with the
+  recommended one chosen; *Download* fetches what is chosen, *Later* nothing. The same catalogue is in the
+  start-up window under **Download models** and in **Settings → Models → Download models**: choose a model
+  in a tab and **Download** it. Each model says where it would run on this computer, its size, its licence
+  and whether it is already here.
 - **From a terminal, the same three choices:** `python -m eli.core.model_download --choose` — this is
   what the installers use: chat models (any number, or `all` / `auto` / `none`), then a vision model
   (or none), then the embedder (Enter keeps the recommended one).
@@ -902,7 +910,8 @@ You can also just **drop any `.gguf` file** into the `models/` folder and ELI fi
 - **Voice**: the voice ELI speaks with, applied at once, with **Test** and the voice library
   (**More voices / accents…**). To make a voice from a recording, use the Runtime page.
 - **Speech to text**: the faster-whisper model. The list marks which are already on this
-  computer; another downloads on first use. It takes effect at the next transcription.
+  computer; download another under **Download models → Speech to text** (while the network is off,
+  ELI fetches nothing and says which model is missing). It takes effect at the next transcription.
 - **Model folders**: every folder ELI scans — its own, the folders of the models in use, and
   the ones you add with **Add folder…**. Every list above reads this one list, so a folder added
   once is seen by all of them. (`ELI_MODEL_DIRS` in the environment names folders too.)

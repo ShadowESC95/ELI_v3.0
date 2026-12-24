@@ -121,6 +121,16 @@ the listener to show its state, which opened the microphone at every start with 
 Windows the window build could wait inside PortAudio for good. With no microphone the listener ends
 and says why (`on_unavailable`: the window unchecks Mic and shows it).
 
+**When a transcription fails (3.0.199).** A failure is said where the person sees it
+(`ELIAudioSTT.on_unheard`: the window's status bar shows "I heard you, but speech recognition failed
+(...)"); it went to the log only, and a microphone whose level moved in Windows' settings seemed to
+send nothing. The speech model is not in the installer: `download_speech_model` fetches one without
+loading it (the first-launch catalogue's speech tab, **Download models ▸ Speech to text**), places its
+licence and makes it the one ELI hears with; while the network is off a missing model is named with
+where to get it, and nothing is fetched. Whisper goes on the GPU only when cuBLAS and cuDNN load
+(`_libraries_missing`; `_CUDA_WHY` says what is missing), and a GPU it cannot use moves it to the
+processor (`_transcribe_with_fallback`) instead of failing every phrase.
+
 **Where a phrase ends (`noise_floor.PhraseEnd`, `HeardStream`; `audio_stt.direct_capture_rule`).**
 One rule for the listener's own capture (`_listen_adaptive_pause`) and a browser's microphone
 (`/v1/voice/heard`): a chunk over the gate starts a phrase; it ends after the short pause (in

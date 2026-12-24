@@ -470,6 +470,21 @@ turn retrieval (`memory/retrieval.py`) replaced it. The user-facing setting
 how much history and memory enter the prompt, and a recall question keeps a floor of a third
 of the window for memory context.
 
+## The time is stated once, and the brief changes only where the turn does (3.0.199)
+
+Four prompts each wrote the time in their own words: the brief, both closing blocks of
+`_build_enhanced_system` and the greeting and correction prompts, so a reply prompt said it twice
+and only one wording was held to the real parts of the day. `reflection.clock_line` is now the one
+statement, built from `part_of_day`'s own table of hours, and each prompt carries it once in its
+closing lines. The brief no longer repeats the message (it is the prompt's last turn): with the
+message and the clock among its first lines, every turn's prompt parted from the previous one
+there, and the model read again what had not changed. A brief cut to fit (`_cap_text`) ends at a
+line (`context_budget.head_within`): cut at a character count on a 4096 window, it handed the
+model a fragment and none of its facts. On 37 replayed turns at a 4096 window, 6% less of each
+prompt is read again and every recall fact is still in the prompt. A persona head of a fixed
+share of the window for small models was measured too, and dropped: it lost a recalled fact and
+read more.
+
 ## Retrieved evidence can't be cut away by an oversized-prompt truncation
 
 Getting evidence into `_build_enhanced_system`'s SITUATION BRIEF / CONVERSATION HISTORY blocks

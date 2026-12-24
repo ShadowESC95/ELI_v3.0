@@ -114,7 +114,64 @@ Self-Improve tab read failures from the memory database, where none are kept.
 **Fix (3.0.199):** action lessons are shown to the planner choosing a step and checked by that step; the mistakes a
 reply makes are written by the rule broken and become reply lessons in the system prompt; finished tasks become task
 lessons for the next task like them. The Self-Improve tab lists every lesson with how it has done and reads the one
-failure record. `run_eval.py --target learning` measures whether what is learned helps.
+failure record. A reply rejected in the next message is a reply mistake too, and its lesson is checked by the
+message after each reply it is used for; a lesson that only gives back the rule it was written under is not kept.
+`run_eval.py --target learning` measures whether what is learned helps.
+
+## The microphone hears you but nothing you say reaches ELI (a new Windows install)
+
+**Symptom:** Windows' sound settings show the microphone level moving (a Bluetooth headset too), but ELI does nothing
+with what is said and says nothing about it.
+**Cause:** the speech-to-text model is not in the installer and is fetched on first use, and ELI fetches nothing while
+the network is off, which it is by default. Each transcription failed into the log only. The first-boot wizard, which
+fetches it, never opened on a packaged install: the memory embedder every build carries counted as a chat model.
+Where whisper went on an NVIDIA card without cuBLAS and cuDNN beside it, every transcription failed the same way.
+**Fix (3.0.199):** a failed transcription is said in the status bar ("I heard you, but speech recognition failed
+(...)"), and an absent model is named with where to get it: *the speech model small.en is not on this computer ...
+download it under Settings ▸ Models ▸ Download models ▸ Speech to text*. The first-launch model choice has a speech
+tab, the wizard opens when no chat model is installed, whisper goes on the GPU only when its GPU libraries load, and
+a GPU it cannot use moves it to the processor instead of failing.
+**What to do:** download a speech model in that tab (or let the first launch fetch the recommended one), or turn the
+network on for its first use.
+
+---
+
+## A small model takes your name, or mixes up "you" and "me"
+
+**Symptom:** on a 3B model, ELI calls itself by your name, or answers "my" questions about itself.
+**Cause:** the prompt labelled your lines "You:" in the recent conversation, the session thread and the evidence, so a
+small model read your words as its own.
+**Fix (3.0.199):** your lines are "User:" in every prompt, never "You:".
+
+---
+
+## No list of models to choose from at first launch
+
+**Symptom:** the installed ELI opened without asking which model to use, or the list had only the chat model.
+**Cause:** the model choice was in a window a packaged install never opened (above), and the frozen chooser had no
+speech tab.
+**Fix (3.0.199):** the first launch, the start-up window (**Download models**) and **Settings ▸ Models ▸ Download
+models** show one catalogue with a tab for each job: chat, vision, memory and speech to text. Each model says where
+it would run on this computer, its size, its licence and whether it is already here, and the recommended one is
+chosen.
+
+---
+
+## A 3B model takes 30 seconds or more a reply on a PC with a graphics card (Windows)
+
+**Symptom:** a small model replies slowly on a PC with a 4 GB card, as if there were no card.
+**Cause:** with Smart App Control on, Windows runs only files it trusts or that are code-signed, and ELI's GPU pack is
+not code-signed; the first launch did not offer the pack and said so only in the console, so the model ran on the
+processor. Each turn's prompt also said the time twice and repeated the message near its start, so little of the
+previous turn's saved model state was used, and a cut brief on a small window ended mid-line with its facts gone.
+**Fix (3.0.199):** the first launch (once) and the start-up window say that Smart App Control keeps the GPU pack off,
+that models run on the processor, and where the setting is. Every prompt states the time once from one clock line,
+the brief no longer repeats the message, and a cut brief ends at a line: measured on 37 turns at a 4096 window, 6%
+less of each prompt is read again, with every fact still recalled. The reply's own budget is unchanged.
+**What to do:** see "Windows blocked ELI's inference engine" below for the setting; once it is off, restart ELI and it
+offers the pack.
+
+---
 
 ## The end-of-session note is always the short fallback (`session summary written (llm=False ...)`)
 
