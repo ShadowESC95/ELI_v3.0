@@ -493,6 +493,7 @@ def test_a_lesson_from_rejected_replies_is_checked_by_whether_the_next_message_r
     the person's next message."""
     lid = lessons.propose(lessons.REPLY, REJECTED_CHAT, ["3 replies"], "Answer the question asked before anything else.",
                           category=lessons.REJECTED, kind=lessons.REPLY)
+    assert lessons.lines() == ["rejected replies: Answer the question asked before anything else. (not shown yet; in force)"]
 
     def checks():
         return sqlite3.connect(records).execute("select checks, helped from lessons where id = ?", (lid,)).fetchone()
