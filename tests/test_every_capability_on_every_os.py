@@ -339,7 +339,7 @@ def test_a_window_on_windows_that_stays_open_is_said_to_and_a_program_with_none_
     assert pac.window_exists("quillpad")
     windows_program("ping", "-n", "600", "127.0.0.1")
     r = pac.close_app("ping")
-    assert r["ok"] is False and r["needs_force"], r
+    assert r["ok"] is False and r.get("needs_force"), r
 
 
 @windows_only

@@ -982,22 +982,25 @@ def notify(title: str, message: str) -> bool:
 
 # PowerShell pipes in the console code page; this prefix makes it write UTF-8 for callers decoding with encoding="utf-8".
 POWERSHELL_UTF8 = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); "
+# What powershell(stdin=...) sent, read from the raw stream as UTF-8 rather than in the console code page.
+POWERSHELL_STDIN = "[IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.UTF8Encoding]::new()).ReadToEnd()"
 
 
 def powershell(script: str, *, timeout: float | None, winrt: bool = False,
-               env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+               env: dict[str, str] | None = None, stdin: str | None = None) -> subprocess.CompletedProcess:
     """Run a PowerShell script and return what it wrote, read as UTF-8 (accented names came back in the
     console's code page). Windows PowerShell first: PowerShell 7 has no WinRT bridge, so a `winrt` script
     gets only Windows PowerShell. `env`: values the script reads as $env:NAME, never pasted into its source
-    (a path with a $ or a quote in it was run as code). Return code 127 with no PowerShell, 1 when it ran
-    past `timeout` seconds."""
+    (a path with a $ or a quote in it was run as code). `stdin`: text sent as UTF-8, read by the script with
+    POWERSHELL_STDIN, for values of any length. Return code 127 with no PowerShell, 1 when it ran past
+    `timeout` seconds."""
     exe = shutil.which("powershell") or (None if winrt else shutil.which("pwsh"))
     argv = [exe or "powershell", "-NoProfile", "-NonInteractive", "-Command", POWERSHELL_UTF8 + script]
     if not exe:
         return subprocess.CompletedProcess(argv, 127, "", "Windows PowerShell not found" if winrt else "PowerShell not found")
     try:
         return subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
-                              env=dict(os.environ, **env) if env else None, check=False)
+                              env=dict(os.environ, **env) if env else None, input=stdin, check=False)
     except subprocess.TimeoutExpired:
         log.warning("PowerShell did not finish within %g s and was ended", timeout)
         return subprocess.CompletedProcess(argv, 1, "", f"did not finish within {timeout:g} s")
@@ -1038,15 +1041,8 @@ def copy_to_clipboard(text: str) -> bool:
             p.communicate(text)
             return p.returncode == 0
         elif WINDOWS:
-            clip = shutil.which("clip") or shutil.which("clip.exe")
-            if not clip:
-                return False
-            # clip.exe reads UTF-16 only when the input starts with its byte-order mark.
-            import codecs
-            subprocess.run(
-                [clip], input=codecs.BOM_UTF16_LE + str(text).encode("utf-16-le"), check=True, capture_output=True
-            )
-            return True
+            # clip.exe reads UTF-16 only after a byte-order mark, and keeps the mark in what it copies.
+            return powershell(f"Set-Clipboard -Value ({POWERSHELL_STDIN})", timeout=None, stdin=str(text)).returncode == 0
         return False
     except Exception as e:
         log.warning(f"Clipboard copy failed: {e}")

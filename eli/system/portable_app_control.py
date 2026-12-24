@@ -254,7 +254,9 @@ def resolve_app(query: str) -> AppCandidate:
         if app.name.lower() == q:
             return app
 
-    contains = [app for app in apps if q in app.name.lower()]
+    # from the start of a word in the name: "ping" is in "Snipping Tool"
+    starts = re.compile(r"(?<!\w)" + re.escape(q))
+    contains = [app for app in apps if starts.search(app.name.lower())]
     if contains:
         contains.sort(key=lambda app: len(app.name))
         return contains[0]
