@@ -6,12 +6,13 @@ import json
 import sqlite3
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
 
 from eli.core.secure_io import secure_write_text
 from eli.utils.sqlite_meta import coalesce_expr, time_column_expr, table_columns, table_exists
+from eli.core.worldclock import utc_stamp
 
 _LOCK = threading.RLock()
 _BG_THREAD = None
@@ -20,8 +21,6 @@ _BG_STARTED = False
 DEFAULT_INTERVAL_SECONDS = 1800
 QUERY_MAX_AGE_SECONDS = 300
 
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 def _root() -> Path:
     return Path(__file__).resolve().parents[2]
@@ -506,7 +505,7 @@ def _append_diff(changed_sections: List[str], summary: str, reason: str) -> None
     if not changed_sections:
         return
     row = {
-        "ts": _utc_now(),
+        "ts": utc_stamp(),
         "reason": reason,
         "changed_sections": changed_sections,
         "summary": summary,
@@ -589,7 +588,7 @@ def refresh_user_info(force: bool = False, reason: str = "manual") -> Dict[str, 
         old_hashes = dict(meta.get("section_hashes") or {})
         changed_sections = [k for k, v in new_hashes.items() if old_hashes.get(k) != v]
 
-        generated_at = _utc_now()
+        generated_at = utc_stamp()
         last_sig = meta.get("last_significant_change_at") or generated_at
         if changed_sections:
             last_sig = generated_at

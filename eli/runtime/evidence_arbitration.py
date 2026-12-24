@@ -1,16 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any, Dict
 
 from eli.utils.log import get_logger
+from eli.core.worldclock import utc_stamp
 
 log = get_logger(__name__)
 
 
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _get(obj: Any, key: str, default: Any = None) -> Any:
@@ -26,7 +24,7 @@ class EvidenceItem:
     score: float
     summary: str
     payload: Dict[str, Any] = field(default_factory=dict)
-    created_at: str = field(default_factory=_utc_now)
+    created_at: str = field(default_factory=utc_stamp)
 
 
 def _trim(text: Any, n: int = 280) -> str:
@@ -40,7 +38,7 @@ def _score_tool_result(rec: Any) -> EvidenceItem:
     action = str(_get(rec, "action", "") or "")
     summary = _trim(_get(rec, "summary", "") or action or status)
     payload = _get(rec, "payload", {}) or {}
-    created_at = str(_get(rec, "created_at", "") or _utc_now())
+    created_at = str(_get(rec, "created_at", "") or utc_stamp())
 
     score = 0.86 if (ok is not None and bool(ok)) else 0.30
     if ok is not None and bool(ok) and action:

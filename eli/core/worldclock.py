@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import lru_cache
 from zoneinfo import ZoneInfo, available_timezones
 
@@ -205,6 +205,11 @@ _PLACE_CANDIDATE_RX = re.compile(
 _TIME_WORD_RX = re.compile(r"\b(time|clock|o'?clock|hour)\b", re.IGNORECASE)
 _DATE_WORD_RX = re.compile(r"\b(date|day|weekday|month)\b", re.IGNORECASE)
 _TODAY_RX = re.compile(r"\btoday\b", re.IGNORECASE)
+
+
+def utc_stamp() -> str:
+    """Now in UTC to the second, as ISO 8601 ending in Z."""
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _norm(value: object) -> str:
