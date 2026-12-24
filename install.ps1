@@ -546,16 +546,16 @@ if ($LASTEXITCODE -ne 0) {
     }
 }
 
-# -- Optional system tools (best-effort via winget): ffmpeg = media/whisper, tesseract = OCR --
+# -- Optional system tools (best-effort via winget): ffmpeg = media/whisper, tesseract = OCR, graphviz = diagrams --
 # Non-fatal. Windows uses native APIs for volume/clipboard/notifications, so only these help.
 if (Get-Command winget -ErrorAction SilentlyContinue) {
-    Write-Host "[..] Installing optional system tools (ffmpeg, tesseract) via winget..."
-    foreach ($id in @("Gyan.FFmpeg", "UB-Mannheim.TesseractOCR", "mpv.MPV")) {
+    Write-Host "[..] Installing optional system tools (ffmpeg, tesseract, graphviz) via winget..."
+    foreach ($id in @("Gyan.FFmpeg", "UB-Mannheim.TesseractOCR", "Graphviz.Graphviz", "mpv.MPV")) {
         winget install --id $id --silent --accept-package-agreements --accept-source-agreements 2>$null
     }
     Write-Host "[OK] Optional system tools step done (skips any already present)." -ForegroundColor Green
 } else {
-    Write-Host "[..] winget not found -- optional: install FFmpeg + Tesseract OCR for media/OCR features." -ForegroundColor DarkGray
+    Write-Host "[..] winget not found -- optional: install FFmpeg, Tesseract OCR and Graphviz for media, OCR and diagrams." -ForegroundColor DarkGray
 }
 
 # -- Optional model download -- the one online step --

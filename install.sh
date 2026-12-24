@@ -220,7 +220,7 @@ attempt_runtime_tools() {
     _pip install --quiet yt-dlp 2>/dev/null && echo "[OK] yt-dlp (bundled Python)" \
         || echo "     pip install yt-dlp   (direct media playback)"
     # Per-manager package names differ. tesseract = OCR (screen reading); portaudio = mic
-    # (voice input); ffmpeg = media + whisper; libnotify = notifications; xclip/wl-clipboard
+    # (voice input); ffmpeg = media + whisper; graphviz = diagrams; libnotify = notifications; xclip/wl-clipboard
     # = clipboard; mpv/playerctl = media; wmctrl/xdotool/scrot = desktop control + screenshot.
     # Package names differ per manager, and so do their contents:
     #   • Debian's tesseract-ocr pulls English data; Arch's tesseract and Fedora's
@@ -229,14 +229,14 @@ attempt_runtime_tools() {
     #   • grim + slurp are the Wayland screenshot path (os_controller uses them).
     #     Wayland is the default on Arch/Hyprland and modern GNOME, so without
     #     these, screenshots fail on a stock install.
-    local APT="mpv playerctl wmctrl xdotool ydotool scrot grim slurp ffmpeg xclip wl-clipboard tesseract-ocr at-spi2-core libatspi2.0-0 portaudio19-dev libnotify-bin"
-    local DNF="mpv playerctl wmctrl xdotool ydotool scrot grim slurp ffmpeg xclip wl-clipboard tesseract tesseract-langpack-eng at-spi2-core portaudio-devel libnotify"
-    local PAC="mpv playerctl wmctrl xdotool ydotool scrot grim slurp ffmpeg xclip wl-clipboard tesseract tesseract-data-eng at-spi at-spi2-core portaudio libnotify"
-    local ZYP="mpv playerctl wmctrl xdotool ydotool scrot grim slurp ffmpeg xclip wl-clipboard tesseract-ocr tesseract-ocr-traineddata-english at-spi2-core portaudio-devel libnotify-tools"
-    local BREW="mpv playerctl ffmpeg tesseract portaudio"
+    local APT="mpv playerctl wmctrl xdotool ydotool scrot grim slurp ffmpeg xclip wl-clipboard tesseract-ocr graphviz at-spi2-core libatspi2.0-0 portaudio19-dev libnotify-bin"
+    local DNF="mpv playerctl wmctrl xdotool ydotool scrot grim slurp ffmpeg xclip wl-clipboard tesseract tesseract-langpack-eng graphviz at-spi2-core portaudio-devel libnotify"
+    local PAC="mpv playerctl wmctrl xdotool ydotool scrot grim slurp ffmpeg xclip wl-clipboard tesseract tesseract-data-eng graphviz at-spi at-spi2-core portaudio libnotify"
+    local ZYP="mpv playerctl wmctrl xdotool ydotool scrot grim slurp ffmpeg xclip wl-clipboard tesseract-ocr tesseract-ocr-traineddata-english graphviz at-spi2-core portaudio-devel libnotify-tools"
+    local BREW="mpv playerctl ffmpeg tesseract graphviz portaudio"
     if [ "$OS" = "Darwin" ]; then
         if command -v brew &>/dev/null; then brew install $BREW 2>/dev/null || true; echo "[OK] runtime tools (brew)"
-        else echo "     brew install $BREW   (media + OCR + audio)"; fi
+        else echo "     brew install $BREW   (media + OCR + diagrams + audio)"; fi
         return 0
     fi
     if command -v apt-get &>/dev/null; then

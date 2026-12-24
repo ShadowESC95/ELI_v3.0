@@ -219,6 +219,10 @@ Installed by `install.sh` or the OS package manager as needed:
 
 - **CUDA / ROCm / Metal** — GPU drivers (vendor terms)
 - **ffmpeg**, **pandoc**, **LibreOffice** — system packages (various OSS licenses)
+- **Graphviz** (EPL-1.0) — draws the diagrams in replies and documents (`eli/runtime/graphs.py`). ELI runs its
+  `dot` program, unchanged, as a program of its own, with file loading off; it is never linked into ELI or
+  carried in a release. The installers add it from the system's packages (winget on Windows, Homebrew on
+  macOS); its source is at https://gitlab.com/graphviz/graphviz
 - The operating system's own speech voices (`sys:` voices through pyttsx3, MPL-2.0: SAPI on
   Windows, NSSpeech on macOS, a system-installed espeak on Linux) are used only when one is
   chosen; ELI ships none of them

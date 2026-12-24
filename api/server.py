@@ -1268,8 +1268,23 @@ _WEB_UI = """<!doctype html>
     }
     if(inList)out.push('</ul>');
     let html=out.join('');
-    html=html.replace(/\\u0000B(\\d+)\\u0000/g,(m,i)=>{const b=blocks[i];return '<div class="cb"><div class="cbh"><span>'+esc(b.lang||'code')+'</span><button class="cpy" onclick="copyCode(this)">copy</button></div><pre><code>'+esc(b.code)+'</code></pre></div>';});
+    html=html.replace(/\\u0000B(\\d+)\\u0000/g,(m,i)=>{const b=blocks[i];if(GRAPH_LANGS.includes((b.lang||'').toLowerCase()))return graphBlock(b);return '<div class="cb"><div class="cbh"><span>'+esc(b.lang||'code')+'</span><button class="cpy" onclick="copyCode(this)">copy</button></div><pre><code>'+esc(b.code)+'</code></pre></div>';});
     return html;
+  }
+  const GRAPH_LANGS=['dot','graphviz','gv','chart'], drawnGraphs=new Map();
+  function graphBlock(b){
+    const id='gr'+Math.random().toString(36).slice(2);
+    setTimeout(()=>drawGraph(id,b),0);
+    return '<div class="cb" id="'+id+'"><div class="cbh"><span>'+esc(b.lang)+'</span><button class="cpy" onclick="copyCode(this)">copy</button></div><pre><code>'+esc(b.code)+'</code></pre></div>';
+  }
+  function drawGraph(id,b){
+    const key=b.lang+'|'+b.code;
+    const got=drawnGraphs.has(key)?Promise.resolve(drawnGraphs.get(key)):fetch('/v1/graph',{method:'POST',headers:H(),body:JSON.stringify({lang:b.lang,source:b.code})})
+      .then(r=>r.ok?r.blob().then(x=>URL.createObjectURL(x)):r.json().then(d=>({error:String(d.detail||r.status)})))
+      .then(v=>{drawnGraphs.set(key,v);return v;});
+    got.then(v=>{const el=document.getElementById(id);if(!el)return;
+      if(typeof v==='string'){const img=document.createElement('img');img.src=v;img.alt=b.lang;img.style.maxWidth='100%';el.querySelector('pre').replaceWith(img);}
+      else{const n=document.createElement('div');n.className='meta';n.textContent=v.error;el.appendChild(n);}}).catch(()=>{});
   }
   function copyCode(btn){const c=btn.closest('.cb').querySelector('code').textContent;navigator.clipboard.writeText(c).then(()=>{btn.textContent='copied';setTimeout(()=>btn.textContent='copy',1200);}).catch(()=>{});}
 
@@ -3562,6 +3577,10 @@ class CandidateDecision(BaseModel):
     id: int
     approve: bool
 
+class GraphSource(BaseModel):
+    lang: str
+    source: str
+
 class AutomationCreate(BaseModel):
     device: str
     command: str = "on"
@@ -4885,6 +4904,16 @@ def autonomy_ask_again(req: WorkKind, principal: Principal = Depends(require_adm
     allow_own_work(req.what, False)
     _audit("api_autonomy_ask_again", user_id=_turn_label(principal.user_id), action="ASK_AGAIN", subject=req.what)
     return {"ok": True}
+
+
+@app.post("/v1/graph", tags=["Chat"], dependencies=[Depends(_require_token)])
+def draw_graph(body: GraphSource):
+    """A reply's ```dot or ```chart block as a PNG, for the web app and the phone to show in place of it."""
+    from eli.runtime.graphs import draw
+    drawn = draw(body.lang, body.source)
+    if not drawn.ok:
+        raise HTTPException(status_code=422, detail=drawn.error)
+    return Response(content=drawn.data, media_type="image/png")
 
 
 @app.get("/v1/learning", tags=["Cognition"], dependencies=[Depends(_require_token)])

@@ -37,9 +37,10 @@ _SPELLINGS = ((r"\Box", "\u25a1"), (r"\boldsymbol", r"\mathbf"), (r"\bm", r"\mat
 
 
 def has_markup(text: str) -> bool:
-    """Formulas, or Markdown worth laying out (headings, emphasis, lists, tables)."""
+    """Formulas, graphs (eli/runtime/graphs), or Markdown worth laying out (headings, emphasis, lists, tables)."""
+    from eli.runtime.graphs import FENCE
     t = str(text or "")
-    return bool(_DISPLAY.search(t) or _INLINE.search(t)
+    return bool(_DISPLAY.search(t) or _INLINE.search(t) or FENCE.search(t)
                 or re.search(r"(?m)^\s{0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|\|.*\|)|\*\*[^*\n]+\*\*", t))
 
 
@@ -144,7 +145,7 @@ def _display(tex: str) -> str:
 
 
 def to_html(md: str, *, color: str, font, scale: float) -> Tuple[str, Dict[str, bytes]]:
-    """HTML for a Qt text document, and the formula images it names (url -> PNG).
+    """HTML for a Qt text document, and the formula and graph images it names (url -> PNG).
 
     `font` is the text's QFont: formulas are sized to it and sit on its baseline. `scale` is device
     pixels per layout pixel (a 96 dpi page), so formulas stay sharp on the screen or page they are
@@ -178,7 +179,20 @@ def to_html(md: str, *, color: str, font, scale: float) -> Tuple[str, Dict[str, 
         slots.append(formula(m.group(1) or m.group(2) or ""))
         return f"ELIMATHSLOT{len(slots) - 1}X"
 
-    text = _CODE.sub(stash_code, str(md or ""))
+    def graph(m):
+        from eli.runtime.graphs import draw
+        drawn = draw(m.group(1), m.group(2), dpi=96.0 * scale)
+        if not drawn.ok:
+            return f"{m.group(0)}\n\n*{html.escape(drawn.error.splitlines()[0] if drawn.error else '')}*\n\n"
+        url = "eli-graph:" + hashlib.sha1(drawn.data).hexdigest()[:16]
+        images[url] = drawn.data
+        w, h = _png_size(drawn.data)
+        slots.append(f'<img src="{url}" width="{max(1, round(w / scale))}" height="{max(1, round(h / scale))}">')
+        return f"\n\nELIMATHSLOT{len(slots) - 1}D\n\n"
+
+    from eli.runtime.graphs import FENCE
+    text = FENCE.sub(graph, str(md or ""))
+    text = _CODE.sub(stash_code, text)
     text = _DISPLAY.sub(display, text)
     text = _INLINE.sub(inline, text)
     text = _nest_lists(text)
@@ -329,7 +343,7 @@ def write_pdf(md: str, path, *, title: str = "") -> Path:
 
 
 def write_docx(md: str, path, *, title: str = "") -> Path:
-    """The document as .docx: headings, lists and paragraphs, formulas as pictures."""
+    """The document as .docx: headings, lists and paragraphs, formulas and graphs as pictures."""
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.oxml import OxmlElement
@@ -364,11 +378,27 @@ def write_docx(md: str, path, *, title: str = "") -> Path:
             pos = m.end()
         _words(par, text[pos:])
 
-    text = _DISPLAY.sub(lambda m: "\n\nELIDISPLAY" + (m.group(1) or m.group(2) or "").replace("\n", " ") + "\n\n",
-                        str(md or ""))
+    from eli.runtime.graphs import FENCE, draw
+    graphs = []
+
+    def graph(m):
+        graphs.append(m)
+        return f"\n\nELIGRAPH{len(graphs) - 1}\n\n"
+
+    text = FENCE.sub(graph, str(md or ""))
+    text = _DISPLAY.sub(lambda m: "\n\nELIDISPLAY" + (m.group(1) or m.group(2) or "").replace("\n", " ") + "\n\n", text)
     for block in re.split(r"\n\s*\n", text):
         block = block.strip()
         if not block:
+            continue
+        if re.fullmatch(r"ELIGRAPH\d+", block):
+            m = graphs[int(block[len("ELIGRAPH"):])]
+            drawn = draw(m.group(1), m.group(2), dpi=300.0)
+            if drawn.ok:
+                doc.add_picture(io.BytesIO(drawn.data), width=Pt(_png_size(drawn.data)[0] * 72.0 / 300.0))
+            else:
+                doc.add_paragraph(m.group(2).strip())
+                doc.add_paragraph(drawn.error.splitlines()[0] if drawn.error else "")
             continue
         if block.startswith("ELIDISPLAY"):
             for row in _rows(block[len("ELIDISPLAY"):]):

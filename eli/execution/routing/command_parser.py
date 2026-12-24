@@ -265,6 +265,8 @@ SAID_FOR: Dict[str, Tuple[str, ...]] = {
     "click": ("click", "click on", "tap", "tap on", "press", "press on", "left click", "left-click", "right click",
               "right-click", "middle click", "double click", "double-click", "double tap"),
     "key": ("press", "hit", "press down", "push"),
+    "draw": ("draw", "draw up", "draw me", "sketch", "make", "create", "generate", "build", "produce", "show me",
+             "diagram", "graph", "chart", "plot", "visualise", "visualize", "map out"),
 }
 
 # Verbs ELI reads but never carries out from a reading of form (the module docstring): a deletion, a copy, move or
@@ -295,7 +297,7 @@ class Frame:
     name: str                       # names the route: matched_by "parser.<name>"
     verb: str                       # key of SAID_FOR
     action: str
-    kind: str                       # what the object is: url | place | app | text | words | media | duration | clock | screen | volume | image | files | reply | goal | person | control | key
+    kind: str                       # what the object is: url | place | app | text | words | media | duration | clock | screen | volume | image | files | reply | goal | person | control | key | drawing
     modifiers: Tuple[str, ...] = () # prepositions read as modifiers
     strict: bool = False            # a frame whose object is an atom: run before the rules
     confidence: float = 0.9
@@ -345,7 +347,14 @@ FRAMES: Tuple[Frame, ...] = (
     # the volume's own words are atoms: these run before the rules (see also volume_said)
     Frame("volume_up", "turn up", "VOLUME", "volume", (), strict=True, confidence=0.9),
     Frame("volume_down", "turn down", "VOLUME", "volume", (), strict=True, confidence=0.9),
+    # a diagram or a chart: "draw a diagram of how the bundles connect", "graph my sleep this week"
+    Frame("draw", "draw", "DRAW_GRAPH", "drawing", (), strict=True, confidence=0.93),
 )
+# what names a drawing, and the verbs that ask for one whatever their object is
+_DRAWING = re.compile(r"\b(?:graphs?|diagrams?|charts?|flow\s*charts?|plots?|histograms?|mind\s*maps?|"
+                      r"state\s+machines?|family\s+trees?|decision\s+trees?)\b", re.I)
+_DRAWS_ANYTHING = frozenset(("diagram", "graph", "chart", "plot", "visualise", "visualize", "map out"))
+_HEAD_ENDS = re.compile(r"\s+(?:of|for|about|showing|that|which|with|between|from|on|in|to)\b", re.I)
 
 # Verbs that may stand in front of a timer or an alarm ("start a timer", "give me a 10 minute timer").
 _TIMER_HEAD = re.compile(r"^(?:timer|countdown|count\s*down)\b", re.I)
@@ -991,6 +1000,12 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         return _mk(frame.action, args, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
     if frame.kind == "words":
         return _words_to_say(frame, cmd, entities)
+    if frame.kind == "drawing":
+        if not obj or pronoun or (cmd.said.lower() not in _DRAWS_ANYTHING
+                                  and not _DRAWING.search(_HEAD_ENDS.split(obj, 1)[0])):
+            return None
+        return _mk(frame.action, {"what": cmd.text}, frame.confidence, matched_by=f"parser.{frame.name}",
+                   entities=entities)
     if frame.kind == "control":
         return _control(frame, cmd, obj, mods, entities)
     if frame.kind == "key":

@@ -36,6 +36,7 @@ def _search_dirs() -> list[str]:
             p = base / sub
             if p.is_dir():
                 dirs.append(str(p))
+    dirs += _system_install_dirs()
     seen: set[str] = set()
     out: list[str] = []
     for d in dirs:
@@ -43,6 +44,31 @@ def _search_dirs() -> list[str]:
             seen.add(d)
             out.append(d)
     return out
+
+
+def _system_install_dirs() -> list[str]:
+    """Homebrew's, MacPorts' and Windows installers' folders: an app opened from the Finder has none on its PATH."""
+    if sys.platform == "darwin":
+        return [d for d in ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin") if os.path.isdir(d)]
+    if os.name != "nt":
+        return []
+    found: list[str] = []
+    links = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links"
+    if os.environ.get("LOCALAPPDATA") and links.is_dir():
+        found.append(str(links))
+    for key in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"):
+        root = os.environ.get(key)
+        if not root or not os.path.isdir(root):
+            continue
+        try:
+            programs = sorted(Path(root).iterdir())
+        except OSError:
+            continue
+        for program in programs:
+            for d in (program / "bin", program):
+                if d.is_dir():
+                    found.append(str(d))
+    return found
 
 
 _STARTS: dict = {}
