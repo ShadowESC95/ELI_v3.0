@@ -44,7 +44,7 @@ MEMORIES, GOALS = 16, 8
 DONE = {
     "WEB_SEARCH": "found", "NEWS_FETCH": "found", "GET_WEATHER": "found",
     "GENERATE_DOCUMENT": "written", "DOC_GENERATE": "written",
-    "CONVERT_DOCUMENT": "written", "CREATE_FILE": "written",
+    "CONVERT_DOCUMENT": "written", "CREATE_FILE": "written", "DRAW_GRAPH": "written",
     "PLAY_MEDIA": "playing", "NOW_PLAYING": "playing", "NEXT_MEDIA": "playing", "PREVIOUS_MEDIA": "playing",
     "SCREENSHOT": "seen", "ANALYZE_IMAGE": "seen", "OCR_IMAGE": "seen",
 }
@@ -297,6 +297,15 @@ AHEAD_HOURS = 36            # how far ahead the agenda a room shows reaches, as 
 _free_cache: Tuple[float, bool] = (-REFRESH_SECONDS, False)
 
 
+def asks() -> List[Dict[str, str]]:
+    """What ELI's own tasks wait on the user for, oldest task first, each {"proposal_id", "task", "step", "state"}: the
+    question a body can show and answer (POST /v1/world/answer). Read whole each time, so an answer from any
+    surface leaves the next message."""
+    from eli.planning.work_loop import progress_report
+    return [{"proposal_id": row["proposal_id"], "task": _plain(row["title"]), "step": _plain(row["waiting"]),
+             "state": row["state"]} for row in reversed(progress_report().get("goals") or []) if row["proposal_id"]]
+
+
 def coming_up(now: float | None = None) -> List[Dict[str, Any]]:
     """What is on the user's agenda soon, earliest first, each {"when": unix time, "said": "today (Mon 5
     Oct) at 19:30", "what": title, "kind": event | reminder}. From ELI's own agenda, never made up."""
@@ -437,12 +446,12 @@ def what_came_of(action: str, args: Dict[str, Any], result: Dict[str, Any]) -> s
 
 
 def _picture_file(row: Dict[str, Any]) -> str:
-    """The picture a "seen" ledger row is of, when it is still there and is a picture; else ""."""
+    """The picture a "seen" or "written" ledger row is of, when it is still there and is a picture; else ""."""
     payload = row.get("payload") or {}
     result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
     args = payload.get("args") if isinstance(payload.get("args"), dict) else {}
     named = str(result.get("path") or args.get("path") or args.get("file") or "").strip()
-    if not named or DONE.get(str(row.get("action") or "").upper()) != "seen":
+    if not named or DONE.get(str(row.get("action") or "").upper()) not in ("seen", "written"):
         return ""
     path = os.path.realpath(os.path.expanduser(named))
     try:
@@ -499,7 +508,7 @@ def _results() -> List[Dict[str, Any]]:
         if kind == "playing":
             seen_music = True
             lines = lines + (["paused"] if stopped_after else [])
-        shows = _picture_file(row) if kind == "seen" else ""
+        shows = _picture_file(row) if kind in ("seen", "written") else ""
         if kind == "seen" and not shows:
             continue                 # a picture that is gone, or never was one, is not shown
         counted[kind] = counted.get(kind, 0) + 1

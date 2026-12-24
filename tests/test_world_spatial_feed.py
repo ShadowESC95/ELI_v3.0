@@ -336,6 +336,23 @@ def _client(monkeypatch, *, ws_allowed=True, world=None, chat=None, remember=Non
     return client, box
 
 
+def test_a_step_elis_task_waits_on_is_shown_in_the_world_and_answered_there(monkeypatch, tmp_path):
+    """A body had nothing of what ELI's work waited on: in the headset the owner heard of it only if ELI said it,
+    and could answer it only by voice."""
+    from tests._waiting_task import queue_and_goals, waiting_on
+    from eli.planning import goal_tick
+    waiting_on(queue_and_goals(tmp_path, monkeypatch), "SHELL_EXEC", {"cmd": "git push"})
+    client, _box = _client(monkeypatch)
+    (ask,) = client.get("/v1/world/state?version=2").json()["asks"]
+    assert ask["task"] == "Tidy the notes folder" and "git push" in ask["step"] and ask["state"] == "waits for your answer"
+    assert spatial_feed.spatial_state(WORLD, version=2, reader="member-1")["asks"] == [], "a member is never asked"
+    said = client.post("/v1/world/answer", json={"proposal_id": ask["proposal_id"], "yes": False}).json()
+    assert said["ok"] and said["outcome"] == "turned down", said
+    assert goal_tick.pending_goal_proposals() == [] and client.get("/v1/world/state?version=2").json()["asks"] == []
+    again = client.post("/v1/world/answer", json={"proposal_id": ask["proposal_id"], "yes": True}).json()
+    assert again["ok"] is False and again["outcome"] == "not_found", "an answered step is not answered twice"
+
+
 def test_the_thoughts_route_gives_each_caller_their_own_thoughts(monkeypatch, tmp_path):
     """GET /v1/world/thoughts read as whatever user the request's context held, none for an API call, so
     a member asking read the owner's recalled memories and claims; and one cache served every caller."""
@@ -1030,10 +1047,12 @@ def _knowledge_message(monkeypatch, records, budget=None):
     return spatial_feed.spatial_state(WORLD, version=2, budget=budget)
 
 
-def test_the_knowledge_rooms_are_sent_in_the_shapes_the_contract_says(monkeypatch, records):
+def test_the_knowledge_rooms_are_sent_in_the_shapes_the_contract_says(monkeypatch, records, tmp_path):
     import os
+    from tests._waiting_task import queue_and_goals, waiting_on
     contract = json.loads(CONTRACT.read_text())
     _seed_the_knowledge_rooms(records)
+    waiting_on(queue_and_goals(tmp_path, monkeypatch), "SHELL_EXEC", {"cmd": "git push"})
     msg = _knowledge_message(monkeypatch, records)
     assert set(contract["capabilities"]) <= set(spatial_feed.CAPABILITIES[2])
     errors = []
@@ -1049,8 +1068,9 @@ def test_the_knowledge_rooms_are_sent_in_the_shapes_the_contract_says(monkeypatc
     assert {"conversation", "session", "log", "period", "story", "likes", "thoughts", "goals", "diary", "lesson"} <= of
     assert msg["evidence"]["actions"]["rows"] and msg["evidence"]["accuracy"], "the scoreboard and the charts have rows"
     assert any(t["subject"] == "a lamp" and t["ref"] == "act:1" for t in msg["thoughts"]), "a thought says what it is about"
+    assert any(a["task"] == "Tidy the notes folder" and "git push" in a["step"] for a in msg["asks"]), msg["asks"]
     if os.environ.get("ELI_WRITE_WORLD_FIXTURES"):
-        EXAMPLE.write_text(json.dumps({k: msg[k] for k in ("objects", "thoughts", "evidence")}, indent=1) + "\n")
+        EXAMPLE.write_text(json.dumps({k: msg[k] for k in contract["message"]}, indent=1) + "\n")
     example = json.loads(EXAMPLE.read_text())
     errors = []
     for key, kind in contract["message"].items():

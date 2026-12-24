@@ -24,6 +24,7 @@ This module is that contract, served on the local API server:
     GET  /v1/world/mind       which model is ELI's mind, and which could be (version 2)
     POST /v1/world/mind       choosing one                              (version 2)
     POST /v1/world/played     the body saying how a game ELI set went   (version 2, games)
+    POST /v1/world/answer     the owner's yes or no to a step a task of ELI's waits on (version 2, asks)
 
 A body consumes ELI's state; it is never ELI's thinking. Versions are agreed: a client says
 which it speaks and gets the one both have, or a refusal with the reason; one that says
@@ -49,7 +50,7 @@ MESSAGE_TYPE = "eli_world_state"
 CAPABILITIES = {
     1: ("world-state", "room-events"),
     2: ("world-state", "room-events", "scene", "say", "building", "undo", "own-room", "mind", "props", "pictures",
-        "models", "games", "thoughts", "books", "evidence", "kept-records"),
+        "models", "games", "thoughts", "books", "evidence", "kept-records", "asks"),
 }
 # A client asking for this keeps the records it was sent; an unchanged one goes as its id alone (lighten).
 KEPT_RECORDS = "kept-records"
@@ -231,6 +232,8 @@ def spatial_state(state: Optional[Dict[str, Any]] = None, version: int = FEED_VE
             message["objects"] = objects + (shown.items() if owners else [])
             message["mind"] = shown.thoughts() if owners else []
             message["coming_up"] = shown.coming_up() if owners else []
+            # the steps ELI's own tasks wait on the owner for, to show and to answer
+            message["asks"] = shown.asks() if owners else []
             # ELI's own models, for a body to fetch and draw
             from eli.world import models
             message["models"] = models.listed()
@@ -405,7 +408,7 @@ def build_router(require_read: Callable[..., Any], require_act: Callable[..., An
     """The routes, gated by the server's own checks. ``ws_allowed`` gets the
     WebSocket and answers whether its handshake may proceed. ``chat`` is the
     server's own conversation: (text, principal, session) -> ELI's reply.
-    ``require_admin`` gates choosing the model, as it does in the server.
+    ``require_admin`` gates choosing the model and answering a step a task waits on, as it does in the server.
     ``remember`` is the server's turn store: (said, answer, principal, session), for a sentence the
     game or the building answered. ``reader`` is whose records a caller reads: (principal, as
     require_read gives it) -> a member's user id, or None for the owner's. ``ws_allowed`` may give
@@ -443,6 +446,11 @@ def build_router(require_read: Callable[..., Any], require_act: Callable[..., An
     class Played(BaseModel):
         game: str
         result: dict = {}
+
+    class Answer(BaseModel):
+        proposal_id: str
+        yes: bool
+        always: bool = False
 
     def _problem(failure: Exception) -> HTTPException:
         """A failure a client can tell from the others: a kind and a sentence."""
@@ -566,6 +574,13 @@ def build_router(require_read: Callable[..., Any], require_act: Callable[..., An
             return games.played(body.game, body.result)
         except ValueError as e:
             raise _problem(e)
+
+    @router.post("/v1/world/answer", dependencies=[Depends(require_admin or require_act)])
+    def world_answer(body: Answer):
+        """The owner's yes or no to a step a task of ELI's waits on, as the message's `asks` lists it; `always`: ELI
+        may take that kind of step by itself from now on. The answer every surface gives (goal_tick)."""
+        from eli.planning.goal_tick import answer_goal_proposal
+        return answer_goal_proposal(body.proposal_id, body.yes, always=body.always)
 
     @router.post("/v1/world/undo", dependencies=[Depends(require_act)])
     def world_undo():
