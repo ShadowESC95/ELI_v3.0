@@ -4,9 +4,7 @@ from eli.execution.executor_enhanced import execute
 
 def test_executor_open_app(monkeypatch):
     launched = []
-    monkeypatch.setattr("eli.execution.effectors.system_helpers.open_app_with_timeout",
-                        lambda argv, timeout=30: launched.append(argv) or {"ok": True, "spawned": True, "argv": argv})
-    monkeypatch.setattr("eli.system.portable_app_control._popen", lambda args: launched.append(args) or True)
+    monkeypatch.setattr("eli.utils.platform_compat.detach", lambda argv, **_k: launched.append(argv) or True)
     result = execute("OPEN_APP", {"name": "firefox"})
     assert result["ok"] is True and launched and "firefox" in " ".join(launched[0])
 

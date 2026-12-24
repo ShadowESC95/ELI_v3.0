@@ -386,6 +386,62 @@ def first_available(*candidates: str, platform_name: str | None = None) -> str |
     return None
 
 
+_DETACHED: list = []
+_DETACHED_LOCK = threading.Lock()
+
+
+def reap_detached() -> int:
+    """Let go of the programs started here that have ended (poll() reaps each one); how many still run."""
+    with _DETACHED_LOCK:
+        _DETACHED[:] = [proc for proc in _DETACHED if proc.poll() is None]
+        return len(_DETACHED)
+
+
+def detach(argv: list, *, output=None) -> "subprocess.Popen | None":
+    """Start a program on its own: in a session of its own off Windows so it outlives ELI, its output dropped (or
+    written to `output`), its handle kept until it ends so it is reaped and never left a zombie. None when it could
+    not be started. Every app, address, file and sound ELI opens for the person starts here."""
+    reap_detached()
+    sink = output if output is not None else subprocess.DEVNULL
+    try:
+        proc = subprocess.Popen([str(a) for a in argv], stdin=subprocess.DEVNULL, stdout=sink, stderr=sink,
+                                **({} if WINDOWS else {"start_new_session": True}))
+    except (OSError, ValueError):
+        log.debug("could not start %s", (list(argv) or [""])[0], exc_info=True)
+        return None
+    with _DETACHED_LOCK:
+        _DETACHED.append(proc)
+    return proc
+
+
+def start_file(target: str) -> bool:
+    """Hand a file, folder or address to Windows' own handler for it."""
+    try:
+        os.startfile(str(target))
+        return True
+    except OSError:
+        log.debug("Windows has nothing that opens %s", target, exc_info=True)
+        return False
+
+
+def hand_on(argv: list, wait_s: float) -> bool:
+    """Start an opener (xdg-open, gio, open, a browser told to open a tab) and judge it by how it ends: ended well,
+    or still running when `wait_s` is up (it is the program now, and it is left running), is opened; an error, or a
+    browser saying it is already running and not responding, is not."""
+    import tempfile
+    with tempfile.TemporaryFile() as said:
+        proc = detach(argv, output=said)
+        if proc is None:
+            return False
+        try:
+            code = proc.wait(timeout=wait_s)
+        except subprocess.TimeoutExpired:
+            return True
+        said.seek(0)
+        text = said.read().decode("utf-8", "replace").lower()
+    return code == 0 and not ("already running" in text and "not responding" in text)
+
+
 def open_role(role: str, *paths: str) -> str | None:
     """Open the first installed app for `role` on this OS (APP_CANDIDATES_BY_PLATFORM: "mail", "music",
     "ide", "sound settings", ...), with `paths` when given (a file for an editor). Returns the candidate
@@ -404,12 +460,8 @@ def open_role(role: str, *paths: str) -> str | None:
         else:
             parts = [cand] if WINDOWS else cand.split()
             argv = [find_program(parts[0]) or parts[0], *parts[1:], *paths]
-        try:
-            subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             **({} if WINDOWS else {"start_new_session": True}))
+        if detach(argv):
             return cand
-        except Exception:
-            log.debug("could not open %s for %s", cand, role, exc_info=True)
     return None
 
 
@@ -592,45 +644,23 @@ def _browser_override_argv(url: str) -> list[str] | None:
 
 def _macos_open_url(url: str) -> bool:
     override = _browser_override_argv(url)
-    if override:
-        try:
-            subprocess.Popen(override, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True
-        except Exception:
-            log.debug("suppressed browser override exception", exc_info=True)
-    try:
-        if subprocess.run(["open", url], capture_output=True, timeout=10).returncode == 0:
-            return True
-    except Exception:
-        log.debug("open could not hand the URL to the default browser", exc_info=True)
+    if override and detach(override):
+        return True
+    if hand_on(["open", url], 10):
+        return True
     for app in MACOS_APP_CANDIDATES.get("browser", ()):
-        if not _macos_app_exists(app):
-            continue
-        try:
-            subprocess.Popen(
-                ["open", "-a", app, url],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
+        if _macos_app_exists(app) and detach(["open", "-a", app, url]):
             return True
-        except Exception:
-            continue
     log.warning("Failed to open URL on macOS: no browser")
     return False
 
 
 def _windows_open_url(url: str) -> bool:
     override = _browser_override_argv(url)
-    if override:
-        try:
-            subprocess.Popen(override, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True
-        except Exception:
-            log.debug("suppressed browser override exception", exc_info=True)
-    try:
-        os.startfile(url)
+    if override and detach(override):
         return True
-    except Exception:
-        log.debug("no default handler for the URL", exc_info=True)
+    if start_file(url):
+        return True
     for browser, flag in (
         ("chrome", "--new-tab"),
         ("msedge", "--new-tab"),
@@ -638,14 +668,8 @@ def _windows_open_url(url: str) -> bool:
         ("brave", "--new-tab"),
     ):
         for exe in _executable_paths(browser):
-            try:
-                subprocess.Popen(
-                    [exe, flag, url],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                )
+            if detach([exe, flag, url]):
                 return True
-            except Exception:
-                continue
     return False
 
 
@@ -673,55 +697,14 @@ def open_app_uri(uri: str) -> bool:
     u = str(uri or "").strip()
     if not u:
         return False
-
     if LINUX and not ANDROID:
-        for argv in ([["xdg-open", u]] if find_program("xdg-open") else []):
-            try:
-                subprocess.Popen(
-                    argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-                return True
-            except Exception:
-                log.debug("suppressed open_app_uri exception", exc_info=True)
-        for argv in ([["gio", "open", u]] if find_program("gio") else []):
-            try:
-                subprocess.Popen(
-                    argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-                return True
-            except Exception:
-                log.debug("suppressed open_app_uri exception", exc_info=True)
-        return False
-
+        return any(find_program(opener[0]) and detach(opener) for opener in (["xdg-open", u], ["gio", "open", u]))
     if ANDROID and find_program("termux-open-url"):
-        try:
-            subprocess.Popen(
-                ["termux-open-url", u],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
-            return True
-        except Exception as e:
-            log.warning("Failed to open app URI via termux-open-url: %s", e)
-            return False
-
+        return bool(detach(["termux-open-url", u]))
     if MACOS:
-        try:
-            subprocess.Popen(["open", u], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True
-        except Exception as e:
-            log.warning("Failed to open app URI on macOS: %s", e)
-            return False
-
+        return bool(detach(["open", u]))
     if WINDOWS:
-        try:
-            os.startfile(u)
-            return True
-        except Exception as e:
-            log.warning("Failed to open app URI on Windows: %s", e)
-            return False
-
+        return start_file(u)
     return False
 
 
@@ -739,15 +722,7 @@ def open_url(url: str) -> bool:
             return True
 
     if ANDROID and find_program("termux-open-url"):
-        try:
-            subprocess.Popen(
-                ["termux-open-url", u],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
-            return True
-        except Exception as e:
-            log.warning("Failed to open URL via termux-open-url: %s", e)
-            return False
+        return bool(detach(["termux-open-url", u]))
 
     if MACOS:
         return _macos_open_url(u)
@@ -803,46 +778,19 @@ def _linux_open_url(url: str) -> bool:
 def _linux_try_browser(argv: list[str]) -> bool:
     if not argv or not argv[0]:
         return False
-    base = os.path.basename(argv[0])
-    timeout = 4.0 if base == "firefox" else 8.0
-    try:
-        r = subprocess.run(
-            argv, capture_output=True, text=True, timeout=timeout, check=False,
-        )
-        err = f"{r.stderr or ''}{r.stdout or ''}".lower()
-        if "already running" in err and "not responding" in err:
-            return False
-        if r.returncode == 0:
-            return True
-        if base in {"xdg-open", "gio"}:
-            return True
-    except subprocess.TimeoutExpired:
-        if base in {"xdg-open", "gio", "google-chrome", "chromium", "chromium-browser",
-                    "brave-browser", "microsoft-edge", "opera", "vivaldi"}:
-            return True
-    except Exception:
-        log.debug("suppressed browser launch exception", exc_info=True)
-    return False
+    return hand_on(argv, 4.0 if os.path.basename(argv[0]) == "firefox" else 8.0)
 
 
 def open_file(path: str | Path) -> bool:
     """Open a file with the system default application."""
     path = str(path)
-    try:
-        if ANDROID and find_program("termux-open"):
-            subprocess.Popen(["termux-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        elif WINDOWS:
-            os.startfile(path)
-        elif MACOS:
-            subprocess.Popen(["open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        elif find_program("xdg-open"):
-            subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
-            return False
-        return True
-    except Exception as e:
-        log.warning(f"Failed to open file {path}: {e}")
-        return False
+    if ANDROID and find_program("termux-open"):
+        return bool(detach(["termux-open", path]))
+    if WINDOWS:
+        return start_file(path)
+    if MACOS:
+        return bool(detach(["open", path]))
+    return bool(find_program("xdg-open") and detach(["xdg-open", path]))
 
 
 def open_app(app_name: str) -> bool:
@@ -850,37 +798,24 @@ def open_app(app_name: str) -> bool:
     app = normalize_app_name(app_name)
     if not app:
         return False
-    try:
-        if ANDROID:
-            if find_program("monkey"):
-                subprocess.Popen(["monkey", "-p", app, "1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                return True
-            if find_program("am"):
-                subprocess.Popen(
-                    ["am", "start", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", app],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                return True
-            return False
-        if WINDOWS:
-            if app.endswith(":") or app.startswith(("ms-", "shell:")):
-                os.startfile(app)
-                return True
-            exe = find_program(app) or find_program(f"{app}.exe")
-            subprocess.Popen([exe or app], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True
-        if MACOS:
-            subprocess.Popen(["open", "-a", app], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True
-        executable = find_program(app)
-        if executable:
-            subprocess.Popen([executable], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True
-        if app == "xdg-open":
-            return open_file(Path.home())
-    except Exception as e:
-        log.warning(f"Failed to open app {app_name!r}: {e}")
+    if ANDROID:
+        if find_program("monkey"):
+            return bool(detach(["monkey", "-p", app, "1"]))
+        if find_program("am"):
+            return bool(detach(["am", "start", "-a", "android.intent.action.MAIN",
+                                "-c", "android.intent.category.LAUNCHER", app]))
+        return False
+    if WINDOWS:
+        if app.endswith(":") or app.startswith(("ms-", "shell:")):
+            return start_file(app)
+        return bool(detach([find_program(app) or find_program(f"{app}.exe") or app]))
+    if MACOS:
+        return bool(detach(["open", "-a", app]))
+    executable = find_program(app)
+    if executable:
+        return bool(detach([executable]))
+    if app == "xdg-open":
+        return open_file(Path.home())
     return False
 
 
@@ -1388,43 +1323,23 @@ def set_muted(muted: bool) -> bool:
     return False
 
 
-@entry_point("audio_playback", "play a sound")
 def play_sound(path: str | Path) -> bool:
     """Play an audio file. Best-effort cross-platform."""
     path = str(path)
-    try:
-        if ANDROID:
-            if find_program("termux-media-player"):
-                subprocess.Popen(
-                    ["termux-media-player", "play", path],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-                )
-                return True
-        elif LINUX:
-            if find_program("paplay"):
-                subprocess.Popen(
-                    ["paplay", path],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-                )
-                return True
-            elif find_program("aplay"):
-                subprocess.Popen(
-                    ["aplay", path],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-                )
-                return True
-        elif MACOS:
-            subprocess.Popen(
-                ["afplay", path],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-            )
-            return True
-        elif WINDOWS:
+    if ANDROID:
+        return bool(find_program("termux-media-player") and detach(["termux-media-player", "play", path]))
+    if LINUX:
+        player = next((p for p in ("paplay", "aplay") if find_program(p)), "")
+        return bool(player and detach([player, path]))
+    if MACOS:
+        return bool(detach(["afplay", path]))
+    if WINDOWS:
+        try:
             import winsound
             winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
             return True
-    except Exception as e:
-        log.warning(f"Play sound failed: {e}")
+        except (ImportError, RuntimeError) as e:
+            log.warning("Play sound failed: %s", e)
     return False
 
 

@@ -86,14 +86,20 @@ def _h_focus_app(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _h_close_app(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    """An app closed by name on every OS (portable_app_control.close_app: its window, its own quit, then its
+    processes gone); only when that finds nothing of the name, a window titled with the word said, then the
+    processes it names, under process_guard's rules."""
     from eli.system.process_guard import safe_pkill
+    from eli.system.portable_app_control import close_app, close_tab
 
     name = str(args.get("name") or args.get("app") or args.get("target") or "").strip()
     if args.get("tab") and (args.get("site") or name):
-        from eli.system.portable_app_control import close_tab
         return {**close_tab(str(args.get("site") or name)), "action": a}
     if not name:
         return {"ok": False, "action": a, "error": "missing app name", "content": "Specify app to close.", "response": "Specify app to close."}
+    closed = close_app(name, force=bool(args.get("force")))
+    if closed.get("ok") or closed.get("handled"):
+        return {**closed, "action": a}
 
     from eli.utils import platform_compat as _pc_close
     if _pc_close.LINUX and find_program("wmctrl") and _run_ok(["wmctrl", "-c", name]):
@@ -161,6 +167,9 @@ _HANDLERS = {
     "SWITCH_WORKSPACE": _h_switch_workspace,
     "FOCUS_APP": _h_focus_app,
     "CLOSE_APP": _h_close_app,
+    "QUIT_APP": _h_close_app,
+    "EXIT_APP": _h_close_app,
+    "CLOSE_APPLICATION": _h_close_app,
 }
 for _alias in _MIN_APP_ALIASES:
     _HANDLERS[_alias] = _h_minimize_app

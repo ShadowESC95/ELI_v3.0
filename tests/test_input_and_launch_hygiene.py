@@ -11,7 +11,7 @@ capable:
     entries), and under Wayland pyautogui cannot inject input at all, so there
     was no working path. MOUSE_CONTROL was already fixed to prefer native
     tools; this is the other half of the same feature.
-  * `_popen()` discarded the Popen handle while the child was still running:
+  * the launcher discarded the Popen handle while the child was still running:
     "ResourceWarning: subprocess <pid> is still running" on every app launch.
     Worse than the warning, nothing ever reaped the child, so finished
     launches accumulated as zombies.
@@ -133,15 +133,26 @@ def test_empty_key_is_rejected():
 
 @pytest.mark.launches_apps
 def test_launched_children_are_tracked_and_reaped():
-    before = pac._reap_launched()
-    assert pac._popen(["true"]) is True
-    assert len(pac._LAUNCHED) >= 1
-    import time
-    for _ in range(40):
-        if pac._reap_launched() <= before:
-            break
-        time.sleep(0.05)
-    assert pac._reap_launched() <= before, "finished child was never reaped"
+    before = pc.reap_detached()
+    done = pc.detach([sys.executable, "-c", "pass"])
+    assert done is not None and done in pc._DETACHED
+    done.wait(timeout=60)
+    assert pc.reap_detached() <= before and done not in pc._DETACHED, "finished child was never reaped"
+
+
+@pytest.mark.launches_apps
+def test_a_program_still_running_keeps_its_handle_until_it_ends():
+    """Letting go of a running program's handle is what left zombies and ResourceWarnings, so a handle goes when
+    its program ends and not before, however many are running."""
+    running = pc.detach([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        pc.reap_detached()
+        assert running in pc._DETACHED
+    finally:
+        running.kill()
+        running.wait(timeout=60)
+    pc.reap_detached()
+    assert running not in pc._DETACHED
 
 
 def test_popen_emits_no_resource_warning():
@@ -149,10 +160,11 @@ def test_popen_emits_no_resource_warning():
     proc = subprocess.run(
         [sys.executable, "-W", "error::ResourceWarning", "-c",
          "import gc, time\n"
-         "from eli.system.portable_app_control import _popen, _reap_launched\n"
-         "[_popen(['true']) for _ in range(4)]\n"
+         "import sys\n"
+         "from eli.utils.platform_compat import detach, reap_detached\n"
+         "[detach([sys.executable, '-c', 'pass']).wait() for _ in range(4)]\n"
          "gc.collect(); time.sleep(0.4); gc.collect()\n"
-         "_reap_launched()\n"
+         "reap_detached()\n"
          "print('ok')\n"],
         cwd=str(Path(__file__).resolve().parents[1]),
         capture_output=True, timeout=180,
@@ -162,11 +174,3 @@ def test_popen_emits_no_resource_warning():
     assert proc.returncode == 0, err[-400:]
 
 
-def test_tracking_list_is_bounded():
-    """A pathological loop must not grow the handle list without limit."""
-    assert pac._MAX_TRACKED_LAUNCHES <= 256
-    for _ in range(pac._MAX_TRACKED_LAUNCHES + 20):
-        pac._LAUNCHED.append(type("P", (), {"poll": lambda self: None})())
-    pac._reap_launched()
-    assert len(pac._LAUNCHED) <= pac._MAX_TRACKED_LAUNCHES
-    pac._LAUNCHED.clear()

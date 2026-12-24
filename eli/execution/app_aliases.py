@@ -57,6 +57,8 @@ APP_ALIASES: Dict[str, str] = {
     "system monitor": "system monitor",
     "disk usage": "disk usage",
     "terminal app": "terminal",
+    "system settings": "settings",
+    "gnome settings": "settings",
     "mozilla": "firefox",
     "chrome browser": "chrome",
     "chromium browser": "chromium",

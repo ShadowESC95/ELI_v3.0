@@ -398,7 +398,7 @@ def linux_spotify(monkeypatch, tmp_path):
     monkeypatch.setattr(pac, "resolve_app", lambda q: pac.AppCandidate(
         name="Spotify", command=["spotify"], desktop_id="spotify.desktop", source="desktop"))
     monkeypatch.setattr(shutil, "which", lambda c, *a, **k: f"/usr/bin/{c}")
-    monkeypatch.setattr(pac, "_popen", lambda args: True)
+    monkeypatch.setattr(pac._pc, "detach", lambda argv, **_k: True)
     monkeypatch.setattr(pac, "_ready_signal", lambda target, needles: "")
     import time
     monkeypatch.setattr(time, "sleep", lambda *_: None)

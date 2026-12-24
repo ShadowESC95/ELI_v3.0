@@ -489,7 +489,6 @@ class ChromeIoMixin:
             log.debug("suppressed exception", exc_info=True)
 
     def _eli_server_open_firewall_terminal(self) -> None:
-        import shlex
         import sys
         cmd = (self._srv_fw_cmd.text() or "").strip()
         if not cmd:
@@ -499,33 +498,23 @@ class ChromeIoMixin:
                 "Start phone / Wi-Fi mode first, or copy a firewall command from the Connect tab.",
             )
             return
-        from eli.utils.platform_compat import terminal_argv
+        from eli.utils.platform_compat import detach, terminal_argv
 
         if sys.platform.startswith("win"):
             ps = (
                 f"Write-Host 'Run this as Administrator if it fails:'; "
                 f"{cmd}; Write-Host ''; pause"
             )
-            term_cmd = ["powershell", "-NoProfile", "-Command",
-                        f"Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile','-Command',{shlex.quote(ps)}"]
-            try:
-                subprocess.Popen(term_cmd)
+            quoted = "'" + ps.replace("'", "''") + "'"
+            if detach(["powershell", "-NoProfile", "-Command",
+                       f"Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile','-Command',{quoted}"]):
                 return
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
-            try:
-                subprocess.Popen(["powershell", "-NoProfile", "-Command", ps])
+            if detach(["powershell", "-NoProfile", "-Command", ps]):
                 return
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
         script = f"{cmd}\necho\necho Done. You can close this window.\nread -r -p 'Press Enter to close…' _"
         term_cmd = terminal_argv(["bash", "-lc", script])
-        if term_cmd:
-            try:
-                subprocess.Popen(term_cmd)
-                return
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
+        if term_cmd and detach(term_cmd):
+            return
         QMessageBox.information(
             self,
             "Firewall",

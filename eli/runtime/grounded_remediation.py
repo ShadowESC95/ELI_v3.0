@@ -320,14 +320,13 @@ def _run_in_terminal(cmd: str) -> dict:
     except Exception:
         pass
 
-    try:
-        subprocess.Popen(argv, start_new_session=True)
-    except Exception as e:
+    from eli.utils.platform_compat import detach
+    if detach(argv) is None:
         return {
             "cmd": cmd,
             "rc": 99,
             "out": "",
-            "err": f"Failed to launch terminal: {e}",
+            "err": f"Failed to launch terminal: {argv[0]} could not be started",
             "transport": "script_terminal_spawn",
         }
 

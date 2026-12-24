@@ -310,12 +310,8 @@ class _WorkspacesTab(QWidget):
             except Exception:
                 ok = False
             if not ok:
-                try:
-                    subprocess.Popen(["xdg-open", str(p)])
-                    ok = True
-                except Exception as ex:
-                    self._activate_log.append(f"  ✗ {p}: {ex}")
-                    continue
+                self._activate_log.append(f"  ✗ {p}: nothing here opens it")
+                continue
             self._activate_log.append(f"  ✓ opened {p}")
 
     def _new_ws(self):
@@ -402,8 +398,8 @@ class _WorkspacesTab(QWidget):
                 if not argv:
                     self._activate_log.append("    Skipped empty command")
                     continue
-                subprocess.Popen(argv)
-                self._activate_log.append("    OK")
+                from eli.utils.platform_compat import detach
+                self._activate_log.append("    OK" if detach(argv) else f"    Could not start: {argv[0]}")
             except ValueError as ex:
                 self._activate_log.append(f"    Parse error: {ex}")
             except FileNotFoundError:

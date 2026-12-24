@@ -14,7 +14,6 @@ import re
 from pathlib import Path
 
 from eli.utils.log import get_logger
-from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -2807,11 +2806,6 @@ CHAT_TIMEOUT_S = (10, 3600)
 from eli.execution.app_aliases import APP_ALIASES as _APP_ALIASES
 
 
-def _open_app_with_timeout(argv, timeout=30):
-    from eli.execution.effectors.system_helpers import open_app_with_timeout
-    return open_app_with_timeout(argv, timeout=timeout)
-
-
 def _notify(title: str, msg: str):
     try:
         if os.environ.get("ELI_NOTIFY", "1") == "1":
@@ -3025,213 +3019,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         return {"ok": True, "action": a, "count": len(capabilities), "capabilities": capabilities,
                 "capability_report": public_actions, "content": msg, "response": msg}
 
-    if a == "OPEN_IDE":
-        target = str((args or {}).get("name") or (args or {}).get("app") or (args or {}).get("target") or "").strip().lower()
-
-        generic = {
-            "", "ide", "the ide", "editor", "the editor",
-            "built in ide", "built-in ide", "gui ide", "eli ide",
-            "internal ide", "ide tab", "the ide tab"
-        }
-
-        alias_map = {
-            "vscode": "code",
-            "visual studio code": "code",
-            "virtual studio code": "code",
-            "vs code": "code",
-            "code": "code",
-            "gedit": "gedit",
-            "codium": "codium",
-            "kate": "kate",
-            "sublime": "subl",
-            "sublime text": "subl",
-        }
-
-        if target not in generic:
-            mapped = alias_map.get(target, target)
-            return _execute_impl("OPEN_APP", {"name": mapped})
-
-    if a == "OPEN_APP":
-        try:
-            name = ""
-            for _k in ("name", "app", "app_name", "application", "target", "program"):
-                _v = (args or {}).get(_k)
-                if _v is not None and str(_v).strip():
-                    name = str(_v).strip()
-                    break
-            candidates = list((args or {}).get("candidates") or [])
-
-            if not name and candidates:
-                name = str(candidates[0]).strip()
-
-            if not name:
-                return {
-                    "ok": False,
-                    "action": a,
-                    "error": "Missing app name",
-                    "content": "Missing app name",
-                    "response": "Missing app name",
-                }
-
-            _APP_FUZZY = {
-                "calender": "gnome-calendar",
-                "calander": "gnome-calendar",
-                "calendar": "gnome-calendar",
-                "calandar": "gnome-calendar",
-                "settings": "gnome-control-center",
-                "setting": "gnome-control-center",
-                "files": "nautilus",
-                "file manager": "nautilus",
-                "text editor": "gedit",
-                "editor": "gedit",
-                "gedit": "gedit",
-                "calculator": "gnome-calculator",
-                "calc": "gnome-calculator",
-                "terminal": "x-terminal-emulator", "term": "x-terminal-emulator",
-                "monitor": "gnome-system-monitor",
-                "system monitor": "gnome-system-monitor",
-                "music": "rhythmbox",
-                "photos": "eog",
-                "image viewer": "eog",
-                "screenshot": "gnome-screenshot",
-                "screen recorder": "obs",
-                "disk usage": "baobab",
-                "disks": "gnome-disks",
-                "chrome": "chromium",
-                "google chrome": "chromium",
-                "chromium": "chromium",
-                "camera": "snapshot",
-                "vscode": "code",
-                "visual studio code": "code",
-                "virtual studio code": "code",
-                "vs code": "code",
-                "code": "code",
-                "firefox": "firefox",
-            }
-
-            _KNOWN_GUI_BINARIES = {
-                "spotify", "discord", "thunderbird", "brave", "firefox",
-                "chromium", "libreoffice", "gnome-calendar", "gnome-control-center",
-                "nautilus", "gedit", "gnome-calculator", "gnome-terminal",
-                "gnome-system-monitor", "rhythmbox", "eog", "gnome-screenshot",
-                "obs", "baobab", "gnome-disks", "snapshot", "code", "codium",
-                "kate", "subl", "idle",
-            }
-
-            def _desktop_entry_exists(app_label: str) -> bool:
-                token = str(app_label or "").strip().lower()
-                if not token:
-                    return False
-                from eli.utils.platform_compat import LINUX
-                if not LINUX:
-                    from eli.system.portable_app_control import resolve_app
-                    return resolve_app(app_label).source != "unknown"
-
-                from eli.system.portable_app_control import _linux_desktop_dirs
-                for root in _linux_desktop_dirs():
-                    try:
-                        if root.exists():
-                            for _ in root.glob(f"*{token}*.desktop"):
-                                return True
-                    except Exception:
-                        log.debug("suppressed exception", exc_info=True)
-                return False
-
-            _WEB_APPS = {
-                "gmail": "https://mail.google.com",
-                "google mail": "https://mail.google.com",
-                "netflix": "https://www.netflix.com",
-                "youtube": "https://www.youtube.com",
-                "google calendar": "https://calendar.google.com",
-                "google drive": "https://drive.google.com",
-                "google docs": "https://docs.google.com",
-                "google sheets": "https://sheets.google.com",
-                "whatsapp": "https://web.whatsapp.com",
-                "spotify web": "https://open.spotify.com",
-                "twitter": "https://www.twitter.com",
-                "x": "https://www.x.com",
-                "instagram": "https://www.instagram.com",
-                "facebook": "https://www.facebook.com",
-                "reddit": "https://www.reddit.com",
-            }
-            _web_url = _WEB_APPS.get(name.lower())
-            if _web_url:
-                from eli.utils.platform_compat import open_url as _open_url
-                _open_url(_web_url)
-                msg = f"Opening {name} in browser."
-                return {"ok": True, "action": a, "content": msg, "response": msg}
-
-            app = _APP_FUZZY.get(name.lower(), name)
-
-            if re.search(r'[:\.,]', name) and len(name.split()) > 3:
-                msg = "I can't perform multi-step commands like that. Please break it down."
-                return {
-                    "ok": False,
-                    "action": a,
-                    "error": "launch_failed",
-                    "content": msg,
-                    "response": msg,
-                }
-
-            launch_list = [str(x).strip() for x in candidates if str(x).strip()] or [app]
-            if app not in launch_list:
-                launch_list.insert(0, app)
-
-            tries = []
-            last_err = "launch_failed"
-
-            for item in launch_list:
-                cmd = [item]
-                tries.append(cmd)
-                probe = _open_app_with_timeout(cmd)
-
-                gui_evidence = (
-                    _desktop_entry_exists(item)
-                    or _desktop_entry_exists(name)
-                    or _desktop_entry_exists(app)
-                    or item in _KNOWN_GUI_BINARIES
-                )
-
-                if (probe.get("ok") or probe.get("spawned")) and gui_evidence:
-                    msg = f"Opened app: {app}"
-                    return {
-                        "ok": True,
-                        "action": a,
-                        "content": msg,
-                        "response": msg,
-                        "tries": tries,
-                        "probe": probe,
-                    }
-
-                last_err = probe.get("stderr") or probe.get("error") or f"not_gui_or_not_launchable:{item}"
-
-            try:
-                from eli.runtime import grounded_remediation as _eli_gr
-                _diag = _eli_gr.diagnose_app(app)
-                if not _diag.get("ok", False):
-                    return _eli_gr.as_executor_result(_eli_gr.offer_for_result(_diag), ok=False)
-            except Exception as _gr_e:
-                last_err = f"{last_err}; remediation_error={_gr_e}"
-
-            msg = f"Could not open {app}."
-            return {
-                "ok": False,
-                "action": a,
-                "error": last_err,
-                "content": msg,
-                "response": msg,
-                "tries": tries,
-            }
-
-        except Exception as e:
-            return {
-                "ok": False,
-                "action": a,
-                "error": str(e),
-                "content": str(e),
-                "response": str(e),
-            }
-
     if a == "GET_PROPOSALS":
         try:
             lines: list[str] = []
@@ -3407,64 +3194,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         except Exception as e:
             msg = f"Repair playbook unavailable: {e}"
             return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
-
-    if a == "OPEN_IDE":
-        target = str(
-            (args or {}).get("name")
-            or (args or {}).get("app")
-            or (args or {}).get("target")
-            or (args or {}).get("path")
-            or (args or {}).get("text")
-            or (args or {}).get("query")
-            or ""
-        ).strip().lower()
-
-        generic = {
-            "", "ide", "the ide", "editor", "the editor",
-            "built in ide", "built-in ide", "gui ide", "eli ide",
-            "internal ide", "ide tab", "the ide tab"
-        }
-
-        alias_map = {
-            "vscode": "code",
-            "visual studio code": "code",
-            "virtual studio code": "code",
-            "vs code": "code",
-            "code": "code",
-            "gedit": "gedit",
-            "text editor": "gedit",
-            "codium": "codium",
-            "kate": "kate",
-            "sublime": "subl",
-            "sublime text": "subl",
-            "idle": "idle"
-        }
-
-        if target not in generic:
-            mapped = alias_map.get(target, target)
-            return _execute_impl("OPEN_APP", {"name": mapped})
-
-        for editor in ["code", "codium", "subl", "gedit", "kate"]:
-            try:
-                subprocess.Popen(
-                    [editor],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True
-                )
-                msg = f"Opened IDE: {editor}"
-                return {"ok": True, "action": a, "content": msg, "response": msg}
-            except FileNotFoundError:
-                continue
-
-        return {
-            "ok": False,
-            "action": a,
-            "error": "No IDE found",
-            "content": "No IDE found",
-            "response": "No IDE found"
-        }
-
 
     if a == "SEQUENCE":
         steps = args.get("steps") or []
@@ -3740,7 +3469,7 @@ def _action_pre_dispatch(
     args: "Optional[Dict[str, Any]]" = None,
     **kwargs,
 ) -> "Optional[Dict[str, Any]]":
-    """The actions answered before dispatch: OPEN_APP and OPEN_IDE's check first, CHECK_TARGET_STATUS and its kin,
+    """The actions answered before dispatch: CHECK_TARGET_STATUS and its kin,
     SELF_UPDATE and EXPLAIN_LAST_RESPONSE. A result when one is answered here, else None for execute().
     """
     a = str(action or "").upper().strip()
@@ -3754,27 +3483,6 @@ def _action_pre_dispatch(
             _msg = f"Control evidence failed for {a}: {_e!r}"
             return {"ok": False, "action": a, "error": repr(_e),
                     "content": _msg, "response": _msg}
-
-    if a in {"OPEN_APP", "OPEN_IDE"}:
-        from eli.runtime import grounded_remediation as _gr
-        _subject = (args.get("app") or args.get("name") or args.get("target")
-                    or args.get("message") or args.get("query") or "")
-        _app = _gr.extract_app_name(str(_subject))
-        if _app:
-            _diag = _gr.diagnose_app(_app)
-            if not _diag.get("ok", False):
-                return _gr.as_executor_result(_gr.offer_for_result(_diag), ok=False)
-            if a == "OPEN_IDE":
-                _open_args = dict(args)
-                _open_args["name"] = _app
-                _merged = dict(_open_args)
-                _merged.update(kwargs or {})
-                _result = _execute_impl(action="OPEN_APP", args=_merged)
-                _result = _normalize_result(_result)
-                _offer = _gr.capture_executor_failure("OPEN_APP", _open_args, _result)
-                if _offer:
-                    return _gr.as_executor_result(_offer, ok=False)
-                return _result
 
     if a in {"CHECK_TARGET_STATUS",
              "PREPARE_REMEDIATION", "CONFIRM_PENDING_REMEDIATION",
@@ -5387,71 +5095,6 @@ def _eli_voice_contract_arg_text(args, *keys):
             return str(val).strip()
     return ""
 
-def _eli_voice_contract_open_settings():
-    import os
-    import platform
-    import subprocess
-
-    system = platform.system().lower()
-
-    if system == "linux":
-        candidates = (
-            "gnome-control-center",
-            "systemsettings",
-            "xfce4-settings-manager",
-            "mate-control-center",
-            "cinnamon-settings",
-        )
-        for cmd in candidates:
-            resolved = find_program(cmd)
-            if resolved:
-                subprocess.Popen(
-                    [resolved],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-                return {
-                    "ok": True,
-                    "action": "OPEN_SYSTEM_SETTINGS",
-                    "content": f"Opened system settings: {cmd}",
-                    "response": f"Opened system settings: {cmd}",
-                }
-
-    if system == "darwin":
-        subprocess.Popen(
-            ["open", "-b", "com.apple.systempreferences"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        return {
-            "ok": True,
-            "action": "OPEN_SYSTEM_SETTINGS",
-            "content": "Opened system settings.",
-            "response": "Opened system settings.",
-        }
-
-    if system == "windows":
-        try:
-            os.startfile("ms-settings:")
-            return {
-                "ok": True,
-                "action": "OPEN_SYSTEM_SETTINGS",
-                "content": "Opened system settings.",
-                "response": "Opened system settings.",
-            }
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-
-    return {
-        "ok": False,
-        "action": "OPEN_SYSTEM_SETTINGS",
-        "error": "No supported system settings launcher was found on PATH.",
-        "content": "No supported system settings launcher was found on PATH.",
-        "response": "No supported system settings launcher was found on PATH.",
-    }
-
 def _eli_voice_contract_set_volume(percent):
     from eli.execution.effectors.system_helpers import volume_fallback
     return volume_fallback("set", level=max(0, min(100, int(percent))))
@@ -5474,13 +5117,6 @@ def _eli_voice_contract_direct_result(action, args):
             "response": str(msg),
         }
 
-    app_name = _eli_voice_contract_arg_text(args, "name", "app", "target", "application").lower()
-    if action_name == "OPEN_SYSTEM_SETTINGS" or (
-        action_name in {"OPEN_APP", "OPEN_APPLICATION", "LAUNCH_APP"}
-        and app_name in {"settings", "system settings", "gnome settings"}
-    ):
-        return _eli_voice_contract_open_settings()
-
     if action_name == "VOLUME":
         level = args.get("level", args.get("percent", args.get("value")))
         if level is not None:
@@ -5496,39 +5132,6 @@ def _eli_voice_contract_direct_result(action, args):
                     "content": f"Volume set failed: {exc}",
                     "response": f"Volume set failed: {exc}",
                 }
-
-    return None
-
-
-def _eli_v3_action_name(action):
-    return str(action or "").strip().upper().replace("-", "_")
-
-def _eli_v3_args(args):
-    return args if isinstance(args, dict) else {}
-
-def _eli_v3_direct_system_action(action, args=None):
-    action_name = _eli_v3_action_name(action)
-    data = _eli_v3_args(args)
-
-    if action_name in {"OPEN_APP", "LAUNCH_APP", "OPEN_APPLICATION"}:
-        from eli.system.portable_app_control import open_app
-        _r = open_app(data.get("name") or data.get("target") or data.get("app") or "")
-        if isinstance(_r, dict) and _r.get("ok"):
-            return _r
-        return None
-
-    if action_name in {"CLOSE_APP", "QUIT_APP", "EXIT_APP", "CLOSE_APPLICATION"}:
-        if data.get("tab") and (data.get("site") or data.get("name")):
-            from eli.system.portable_app_control import close_tab
-            return close_tab(str(data.get("site") or data.get("name")))
-        from eli.system.portable_app_control import close_app
-        _r = close_app(
-            data.get("name") or data.get("target") or data.get("app") or "",
-            force=bool(data.get("force", False)),
-        )
-        if isinstance(_r, dict) and (_r.get("ok") or _r.get("handled")):
-            return _r
-        return None
 
     return None
 
@@ -5610,11 +5213,6 @@ def _eli_exec_mw_reasoning_mode_status(ctx, nxt):
                     "response": msg}
         return {"ok": True, "action": "REASONING_MODE_STATUS", "content": msg, "response": msg}
     return nxt(ctx)
-
-
-def _eli_exec_mw_portable_apps(ctx, nxt):
-    direct = _eli_v3_direct_system_action(ctx["action"], ctx["args"])
-    return direct if direct is not None else nxt(ctx)
 
 
 def _eli_exec_mw_voice_direct(ctx, nxt):
@@ -5846,7 +5444,6 @@ _ELI_EXECUTOR_MIDDLEWARE_TABLE = (
     ("generated_checks", _eli_exec_mw_generated_checks),
     ("personal_memory_direct", _eli_exec_mw_personal_memory_direct),
     ("reasoning_mode_status", _eli_exec_mw_reasoning_mode_status),
-    ("portable_apps", _eli_exec_mw_portable_apps),
     ("voice_direct", _eli_exec_mw_voice_direct),
     ("written_documents", _eli_exec_mw_written_documents),
 )

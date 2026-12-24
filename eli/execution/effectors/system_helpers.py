@@ -15,30 +15,6 @@ from eli.utils.programs import find_program
 log = get_logger(__name__)
 
 
-def open_app_with_timeout(argv, timeout=30):
-    try:
-        proc = subprocess.Popen(
-            argv,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            start_new_session=True,
-        )
-        try:
-            out, err = proc.communicate(timeout=0.7)
-            return {
-                "ok": proc.returncode == 0,
-                "returncode": proc.returncode,
-                "stdout": out,
-                "stderr": err,
-                "argv": argv,
-            }
-        except subprocess.TimeoutExpired:
-            return {"ok": True, "spawned": True, "pid": proc.pid, "argv": argv}
-    except Exception as e:
-        return {"ok": False, "error": repr(e), "argv": argv}
-
-
 def open_file_system(path: str = "~") -> Dict[str, Any]:
     try:
         from eli.utils.platform_compat import open_file

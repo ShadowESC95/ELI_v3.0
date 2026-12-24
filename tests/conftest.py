@@ -142,9 +142,8 @@ def _tests_never_launch_apps(monkeypatch, request):
         return
     monkeypatch.setattr("eli.execution.media_runtime.open_spotify",
                         lambda: "Could not open Spotify: tests never launch it")
-    monkeypatch.setattr("eli.execution.effectors.system_helpers.open_app_with_timeout",
-                        lambda argv, timeout=30: {"ok": False, "error": "tests never launch apps", "argv": argv})
-    monkeypatch.setattr("eli.system.portable_app_control._popen", lambda args: False)
+    monkeypatch.setattr("eli.utils.platform_compat.detach", lambda argv, **_k: None)
+    monkeypatch.setattr("eli.utils.platform_compat.start_file", lambda target: False)
 
 
 @pytest.fixture(autouse=True)

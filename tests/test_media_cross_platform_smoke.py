@@ -28,14 +28,15 @@ def test_mpv_socket_path_windows():
     assert "pipe" in p.lower() or "\\\\" in p
 
 
+@pytest.mark.launches_apps
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS browser open smoke")
 def test_macos_open_url_smoke(monkeypatch):
     import subprocess
     from eli.utils import platform_compat as pc
     calls = []
     monkeypatch.delenv("ELI_BROWSER", raising=False)
-    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: calls.append(a) or type("P", (), {"poll": lambda s: 0})())
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: calls.append(a[0]) or type("R", (), {"returncode": 0})())
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: calls.append(a[0]) or type(
+        "P", (), {"poll": lambda s: 0, "wait": lambda s, timeout=None: 0})())
     monkeypatch.setattr(pc, "MACOS", True)
     monkeypatch.setattr(pc, "LINUX", False)
     monkeypatch.setattr(pc, "WINDOWS", False)
@@ -43,6 +44,7 @@ def test_macos_open_url_smoke(monkeypatch):
     assert calls == [["open", "https://example.com"]]
 
 
+@pytest.mark.launches_apps
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows browser open smoke")
 def test_windows_open_url_smoke(monkeypatch):
     import subprocess

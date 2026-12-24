@@ -11,7 +11,6 @@ This module deliberately does not own STT, wake words, routing, or GUI logic.
 """
 
 
-import subprocess
 from typing import Any, Callable, Mapping
 
 from eli.utils.log import get_logger
@@ -112,16 +111,8 @@ def _launch_spotify() -> str:
         for argv in candidates:
             if not find_program(argv[0]):
                 continue
-            try:
-                subprocess.Popen(
-                    argv,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
+            if _pc.detach(argv):
                 return "Opened app: spotify"
-            except Exception:
-                continue
         try:
             if _pc.open_app_uri("spotify:"):
                 return "Opened app: spotify"
@@ -309,16 +300,8 @@ def open_streaming_app(canon: str) -> bool:
 
     if _pc.MACOS:
         label = _streaming_display_name(key)
-        try:
-            subprocess.Popen(
-                ["open", "-a", label],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
+        if _pc.detach(["open", "-a", label]):
             return True
-        except Exception:
-            log.debug("suppressed streaming app open on macOS", exc_info=True)
 
     if _pc.WINDOWS:
         try:
@@ -328,18 +311,8 @@ def open_streaming_app(canon: str) -> bool:
             log.debug("suppressed streaming app open on Windows", exc_info=True)
 
     for argv in _STREAMING_APP_LAUNCHERS.get(key, [[key]]):
-        if not argv or not find_program(argv[0]):
-            continue
-        try:
-            subprocess.Popen(
-                argv,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
+        if argv and find_program(argv[0]) and _pc.detach(argv):
             return True
-        except Exception:
-            continue
 
     try:
         from eli.system.portable_app_control import open_app as _open_app

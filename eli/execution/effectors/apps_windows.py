@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from typing import Any, Dict
 from eli.utils.log import get_logger
-from eli.utils.programs import find_program
 log = get_logger(__name__)
 
 
@@ -48,11 +47,10 @@ def _eli_open_url_action(raw_url=None, *, query=None):
     - Accepts http/https URLs.
     - Accepts bare domains like github.com and normalizes to https://github.com.
     - Blocks unsupported schemes such as file:, javascript:, data:, ftp:, etc.
-    - Uses xdg-open without shell=True.
+    - Opened by this OS's own handler, or the browser ELI is set to (platform_compat.open_url).
     """
     from urllib.parse import urlparse, unquote_plus
-    import subprocess
-    import webbrowser
+    from eli.utils.platform_compat import open_url
 
     value = str(raw_url or "").strip()
     query = str(query or "").strip()
@@ -113,17 +111,10 @@ def _eli_open_url_action(raw_url=None, *, query=None):
         }
 
     try:
-        opener = find_program("xdg-open")
-        if opener:
-            subprocess.Popen(
-                [opener, value],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-        else:
-            webbrowser.open(value, new=2)
-
+        if not open_url(value):
+            msg = f"Nothing on this system opened {value}."
+            return {"ok": False, "action": "OPEN_URL", "url": value, "error": msg,
+                    "content": f"⚡ Could not open URL. {msg}", "response": f"⚡ Could not open URL. {msg}"}
         msg = f"{searched}: {value}" if searched else f"Opened URL: {value}"
         return {
             "ok": True,

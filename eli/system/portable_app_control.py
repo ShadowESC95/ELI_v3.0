@@ -6,11 +6,11 @@ import os
 import re
 import shlex
 import subprocess
-import threading
 import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Optional
+from eli.utils import platform_compat as _pc
 from eli.utils.programs import find_program
 
 log = logging.getLogger(__name__)
@@ -56,42 +56,6 @@ def _run(args: list[str], timeout: float = _TOOL_WAIT_S) -> subprocess.Completed
     except subprocess.TimeoutExpired:
         log.warning("%s did not finish within %g s and was ended", Path(str(args[0])).name, timeout)
         return subprocess.CompletedProcess(args, 1, stdout="", stderr=f"did not finish within {timeout:g} s")
-
-
-_LAUNCHED: list = []
-_LAUNCH_LOCK = threading.Lock()
-_MAX_TRACKED_LAUNCHES = 64
-
-
-def _reap_launched() -> int:
-    """Drop handles whose child has exited (poll() reaps it). Returns how many are still running."""
-    with _LAUNCH_LOCK:
-        alive = []
-        for proc in _LAUNCHED:
-            try:
-                if proc.poll() is None:
-                    alive.append(proc)
-            except Exception:
-                continue
-        _LAUNCHED[:] = alive
-        if len(_LAUNCHED) > _MAX_TRACKED_LAUNCHES:
-            del _LAUNCHED[:-_MAX_TRACKED_LAUNCHES]
-        return len(_LAUNCHED)
-
-
-def _popen(args: list[str]) -> bool:
-    try:
-        _reap_launched()
-        proc = subprocess.Popen(
-            args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        with _LAUNCH_LOCK:
-            _LAUNCHED.append(proc)
-        return True
-    except Exception:
-        log.debug("app launch failed: %s", args, exc_info=True)
-        return False
 
 
 def _osa_quote(name: str) -> str:
@@ -420,8 +384,9 @@ def _await_ready(target: "AppCandidate", needles: list[str], was_running: bool) 
     return {"ok": True, "ready": False}
 
 
-def open_app(name: str) -> dict:
-    target = resolve_app(name)
+def open_app(name: str, target: Optional[AppCandidate] = None) -> dict:
+    """Open the installed app `name` resolves to (`target` when it is already resolved), waiting until it is up."""
+    target = target or resolve_app(name)
     sysname = _system()
     if not target.name:
         return _result(False, "OPEN_APP", "No app name supplied.")
@@ -433,13 +398,13 @@ def open_app(name: str) -> dict:
         found = bool(target.desktop_id or (target.command and find_program(target.command[0])) or find_program(target.name))
         launched = False
         launcher = find_program("gtk-launch")
-        if launcher and target.desktop_id and _popen([launcher, target.desktop_id]):
+        if launcher and target.desktop_id and _pc.detach([launcher, target.desktop_id]):
             launched = True
-        elif target.command and find_program(target.command[0]) and _popen(target.command):
+        elif target.command and find_program(target.command[0]) and _pc.detach(target.command):
             launched = True
         else:
             exe = find_program(target.name)
-            launched = bool(exe and _popen([exe]))
+            launched = bool(exe and _pc.detach([exe]))
         if launched:
             up = _await_ready(target, needles, was_running)
             if up.get("died"):
@@ -456,7 +421,7 @@ def open_app(name: str) -> dict:
 
     if sysname == "darwin":
         opener = find_program("open")
-        if opener and _popen([opener, "-a", target.name]):
+        if opener and _pc.detach([opener, "-a", target.name]):
             return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__)
 
     if sysname == "windows":

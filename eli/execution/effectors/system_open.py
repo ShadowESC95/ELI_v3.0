@@ -9,7 +9,6 @@ from typing import Any, Dict
 from eli.utils.log import get_logger
 from eli.execution.effectors._base import _open_in_browser
 from eli.execution.effectors.system_helpers import (
-    open_app_with_timeout,
     open_browser,
     open_file_system,
 )
@@ -119,16 +118,16 @@ def _h_open_file_system(a, args):
         if low_target in {"trash", "/trash", "recycle bin", "bin"}:
             from eli.utils import platform_compat as _pc_trash
             if _pc_trash.WINDOWS:
-                probe = open_app_with_timeout(["explorer.exe", "shell:RecycleBinFolder"])
+                argv = ["explorer.exe", "shell:RecycleBinFolder"]
             elif _pc_trash.MACOS:
-                probe = open_app_with_timeout(["open", os.path.expanduser("~/.Trash")])
+                argv = ["open", os.path.expanduser("~/.Trash")]
             else:
-                probe = open_app_with_timeout(["xdg-open", "trash:///"])
-            if probe.get("ok") or probe.get("spawned"):
-                msg = "Opened folder: trash:///"
-                return {"ok": True, "action": a, "content": msg, "response": msg, "probe": probe}
-            return {"ok": False, "action": a, "error": probe.get("stderr") or probe.get("error") or "trash_open_failed",
-                    "content": "Could not open trash.", "response": "Could not open trash."}
+                argv = ["xdg-open", "trash:///"]
+            if _pc_trash.hand_on(argv, 0.7):
+                msg = "Opened the trash."
+                return {"ok": True, "action": a, "content": msg, "response": msg}
+            msg = f"Could not open the trash: {argv[0]} ended with an error."
+            return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
 
         if low_target in HOME_NAMES or not low_target:
             resolved = str(Path.home())
@@ -184,9 +183,9 @@ def _h_open_file_system(a, args):
         return {
             "ok": False,
             "action": a,
-            "error": probe.get("stderr") or probe.get("error") or "xdg_open_failed",
-            "content": f"Could not open folder: {resolved}",
-            "response": f"Could not open folder: {resolved}",
+            "error": f"Nothing here opens {resolved}",
+            "content": f"Could not open folder: {resolved}: nothing here opens it.",
+            "response": f"Could not open folder: {resolved}: nothing here opens it.",
         }
 
     except Exception as e:
@@ -222,9 +221,67 @@ def _h_open_media_hub(a, args):
         return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
 
+_APP_NAME_KEYS = ("name", "app", "app_name", "application", "target", "program")
+
+
+def _h_open_app(a, args):
+    """An app by the name said: the installed app of that name; else this OS's app for that role ("settings",
+    "calculator", "files", ...); else the site of that name; else a program of that name; and when none of them
+    is here, what installs it."""
+    from eli.execution.app_aliases import APP_ALIASES, WEBSITE_ALIASES
+    from eli.system.portable_app_control import open_app, resolve_app
+    from eli.utils.platform_compat import open_role, open_url
+    args = args if isinstance(args, dict) else {}
+    name = next((str(args[k]).strip() for k in _APP_NAME_KEYS if str(args.get(k) or "").strip()), "")
+    if not name:
+        msg = "No app name was given."
+        return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
+    target = resolve_app(name)
+    if target.source != "unknown":
+        return open_app(name, target)
+    role = APP_ALIASES.get(name.lower(), name.lower())
+    opened = open_role(role)
+    if opened:
+        msg = f"Opened {name}."
+        return {"ok": True, "action": a, "opened": opened, "content": msg, "response": msg}
+    site = WEBSITE_ALIASES.get(role, "")
+    if site.startswith(("http://", "https://")) and open_url(site):
+        msg = f"Opened {name} in the browser."
+        return {"ok": True, "action": a, "url": site, "content": msg, "response": msg}
+    tried = open_app(name, target)
+    if tried.get("ok") or tried.get("found") is not False:
+        return tried
+    from eli.runtime import grounded_remediation as gr
+    diagnosis = gr.diagnose_app(name)
+    return tried if diagnosis.get("ok", False) else gr.as_executor_result(gr.offer_for_result(diagnosis), ok=False)
+
+
+_EDITOR_WORDS = frozenset(("", "ide", "the ide", "editor", "the editor", "code editor", "built in ide",
+                           "built-in ide", "gui ide", "eli ide", "internal ide", "ide tab", "the ide tab"))
+
+
+def _h_open_ide(a, args):
+    """A code editor: the one named, opened like any app; else this OS's first installed editor."""
+    from eli.utils.platform_compat import open_role
+    args = args if isinstance(args, dict) else {}
+    name = next((str(args[k]).strip() for k in _APP_NAME_KEYS if str(args.get(k) or "").strip()), "")
+    if name.lower() not in _EDITOR_WORDS:
+        return _h_open_app(a, {**args, "name": name})
+    opened = open_role("ide")
+    if opened:
+        msg = f"Opened {opened}."
+        return {"ok": True, "action": a, "opened": opened, "content": msg, "response": msg}
+    msg = "No code editor is installed here."
+    return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
+
+
 from eli.execution.effectors.registry import register as _register
 
 for _action, _fn in {
+    "OPEN_APP": _h_open_app,
+    "LAUNCH_APP": _h_open_app,
+    "OPEN_APPLICATION": _h_open_app,
+    "OPEN_IDE": _h_open_ide,
     "OPEN_AUDIO_SETTINGS": _h_open_audio_settings,
     "OPEN_BROWSER": _h_open_browser,
     "OPEN_SYSTEM_SETTINGS": _h_open_system_settings,
