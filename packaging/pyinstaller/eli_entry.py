@@ -873,7 +873,9 @@ def _first_run_model_offer() -> None:
                 "model (a download resumes where it stopped).",
             )
     except Exception:
-        pass  # never block the GUI boot
+        # never blocks the window, which offers the models in its own first-boot wizard; said in the console log
+        import traceback
+        print("[first-run] the model chooser could not be shown:\n" + traceback.format_exc(), file=sys.stderr)
 
 
 def _gpu_pack_module():
