@@ -241,13 +241,13 @@ WOA_EOF
         for _plat in win_amd64 win_arm64; do
             for _pv in $(python3 "$PROJECT_ROOT/scripts/eli_env.py" versions | tr -d .); do      # what pyproject declares
                 python3 -m pip download -r "$PROJECT_ROOT/requirements-portable-bootstrap.txt" \
-                    -d "$STAGING/wheelhouse" \
+                    -c "$PROJECT_ROOT/requirements.lock.txt" -d "$STAGING/wheelhouse" \
                     --platform "$_plat" --python-version "$_pv" --implementation cp \
                     --abi "cp${_pv}" --only-binary=:all: --prefer-binary -q 2>/dev/null || true
             done
         done
         python3 -m pip download -r "$PROJECT_ROOT/requirements-portable-bootstrap.txt" \
-            -d "$STAGING/wheelhouse" --prefer-binary -q 2>/dev/null || true
+            -c "$PROJECT_ROOT/requirements.lock.txt" -d "$STAGING/wheelhouse" --prefer-binary -q 2>/dev/null || true
         python3 "$PROJECT_ROOT/packaging/gpl_sources.py" --leave-out "$STAGING/wheelhouse"
         python3 "$PROJECT_ROOT/packaging/gpl_sources.py" --check-wheels "$STAGING/wheelhouse"
     fi

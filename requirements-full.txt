@@ -95,7 +95,6 @@ urllib3>=2.6
 # Windows endpoint audio support
 comtypes>=1.2; sys_platform == "win32"
 pycaw; sys_platform == "win32"
-pywin32; sys_platform == "win32"   # Start-menu shortcuts
 
 # ── Server + runtime features (one-click parity across platforms; added 2026-06-18) ──
 fastapi>=0.110

@@ -57,19 +57,13 @@ dependencies = [
     "Jinja2>=3.1",        # the model's chat template (eli/cognition/chat_template.py)
     "comtypes>=1.2; sys_platform == 'win32'",
     "pycaw; sys_platform == 'win32'",
-    "pywin32; sys_platform == 'win32'",   # Start-menu shortcuts (eli/runtime/desktop_launchers.py)
     # Window. GUI binding policy:
     #   PySide6 is the canonical Qt binding for ELI. It is licensed LGPLv3,
     #   which permits dynamic linking from proprietary or differently-licensed
     #   code (Python always loads C extensions dynamically), so the binding
     #   itself does not impose copyleft on the rest of this project.
     #
-    #   PyQt6 is intentionally NOT a dependency here. PyQt6 is GPLv3 and would
-    #   force the entire shipped binary to be GPL, blocking proprietary
-    #   distribution. The runtime shim at eli/gui/qt_compat.py allows users
-    #   who already have PyQt6/PyQt5 installed to run from source, but the
-    #   packaged distribution must remain PySide6-only to honour the
-    #   project license declared above.
+    #   PyQt is GPL and ELI never imports it: PySide6 is the only binding.
     # 6.12.0 loses a reference to None on every Qt call on Python 3.11 and earlier, which aborts the
     # app ("deallocating None"); eli/core/singleton_refs.py guards it, builds should not ship it.
     "PySide6>=6.5,!=6.12.0; python_version < '3.12'",

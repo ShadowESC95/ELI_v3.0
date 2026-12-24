@@ -11,7 +11,6 @@ mss>=9.0
 PyAutoGUI>=0.9.54
 comtypes>=1.2
 pycaw
-pywin32   # Start-menu shortcuts
 python-dotenv>=1.0
 PyYAML>=6.0
 tqdm>=4.67

@@ -5,7 +5,7 @@ This document defines the maintained source-checkout environment for ELI.
 ## GUI binding policy
 
 ELI's maintained desktop GUI path is **PySide6**.  
-Do not treat PyQt5 or PyQt6 as required project dependencies unless a separate experimental branch explicitly needs them.
+PyQt is GPL and ELI never imports it.
 
 ## Standard source-checkout install
 
@@ -51,8 +51,6 @@ The canonical top-level install surfaces are:
 - `requirements-windows.txt` — Windows profile
 - `requirements-macos.txt` — macOS profile
 - `requirements-android.txt` — Android / Termux headless profile
-
-Generated or audit-derived requirement inventories may exist under `requirements/generated/`, but they are not the first-class onboarding contract unless explicitly promoted into the maintained setup flow.
 
 ## Runtime portability contract
 

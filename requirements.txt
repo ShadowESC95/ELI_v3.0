@@ -20,15 +20,11 @@ packaging==26.1
 typing_extensions==4.15.0
 
 # ── GUI ───────────────────────────────────────────────────────────────────────
-PySide6==6.11.0
-PySide6_Addons==6.11.0
-PySide6_Essentials==6.11.0
-shiboken6==6.11.0
-# IDE editor: ELI ships its own native code editor (eli/gui/code_editor.py —
-# line numbers, Python highlighting, auto-indent) because QScintilla has no
-# PySide6 build (Riverbank ships Qsci for PyQt only, GPL/commercial licensed).
-# If you run ELI on your own PyQt6 install, `pip install PyQt6-QScintilla`
-# and the IDE upgrades to QScintilla automatically.
+PySide6==6.11.1
+PySide6_Addons==6.11.1
+PySide6_Essentials==6.11.1
+shiboken6==6.11.1
+# The IDE's editor is ELI's own (eli/gui/code_editor.py): QScintilla has no PySide6 build.
 
 # ── LLM inference ─────────────────────────────────────────────────────────────
 # llama-cpp-python is not listed here: ELI runs its own build of it, compiled from the pinned, checked

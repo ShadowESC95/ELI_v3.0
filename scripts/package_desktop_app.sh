@@ -136,7 +136,7 @@ mkdir -p "$STAGING/wheelhouse"
 if [ "${ELI_PORTABLE_WHEELHOUSE:-1}" = "1" ]; then
   echo "[package]   bundling portable GUI bootstrap wheels (offline-first install)…"
   if [ -f "$ROOT/requirements-portable-bootstrap.txt" ]; then
-    "$PYTHON" -m pip download -r "$ROOT/requirements-portable-bootstrap.txt" \
+    "$PYTHON" -m pip download -r "$ROOT/requirements-portable-bootstrap.txt" -c "$ROOT/requirements.lock.txt" \
       -d "$STAGING/wheelhouse" --prefer-binary -q 2>/dev/null || true
   fi
   for _plat in manylinux2014_x86_64 manylinux2014_aarch64; do
@@ -144,7 +144,7 @@ if [ "${ELI_PORTABLE_WHEELHOUSE:-1}" = "1" ]; then
       "$PYTHON" -m pip download -d "$STAGING/wheelhouse" \
         --platform "$_plat" --python-version "$_pv" --implementation cp \
         --abi "cp${_pv}" --only-binary=:all: --prefer-binary \
-        'PySide6>=6.6.0' 'shiboken6>=6.6.0' -q 2>/dev/null || true
+        -r "$ROOT/requirements-portable-bootstrap.txt" -c "$ROOT/requirements.lock.txt" -q 2>/dev/null || true
     done
   done
 fi

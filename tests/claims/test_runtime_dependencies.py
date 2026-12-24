@@ -45,14 +45,11 @@ DISTRIBUTION = {
     "faiss": "faiss-cpu",
     "llama_cpp": "llama-cpp-python",
     "pycrfsuite": "python-crfsuite",
-    "win32com": "pywin32",
     "yara": "yara-python",
     "Xlib": "python-xlib",
 }
 
 NOT_DECLARED = {
-    "PyQt5": "a GPL binding; ELI ships PySide6, and eli/gui/qt_compat.py uses PyQt only where the user has it",
-    "PyQt6": "a GPL binding; ELI ships PySide6, and eli/gui/qt_compat.py uses PyQt only where the user has it",
     "gi": "PyGObject comes with the Linux desktop (python3-gi); pip cannot build it without the system's "
           "own build files, and a packaged ELI asks the system's Python for it",
     "flash_attn": "an optional speed-up for Qwen3-TTS, built for the user's own CUDA (PyPI has no wheels); "
