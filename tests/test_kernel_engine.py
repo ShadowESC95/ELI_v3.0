@@ -178,7 +178,7 @@ def test_a_one_line_question_after_earlier_turns_is_not_read_as_asking_for_depth
     from eli.kernel import request_context as rc
     from eli.runtime.session_continuity import _HISTORY_NOTE
     asked = "what time does the bakery open?"
-    prompt = f"[Recent conversation — {_HISTORY_NOTE}]\nYou: hello\nELI: hi\n\nYou: {asked}"
+    prompt = f"[Recent conversation — {_HISTORY_NOTE}]\nUser: hello\nELI: hi\n\nUser: {asked}"
     token = rc.turn_facts_var.set({"request_id": "req-d", "user_input": asked})
     try:
         system = engine._build_enhanced_system(user_input=prompt, reasoning_mode="quick")

@@ -35,6 +35,7 @@ from eli.cognition import context_budget as _ctx_budget
 from eli.kernel.stages._common import _phatic_generation_budget
 
 
+from eli.cognition.evidence_format import ASKED as _ASKED, PERSON as _PERSON
 from eli.kernel.stages.guards import (
     _is_repeat_of_recent,
     _failed_executor_is_failed_block,
@@ -795,7 +796,7 @@ class GenerationMixin:
                                 from eli.cognition.evidence_format import turn_stamp as _ts_label
                                 _thread_lines = []
                                 for _t in _thread[-12:]:
-                                    _r = "You" if _t.get("role") == "user" else "ELI"
+                                    _r = _PERSON if _t.get("role") == "user" else "ELI"
                                     _c = (_t.get("content") or "").replace("\n", " ")[:280]
                                     _st = _ts_label(_t.get("timestamp"))
                                     _thread_lines.append(f"[{_st}] {_r}: {_c}" if _st else f"{_r}: {_c}")
@@ -811,7 +812,7 @@ class GenerationMixin:
                                     "is, then resolve it with a concrete answer or fix. Do NOT repeat your "
                                     "previous reply, and do NOT re-ask a question they already rejected.]"
                                 )
-                            prompt = _block + "\n\nYou: " + _orig_msg
+                            prompt = _block + _ASKED + _orig_msg
                     except Exception:
                         log.debug("suppressed exception", exc_info=True)
 
@@ -835,9 +836,9 @@ class GenerationMixin:
                         _rec_blk = _record_block(_rec_rows)
                         if _rec_blk and _rec_blk not in prompt:
                             enhanced_system = enhanced_system.replace(_rec_blk, "")
-                            _rh, _rsep, _rmsg = prompt.rpartition("\n\nYou: ")
+                            _rh, _rsep, _rmsg = prompt.rpartition(_ASKED)
                             prompt = (_rh + "\n" + _rec_blk + _rsep + _rmsg) if _rsep else (
-                                _rec_blk + "\n\nYou: " + prompt)
+                                _rec_blk + _ASKED + prompt)
                 except Exception:
                     log.debug("[COGNITIVE] turn record placement skipped", exc_info=True)
                 # Pre-flight clamp

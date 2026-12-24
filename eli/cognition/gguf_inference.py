@@ -51,7 +51,8 @@ def _eli_normalize_prompt(prompt=None, messages=None, system=None, **kwargs):
     except Exception:
         log.debug("earlier turns not laid out", exc_info=True)
         block = ""
-    return sys_text, (block + "\n\nYou: " + asked) if block else asked
+    from eli.cognition.evidence_format import ASKED
+    return sys_text, (block + ASKED + asked) if block else asked
 
 
 import itertools

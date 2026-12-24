@@ -13,6 +13,7 @@ from eli.execution.executor_enhanced import execute as execute_action
 from eli.core.paths import get_paths
 from eli.core import runtime_settings as runtime_settings
 from eli.core import config
+from eli.cognition.evidence_format import ASKED, PERSON
 from eli.runtime.self_improvement import get_self_improvement
 from eli.memory import get_memory
 
@@ -2794,7 +2795,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     _content = str(_t.get("content") or "").strip()
                     if not _content or (_role == "user" and _content == str(user_input or "").strip()):
                         continue
-                    _lines.append(f"User: {_content[:600]}" if _role == "user" else f"You: {_content[:900]}")
+                    _lines.append(f"{PERSON}: {_content[:600]}" if _role == "user" else f"ELI: {_content[:900]}")
                 _prior = "The exchange you are correcting (oldest first):\n" + "\n".join(_lines) + "\n\n"
         except Exception:
             log.debug("[COGNITIVE] correction: prior turn lookup failed", exc_info=True)
@@ -2802,7 +2803,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             # the reply this turn corrects, as this engine last gave it, when the stored turns do not hold it yet:
             # without it the repair saw only the complaint (264 tokens) and apologised for nothing in particular
             _prev_eli = str(self._last_response).strip()
-            _prior = f"The exchange you are correcting:\nYou: {_prev_eli[:900]}\n\n"
+            _prior = f"The exchange you are correcting:\nELI: {_prev_eli[:900]}\n\n"
 
         _low_corr = (user_input or "").lower()
 
@@ -3121,7 +3122,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             _block = build_inline_exchange_block(_recent, user_input=_orig)
             if not _block:
                 return _orig
-            return _block + "\n\nYou: " + _orig
+            return _block + ASKED + _orig
         except Exception:
             log.debug("[COGNITIVE] recent exchange prepend skipped", exc_info=True)
             return _orig

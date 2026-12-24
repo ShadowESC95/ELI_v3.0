@@ -199,7 +199,7 @@ def test_the_period_log_holds_who_came_into_elis_world_and_what_was_said_there(m
     out = format_period_log(tr, "were we in vr yesterday?")
     assert asked == [(start - 3600, start + 7200)]
     assert "you came in with the headset, in the range" in out and "you left after 42 min (the link closed)" in out
-    assert "You (in VR): set up the targets again" in out and "You: back at the desk now" in out
+    assert "User (in VR): set up the targets again" in out and "User: back at the desk now" in out
     assert out.index("came in") < out.index("set up the targets") < out.index("left after")
 
 
@@ -240,7 +240,7 @@ def test_without_a_presence_record_the_period_log_is_as_it_was(monkeypatch):
     tr = SimpleNamespace(window_stats={"since": start, "until": start + 3600}, actions=[],
                          conv_hits=[{"content": "hello", "timestamp": start + 60, "session_id": "desk"}])
     out = format_period_log(tr, "what did i say?")
-    assert "ELI's world" not in out and "You: hello" in out
+    assert "ELI's world" not in out and "User: hello" in out
 
 
 def test_a_period_says_where_each_turn_was_said_and_who_came_into_the_rooms(engine, monkeypatch):
@@ -268,7 +268,7 @@ def test_a_period_says_where_each_turn_was_said_and_who_came_into_the_rooms(engi
     q = "what did we do the past week"
     _kw, _sem, tr = orchestrator_retrieve(engine, q, q, _plan(q))
     log_text = format_period_log(tr, q)
-    assert "You (in VR): can you light the fire in here" in log_text
+    assert "User (in VR): can you light the fire in here" in log_text
     assert "Presence: A body arrived: ELI VR (headset) joined ELI in the Reading Room." in log_text
     lines = log_text.splitlines()
     assert lines.index(next(l for l in lines if "Presence:" in l)) < lines.index(next(l for l in lines if "in VR" in l))

@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from eli.memory.retrieval import TurnRetrievalResult, retrieve_for_turn
 from eli.utils.log import get_logger
+from eli.cognition.evidence_format import PERSON
 from eli.runtime.memory_provenance import is_explicit_memory_audit_query
 
 log = get_logger(__name__)
@@ -363,7 +364,7 @@ def _bundle_work(since: float, until: float) -> List[Tuple[float, str, bool, str
 
 
 def format_period_log(tr: TurnRetrievalResult, query: str = "", *, max_chars: int = 6000) -> str:
-    """The period a question asks about, in order: what the user said and where ("You (in VR): ..."),
+    """The period a question asks about, in order: what the user said and where ("User (in VR): ..."),
     what ELI ran (each line the executor's own report), and who came into ELI's rooms
     (retrieval.presence_between). ELI's own prose replies are left out (a made-up reply would turn
     into history). The actions the question is about come first; when the rest doesn't fit, each
@@ -380,7 +381,7 @@ def format_period_log(tr: TurnRetrievalResult, query: str = "", *, max_chars: in
         ts = t.get("timestamp") or t.get("ts")
         if txt and ts:
             place = where(t.get("session_id"))
-            rows.append((float(ts), f"You{f' ({place})' if place else ''}: {txt[:200]}", False, "", None))
+            rows.append((float(ts), f"{PERSON}{f' ({place})' if place else ''}: {txt[:200]}", False, "", None))
     # Who came into ELI's rooms: the presence record where it covers the period, else the presence notes among the memories.
     vr = _vr_sessions(float(stats["since"]), float(stats["until"]))
     rows.extend((*r, None) for r in vr)
