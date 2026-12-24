@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from eli.execution.router_enhanced import route
@@ -136,8 +138,8 @@ def test_phase71_router_uses_explicit_priority_pipeline():
 def test_phase71_grounding_gate_uses_immutable_policy_engine():
     from eli.runtime import deterministic_grounding_gate as gate
 
-    assert getattr(gate, "_ELI_DETERMINISTIC_GROUNDING_POLICY_ENGINE_V1", False) is True
-    assert callable(gate._RENDER_PIPELINE)
+    assert callable(gate.render_action) and "SELF_REPORT" in gate.GROUNDED_ACTIONS
+    assert not [n for n in dir(gate) if re.match(r"_render_v\d+$", n)]
 
 
 def test_render_action_is_one_ordered_pipeline_and_unknown_actions_say_so():

@@ -84,12 +84,25 @@ def _self_method_calls_by_scope(src: str, method_name: str) -> list[tuple[str, i
                 and fn.value.id == "self"
                 and fn.attr == method_name
             ):
-                scope = self._scope_stack[-1] if self._scope_stack else "<module>"
+                scope = self._scope_stack[0] if self._scope_stack else "<module>"
                 found.append((scope, int(node.lineno)))
             self.generic_visit(node)
 
     _Visitor().visit(tree)
     return found
+
+
+def _reached_from(src: str, method_name: str, root: str) -> bool:
+    """Whether `root` calls `method_name`, itself or through the self methods it calls."""
+    seen, todo = set(), [method_name]
+    while todo:
+        for scope, _line in _self_method_calls_by_scope(src, todo.pop()):
+            if scope == root:
+                return True
+            if scope not in seen:
+                seen.add(scope)
+                todo.append(scope)
+    return False
 
 
 def main() -> int:
@@ -140,16 +153,13 @@ def main() -> int:
         failures.append("Executor middleware table missing")
     if getattr(exec_mod, "execute_action", None) is not getattr(exec_mod, "execute", None):
         failures.append("execute_action is not bound to execute")
-    if not getattr(gate_mod, "_ELI_DETERMINISTIC_GROUNDING_POLICY_ENGINE_V1", False):
-        failures.append("Deterministic grounding immutable policy engine is not active")
+    if not getattr(gate_mod, "GROUNDED_ACTIONS", ()):
+        failures.append("Deterministic grounding has no grounded actions")
     if not run_internal_calls:
         failures.append("No calls to self._run_internal_orchestrator found")
-    else:
-        _called_from_process = any(scope == "process" for scope, _ in run_internal_calls)
-        if not _called_from_process:
-            failures.append(
-                "_run_internal_orchestrator is not called from process(); orchestrator stages are currently not on the main chat path"
-            )
+    elif not _reached_from(engine_src, "_run_internal_orchestrator", "process"):
+        failures.append("_run_internal_orchestrator is not reached from process(): the orchestrator stages are off the "
+                        "main chat path")
 
     samples = [
         ("what updates and checks have you performed as of late?", "SELF_REPORT"),
@@ -164,7 +174,7 @@ def main() -> int:
     print("=== Runtime Flags ===")
     print(f"router stages={[name for name, _st in getattr(router_mod, '_ELI_ROUTE_PRIORITY_STAGES', ())]}")
     print(f"executor middleware={[name for name, _mw in getattr(exec_mod, '_ELI_EXECUTOR_MIDDLEWARE_TABLE', ())]}")
-    print(f"grounding._ELI_DETERMINISTIC_GROUNDING_POLICY_ENGINE_V1={getattr(gate_mod, '_ELI_DETERMINISTIC_GROUNDING_POLICY_ENGINE_V1', None)}")
+    print(f"grounding actions={sorted(getattr(gate_mod, 'GROUNDED_ACTIONS', ()))}")
     try:
         print(f"router.route bound to line {inspect.getsourcelines(router_mod.route)[1]}")
     except Exception:

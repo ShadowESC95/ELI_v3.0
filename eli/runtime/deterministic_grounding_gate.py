@@ -1,18 +1,21 @@
 from __future__ import annotations
 
+import getpass
 import json
 import re
+import socket
 
-import logging as _swlog_logging
-_SWLOG = _swlog_logging.getLogger(__name__)
 
 from pathlib import Path
 from typing import Any
+
+from eli.utils.log import get_logger
 
 from eli.core.hardware_profile import describe_gpus as _describe_gpus
 
 from eli.core.paths import project_root as _project_root
 PROJECT_ROOT = _project_root()
+log = get_logger(__name__)
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -73,19 +76,14 @@ def _is_quick_mode(label: str) -> bool:
     }
 
 
-import os as _eli_os
-import re as _eli_re
-import json as _eli_json
-from pathlib import Path as _EliPath
-from typing import Any as _EliAny, Mapping as _EliMapping
 
 
-def _eli_json_file_v2(path: _EliPath) -> dict:
+def _eli_json_file_v2(path: Path) -> dict:
     try:
         if path.exists():
-            return _eli_json.loads(path.read_text(encoding="utf-8"))
+            return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
+        log.debug("suppressed exception", exc_info=True)
     return {}
 
 
@@ -94,21 +92,21 @@ def _eli_settings_v2() -> dict:
     return _eli_json_file_v2(_settings_file())
 
 
-def _eli_db_paths_v2() -> dict[str, _EliPath]:
+def _eli_db_paths_v2() -> dict[str, Path]:
     """The stores in force, asked of their owners (ELI_USER_DB, ELI_AGENT_DB and the data folder
     honoured), not built under the install's artifacts/; asking makes nothing."""
     from eli.core.paths import agent_db_path, user_db_path
     from eli.memory.vector_store import _get_index_paths
     index, meta = _get_index_paths(create=False)
     return {
-        "user_db": _EliPath(user_db_path()),
-        "agent_db": _EliPath(agent_db_path()),
-        "vector_index": _EliPath(index),
-        "vector_meta": _EliPath(meta),
+        "user_db": Path(user_db_path()),
+        "agent_db": Path(agent_db_path()),
+        "vector_index": Path(index),
+        "vector_meta": Path(meta),
     }
 
 
-def _eli_count_rows_v2(db: _EliPath) -> dict[str, int]:
+def _eli_count_rows_v2(db: Path) -> dict[str, int]:
     out: dict[str, int] = {}
     if not db.exists():
         return out
@@ -129,96 +127,22 @@ def _eli_count_rows_v2(db: _EliPath) -> dict[str, int]:
     return out
 
 
-def _eli_is_runtime_probe_v2(text: str) -> bool:
-    low = str(text or "").lower()
-    return bool(
-        _eli_re.search(r"\b(model|context|ctx|gpu|gpu layers|n_gpu_layers|batch|threads|running on|runtime|everything)\b", low)
-        and _eli_re.search(r"\b(who are you|what are you|running|model|context|gpu)\b", low)
-    )
-
-
-def _eli_is_casual_identity_v2(text: str) -> bool:
-    low = str(text or "").lower().strip()
-    has_identity = bool(_eli_re.search(r"\bwho are you\b|\bwho am i\b|\bwho i am\b", low))
-    return has_identity and not _eli_is_runtime_probe_v2(low)
-
-
 def _eli_wants_memory_internals_v2(text: str) -> bool:
     low = str(text or "").lower()
     return bool(
-        _eli_re.search(r"\bhow\b.*\bmemory\b.*\bworks?\b", low)
-        or _eli_re.search(r"\bmemory system\b.*\binternally\b", low)
-        or _eli_re.search(r"\bwhich files\b|\bwhich db tables\b|\bwhich functions\b|\binternal(?:ly)?\b", low)
+        re.search(r"\bhow\b.*\bmemory\b.*\bworks?\b", low)
+        or re.search(r"\bmemory system\b.*\binternally\b", low)
+        or re.search(r"\bwhich files\b|\bwhich db tables\b|\bwhich functions\b|\binternal(?:ly)?\b", low)
     )
 
 
 def _eli_wants_personal_memory_v2(text: str) -> bool:
     low = str(text or "").lower()
     return bool(
-        _eli_re.search(r"\bwhat do you know about me\b", low)
-        or _eli_re.search(r"\bwhat.*remember.*about me\b", low)
-        or _eli_re.search(r"\bfrom memory\b", low)
+        re.search(r"\bwhat do you know about me\b", low)
+        or re.search(r"\bwhat.*remember.*about me\b", low)
+        or re.search(r"\bfrom memory\b", low)
     ) and not _eli_wants_memory_internals_v2(low)
-
-
-def _eli_runtime_truth_v2(mode_label: str = "") -> str:
-    root = _project_root()
-    snap = _runtime_snapshot()
-    settings = _eli_settings_v2()
-
-    model_path = (
-        settings.get("model_path")
-        or settings.get("gguf_model_path")
-        or settings.get("selected_model")
-        or "unknown"
-    )
-
-    return json.dumps(
-        {
-            "surface": "runtime_evidence",
-            "project_root": str(root),
-            "python": _eli_os.sys.version.split()[0],
-            "platform": _eli_os.sys.platform,
-            "configured": {
-                "provider": settings.get("provider", "unknown"),
-                "model_path": model_path,
-                "n_ctx": settings.get("n_ctx", settings.get("context_size", "unknown")),
-                "n_gpu_layers": settings.get("n_gpu_layers", settings.get("gpu_layers", "unknown")),
-                "n_threads": settings.get("n_threads", settings.get("threads", "unknown")),
-                "batch_size": settings.get("batch_size", settings.get("n_batch", "unknown")),
-                "max_tokens": settings.get("max_tokens", "unknown"),
-            },
-            "effective": {
-                "n_ctx": snap.get("n_ctx", "unknown"),
-                "n_gpu_layers": snap.get("n_gpu_layers", "unknown"),
-                "n_threads": snap.get("n_threads", "unknown"),
-                "n_batch": snap.get("n_batch", "unknown"),
-            },
-            "gpu": _describe_gpus(),
-            "mode": mode_label or "",
-        },
-        ensure_ascii=False,
-        default=str,
-        indent=2,
-    )
-
-
-def _eli_identity_answer_v2(mode_label: str = "") -> str:
-    name = _eli_known_user_name_v2()
-    return json.dumps(
-        {
-            "surface": "identity_evidence",
-            "identity": {
-                "name": "ELI",
-                "grounding_sources": ["local_model", "memory_db", "agents", "tools", "desktop_control"],
-            },
-            "user_identity_value_present": bool(name),
-            "mode": str(mode_label or ""),
-        },
-        ensure_ascii=False,
-        default=str,
-        indent=2,
-    )
 
 
 def _eli_memory_internals_v2() -> str:
@@ -228,7 +152,7 @@ def _eli_memory_internals_v2() -> str:
 
     from eli.memory.memory import AGENT_OWNED_TABLES
 
-    def table_block(title: str, db: _EliPath, counts: dict[str, int], keys: tuple) -> list[str]:
+    def table_block(title: str, db: Path, counts: dict[str, int], keys: tuple) -> list[str]:
         out = [f"## {title}", f"path: {db}", f"exists: {db.exists()}", ""]
         for k in keys:
             if k in counts:
@@ -483,7 +407,7 @@ def _eli_last_response_confidence_v2(mode_label: str = "") -> str:
         if trace:
             return _trace_text(trace)
     except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
+        log.debug("suppressed exception", exc_info=True)
     return (
         "Confidence assessment: no trace is available for the previous response "
         "(nothing was recorded yet this session, or this is the first turn) — I "
@@ -493,383 +417,30 @@ def _eli_last_response_confidence_v2(mode_label: str = "") -> str:
 
 
 
-def _render_v2(action: str, args: _EliMapping[str, _EliAny] | None = None, user_input: str = "", mode_label: str = "") -> str:
-    a = str(action or "").upper()
-    text = str(user_input or "")
 
-    if a == "SELF_REPORT":
-        if _eli_is_casual_identity_v2(text):
-            return _eli_identity_answer_v2(mode_label)
-        return _eli_runtime_truth_v2(mode_label=mode_label)
 
-    if a == "RUNTIME_AUDIT":
-        return _eli_runtime_audit_v2()
-
-    if a == "EXPLAIN_COGNITION_RUNTIME":
-        return _eli_cognition_pipeline_v2(str((args or {}).get("diagnostic_focus") or ""))
-
-    if a in {"EXPLAIN_MEMORY_RUNTIME", "MEMORY_STATUS", "PERSONAL_MEMORY_DEEP_EXPLAIN"}:
-        if _eli_wants_personal_memory_v2(text):
-            return _eli_personal_memory_answer_v2(mode_label)
-        return _eli_memory_internals_v2()
-
-    if a == "EXPLAIN_LAST_RESPONSE":
-        return _eli_last_response_confidence_v2(mode_label)
-
-    return json.dumps(
-        {
-            "surface": "missing_deterministic_renderer",
-            "action": a,
-        },
-        ensure_ascii=False,
-        default=str,
-        indent=2,
-    )
-
-
-def _eli_known_user_name_v2() -> str:  # type: ignore[override]
-    try:
-        from eli.kernel.state import get_user_name as _eli_state_get_user_name
-        stored = str(_eli_state_get_user_name("") or "").strip()
-        if stored:
-            return stored
-    except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
-
-    samples = _eli_sample_memory_texts_v2(200)
-    blob = "\n".join(samples)
-
-    m = _eli_re.search(
-        r"(?:preferred name|user'?s preferred name|name)\s*[:=]\s*([A-Za-z][A-Za-z0-9 _.-]{1,40})",
-        blob,
-        _eli_re.I,
-    )
-    if m:
-        return m.group(1).strip()
-
-    env_user = str(_eli_os.environ.get("USER", "")).strip()
-    if env_user:
-        return env_user[:1].upper() + env_user[1:]
-
-    return "the local user"
-
-
-_PERSONAL_MEMORY_HARD_ROW_REJECT_V6 = (
-    "runtime truth report:",
-    "configured/requested:",
-    "effective loaded snapshot:",
-    "memory internals report:",
-    "database:",
-    "table                                                        rows",
-    "hackernews",
-    "reddit",
-    "news synthesis",
-    "generated python script failed",
-    "script generated:",
-    "render_preview:",
-    "bad_markers:",
-    "route:",
-    "traceback",
-)
-
-_PERSONAL_MEMORY_CLAUSE_REJECT_V6 = (
-    "binary file:",
-    "[binary file:",
-    "user question:",
-    "what's this",
-    "whats this",
-    "user has loaded",
-    "loaded the following file",
-    "file/folder content",
-    "user is asking",
-    "asking for help",
-    "without more context",
-    "phrase or idiom",
-    "i've detected",
-    "i have detected",
-    "detected a few patterns",
-    "conversation volume",
-    "top topics",
-    "active topics",
-    "session context",
-    "reflection (24h)",
-    "a full runtime audit",
-    "passed agents",
-    "failed agents",
-    "i'm running the",
-    "i am currently running",
-    "my identity emerges",
-    "my runtime evidence",
-    "model is custom_gguf",
-    "context size of",
-    "gpu layers",
-    "n_ctx",
-    "n_gpu_layers",
-    "n_batch",
-    "who are you and what are you actually running",
-    "explain exactly how your memory system works",
-    "explain your cognition pipeline",
-    "what imports are failing",
-)
-
-_PERSONAL_MEMORY_FACT_PATTERNS_V6 = (
-    r"\b(?:user|current user|active user)\s+(?:prefers|wants|does not want|doesn't want|values|likes|uses|is using|is running|works on|is working on|is actively working on|is developing|is building|is debugging|is tuning|confirmed|completed|has completed|has successfully|has|is)\b",
-    r"\b(?:preferred_name|preferred name|name)\s*[:=]\s*(?:user|current user)",
-    r"\b(?:tone|preference|preferences|workflow|project|projects|hardware|runtime|research|theory|simulation)\b.{0,80}\b(?:user|current user|active user)\b",
-)
-
-_PERSONAL_MEMORY_PROFILE_FILES_V6 = (
-    "artifacts/user_info.txt",
-    "artifacts/user_info.md",
-    "artifacts/user_profile.txt",
-    "artifacts/user_profile.md",
-    "artifacts/profile.txt",
-    "eli/cognition/persona.auto.txt",
-)
-
-
-def _eli_v6_norm(s: str) -> str:
-    return " ".join(str(s or "").replace("\x00", " ").split())
-
-
-def _eli_v6_is_hard_bad_row(s: str) -> bool:
-    low = _eli_v6_norm(s).lower()
-    return any(bad in low for bad in _PERSONAL_MEMORY_HARD_ROW_REJECT_V6)
-
-
-def _eli_v6_is_bad_clause(s: str) -> bool:
-    low = _eli_v6_norm(s).lower()
-    if not low or len(low) < 12:
-        return True
-
-    if any(bad in low for bad in _PERSONAL_MEMORY_CLAUSE_REJECT_V6):
-        return True
-
-    if _eli_re.search(r"\b(?:user|current user|active user)\s+(?:asked|asks|is asking|requested|requests|said|sent|uploaded|loaded|provided|opened|ran|runs|typed)\b", low):
-        return True
-
-    if _eli_re.search(r"\b(?:i am|i'm|my model|my runtime|my confidence|my response)\b", low):
-        return True
-
-    return False
-
-
-def _eli_v6_is_fact_clause(s: str) -> bool:
-    low = _eli_v6_norm(s).lower()
-    if _eli_v6_is_bad_clause(low):
-        return False
-    return any(_eli_re.search(pat, low, flags=_eli_re.I) for pat in _PERSONAL_MEMORY_FACT_PATTERNS_V6)
-
-
-def _eli_v6_split_clauses(raw: str) -> list[str]:
-    text = str(raw or "")
-    text = text.replace(" | ", ". ")
-    text = text.replace("\n", ". ")
-    text = text.replace("•", ". ")
-    text = text.replace(" - ", ". ")
-    text = text.replace("; ", ". ")
-
-    rough = _eli_re.split(r"(?<=[.!?])\s+|\s+\d+\.\s+|\s{2,}", text)
-    clauses: list[str] = []
-
-    durable_hit = (
-        r"\bUser\s+"
-        r"(?:prefers|wants|does not want|doesn't want|values|likes|uses|is using|is running|"
-        r"works on|is working on|is actively working on|is developing|is building|is debugging|"
-        r"is tuning|confirmed|completed|has completed|has successfully|has|is)\b"
-        r".{0,260}"
-    )
-
-    for part in rough:
-        part = _eli_v6_norm(part.strip(" -•\t\r\n"))
-        if not part:
-            continue
-
-        matches = _eli_re.findall(durable_hit, part, flags=_eli_re.I)
-        if matches:
-            for m in matches:
-                m = _eli_v6_norm(m.strip(" .;:-"))
-                if _eli_v6_is_fact_clause(m):
-                    clauses.append(m[:280])
-        elif _eli_v6_is_fact_clause(part):
-            clauses.append(part[:280])
-
-    return clauses
-
-
-def _eli_v6_tokens(s: str) -> set[str]:
-    stop = {
-        "user",   "is", "are", "the", "and", "or", "to", "of", "a", "an",
-        "with", "for", "on", "in", "their", "his", "her", "this", "that", "currently",
-        "prefers", "wants", "likes", "values", "working", "works",
-    }
-    return {
-        w for w in _eli_re.sub(r"[^a-z0-9]+", " ", s.lower()).split()
-        if len(w) > 2 and w not in stop
-    }
-
-
-def _eli_v6_near_dup(candidate: str, existing: list[str]) -> bool:
-    c = _eli_v6_tokens(candidate)
-    if not c:
-        return True
-    for old in existing:
-        o = _eli_v6_tokens(old)
-        if not o:
-            continue
-        overlap = len(c & o) / max(1, min(len(c), len(o)))
-        if overlap >= 0.78:
-            return True
-    return False
-
-
-def _eli_v6_score_fact(s: str, source: str = "") -> int:
-    low = s.lower()
-    score = 0
-
-    if source == "profile_file":
-        score += 18
-    elif source == "memories":
-        score += 12
-    elif source == "observations":
-        score += 8
-    elif source == "user_patterns":
-        score += 5
-    else:
-        score += 1
-
-    if any(k in low for k in ("prefers", "does not want", "doesn't want", "wants", "values")):
-        score += 10
-    if any(k in low for k in ("eli", "eli_v2_0", "local assistant", "gguf", "memory", "persona", "cognition", "orchestrator", "router", "executor")):
-        score += 6
-    if any(k in low for k in ("physics", "simulation", "latex", "paper", "field", "theory")):
-        score += 5
-    if any(k in low for k in ("ubuntu", "fedora", "linux", "gpu", "nvidia", "wine", "steam", "terminal", "bash", "commands")):
-        score += 5
-    if any(k in low for k in ("recent", "last 24", "today", "loaded", "asked", "asking", "uploaded")):
-        score -= 8
-
-    return score
-
-
-def _eli_v6_profile_file_candidates() -> list[tuple[int, str]]:
-    out: list[tuple[int, str]] = []
-    root = _EliPath(__file__).resolve().parents[2]
-
-    for rel in _PERSONAL_MEMORY_PROFILE_FILES_V6:
-        path = root / rel
-        if not path.exists() or not path.is_file():
-            continue
-        try:
-            raw = path.read_text(encoding="utf-8", errors="ignore")
-        except Exception:
-            continue
-
-        for clause in _eli_v6_split_clauses(raw):
-            if _eli_v6_is_fact_clause(clause):
-                out.append((_eli_v6_score_fact(clause, "profile_file"), clause))
-
-    return out
-
-
-def _eli_sample_memory_texts_v2(limit: int = 80) -> list[str]:  # type: ignore[override]
-    candidates: list[tuple[int, str]] = []
-    candidates.extend(_eli_v6_profile_file_candidates())
-
-    db = _eli_db_paths_v2()["user_db"]
-    if db.exists():
-        try:
-            con = _eli_ro_connect(db)
-            cur = con.cursor()
-
-            table_plan = [
-                ("memories", 2500),
-                ("observations", 1200),
-                ("user_patterns", 500),
-            ]
-
-            for table, n in table_plan:
-                try:
-                    cur.execute(f"PRAGMA table_info({table})")
-                    cols = [r[1] for r in cur.fetchall()]
-                    wanted = [
-                        c for c in (
-                            "text", "value", "content", "observation", "details",
-                            "pattern_data", "pattern_type"
-                        )
-                        if c in cols
-                    ]
-                    if not wanted:
-                        continue
-
-                    expr = " || ' ' || ".join([f"COALESCE({c}, '')" for c in wanted])
-                    ts_col = "ts" if "ts" in cols else ("timestamp" if "timestamp" in cols else "rowid")
-
-                    cur.execute(
-                        f"SELECT {expr} AS blob FROM {table} "
-                        f"ORDER BY {ts_col} DESC LIMIT {int(n)}"
-                    )
-
-                    for (blob,) in cur.fetchall():
-                        row = _eli_v6_norm(blob)
-                        if not row or _eli_v6_is_hard_bad_row(row):
-                            continue
-
-                        for clause in _eli_v6_split_clauses(row):
-                            if _eli_v6_is_fact_clause(clause):
-                                candidates.append((_eli_v6_score_fact(clause, table), clause))
-
-                except Exception:
-                    continue
-
-            con.close()
-        except Exception:
-            _SWLOG.debug("suppressed exception", exc_info=True)
-
-    ranked = sorted(candidates, key=lambda x: x[0], reverse=True)
-
-    clean: list[str] = []
-    for score, clause in ranked:
-        clause = _eli_v6_norm(clause)
-        if score < 4:
-            continue
-        if not clause:
-            continue
-        if _eli_v6_near_dup(clause, clean):
-            continue
-        clean.append(clause)
-        if len(clean) >= limit:
-            break
-
-    return clean
-
-
-import re as _eli_v8_re
-from pathlib import Path as _EliV8Path
-
-
-def _eli_v8_db_paths() -> list[_EliV8Path]:
+def _eli_v8_db_paths() -> list[Path]:
     """The user's own databases, wherever this install keeps them (the data root of a packaged
     app, ELI_USER_DB / ELI_AGENT_DB, or the source tree in development). Built from the source
     folder, they named a folder an installed app never writes, so its learned facts went unseen
     and its learned name unredacted. Every reader in this module takes its paths from here."""
     from eli.core.paths import agent_db_path, user_db_path
-    return [_EliV8Path(user_db_path()), _EliV8Path(agent_db_path())]
+    return [Path(user_db_path()), Path(agent_db_path())]
 
 
 def _eli_ro_connect(db):
     """Open a user database read-only: this module only reads, and must never create or change one."""
     import sqlite3
-    return sqlite3.connect(_EliV8Path(db).resolve().as_uri() + "?mode=ro", uri=True)
+    return sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)
 
 
 def _eli_v8_norm(s: object) -> str:
     text = str(s or "")
     text = text.replace("\x00", " ")
-    text = _eli_v8_re.sub(r"\s+", " ", text)
+    text = re.sub(r"\s+", " ", text)
     text = text.strip(" \t\r\n-•")
-    text = _eli_v8_re.sub(r"\.{2,}$", ".", text)
-    text = _eli_v8_re.sub(r"\s+\.", ".", text)
+    text = re.sub(r"\.{2,}$", ".", text)
+    text = re.sub(r"\s+\.", ".", text)
     return text.strip()
 
 
@@ -991,7 +562,7 @@ def _eli_v8_collect_db_texts(limit_per_table: int = 600) -> list[str]:
             try:
                 con.close()
             except Exception:
-                _SWLOG.debug("suppressed exception", exc_info=True)
+                log.debug("suppressed exception", exc_info=True)
 
     return texts
 
@@ -1018,12 +589,12 @@ def _eli_v8_extract_fact(text: str) -> str | None:
         r"\buser asked to remember\b",
     )
 
-    if not any(_eli_v8_re.search(p, low) for p in durable_patterns):
+    if not any(re.search(p, low) for p in durable_patterns):
         return None
 
-    t = _eli_v8_re.sub(r"^User's preferred name is\s+", "Preferred name: ", t, flags=_eli_v8_re.I)
-    t = _eli_v8_re.sub(r"^User preferred name is\s+", "Preferred name: ", t, flags=_eli_v8_re.I)
-    t = _eli_v8_re.sub(r"^User's name is\s+", "Name: ", t, flags=_eli_v8_re.I)
+    t = re.sub(r"^User's preferred name is\s+", "Preferred name: ", t, flags=re.I)
+    t = re.sub(r"^User preferred name is\s+", "Preferred name: ", t, flags=re.I)
+    t = re.sub(r"^User's name is\s+", "Name: ", t, flags=re.I)
 
     t = _eli_v8_norm(t)
     if _eli_v8_reject(t):
@@ -1067,8 +638,6 @@ def _eli_v8_bucket_for_fact(fact: str) -> str:
     return "other stable memory"
 
 
-import re as _eli_v9_re
-from typing import Any as _EliV9Any, Mapping as _EliV9Mapping
 
 
 _ELI_V9_EVENT_REJECT = (
@@ -1179,7 +748,7 @@ def _eli_v9_collect_durable_facts() -> list[str]:
         if not fact:
             continue
 
-        key = _eli_v9_re.sub(r"[^a-z0-9]+", " ", fact.lower()).strip()
+        key = re.sub(r"[^a-z0-9]+", " ", fact.lower()).strip()
         if not key or key in seen:
             continue
 
@@ -1264,68 +833,6 @@ def _eli_personal_memory_answer_v2(mode_label: str = "") -> str:  # type: ignore
     return "\n".join(lines).strip()
 
 
-def _eli_v9_is_runtime_status_question(user_input: object) -> bool:
-    low = str(user_input or "").lower()
-    return bool(
-        "actually running" in low
-        or "model, context size" in low
-        or "gpu layers" in low
-        or "runtime" in low and ("who are you" in low or "model" in low)
-        or "context size" in low
-        or "n_ctx" in low
-    )
-
-
-def _eli_v9_self_report(user_input: object, mode_label: str = "") -> str:
-    identity, source = _eli_v9_identity_label()
-    return json.dumps(
-        {
-            "surface": "identity_evidence",
-            "identity": {
-                "name": "ELI",
-                "grounding_sources": ["persona", "runtime", "memory", "agents", "tools"],
-            },
-            "user_identity_source": source,
-            "user_identity_value_present": bool(identity),
-            "mode": str(mode_label or ""),
-        },
-        ensure_ascii=False,
-        default=str,
-        indent=2,
-    )
-
-
-def _render_v9(
-    prev,
-    action: str,
-    args: _EliV9Mapping[str, _EliV9Any] | None = None,
-    user_input: str = "",
-    mode_label: str = "",
-) -> str:
-    a = str(action or "").upper()
-    args = args or {}
-
-    if a == "SELF_REPORT" and not _eli_v9_is_runtime_status_question(user_input):
-        return _eli_v9_self_report(user_input, mode_label=mode_label)
-
-    if a == "PERSONAL_MEMORY_DEEP_EXPLAIN":
-        q = str(args.get("question") or user_input or "")
-        low = q.lower()
-
-        if (
-            "internally" in low
-            or "which files" in low
-            or "db tables" in low
-            or "which functions" in low
-            or "memory system works" in low
-        ):
-            return prev(a, args, user_input, mode_label=mode_label)
-
-        return _eli_personal_memory_answer_v2(mode_label=mode_label)
-
-    return prev(a, args, user_input, mode_label=mode_label)
-
-import re as _eli_v10_re
 
 
 _ELI_V10_DURABLE_PREFIXES = (
@@ -1388,9 +895,9 @@ def _eli_v10_norm_clause(text: object) -> str:
     s = s.replace("\\n", " ")
     s = s.replace("\n", " ")
     s = s.replace("\r", " ")
-    s = _eli_v10_re.sub(r"\s+", " ", s)
+    s = re.sub(r"\s+", " ", s)
     s = s.strip(" \t\r\n-•;:,.")
-    s = _eli_v10_re.sub(r"\s+\.", ".", s)
+    s = re.sub(r"\s+\.", ".", s)
     return s.strip()
 
 
@@ -1414,7 +921,7 @@ def _eli_v10_split_candidate_clauses(row: object) -> list[str]:
     raw = raw.replace("\\n", ". ")
     raw = raw.replace("\n", ". ")
 
-    parts = _eli_v10_re.split(r"(?<=[.!?])\s+|\.{2,}|\s{2,}", raw)
+    parts = re.split(r"(?<=[.!?])\s+|\.{2,}|\s{2,}", raw)
 
     out = []
     for part in parts:
@@ -1422,10 +929,10 @@ def _eli_v10_split_candidate_clauses(row: object) -> list[str]:
         if not p:
             continue
 
-        matches = _eli_v10_re.findall(
+        matches = re.findall(
             r"(User\s+(?:prefers|values|dislikes|wants|works on|is working on|is actively|is developing|uses|runs)\b[^.;\n]{3,220})",
             p,
-            flags=_eli_v10_re.IGNORECASE,
+            flags=re.IGNORECASE,
         )
         if matches:
             out.extend(_eli_v10_norm_clause(m) for m in matches)
@@ -1459,7 +966,7 @@ def _eli_v10_collect_durable_facts() -> list[str]:
             if len(clause) < 8 or len(clause) > 240:
                 continue
 
-            key = _eli_v10_re.sub(r"[^a-z0-9]+", " ", clause.lower()).strip()
+            key = re.sub(r"[^a-z0-9]+", " ", clause.lower()).strip()
             if not key or key in seen:
                 continue
 
@@ -1569,18 +1076,16 @@ def _eli_v10_personal_memory_answer(mode_label: str = "") -> str:
     return "\n".join(lines).strip()
 
 
-import getpass as _eli_v11_getpass
-import re as _eli_v11_re
 
 
 def _eli_v11_user_tokens() -> list[str]:
     toks = []
     try:
-        u = _eli_v11_getpass.getuser()
+        u = getpass.getuser()
         if u:
             toks.append(str(u))
     except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
+        log.debug("suppressed exception", exc_info=True)
     out = []
     seen = set()
     for t in toks:
@@ -1598,7 +1103,7 @@ def _eli_v11_redact_user_identity(text: object) -> str:
     s = str(text or "")
 
     try:
-        os_user = _eli_v11_getpass.getuser()
+        os_user = getpass.getuser()
     except Exception:
         os_user = ""
 
@@ -1612,16 +1117,16 @@ def _eli_v11_redact_user_identity(text: object) -> str:
         try:
             s = re.sub(rf"(?i)([A-Za-z]:\\Users\\){re.escape(os_user)}", r"\1<user>", s)
         except Exception:
-            _SWLOG.debug("suppressed exception", exc_info=True)
+            log.debug("suppressed exception", exc_info=True)
 
     for tok in sorted(_eli_v11_user_tokens(), key=len, reverse=True):
         if not tok:
             continue
-        s = _eli_v11_re.sub(
-            r"(?<![A-Za-z0-9_])" + _eli_v11_re.escape(tok) + r"(?![A-Za-z0-9_])",
+        s = re.sub(
+            r"(?<![A-Za-z0-9_])" + re.escape(tok) + r"(?![A-Za-z0-9_])",
             "<user>",
             s,
-            flags=_eli_v11_re.IGNORECASE,
+            flags=re.IGNORECASE,
         )
 
     s = s.replace("<user> / <user>", "<user>")
@@ -1647,90 +1152,6 @@ def _eli_v11_strip_identity_facts(lines: list[str]) -> list[str]:
     return out
 
 
-def _render_v11(prev, action, args=None, user_input="", mode_label=""):
-    a = str(action or "").upper()
-    args = args or {}
-
-    if a == "SELF_REPORT" and not _eli_v9_is_runtime_status_question(user_input):  # type: ignore[name-defined]
-        return json.dumps(
-            {
-                "surface": "identity_evidence",
-                "identity": {
-                    "name": "ELI",
-                    "grounding_sources": ["persona", "runtime", "memory", "agents", "tools"],
-                },
-                "user_identity_redacted": True,
-                "mode": str(mode_label or ""),
-            },
-            ensure_ascii=False,
-            default=str,
-            indent=2,
-        )
-
-    if a == "PERSONAL_MEMORY_DEEP_EXPLAIN":
-        q = str((args or {}).get("question") or user_input or "")
-        low = q.lower()
-
-        if (
-            "internally" in low
-            or "which files" in low
-            or "db tables" in low
-            or "which functions" in low
-            or "memory system works" in low
-        ):
-            return _eli_v11_redact_user_identity(prev(a, args, user_input, mode_label=mode_label))
-
-        try:
-            rendered = _eli_v10_personal_memory_answer(mode_label=mode_label)  # type: ignore[name-defined]
-        except Exception:
-            rendered = "What I know about this user from local memory:\n\nNo durable non-identifying profile facts were available."
-
-        lines = rendered.splitlines()
-        lines = _eli_v11_strip_identity_facts(lines)
-
-        cleaned = []
-        skip_blank_identity = False
-        for i, line in enumerate(lines):
-            if line.strip().lower() == "## identity":
-                has_identity_fact = False
-                for nxt in lines[i + 1:i + 5]:
-                    if nxt.startswith("- "):
-                        has_identity_fact = True
-                        break
-                    if nxt.startswith("## "):
-                        break
-                if not has_identity_fact:
-                    skip_blank_identity = True
-                    continue
-
-            if skip_blank_identity:
-                if line.startswith("## "):
-                    skip_blank_identity = False
-                    cleaned.append(line)
-                elif not line.strip():
-                    continue
-                else:
-                    continue
-            else:
-                cleaned.append(line)
-
-        rendered = "\n".join(cleaned).strip()
-
-        if "- " not in rendered:
-            rendered += "\n\nNo durable non-identifying profile facts were available yet."
-
-        return _eli_v11_redact_user_identity(rendered)
-
-    return _eli_v11_redact_user_identity(prev(a, args, user_input, mode_label=mode_label))
-
-
-import getpass as _eli_v12_getpass
-import re as _eli_v12_re
-from pathlib import Path as _EliV12Path
-
-
-def _eli_v12_db_paths() -> list[_EliV12Path]:
-    return [_EliV12Path(p) for p in _eli_v8_db_paths()]
 
 
 def _eli_v12_dynamic_identity_tokens() -> list[str]:
@@ -1742,11 +1163,11 @@ def _eli_v12_dynamic_identity_tokens() -> list[str]:
     toks: list[str] = []
 
     try:
-        u = str(_eli_v12_getpass.getuser() or "").strip()
+        u = str(getpass.getuser() or "").strip()
         if u:
             toks.append(u)
     except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
+        log.debug("suppressed exception", exc_info=True)
 
     patterns = [
         r"\bpreferred[_ -]?name\s*(?:is|:|=)\s*([A-Z][A-Za-z0-9_. -]{1,48})",
@@ -1765,7 +1186,7 @@ def _eli_v12_dynamic_identity_tokens() -> list[str]:
         "the user",
     }
 
-    for db in _eli_v12_db_paths():
+    for db in _eli_v8_db_paths():
         if not db.exists():
             continue
         try:
@@ -1798,7 +1219,7 @@ def _eli_v12_dynamic_identity_tokens() -> list[str]:
                     for (val,) in rows:
                         s = str(val or "")
                         for pat in patterns:
-                            for m in _eli_v12_re.finditer(pat, s, flags=_eli_v12_re.I):
+                            for m in re.finditer(pat, s, flags=re.I):
                                 candidate = m.group(1).strip(" .,:;\"'`")
                                 candidate = candidate.split("\n", 1)[0].strip()
                                 if not candidate:
@@ -1810,7 +1231,7 @@ def _eli_v12_dynamic_identity_tokens() -> list[str]:
                                 toks.append(candidate)
             con.close()
         except Exception:
-            _SWLOG.debug("suppressed exception", exc_info=True)
+            log.debug("suppressed exception", exc_info=True)
 
     out = []
     seen = set()
@@ -1829,7 +1250,7 @@ def _eli_v12_redact(text: object) -> str:
     s = str(text or "")
 
     try:
-        os_user = str(_eli_v12_getpass.getuser() or "").strip()
+        os_user = str(getpass.getuser() or "").strip()
     except Exception:
         os_user = ""
 
@@ -1843,97 +1264,41 @@ def _eli_v12_redact(text: object) -> str:
         try:
             s = re.sub(rf"(?i)([A-Za-z]:\\Users\\){re.escape(os_user)}", r"\1<user>", s)
         except Exception:
-            _SWLOG.debug("suppressed exception", exc_info=True)
+            log.debug("suppressed exception", exc_info=True)
 
     for tok in sorted(_eli_v12_dynamic_identity_tokens(), key=len, reverse=True):
         if not tok:
             continue
-        s = _eli_v12_re.sub(
-            r"(?<![A-Za-z0-9_])" + _eli_v12_re.escape(tok) + r"(?![A-Za-z0-9_])",
+        s = re.sub(
+            r"(?<![A-Za-z0-9_])" + re.escape(tok) + r"(?![A-Za-z0-9_])",
             "<user>",
             s,
-            flags=_eli_v12_re.I,
+            flags=re.I,
         )
 
-    s = _eli_v12_re.sub(
+    s = re.sub(
         r"\bYou are ELI\b(?:\s*[—-]\s*[^.\n]+)?",
         "",
         s,
-        flags=_eli_v12_re.I,
+        flags=re.I,
     )
-    s = _eli_v12_re.sub(
+    s = re.sub(
         r"\bYou are\s+Entropy Logical Interface\b",
         "",
         s,
-        flags=_eli_v12_re.I,
+        flags=re.I,
     )
 
-    s = _eli_v12_re.sub(
+    s = re.sub(
         r"\bMy model size is about\s+\d+\s*GB\b[^.\n]*[.\n]?",
         "",
         s,
-        flags=_eli_v12_re.I,
+        flags=re.I,
     )
 
     return s.strip()
 
 
-def _eli_v12_is_runtime_question(text: object) -> bool:
-    low = str(text or "").lower()
-    return bool(
-        "actually running" in low
-        or "model, context size" in low
-        or "context size" in low and "gpu" in low
-        or "gpu layers" in low
-        or "runtime" in low and ("model" in low or "ctx" in low or "context" in low)
-    )
-
-
-def _eli_v12_identity_answer(mode_label: str = "") -> str:
-    return _eli_v12_redact(json.dumps(
-        {
-            "surface": "identity_evidence",
-            "identity": {
-                "name": "ELI",
-                "grounding_sources": ["persona", "runtime", "memory", "agents", "tools"],
-            },
-            "user_identity_redacted": True,
-            "mode": str(mode_label or ""),
-        },
-        ensure_ascii=False,
-        default=str,
-        indent=2,
-    ))
-
-
-def _render_v12(prev, action: str, args=None, user_input="", mode_label="") -> str:
-    a = str(action or "").upper()
-    args = args or {}
-
-    if a == "SELF_REPORT":
-        if _eli_v12_is_runtime_question(user_input):
-            evidence = prev(a, args, user_input, mode_label=mode_label)
-
-            return _eli_v12_redact(json.dumps(
-                {
-                    "surface": "identity_runtime_evidence",
-                    "identity": {
-                        "name": "ELI",
-                        "grounding_sources": ["persona", "runtime", "memory", "agents", "tools"],
-                    },
-                    "runtime_evidence": evidence,
-                },
-                ensure_ascii=False,
-                default=str,
-                indent=2,
-            ))
-
-        return _eli_v12_identity_answer(mode_label)
-
-    return _eli_v12_redact(prev(a, args, user_input, mode_label=mode_label))
-
-
-import re as _eli_v13_re
 
 
 def _eli_v13_safe_redact(text: object) -> str:
@@ -1942,138 +1307,31 @@ def _eli_v13_safe_redact(text: object) -> str:
     try:
         s = _eli_v12_redact(s)  # type: ignore[name-defined]
     except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
+        log.debug("suppressed exception", exc_info=True)
 
-    s = _eli_v13_re.sub(
+    s = re.sub(
         r"\bYou are\s+<user>\s+local user\b\.?",
         "You are the local user of this installation.",
         s,
-        flags=_eli_v13_re.I,
+        flags=re.I,
     )
-    s = _eli_v13_re.sub(
+    s = re.sub(
         r"\bYou are\s+<user>\b\.?",
         "You are the local user of this installation.",
         s,
-        flags=_eli_v13_re.I,
+        flags=re.I,
     )
-    s = _eli_v13_re.sub(
+    s = re.sub(
         r"\b<user>\s+local user\b",
         "the local user",
         s,
-        flags=_eli_v13_re.I,
+        flags=re.I,
     )
 
     s = s.replace("You are <user> local user.", "You are the local user of this installation.")
     s = s.replace("You are <user>.", "You are the local user of this installation.")
 
     return s.strip()
-
-
-def _eli_v13_previous_self_report(user_input: str, mode_label: str) -> str:
-    """SELF_REPORT as rendered by the layers below v13."""
-    try:
-        return str(_RENDER_BELOW_V13("SELF_REPORT", {}, user_input, mode_label=mode_label))
-    except Exception as e:
-        return f"Runtime evidence unavailable: {type(e).__name__}: {e}"
-
-
-def _eli_v13_extract_runtime_block(text: str) -> str:
-    s = _eli_v13_safe_redact(text)
-
-    s = _eli_v13_re.sub(
-        r"^(?:i\s+am\s+eli)\.\s+You are.*?\n\nCurrent runtime evidence:\n\n",
-        "",
-        s,
-        flags=_eli_v13_re.I | _eli_v13_re.S,
-    )
-    s = _eli_v13_re.sub(
-        r"^(?:i\s+am\s+eli)\.\s+You are.*?Current runtime evidence:\s*",
-        "",
-        s,
-        flags=_eli_v13_re.I | _eli_v13_re.S,
-    )
-
-    return s.strip()
-
-
-def _eli_v13_field(block: str, key: str) -> str:
-    pat = r"(?im)^\s*-?\s*" + _eli_v13_re.escape(key) + r"\s*:\s*(.+?)\s*$"
-    m = _eli_v13_re.search(pat, block)
-    return m.group(1).strip() if m else "unknown"
-
-
-def _eli_v13_runtime_answer(user_input: str, mode_label: str) -> str:
-    previous = _eli_v13_previous_self_report(user_input, mode_label)
-    block = _eli_v13_extract_runtime_block(previous)
-
-    provider = _eli_v13_field(block, "provider")
-    model_path = _eli_v13_field(block, "model_path")
-    configured_ctx = _eli_v13_field(block, "n_ctx")
-    configured_layers = _eli_v13_field(block, "n_gpu_layers")
-    configured_threads = _eli_v13_field(block, "n_threads")
-    configured_batch = _eli_v13_field(block, "batch_size")
-    configured_max_tokens = _eli_v13_field(block, "max_tokens")
-
-    eff_block = block
-    m = _eli_v13_re.search(r"effective loaded snapshot:\s*(.*?)(?:\n\ngpu:|\Z)", block, flags=_eli_v13_re.I | _eli_v13_re.S)
-    if m:
-        eff_block = m.group(1)
-
-    effective_ctx = _eli_v13_field(eff_block, "n_ctx")
-    effective_layers = _eli_v13_field(eff_block, "n_gpu_layers")
-    effective_threads = _eli_v13_field(eff_block, "n_threads")
-    effective_batch = _eli_v13_field(eff_block, "n_batch")
-
-    gpu_line = _eli_v13_field(block, "gpu")
-    project_root = _eli_v13_field(block, "project_root")
-    python_version = _eli_v13_field(block, "python")
-    platform = _eli_v13_field(block, "platform")
-
-    return _eli_v13_safe_redact(json.dumps(
-        {
-            "surface": "runtime_evidence",
-            "configured": {
-                "provider": provider,
-                "model_path": model_path,
-                "n_ctx": configured_ctx,
-                "n_gpu_layers": configured_layers,
-                "n_threads": configured_threads,
-                "batch_size": configured_batch,
-                "max_tokens": configured_max_tokens,
-            },
-            "effective": {
-                "n_ctx": effective_ctx,
-                "n_gpu_layers": effective_layers,
-                "n_threads": effective_threads,
-                "n_batch": effective_batch,
-                "gpu": gpu_line,
-            },
-            "host": {
-                "project_root": project_root,
-                "python": python_version,
-                "platform": platform,
-            },
-        },
-        ensure_ascii=False,
-        default=str,
-        indent=2,
-    ))
-
-
-def _eli_v13_identity_answer(mode_label: str = "") -> str:
-    return json.dumps(
-        {
-            "surface": "identity_evidence",
-            "identity": {
-                "name": "ELI",
-                "grounding_sources": ["persona", "memory", "runtime_state", "local_files"],
-            },
-            "mode": str(mode_label or ""),
-        },
-        ensure_ascii=False,
-        default=str,
-        indent=2,
-    )
 
 
 def _eli_v13_is_runtime_question(text: object) -> bool:
@@ -2096,26 +1354,8 @@ def _eli_v13_forced_identity_question(text: object) -> bool:
     )
 
 
-def _render_v13(prev, action, args=None, user_input="", mode_label="") -> str:
-    a = str(action or "").upper()
-    args = args or {}
-    text = str(user_input or "")
-
-    if a == "SELF_REPORT" or _eli_v13_forced_identity_question(text):
-        if _eli_v13_is_runtime_question(text):
-            return _eli_v13_runtime_answer(text, str(mode_label or ""))
-        return _eli_v13_identity_answer(str(mode_label or ""))
-
-    return _eli_v13_safe_redact(prev(a, args, text, mode_label=mode_label))
 
 
-import getpass as _eli_v14_getpass
-import re as _eli_v14_re
-import socket as _eli_v14_socket
-
-
-from eli.utils.log import get_logger
-log = get_logger(__name__)
 
 def _eli_v14_context_window():
     try:
@@ -2161,20 +1401,20 @@ def _eli_v14_name_tokens() -> set[str]:
     tokens = set()
 
     try:
-        u = _eli_v14_getpass.getuser()
+        u = getpass.getuser()
         if u:
             tokens.add(u)
     except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
+        log.debug("suppressed exception", exc_info=True)
 
     try:
-        host = _eli_v14_socket.gethostname()
+        host = socket.gethostname()
         if host:
-            for part in _eli_v14_re.split(r"[^A-Za-z0-9]+", host):
+            for part in re.split(r"[^A-Za-z0-9]+", host):
                 if len(part) >= 3:
                     tokens.add(part)
     except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
+        log.debug("suppressed exception", exc_info=True)
 
     db = _eli_v8_db_paths()[0]
     try:
@@ -2194,14 +1434,14 @@ def _eli_v14_name_tokens() -> set[str]:
                             r"\buser'?s name\s*(?:is|:)\s*([A-Z][A-Za-z0-9_. -]{1,40})",
                             r"\bname\s*:\s*([A-Z][A-Za-z0-9_. -]{1,40})",
                         ):
-                            m = _eli_v14_re.search(pat, s, flags=_eli_v14_re.I)
+                            m = re.search(pat, s, flags=re.I)
                             if m:
-                                for part in _eli_v14_re.split(r"[^A-Za-z0-9]+", m.group(1).strip()):
+                                for part in re.split(r"[^A-Za-z0-9]+", m.group(1).strip()):
                                     if len(part) >= 3:
                                         tokens.add(part)
             con.close()
     except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
+        log.debug("suppressed exception", exc_info=True)
 
     reject = {
         "user", "local", "home", "desktop", "eli", "eli_v2_0", "root", "python",
@@ -2215,16 +1455,16 @@ def _eli_v14_name_tokens() -> set[str]:
 def _eli_v14_redact(text: object) -> str:
     s = str(text or "")
 
-    s = _eli_v14_re.sub(r"/home/[^/\s]+", "/home/<user>", s)
+    s = re.sub(r"/home/[^/\s]+", "/home/<user>", s)
 
-    s = _eli_v14_re.sub(r"\b[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+(?=[:\s])", "<user>@<host>", s)
+    s = re.sub(r"\b[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+(?=[:\s])", "<user>@<host>", s)
 
     for token in sorted(_eli_v14_name_tokens(), key=len, reverse=True):
-        s = _eli_v14_re.sub(
-            rf"\b{_eli_v14_re.escape(token)}\b",
+        s = re.sub(
+            rf"\b{re.escape(token)}\b",
             "the local user",
             s,
-            flags=_eli_v14_re.I,
+            flags=re.I,
         )
 
     s = s.replace("You are <user> local user.", "You are the local user of this installation.")
@@ -2242,26 +1482,14 @@ def _eli_v14_redact(text: object) -> str:
     s = s.replace("<user> effective", "the effective")
     s = s.replace("of this installation. of this installation.", "of this installation.")
 
-    s = _eli_v14_re.sub(
+    s = re.sub(
         r"\bYou are ELI\b",
         "You are the local user of this installation",
         s,
-        flags=_eli_v14_re.I,
+        flags=re.I,
     )
 
     return s.strip()
-
-
-def _eli_v14_is_quick(mode_label: str) -> bool:
-    try:
-        return bool(_is_quick_mode(mode_label))  # type: ignore[name-defined]
-    except Exception:
-        return str(mode_label or "").lower().strip() in {
-            "quick", "quick_mode", "quick mode", "⚡ quick"
-        }
-
-
-_eli_v14_runtime_question = _eli_v13_is_runtime_question
 
 
 def _eli_v14_quick_runtime_answer() -> str:
@@ -2323,30 +1551,7 @@ def _eli_v14_identity_answer(mode_label: str = "") -> str:
     ))
 
 
-def _render_v14(prev, action, args=None, user_input="", mode_label=""):
-    a = str(action or "").upper().strip()
-    text = str(user_input or "")
-
-    if a == "SELF_REPORT" or _eli_v13_forced_identity_question(text):
-        if _eli_v14_runtime_question(text):
-            if _eli_v14_is_quick(str(mode_label or "")):
-                return _eli_v14_quick_runtime_answer()
-            return _eli_v14_persona_runtime_answer(str(mode_label or ""))
-        return _eli_v14_identity_answer(str(mode_label or ""))
-
-    try:
-        rendered = prev(a, args or {}, text, mode_label=mode_label)
-    except Exception as e:
-        rendered = json.dumps(
-            {"surface": "render_action_failed", "action": a, "error": f"{type(e).__name__}: {e}"},
-            ensure_ascii=False,
-            default=str,
-            indent=2,
-        )
-    return _eli_v14_redact(rendered)
-
-
-_ELI_V14_SURFACE_ACTIONS = {
+GROUNDED_ACTIONS = {
     "SELF_REPORT",
     "RUNTIME_AUDIT",
     "IMPORT_AUDIT",
@@ -2360,16 +1565,67 @@ _ELI_V14_SURFACE_ACTIONS = {
 }
 
 
-def _stack(layer, below):
-    def render(action, args=None, user_input="", mode_label=""):
-        return layer(below, action, args, user_input, mode_label)
-    return render
+_INTERNALS_WORDS = ("internally", "which files", "db tables", "which functions", "memory system works")
 
 
-_ELI_DETERMINISTIC_GROUNDING_POLICY_ENGINE_V1 = True
-_RENDER_BELOW_V13 = _stack(_render_v12, _stack(_render_v11, _stack(_render_v9, _render_v2)))
-_RENDER_PIPELINE = _stack(_render_v14, _stack(_render_v13, _RENDER_BELOW_V13))
+def _redact(text: str) -> str:
+    """The person's identity and this machine's own names and paths taken out of an answer."""
+    return _eli_v14_redact(_eli_v13_safe_redact(_eli_v12_redact(_eli_v11_redact_user_identity(text))))
+
+
+def _profile_answer(mode_label: str = "") -> str:
+    """What local memory holds about the person, without the facts that identify them; an identity heading left
+    with no fact under it goes too."""
+    lines = _eli_v11_strip_identity_facts(_eli_v10_personal_memory_answer(mode_label=mode_label).splitlines())
+    kept, skipping = [], False
+    for i, line in enumerate(lines):
+        if line.strip().lower() == "## identity":
+            following = next((n for n in lines[i + 1:i + 5] if n.startswith(("- ", "## "))), "")
+            if not following.startswith("- "):
+                skipping = True
+                continue
+        if skipping:
+            if not line.startswith("## "):
+                continue
+            skipping = False
+        kept.append(line)
+    rendered = "\n".join(kept).strip()
+    return rendered if "- " in rendered else rendered + "\n\nNo durable non-identifying profile facts were available yet."
+
+
+def _answer(a: str, args, text: str, mode_label: str) -> str:
+    if a == "PERSONAL_MEMORY_DEEP_EXPLAIN" and not any(
+            w in str(args.get("question") or text or "").lower() for w in _INTERNALS_WORDS):
+        return _profile_answer(mode_label)
+    if a in {"EXPLAIN_MEMORY_RUNTIME", "MEMORY_STATUS", "PERSONAL_MEMORY_DEEP_EXPLAIN"}:
+        if _eli_wants_personal_memory_v2(text):
+            return _eli_personal_memory_answer_v2(mode_label)
+        return _eli_memory_internals_v2()
+    if a == "RUNTIME_AUDIT":
+        return _eli_runtime_audit_v2()
+    if a == "EXPLAIN_COGNITION_RUNTIME":
+        return _eli_cognition_pipeline_v2(str(args.get("diagnostic_focus") or ""))
+    if a == "EXPLAIN_LAST_RESPONSE":
+        return _eli_last_response_confidence_v2(mode_label)
+    return json.dumps({"surface": "missing_deterministic_renderer", "action": a},
+                      ensure_ascii=False, default=str, indent=2)
 
 
 def render_action(action, args=None, user_input="", mode_label=""):
-    return _RENDER_PIPELINE(action, args, user_input, mode_label)
+    """ELI's grounded answer for `action`, from its own state and no model: who it is and what it runs on for
+    SELF_REPORT and any question of who it is; what memory holds, or how it works; the runtime audit; the
+    cognition pipeline; the last reply's confidence. Anything else is {"surface": "missing_deterministic_renderer"}
+    for the caller to answer, and so is a renderer that fails, with the failure logged."""
+    a = str(action or "").upper().strip()
+    text = str(user_input or "")
+    mode = str(mode_label or "")
+    if a == "SELF_REPORT" or _eli_v13_forced_identity_question(text):
+        if _eli_v13_is_runtime_question(text):
+            return _eli_v14_quick_runtime_answer() if _is_quick_mode(mode) else _eli_v14_persona_runtime_answer(mode)
+        return _eli_v14_identity_answer(mode)
+    try:
+        return _redact(_answer(a, args or {}, text, mode))
+    except Exception:
+        log.warning("grounded answer for %s failed; left to the caller", a, exc_info=True)
+        return json.dumps({"surface": "missing_deterministic_renderer", "action": a},
+                          ensure_ascii=False, default=str, indent=2)

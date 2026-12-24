@@ -412,7 +412,7 @@ def build_control_evidence(engine: Any, action: Any, args: Dict[str, Any] | None
     if act not in _EVIDENCE_BUILDER_ACTIONS:
         try:
             from eli.runtime.deterministic_grounding_gate import (
-                _ELI_V14_SURFACE_ACTIONS,
+                GROUNDED_ACTIONS,
                 render_action as _dg_render,
             )
             _mode = ""
@@ -421,7 +421,7 @@ def build_control_evidence(engine: Any, action: Any, args: Dict[str, Any] | None
                 _mode = str(_canon((intent or {}).get("reasoning_mode") or "quick"))
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
-            if act in _ELI_V14_SURFACE_ACTIONS or act == "RUNTIME_STATUS":
+            if act in GROUNDED_ACTIONS or act == "RUNTIME_STATUS":
                 _dg_text = str(
                     _dg_render(act, dict(args or {}), str(user_input or ""), mode_label=_mode)
                     or ""

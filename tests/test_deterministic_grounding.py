@@ -63,8 +63,8 @@ def test_unknown_action_is_safe():
 
 @pytest.mark.parametrize("action", ["SELF_ANALYZE", "SELF_IMPROVE"])
 def test_self_analysis_is_left_to_the_failure_records(action):
-    from eli.runtime.deterministic_grounding_gate import _ELI_V14_SURFACE_ACTIONS
-    assert action not in _ELI_V14_SURFACE_ACTIONS
+    from eli.runtime.deterministic_grounding_gate import GROUNDED_ACTIONS
+    assert action not in GROUNDED_ACTIONS
     assert _SENTINEL in render_action(action, {}, "analyse your recent failures")
 
 

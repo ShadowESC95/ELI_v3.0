@@ -106,7 +106,7 @@ def _contract_counts() -> Dict[str, Any]:
     try:
         from eli.runtime import deterministic_grounding_gate as gate
 
-        out["grounding_policy_engine"] = bool(getattr(gate, "_ELI_DETERMINISTIC_GROUNDING_POLICY_ENGINE_V1", False))
+        out["grounding_policy_engine"] = bool(getattr(gate, "GROUNDED_ACTIONS", ()))
     except Exception as exc:
         out["grounding_error"] = f"{type(exc).__name__}: {exc}"
 

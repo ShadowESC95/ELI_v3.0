@@ -233,9 +233,7 @@ def _chatflow_wiring_status() -> Dict[str, Any]:
     try:
         from eli.runtime import deterministic_grounding_gate as gate
 
-        result["grounding_policy_engine"] = bool(
-            getattr(gate, "_ELI_DETERMINISTIC_GROUNDING_POLICY_ENGINE_V1", False)
-        )
+        result["grounding_policy_engine"] = bool(getattr(gate, "GROUNDED_ACTIONS", ()))
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
