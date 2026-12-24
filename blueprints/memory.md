@@ -33,7 +33,7 @@ internals), with live counts for each layer.
 | `policy.py` | 360 | pure storage-policy functions (origin, dedupe key, strength, archive, merge) |
 | `retrieval.py` | 420 | shared turn retrieval (`retrieve_for_turn`), turn cache, time window (turns and executed actions) |
 | `claims.py` | 1003 | dated claims about the user: valid-from and valid-to, learned-at, supersession |
-| `unified_retrieval.py` | 489 | the orchestrator stages consume `retrieve_for_turn` through it; formats the verified-memory block and the period log |
+| `unified_retrieval.py` | 490 | the orchestrator stages consume `retrieve_for_turn` through it; formats the verified-memory block and the period log |
 | `document_index.py` | 973 | every document ELI has read, stored whole and searched by passage |
 | `vector_store.py` | 932 | FAISS index, embedder, tombstones |
 | `knowledge_graph.py` | 868 | entity and relation graph |

@@ -576,7 +576,7 @@ have, falling back to CPU otherwise). Full matrix: **[`docs/CROSS_PLATFORM.md`](
 
 ## Tested on & known limitations
 
-*Last updated 2026-12-23 (v3.0.198).*
+*Last updated 2026-12-24 (v3.0.199).*
 
 I'd rather tell you exactly what I've run than pretend it's flawless everywhere.
 
