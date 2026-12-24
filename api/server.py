@@ -2910,12 +2910,12 @@ _WEB_UI = """<!doctype html>
   let OV_LAYOUT=null, OV_EDIT=false, OV_PREFS_LOADED=false, OV_DRAG=null;
   // Full catalog (palette order). Each user composes their own subset — the layout
   // decides which endpoints get fetched, so unused widgets cost nothing.
-  const OV_CATALOG=['ask','mesh','goals','tasks','nowplaying','devicenames','graph','model','gpu','vitals','internet','egress','connect','quickcontrols','rooms','scenes','automations','suggestions','quickactions','corpora','capabilities','sun','note','activity','audit'];
-  const OV_DEFAULT=['ask','mesh','tasks','goals','graph','nowplaying','devicenames','quickcontrols'];
-  const OV_TITLES={ask:'Ask ELI',mesh:'Cognition mesh',goals:'Autonomy & goals',tasks:'Scheduled tasks',nowplaying:'Now playing',devicenames:'Device names',graph:'Live vitals',model:'Model & runtime',gpu:'GPU',vitals:'Vitals',internet:'Internet access',egress:'Network egress',connect:'Connect a phone',quickcontrols:'Quick controls',rooms:'Rooms',scenes:'Scenes',automations:'Automations',suggestions:'Suggestions',quickactions:'Quick actions',corpora:'Research corpora',capabilities:'Capabilities',sun:'Sun',note:'Note',activity:'Recent activity',audit:'Audit integrity'};
+  const OV_CATALOG=['ask','mesh','goals','learning','tasks','nowplaying','devicenames','graph','model','gpu','vitals','internet','egress','connect','quickcontrols','rooms','scenes','automations','suggestions','quickactions','corpora','capabilities','sun','note','activity','audit'];
+  const OV_DEFAULT=['ask','mesh','tasks','goals','learning','graph','nowplaying','devicenames','quickcontrols'];
+  const OV_TITLES={ask:'Ask ELI',mesh:'Cognition mesh',goals:"ELI's own work",learning:'What ELI has learned',tasks:'Scheduled tasks',nowplaying:'Now playing',devicenames:'Device names',graph:'Live vitals',model:'Model & runtime',gpu:'GPU',vitals:'Vitals',internet:'Internet access',egress:'Network egress',connect:'Connect a phone',quickcontrols:'Quick controls',rooms:'Rooms',scenes:'Scenes',automations:'Automations',suggestions:'Suggestions',quickactions:'Quick actions',corpora:'Research corpora',capabilities:'Capabilities',sun:'Sun',note:'Note',activity:'Recent activity',audit:'Audit integrity'};
   const OV_WIDE={mesh:1,activity:1,capabilities:1};
-  const OV_SRC={system:'/v1/system',audit:'/v1/audit?limit=8',devices:'/v1/devices',corpora:'/v1/research/corpora',net:'/v1/net',media:'/v1/media',audio:'/v1/connectivity/audio/outputs?refresh=1',devnames:'/v1/devices/names',automations:'/v1/home/automations',scenes:'/v1/home/scenes',suggestions:'/v1/home/suggestions',sun:'/v1/home/sun',capabilities:'/v1/capabilities',connect:'/v1/connect',rooms:'/v1/devices/rooms',orchestration:'/v1/cognition/orchestration',goals:'/v1/autonomy/goals',tasks:'/v1/tasks'};
-  const OV_NEEDS={ask:[],mesh:['orchestration'],goals:['goals'],tasks:['tasks'],nowplaying:['media','audio'],devicenames:['devnames'],graph:['system'],model:['system'],gpu:['system'],vitals:['system'],internet:['net'],egress:['net'],connect:['connect'],quickcontrols:['devices'],rooms:['rooms'],scenes:['scenes'],automations:['automations','devices'],suggestions:['suggestions'],quickactions:[],corpora:['corpora'],capabilities:['capabilities'],sun:['sun'],note:[],activity:['audit'],audit:['audit']};
+  const OV_SRC={system:'/v1/system',audit:'/v1/audit?limit=8',devices:'/v1/devices',corpora:'/v1/research/corpora',net:'/v1/net',media:'/v1/media',audio:'/v1/connectivity/audio/outputs?refresh=1',devnames:'/v1/devices/names',automations:'/v1/home/automations',scenes:'/v1/home/scenes',suggestions:'/v1/home/suggestions',sun:'/v1/home/sun',capabilities:'/v1/capabilities',connect:'/v1/connect',rooms:'/v1/devices/rooms',orchestration:'/v1/cognition/orchestration',goals:'/v1/autonomy/work',learning:'/v1/learning',tasks:'/v1/tasks'};
+  const OV_NEEDS={ask:[],mesh:['orchestration'],goals:['goals'],learning:['learning'],tasks:['tasks'],nowplaying:['media','audio'],devicenames:['devnames'],graph:['system'],model:['system'],gpu:['system'],vitals:['system'],internet:['net'],egress:['net'],connect:['connect'],quickcontrols:['devices'],rooms:['rooms'],scenes:['scenes'],automations:['automations','devices'],suggestions:['suggestions'],quickactions:[],corpora:['corpora'],capabilities:['capabilities'],sun:['sun'],note:[],activity:['audit'],audit:['audit']};
   const OV_BASE=['system','audit','devices','corpora','net'];   // the hero always needs these
   function ovLayout(){
     if(!OV_LAYOUT||!Array.isArray(OV_LAYOUT.order))OV_LAYOUT={order:OV_DEFAULT.slice(),hidden:[],note:''};
@@ -3015,6 +3015,16 @@ _WEB_UI = """<!doctype html>
     api('/v1/tasks',{method:'POST',body:JSON.stringify({request:r,when:when,kind:kind})}).then(()=>setTimeout(loadOverview,300)).catch(()=>{});}
   function ovTaskRemove(pid){api('/v1/tasks/remove',{method:'POST',body:JSON.stringify({pid:pid})}).then(()=>setTimeout(loadOverview,200)).catch(()=>{});}
   window.ovTaskAdd=ovTaskAdd; window.ovTaskRemove=ovTaskRemove;
+  // Answer, pause or undo ELI's own work, and approve its fixes, as in the window.
+  function ovWork(path,body){api(path,{method:'POST',body:JSON.stringify(body)}).then(r=>{
+    if(r&&(r.ok===false||(r.detail&&r.ok===undefined)))alert(r.detail||r.error||'That was not done.');
+    setTimeout(loadOverview,200);}).catch(e=>alert(String(e)));}
+  function ovAnswer(pid,yes,always){ovWork('/v1/autonomy/answer',{proposal_id:pid,yes:!!yes,always:!!always});}
+  function ovPause(gid,en){ovWork('/v1/autonomy/pause',{goal_id:gid,enabled:!!en});}
+  function ovUndo(gid){if(confirm('Put back everything this task changed on disk?'))ovWork('/v1/autonomy/undo',{goal_id:gid});}
+  function ovAskAgain(what){ovWork('/v1/autonomy/ask-again',{what:what});}
+  function ovCandidate(id,yes){ovWork('/v1/learning/candidate',{id:id,approve:!!yes});}
+  window.ovAnswer=ovAnswer; window.ovPause=ovPause; window.ovUndo=ovUndo; window.ovAskAgain=ovAskAgain; window.ovCandidate=ovCandidate;
   // Live vitals sparklines — rolling history drawn on <canvas>.
   function ovDrawGraphs(){const H=window._ovHist||{};
     document.querySelectorAll('.gph canvas').forEach(cv=>{
@@ -3069,11 +3079,45 @@ _WEB_UI = """<!doctype html>
       return h;
     }
     if(id==='goals'){
-      const g=D.goals||{};
-      const list=(g.goals&&g.goals.length)?g.goals:((g.titles||[]).map(t=>({title:t})));
-      let h='<div class="ovkv"><span class="k">Active goals</span><span class="v">'+(g.active||list.length||0)+' / '+(g.total||list.length||0)+'</span></div>';
-      if(!list.length)h+='<div class="muted" style="margin-top:6px">No active goals yet — ELI generates its own as it runs (autonomy tick).</div>';
-      list.slice(0,8).forEach(x=>{h+='<div class="ovact"><span class="aa">&#9883; '+esc((x.title||'goal').slice(0,72))+'</span>'+(x.kind?('<span class="at">'+esc(x.kind)+'</span>'):'')+'</div>';});
+      const w=D.goals||{}, list=w.goals||[], allowed=w.allowed||[];
+      if(w.ok===false)return '<div class="muted">'+esc(w.error||'The tasks could not be read.')+'</div>';
+      let h=list.length?'':'<div class="muted">ELI holds no task right now.</div>';
+      list.slice(0,8).forEach(x=>{
+        const said=x.waiting?(': '+x.waiting):(x.last_step?(' · last: '+x.last_step):'');
+        h+='<div class="ovact"><span class="aa">'+esc(x.title||'')+'<br><span class="muted">'+esc((x.state||'')+said)+'</span></span>'+
+          '<span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">';
+        if(x.proposal_id){
+          h+='<button class="qchip" onclick="ovAnswer('+jsq(x.proposal_id)+',true,false)">Yes</button>';
+          if(x.waiting)h+='<button class="qchip" onclick="ovAnswer('+jsq(x.proposal_id)+',true,true)" title="Yes, and take this kind of step by itself from now on">Always</button>';
+          h+='<button class="qchip" onclick="ovAnswer('+jsq(x.proposal_id)+',false,false)">No</button>';
+        }
+        if(x.status==='active')h+='<button class="qchip" onclick="ovPause('+jsq(x.goal_id)+','+(x.enabled?'false':'true')+')">'+(x.enabled?'Pause':'Go on')+'</button>';
+        h+='<button class="qchip" onclick="ovUndo('+jsq(x.goal_id)+')" title="Put back everything this task changed on disk">Undo</button></span></div>';
+      });
+      if(allowed.length){
+        h+='<div class="muted" style="margin-top:8px">You said ELI may take these steps by itself:</div>';
+        allowed.forEach(a=>{h+='<div class="ovact"><span class="aa">'+esc(a.what)+' <span class="at">'+esc(a.standing||'')+'</span></span>'+
+          '<button class="qchip" onclick="ovAskAgain('+jsq(a.what)+')">Ask me again</button></div>';});
+      }
+      return h;
+    }
+    if(id==='learning'){
+      const L=D.learning||{}, cands=L.candidates||[], les=L.lessons||[], fails=L.failures||[], nl=String.fromCharCode(10);
+      if(L.ok===false)return '<div class="muted">'+esc(L.error||'What ELI learned could not be read.')+'</div>';
+      let h='';
+      if(cands.length){
+        h+='<div class="muted">Fixes waiting for your yes or no:</div>';
+        cands.slice(0,4).forEach(c=>{const said=c.said||[];
+          h+='<div class="ovact"><span class="aa">'+esc(said[0]||('#'+c.id))+(said.length>1?('<details><summary>the change</summary><pre>'+esc(said.slice(1).join(nl))+'</pre></details>'):'')+'</span>'+
+            '<span style="display:flex;gap:6px"><button class="qchip" onclick="ovCandidate('+Number(c.id)+',true)">Approve</button>'+
+            '<button class="qchip" onclick="ovCandidate('+Number(c.id)+',false)">Decline</button></span></div>';});
+      }
+      h+='<div class="muted" style="margin-top:6px">Its lessons:</div>'+(les.length?'':'<div class="muted">none yet</div>');
+      les.slice(0,6).forEach(t=>{h+='<div class="ovact"><span class="aa">'+esc(t)+'</span></div>';});
+      if(fails.length){
+        h+='<div class="muted" style="margin-top:6px">Its failure record:</div>';
+        fails.slice(0,5).forEach(t=>{h+='<div class="ovact"><span class="aa">'+esc(t)+'</span></div>';});
+      }
       return h;
     }
     if(id==='tasks'){
@@ -3499,6 +3543,24 @@ class TaskCreate(BaseModel):
 
 class TaskRef(BaseModel):
     pid: str
+
+class WorkAnswer(BaseModel):
+    proposal_id: str
+    yes: bool
+    always: bool = False
+
+class WorkRef(BaseModel):
+    goal_id: str
+
+class WorkPause(WorkRef):
+    enabled: bool
+
+class WorkKind(BaseModel):
+    what: str
+
+class CandidateDecision(BaseModel):
+    id: int
+    approve: bool
 
 class AutomationCreate(BaseModel):
     device: str
@@ -4775,20 +4837,79 @@ def cognition_orchestration():
     except Exception as e:
         return {"ok": False, "error": str(e), "agents": [], "execution_layers": []}
 
-@app.get("/v1/autonomy/goals", tags=["Cognition"], dependencies=[Depends(_require_token)])
-def autonomy_goals():
-    """ELI's self-generated autonomous goals (habit-streamlining, self-repair, …)."""
+@app.get("/v1/autonomy/work", tags=["Cognition"], dependencies=[Depends(_require_token)])
+def autonomy_work():
+    """The tasks ELI works through by itself, as the window's Tasks tab lists them (work_loop.progress_report), and
+    the steps the owner said it may take without asking."""
     try:
-        from eli.planning.goal_store import summarize_goals, list_active_goals
-        s = summarize_goals()
-        try:
-            s["goals"] = [{"title": g.title, "status": getattr(g, "status", "active"),
-                           "kind": getattr(g, "kind", "")} for g in list_active_goals()[:10]]
-        except Exception:
-            pass
-        return s
+        from eli.planning.work_loop import progress_report
+        from eli.runtime.authority_gate import own_work, standing
+        return {**progress_report(), "allowed": [{"what": this, "standing": standing(this)} for this in own_work()]}
     except Exception as e:
-        return {"ok": False, "error": str(e), "active": 0, "total": 0, "titles": []}
+        return {"ok": False, "error": str(e), "goals": [], "allowed": []}
+
+
+@app.post("/v1/autonomy/answer", tags=["Cognition"])
+def autonomy_answer(req: WorkAnswer, principal: Principal = Depends(require_admin)):
+    """Yes or no to the step a task waits on; `always`: ELI may take that kind of step by itself from now on."""
+    from eli.planning.goal_tick import answer_goal_proposal
+    out = answer_goal_proposal(req.proposal_id, req.yes, always=req.always)
+    _audit("api_autonomy_answer", user_id=_turn_label(principal.user_id), action="ANSWER_GOAL",
+           subject=req.proposal_id, outcome=str(out.get("outcome") or ""))
+    return out
+
+
+@app.post("/v1/autonomy/pause", tags=["Cognition"])
+def autonomy_pause(req: WorkPause, principal: Principal = Depends(require_admin)):
+    """Pause a task ELI works on by itself, or let it go on."""
+    from eli.planning.operator_goal_actions import set_goal_enabled
+    out = set_goal_enabled(req.goal_id, req.enabled)
+    _audit("api_autonomy_pause", user_id=_turn_label(principal.user_id), action="PAUSE_GOAL", subject=req.goal_id)
+    return out
+
+
+@app.post("/v1/autonomy/undo", tags=["Cognition"])
+def autonomy_undo(req: WorkRef, principal: Principal = Depends(require_admin)):
+    """Put back everything a task changed on disk (runtime.undo), as the window's Undo does."""
+    from eli.execution.executor_enhanced import execute
+    out = execute("UNDO", {"goal": req.goal_id})
+    _audit("api_autonomy_undo", user_id=_turn_label(principal.user_id), action="UNDO", subject=req.goal_id,
+           outcome="ok" if (out or {}).get("ok") else "failed")
+    return out
+
+
+@app.post("/v1/autonomy/ask-again", tags=["Cognition"])
+def autonomy_ask_again(req: WorkKind, principal: Principal = Depends(require_admin)):
+    """A kind of step ELI was allowed to take by itself is asked about again."""
+    from eli.runtime.authority_gate import allow_own_work
+    allow_own_work(req.what, False)
+    _audit("api_autonomy_ask_again", user_id=_turn_label(principal.user_id), action="ASK_AGAIN", subject=req.what)
+    return {"ok": True}
+
+
+@app.get("/v1/learning", tags=["Cognition"], dependencies=[Depends(_require_token)])
+def learning():
+    """What ELI has learned and from what, as the window's Self-Improve tab shows it: its lessons, the fix candidates
+    waiting for a yes or no, and the failure record."""
+    try:
+        from eli.runtime import lessons
+        from eli.runtime.self_improvement import candidate_lines, failure_lines, get_self_improvement
+        engine = get_self_improvement()
+        return {"ok": True, "lessons": lessons.lines(),
+                "candidates": [{"id": int(c["id"]), "said": candidate_lines([c])} for c in engine.waiting_candidates()],
+                "failures": failure_lines(engine.analyze_failures(min_cluster_size=1))}
+    except Exception as e:
+        return {"ok": False, "error": str(e), "lessons": [], "candidates": [], "failures": []}
+
+
+@app.post("/v1/learning/candidate", tags=["Cognition"])
+def learning_candidate(req: CandidateDecision, principal: Principal = Depends(require_admin)):
+    """Approve or decline a fix candidate, the same action as in chat and in the window."""
+    from eli.execution.executor_enhanced import execute
+    out = execute("APPROVE_CANDIDATE", {"candidate_ids": [req.id], "decision": "approve" if req.approve else "decline"})
+    _audit("api_learning_candidate", user_id=_turn_label(principal.user_id), action="APPROVE_CANDIDATE",
+           subject=str(req.id), outcome="ok" if (out or {}).get("ok") else "failed")
+    return out
 
 @app.get("/v1/tasks", tags=["Cognition"], dependencies=[Depends(_require_token)])
 def tasks_list():

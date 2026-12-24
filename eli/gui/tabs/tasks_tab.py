@@ -150,22 +150,20 @@ class TasksTab(QWidget):
         return self._goals[r] if 0 <= r < len(self._goals) else {}
 
     def _refresh_goals(self):
-        from eli.planning.goal_tick import pending_goal_proposals
         from eli.planning.work_loop import progress_report
         from eli.planning.goal_store import goal_store_path
         from eli.planning.proposal_queue import queue_path
         written = [f.stat().st_mtime_ns if f.exists() else 0 for f in (goal_store_path(), queue_path())]
         if written != self._goals_read:
             self._goals_read = written
-            asked = {p["goal_id"]: p["proposal_id"] for p in pending_goal_proposals()}
-            rows = [{**g, "proposal_id": asked.get(g["goal_id"], "")} for g in progress_report()["goals"]]
+            rows = progress_report()["goals"]
             keep = self._selected_goal().get("goal_id")
             self._goals = rows
             self.goals.blockSignals(True)
             self.goals.setRowCount(len(rows))
             for i, g in enumerate(rows):
                 for c, text in enumerate((
-                        g["title"], _goal_state(g), f"{g['met']} of {g['asked']}",
+                        g["title"], g["state"], f"{g['met']} of {g['asked']}",
                         g["waiting"] or g["last_step"])):
                     self.goals.setItem(i, c, QTableWidgetItem(text))
                 if g["goal_id"] == keep:
@@ -391,14 +389,6 @@ class TasksTab(QWidget):
         else:
             QMessageBox.warning(self, "Task", f"Couldn't reschedule: {r.get('error')}")
         self._refresh()
-
-
-def _goal_state(g) -> str:
-    if g["status"] != "active":
-        return "finished" if g["status"] == "done" else f"given up: {g['stop_reason']}"
-    if g["proposal_id"]:
-        return "waits for your answer" if g["waiting"] else "suggested: shall I?"
-    return "paused" if not g["enabled"] else "working on it" if g["agreed"] else "not started"
 
 
 def _note(t) -> str:

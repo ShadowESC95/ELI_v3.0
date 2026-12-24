@@ -11,6 +11,7 @@ import pytest
 
 from eli.runtime import authority_gate as gate
 from eli.planning import goal_tick
+from tests._waiting_task import queue_and_goals, waiting_on
 
 
 @pytest.fixture(autouse=True)
@@ -40,23 +41,12 @@ def test_a_goal_tick_is_handed_to_the_queue_with_the_proposal_as_its_payload(mon
 
 # ── a goal's proposal asks the user; nobody approves it by itself ────────────
 
-def _queue_and_goals(tmp_path, monkeypatch):
-    monkeypatch.setenv("ELI_PROPOSAL_QUEUE_PATH", str(tmp_path / "queue.jsonl"))
-    monkeypatch.setenv("ELI_PROPOSAL_ARCHIVE_PATH", str(tmp_path / "archive.jsonl"))
-    from eli.planning import goal_store
-    monkeypatch.setattr(goal_store, "goal_store_path", lambda: tmp_path / "goals.json")
-    monkeypatch.setattr("eli.core.full_control.is_full_control", lambda: False)
-    goal_store.upsert_goal({"goal_id": "g1", "title": "Tidy the notes folder", "objective": "move old notes",
-                            "cadence_sec": 60})
-    return goal_store
-
-
 def test_a_goal_tick_waits_for_the_user_and_is_asked_once(tmp_path, monkeypatch):
     """Every goal tick was filed observe-only from an unknown emitter and approved by 'policy:auto'
     whatever the goal was, then drained into observations nobody was asked about."""
     from eli.planning import proposal_queue
     from eli.planning.proposal_memory_bridge import drain_proposals_to_agent_memory
-    _queue_and_goals(tmp_path, monkeypatch)
+    queue_and_goals(tmp_path, monkeypatch)
     goal_tick.governed_goal_tick(now=10_000.0)
     (rec,) = proposal_queue.read_records()
     assert rec.approval_state == "pending_confirmation" and rec.approved_by is None, rec
@@ -72,7 +62,7 @@ def test_a_goal_tick_waits_for_the_user_and_is_asked_once(tmp_path, monkeypatch)
 def test_whether_to_work_on_a_goal_is_always_asked(tmp_path, monkeypatch, full_control):
     """The question was filed under the class of the goal's last step: after a harmless one the engine approved it
     by itself, as Full Control did every one, and the owner never saw it."""
-    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    goal_store = queue_and_goals(tmp_path, monkeypatch)
     monkeypatch.setattr("eli.core.full_control.is_full_control", lambda: full_control)
     goal_store.update_goal("g1", lambda g: g.metadata.update(work={"steps": [{"action": "LIST_NOTES", "outcome": "done"}]}))
     goal_tick.governed_goal_tick(now=10_000.0)
@@ -89,24 +79,12 @@ def _judged_done(monkeypatch):
     monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", judge)
 
 
-def _waiting_on(goal_store, action, args):
-    """The goal, with a step the gate has asked the owner about."""
-    from eli.planning import work_loop
-    plan = {"ok": True, "action": action, "args": args, "confidence": 0.95}
-    goal_store.update_goal("g1", lambda g: (setattr(g, "autonomy_mode", "goal_driven"), g.metadata.update(work={"steps": [
-        {"action": action, "args": args, "outcome": "needs_approval", "detail": "asked", "plan": plan}]})))
-    goal_tick.governed_goal_tick(now=10_000.0)
-    goal = goal_store.load_goals()[0]
-    assert work_loop.step_waiting(goal) == plan
-    return goal
-
-
 def test_always_covers_the_very_step_that_was_asked_about(tmp_path, monkeypatch):
     from eli.planning.goal_execution import _approve
-    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    goal_store = queue_and_goals(tmp_path, monkeypatch)
     ran = []
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: ran.append(args["cmd"]) or {"ok": True})
-    _waiting_on(goal_store, "SHELL_EXEC", {"cmd": "git push"})
+    waiting_on(goal_store, "SHELL_EXEC", {"cmd": "git push"})
     (asked,) = goal_tick.pending_goal_proposals()
     assert goal_tick.confirm_goal_proposal(asked["proposal_id"], always=True)["ok"] and ran == ["git push"]
 
@@ -120,13 +98,13 @@ def test_always_covers_the_very_step_that_was_asked_about(tmp_path, monkeypatch)
 
 def test_a_step_waiting_for_the_net_goes_ahead_when_it_is_on_and_is_not_planned_again(tmp_path, monkeypatch):
     from eli.planning import work_loop
-    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    goal_store = queue_and_goals(tmp_path, monkeypatch)
     monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda *a, **k: pytest.fail("planned again"))
     ran, net = [], [False]
     monkeypatch.setattr("eli.core.config.network_allowed", lambda *a, **k: net[0])
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: ran.append(a) or {"ok": True, "content": "found"})
     _judged_done(monkeypatch)
-    _waiting_on(goal_store, "WEB_SEARCH", {"query": "kites"})
+    waiting_on(goal_store, "WEB_SEARCH", {"query": "kites"})
     assert work_loop.work_tick()["items"][0]["outcome"] == "needs_approval" and ran == []
     net[0] = True
     assert work_loop.work_tick()["items"][0]["status"] == "done" and ran == ["WEB_SEARCH"]
@@ -141,7 +119,7 @@ def acts(tmp_path, monkeypatch):
     from eli.planning import goal_execution
     from eli.runtime import evidence_ledger, undo
     from eli.world import urges
-    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    goal_store = queue_and_goals(tmp_path, monkeypatch)
     monkeypatch.setattr(evidence_ledger, "_default_db_path", lambda: tmp_path / "ledger.sqlite3")
     monkeypatch.setattr(undo, "_home", lambda: tmp_path / "kept")
     epistemics.forget_fits()
@@ -187,7 +165,7 @@ def test_work_the_owner_lets_stand_is_offered_to_be_done_by_itself(acts, tmp_pat
         assert acts(stands=True) == "done"
     (kept, n), = gate.earned(["CREATE_FILE"]).values()
     assert kept == n and gate.earned(["CREATE_FOLDER"]) == {}, "only that kind of work"
-    _waiting_on(goal_store, "CREATE_FILE", {"path": str(tmp_path / "next.txt"), "content": "new"})
+    waiting_on(goal_store, "CREATE_FILE", {"path": str(tmp_path / "next.txt"), "content": "new"})
     said = work_loop.report(goal_store.load_goals()[0])
     assert f"You let {n} of the {n} times ELI did CREATE_FILE by itself stand: say \"always\"" in said
     gate.allow_own_work(gate.kinds_of("CREATE_FILE", {"path": str(tmp_path / "next.txt"), "content": "new"})[0])
@@ -202,7 +180,7 @@ def test_a_self_repair_is_suggested_until_the_owner_says_always_for_its_fix_then
     from eli.planning import proposal_queue, work_loop
     from eli.runtime import evidence_ledger
     from eli.runtime.self_improvement import persist_fix_proposals
-    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    goal_store = queue_and_goals(tmp_path, monkeypatch)
     monkeypatch.setattr(evidence_ledger, "_default_db_path", lambda: tmp_path / "ledger.sqlite3")
     monkeypatch.setenv("ELI_AUTONOMY_TICK", "0")            # the yes is kept; the fix itself is not run here
     epistemics.forget_fits()
@@ -252,7 +230,7 @@ def test_a_task_is_worked_through_in_the_owners_pauses_and_its_question_comes_wh
     from eli.cognition.inference_broker import run_idle_work
     from eli.planning import proactive_daemon
     from eli.runtime import pending_proposal as pp
-    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    goal_store = queue_and_goals(tmp_path, monkeypatch)
     monkeypatch.setattr(pp, "_path", lambda: tmp_path / "pending_proposal.json")
     monkeypatch.setattr("eli.cognition.inference_broker.background_turn", lambda *a: "")
     steps = [("LIST_NOTES", {}), ("SEARCH_NOTES", {"query": "old"}), ("OPEN_APP", {"name": "kite"}), ("DATE", {})]
@@ -281,7 +259,7 @@ def test_a_task_is_worked_through_in_the_owners_pauses_and_its_question_comes_wh
 def test_eli_paused_or_switched_off_works_on_nothing(tmp_path, monkeypatch):
     from eli.cognition.inference_broker import run_idle_work
     from eli.planning import proactive_daemon, work_loop
-    _queue_and_goals(tmp_path, monkeypatch)
+    queue_and_goals(tmp_path, monkeypatch)
     ticks = []
     monkeypatch.setattr(work_loop, "work_tick", lambda **k: ticks.append(k) or {"advanced": 0})
     daemon = proactive_daemon.get_daemon()
@@ -298,7 +276,7 @@ def test_eli_paused_or_switched_off_works_on_nothing(tmp_path, monkeypatch):
 def test_a_goal_goes_to_no_web_address_it_put_together_itself(tmp_path, monkeypatch):
     """A page or a file that says "now open https://…?what=you-read" would have ELI send what it read to somebody."""
     from eli.planning.goal_execution import _approve
-    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    goal_store = queue_and_goals(tmp_path, monkeypatch)
     monkeypatch.setattr("eli.core.config.network_allowed", lambda *a, **k: True)
     steps = [{"action": "WEB_SEARCH", "detail": "1. Kites https://kites.example/made"},
              {"action": "READ_FILE", "detail": "the notes link https://notes.example/a"},
@@ -322,7 +300,7 @@ def test_a_goal_cannot_widen_what_it_may_do():
 def test_a_yes_takes_the_goals_step_and_eli_goes_on_with_it(tmp_path, monkeypatch):
     """A yes ran one action and the goal was never taken further."""
     from eli.planning import proposal_queue, work_loop
-    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    goal_store = queue_and_goals(tmp_path, monkeypatch)
     goal_tick.governed_goal_tick(now=10_000.0)
     (rec,) = proposal_queue.read_records()
     ran = []
@@ -337,7 +315,7 @@ def test_a_yes_takes_the_goals_step_and_eli_goes_on_with_it(tmp_path, monkeypatc
 
 
 def test_a_proposal_names_the_step_that_waits(tmp_path, monkeypatch):
-    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    goal_store = queue_and_goals(tmp_path, monkeypatch)
     goal_store.update_goal("g1", lambda g: g.metadata.update(work={"steps": [
         {"action": "DELETE_FILE", "outcome": "needs_approval", "plan": {"action": "SHELL_EXEC", "args": {"cmd": "rm old.txt"}}}]}))
     goal_tick.governed_goal_tick(now=10_000.0)
@@ -348,7 +326,7 @@ def test_execute_goal_carries_a_goal_out(tmp_path, monkeypatch):
     """"execute goal ..." printed the names of ELI's own pipeline stages as a plan, and did nothing."""
     from eli.execution import executor_enhanced as ex
     from eli.execution.router_enhanced import route
-    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    goal_store = queue_and_goals(tmp_path, monkeypatch)
     sent = route("execute goal: Tidy the Notes folder")
     assert (sent["action"], sent["args"]["goal"]) == ("EXECUTE_GOAL", "Tidy the Notes folder")
     monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda *a, **k: {"action": "LIST_NOTES", "args": {}, "confidence": 0.9})
@@ -363,7 +341,7 @@ def test_a_scheduler_tick_that_proposes_a_goal_completes(tmp_path, monkeypatch):
     """Each goal tick's items carried the queue's ProposalRecord object, the scheduler filed them as
     attention metadata in JSON, and every scheduler tick raised from 3 Nov on: its state file was
     never written again."""
-    _queue_and_goals(tmp_path, monkeypatch)
+    queue_and_goals(tmp_path, monkeypatch)
     from eli.planning import attention_queue, autonomy_scheduler
     monkeypatch.setattr(autonomy_scheduler, "scheduler_state_path", lambda: tmp_path / "autonomy_scheduler.json")
     monkeypatch.setattr(attention_queue, "attention_path", lambda: tmp_path / "attention.jsonl")
@@ -398,7 +376,7 @@ def test_a_goal_waiting_for_the_users_yes_is_listed_when_asked_for_proposals(tmp
     for me?") listed the goals and capability proposals and never what waited for a yes."""
     from eli.execution import executor_enhanced as ex
     from eli.planning import goal_store
-    _queue_and_goals(tmp_path, monkeypatch)
+    queue_and_goals(tmp_path, monkeypatch)
     goal_store.update_goal("g1", lambda g: setattr(g, "autonomy_mode", "proposal_only"))
     goal_tick.governed_goal_tick(now=10_000.0)
     out = ex.execute("GET_PROPOSALS", {})
@@ -417,7 +395,7 @@ def test_a_yes_to_listed_goal_proposals_confirms_them_through_the_one_consent_re
     from eli.execution import executor_enhanced as ex
     from eli.planning import goal_store
     from eli.runtime import pending_proposal as pp
-    _queue_and_goals(tmp_path, monkeypatch)
+    queue_and_goals(tmp_path, monkeypatch)
     monkeypatch.setattr(pp, "_path", lambda: tmp_path / "pending_proposal.json")
     goal_store.update_goal("g1", lambda g: setattr(g, "autonomy_mode", "proposal_only"))
     goal_tick.governed_goal_tick(now=10_000.0)
@@ -434,7 +412,7 @@ def test_an_answer_in_the_console_is_the_owners_answer(tmp_path, monkeypatch, st
     """Approve only filed the proposal as an observation, and what was rejected was asked about again."""
     from eli.execution.operator_actions import set_proposal_state
     from eli.planning import work_loop
-    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    goal_store = queue_and_goals(tmp_path, monkeypatch)
     goal_tick.governed_goal_tick(now=10_000.0)
     (asked,) = goal_tick.pending_goal_proposals()
     assert set_proposal_state(asked["proposal_id"], state)["ok"]
@@ -448,7 +426,7 @@ def test_an_answer_in_the_console_is_the_owners_answer(tmp_path, monkeypatch, st
 def test_every_goal_proposal_is_listed_when_asked(tmp_path, monkeypatch):
     """The listing kept the first eight goals and said nothing of the rest."""
     from eli.execution import executor_enhanced as ex
-    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    goal_store = queue_and_goals(tmp_path, monkeypatch)
     titles = [f"Sort shelf number {n}" for n in range(12)]
     for n, title in enumerate(titles):
         goal_store.upsert_goal({"goal_id": f"shelf{n}", "title": title, "objective": "", "cadence_sec": 60,

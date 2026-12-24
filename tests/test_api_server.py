@@ -788,7 +788,7 @@ def test_chat_requires_auth(secured, monkeypatch):
 # --------------------------------------------------------------------------- #
 _READ_ENDPOINTS = [
     "/v1/system", "/v1/net", "/v1/net/egress", "/v1/audit", "/v1/settings",
-    "/v1/ui/prefs", "/v1/cognition/orchestration", "/v1/autonomy/goals", "/v1/tasks",
+    "/v1/ui/prefs", "/v1/cognition/orchestration", "/v1/autonomy/work", "/v1/learning", "/v1/tasks",
     "/v1/home/state", "/v1/home/automations", "/v1/home/scenes", "/v1/home/sun",
     "/v1/home/suggestions", "/v1/devices", "/v1/devices/rooms", "/v1/devices/drivers",
     "/v1/media", "/v1/research/corpora",
@@ -1036,3 +1036,77 @@ def test_zz_no_test_here_reads_or_writes_this_machines_own_records(_every_store_
     held = _every_store_in_this_modules_own_folder
     assert not _state_env.outside(held.root)
     assert not held.opened_elsewhere, sorted(set(held.opened_elsewhere))[:20]
+
+
+# ── ELI's own work and what it learned, from the web app ─────────────────────
+
+def _card(widget, data):
+    """The page's own renderer (ovWidget) run on what the server sent, under node."""
+    import json as _json
+    import re
+    import shutil
+    import subprocess
+    node = shutil.which("node") or shutil.which("nodejs")
+    if not node:
+        pytest.skip("no JavaScript engine on this machine to run the page")
+    page = srv._WEB_UI
+    start = page.index("function ovWidget(id,D){")
+    depth, at = 0, page.index("{", start)
+    for at in range(at, len(page)):
+        depth += {"{": 1, "}": -1}.get(page[at], 0)
+        if depth == 0:
+            break
+    script = srv._PAGE_ESCAPES + page[start:at + 1] + (
+        "\nconsole.log(JSON.stringify(ovWidget(process.argv[1], JSON.parse(process.argv[2]))));")
+    res = subprocess.run([node, "-e", script, widget, _json.dumps(data)], capture_output=True, text=True,
+                         encoding="utf-8")
+    assert res.returncode == 0, res.stderr
+    return re.sub(r"\s+", " ", _json.loads(res.stdout))
+
+
+def test_the_web_app_answers_pauses_and_lists_elis_own_work(tokenless_client, tmp_path, monkeypatch):
+    """The web app listed goal titles only, with "ELI generates its own as it runs": what waited for the owner's
+    yes, and what ELI may do by itself, were in the window alone."""
+    from eli.planning import goal_store
+    from eli.runtime import authority_gate as gate
+    from tests._waiting_task import queue_and_goals, waiting_on
+    waiting_on(queue_and_goals(tmp_path, monkeypatch), "SHELL_EXEC", {"cmd": "git push"})
+    work = tokenless_client.get("/v1/autonomy/work").json()
+    (row,) = work["goals"]
+    assert row["state"] == "waits for your answer" and row["proposal_id"] and "git push" in row["waiting"], row
+    card = _card("goals", {"goals": work})
+    assert f"ovAnswer('{row['proposal_id']}',true,true)" in card and "Tidy the notes folder" in card, card
+    out = tokenless_client.post("/v1/autonomy/answer", json={"proposal_id": row["proposal_id"], "yes": False}).json()
+    assert out["ok"] and out["outcome"] == "turned down", out
+    (row,) = tokenless_client.get("/v1/autonomy/work").json()["goals"]
+    assert not row["proposal_id"] and "ovAnswer(" not in _card("goals", {"goals": {"goals": [row]}})
+    assert tokenless_client.post("/v1/autonomy/pause", json={"goal_id": "g1", "enabled": False}).json()["ok"]
+    assert goal_store.load_goals()[0].enabled is False
+    gate.allow_own_work("LIST_NOTES")
+    try:
+        allowed = tokenless_client.get("/v1/autonomy/work").json()["allowed"]
+        assert [a["what"] for a in allowed] == ["LIST_NOTES"]
+        assert "ovAskAgain('LIST_NOTES')" in _card("goals", {"goals": {"goals": [], "allowed": allowed}})
+        assert tokenless_client.post("/v1/autonomy/ask-again", json={"what": "LIST_NOTES"}).json()["ok"]
+        assert gate.own_work() == []
+    finally:
+        gate.allow_own_work("LIST_NOTES", False)
+
+
+def test_the_web_app_shows_what_eli_learned_and_declines_a_fix(tokenless_client):
+    """The failure record, the lessons and the fixes waiting for a yes were in the window alone."""
+    from eli.runtime.self_improvement import get_self_improvement
+    engine = get_self_improvement()
+    engine.log_failure("count the shelves", error="shelf count came back empty")
+    cid = engine.record_candidate({"file": "eli/never_a_file_here.py", "old": "a = 1\n", "new": "a = 2\n",
+                                   "description": "count from one"})
+    seen = tokenless_client.get("/v1/learning").json()
+    assert seen["ok"] and any("shelf count came back empty" in line for line in seen["failures"]), seen["failures"]
+    (mine,) = [c for c in seen["candidates"] if c["id"] == cid]
+    assert "count from one" in mine["said"][0] and "    -a = 1" in mine["said"]
+    card = _card("learning", {"learning": seen})
+    assert f"ovCandidate({cid},false)" in card and "shelf count came back empty" in card, card
+    out = tokenless_client.post("/v1/learning/candidate", json={"id": cid, "approve": False}).json()
+    assert out.get("ok"), out
+    assert cid not in [c["id"] for c in tokenless_client.get("/v1/learning").json()["candidates"]]
+

@@ -818,12 +818,23 @@ def approach_lines(*, since: float = 0.0) -> List[str]:
     return out
 
 
+def _state_words(row: Dict[str, Any]) -> str:
+    if row["status"] != "active":
+        return "finished" if row["status"] == "done" else f"given up: {row['stop_reason']}"
+    if row["proposal_id"]:
+        return "waits for your answer" if row["waiting"] else "suggested: shall I?"
+    return "paused" if not row["enabled"] else "working on it" if row["agreed"] else "not started"
+
+
 def progress_report() -> Dict[str, Any]:
     """What ELI is working on, what waits for the owner, what it finished and what it gave up on, newest first, from
-    the stored record (so it survives a restart)."""
+    the stored record (so it survives a restart). Each row's "proposal_id" is the question waiting for the owner's
+    answer (goal_tick.answer_goal_proposal), and "state" says where it is, for every surface that lists them."""
     try:
         from eli.planning.goal_store import load_goals
+        from eli.planning.goal_tick import pending_goal_proposals
         goals = load_goals() or []
+        asked_now = {p["goal_id"]: p["proposal_id"] for p in pending_goal_proposals()}
     except Exception as e:
         return {"ok": False, "error": f"goal store unavailable ({e})", "goals": []}
 
@@ -844,5 +855,7 @@ def progress_report() -> Dict[str, Any]:
             "last_step": f"{_step_words(work['steps'][-1])}: {work['steps'][-1]['outcome']}" if work["steps"] else "",
             "stop_reason": work.get("stop_reason", ""),
             "completion_reason": work.get("completion_reason", ""),
+            "proposal_id": asked_now.get(getattr(g, "goal_id", ""), ""),
         })
+        rows[-1]["state"] = _state_words(rows[-1])
     return {"ok": True, "goals": rows, **{k: sum(r["status"] == k for r in rows) for k in ("active", "done", "stopped")}}

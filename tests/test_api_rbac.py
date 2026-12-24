@@ -67,6 +67,13 @@ _DRIVER = textwrap.dedent(
     assert c.post("/v1/devices/control", headers=H(tv),
                   json={"device_id": "x", "command": "on"}).status_code == 403
     assert c.get("/v1/admin/overview", headers=H(tv)).status_code == 403
+    # what ELI does by itself, and its fixes, are the owner's to decide: a member may read them, not answer them
+    assert c.get("/v1/autonomy/work", headers=H(tb)).status_code == 200
+    for path, body in (("/v1/autonomy/answer", {"proposal_id": "p", "yes": True}),
+                       ("/v1/autonomy/pause", {"goal_id": "g", "enabled": False}),
+                       ("/v1/autonomy/undo", {"goal_id": "g"}), ("/v1/autonomy/ask-again", {"what": "x"}),
+                       ("/v1/learning/candidate", {"id": 1, "approve": True})):
+        assert c.post(path, headers=H(tb), json=body).status_code == 403, path
     # a member CAN use the streaming + completions endpoints
     assert c.post("/v1/chat/stream", headers=H(tb), json={"message": "hi"}).status_code == 200
     assert c.post("/v1/chat/completions", headers=H(tb),
