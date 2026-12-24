@@ -33,6 +33,7 @@ from eli.kernel.stages._common import _phatic_generation_budget
 
 from eli.kernel.stages.guards import (
     _is_repeat_of_recent,
+    _failed_executor_in_text,
     _failed_executor_is_failed_block,
     _failed_executor_query_from_prompt,
     _failed_executor_relevant_block,
@@ -379,15 +380,7 @@ class GenerationMixin:
         _fail_block = _failed_executor_relevant_block(prompt)
         if _fail_block and _failed_executor_is_failed_block(_fail_block):
             return _failed_executor_surface(_fail_block, _failed_executor_query_from_prompt(prompt))
-        # then the whole text, for a failure inside a line
-        _p_low = str(prompt or "").lower()
-        if (
-            # Structured markers only: error names alone match narrative, and grounded_evidence is on every grounded turn.
-            ("'ok': false" in _p_low or '"ok": false' in _p_low
-             or "ok=false" in _p_low or "successful: 0 | failed:" in _p_low)
-            and ("execute result" in _p_low or "agent:system" in _p_low
-                 or "analyze_pdf" in _p_low)
-        ):
+        if _failed_executor_in_text(prompt):
             return _failed_executor_surface(
                 prompt, _failed_executor_query_from_prompt(prompt)
             )

@@ -6308,9 +6308,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     )
                     _eli_rs_hits = [term for term in _eli_rs_poison_terms if term in _eli_rs_lc]
                     if _eli_rs_hits:
-                        log.debug(
-                            f"[COGNITIVE] Runtime-status poisoned synthesis rejected; retrying compact synthesis",
-                        )
+                        log.debug("[COGNITIVE] Runtime-status poisoned synthesis rejected; retrying compact synthesis")
                         _synth = ""
 
                 if _synth and _output_violates_evidence(_synth, _ev_text):

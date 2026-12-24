@@ -153,6 +153,14 @@ def _failed_executor_is_failed_block(block: str) -> bool:
             and ("execute result" in low or "traceback" in low))
 
 
+def _failed_executor_in_text(prompt: str) -> bool:
+    """A failed result anywhere in the prompt, for one inside a line the scoped block missed: structured markers next to
+    a result's own heading only. Error names alone match narrative, and grounded_evidence is on every grounded turn."""
+    low = str(prompt or "").lower()
+    return (("'ok': false" in low or '"ok": false' in low or "ok=false" in low or "successful: 0 | failed:" in low)
+            and ("execute result" in low or "agent:system" in low or "analyze_pdf" in low))
+
+
 def _failed_executor_query_from_prompt(prompt: str) -> str:
     import re as _re
     text = str(prompt or "")

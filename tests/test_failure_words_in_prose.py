@@ -38,7 +38,7 @@ all, whose evidence is a failure by definition.
 import pytest
 
 from eli.kernel.stages.guards import (
-    _MUTATING_SELF_ACTIONS, _REPORTS_ABOUT_STATE, _failed_executor_is_failed,
+    _MUTATING_SELF_ACTIONS, _REPORTS_ABOUT_STATE, _failed_executor_in_text, _failed_executor_is_failed,
     _failed_executor_is_failed_block,
 )
 
@@ -142,11 +142,8 @@ def test_telemetry_rows_do_not_flip_an_unnamed_action():
 
 # ── the co-occurrence set must not include a universal marker ─────────────
 def test_grounded_evidence_is_not_used_to_qualify_a_failure():
-    """It appears on every grounded turn, so it disqualified nothing."""
-    from pathlib import Path as _P
-
-    src = (_P(__file__).resolve().parents[1] / "eli" / "kernel" / "stages"
-           / "generation.py").read_text(encoding="utf-8")
-    broad = src[src.index("Broad fallback"):src.index("Broad fallback") + 1200]
-    code = "\n".join(l for l in broad.splitlines() if not l.lstrip().startswith("#"))
-    assert "grounded_evidence" not in code
+    """It appears on every grounded turn, so it disqualified nothing: a failed result in the text counts only next to a
+    result's own heading."""
+    graded = "[grounded_evidence]\nlast check: {'ok': False} on the tennis notes"
+    assert not _failed_executor_in_text(graded)
+    assert _failed_executor_in_text(graded.replace("[grounded_evidence]", "execute result:"))
