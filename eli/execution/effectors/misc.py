@@ -22,6 +22,11 @@ def _h_calculate(a, args):
     """A model adds up in its head and gets it wrong (25 + 306 + 47 was 288): ELI does the sum."""
     from eli.cognition.output_governor import plain_number, worked_out
     asked = " ".join(str(args.get("sum") or "").replace("×", "*").replace("÷", "/").replace("−", "-").split())
+    if not asked:
+        # given none (the model chose it and left the sum out): asked for, and run again with the answer
+        msg = "Which sum? Give it to me in figures."
+        return {"ok": False, "action": a, "error": "no sum given", "content": msg, "response": msg,
+                "awaiting": {"command": "work out {answer}", "action": a, "needs": "sum", "arg": "sum"}}
     comes_to = worked_out(asked)
     msg = f"{asked} = {plain_number(comes_to)}" if comes_to is not None else f"\"{asked}\" is not a sum I can work out."
     return {"ok": comes_to is not None, "action": a, "content": msg, "response": msg}

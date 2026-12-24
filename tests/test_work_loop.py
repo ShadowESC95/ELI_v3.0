@@ -517,9 +517,14 @@ def test_eli_does_its_sums_itself(monkeypatch):
     assert execute("CALCULATE", {"sum": "25 + 306 + 47"})["content"] == "25 + 306 + 47 = 378"
     assert execute("CALCULATE", {"sum": "1234567 × 2"})["content"].endswith("= 2469134")
     assert execute("CALCULATE", {"sum": "0.1+0.2"})["content"].endswith("= 0.3")
-    for no_sum in ("9**9**9", "__import__('os')", "", "1/0", "the total"):
+    for no_sum in ("9**9**9", "__import__('os')", "1/0", "the total"):
         assert execute("CALCULATE", {"sum": no_sum})["ok"] is False
+    asked = execute("CALCULATE", {})
+    assert asked["ok"] is False and asked["content"] == "Which sum? Give it to me in figures.", "an empty sum is asked for"
     from eli.execution.router_enhanced import route
+    answer = route("144 / 12")
+    assert (answer["action"], answer["args"], answer["meta"]["matched_by"]) == (
+        "CALCULATE", {"sum": "144 / 12"}, "pending_proposal.answer"), "the answer is the sum asked for"
     for said, meant in {"what is 17.5 * 240 + 12?": "17.5 * 240 + 12", "1,200 x 3": "1200 * 3", "work out (25 + 306) / 2": "(25 + 306) / 2"}.items():
         sent = route(said)
         assert (sent["action"], sent["args"].get("sum")) == ("CALCULATE", meant)
