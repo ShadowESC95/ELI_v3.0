@@ -234,10 +234,7 @@ def _fetch_one(registry: Dict[str, Any], timeout: float = 10) -> Dict[str, Any]:
         except Exception as exc:
             return {"ok": False, "plugins": [], "error": str(exc)}
 
-    try:
-        from eli.core.netguard import safe_get_json, OfflineError, UnsafeURLError
-    except Exception as exc:
-        return {"ok": False, "plugins": [], "error": f"netguard unavailable: {exc}"}
+    from eli.core.netguard import safe_get_json, OfflineError, UnsafeURLError
 
     try:
         data = safe_get_json(registry["url"],

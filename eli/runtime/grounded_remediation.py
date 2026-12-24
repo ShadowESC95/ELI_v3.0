@@ -16,11 +16,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-try:
-    from .incident_log import write_incident
-except Exception:  # pragma: no cover
-    def write_incident(payload: dict) -> str:
-        return ""
+from .incident_log import write_incident
 
 _LOCK = threading.RLock()
 _PENDING = None

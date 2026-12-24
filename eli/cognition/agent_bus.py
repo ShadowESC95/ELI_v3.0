@@ -300,10 +300,7 @@ def _stage_score_for_result(r: "AgentResult") -> Optional[float]:
     invocations (have 'ok'/'status'/'action' shape), else None so the caller
     falls back to agent.confidence alone.
     """
-    try:
-        from eli.runtime.evidence_arbitration import _score_tool_result
-    except Exception:
-        return None
+    from eli.runtime.evidence_arbitration import _score_tool_result
     d = r.data or {}
     if not isinstance(d, dict):
         return None
@@ -1358,7 +1355,6 @@ class ProactiveAgent(_BaseAgent):
         try:
             from eli.core.paths import get_paths
             from pathlib import Path
-            import json as _json
 
             paths = get_paths()
             pro_dir = Path(paths.artifacts_dir) / "proactive"
@@ -3337,11 +3333,7 @@ def _custom_agent_dirs() -> List[Path]:
 
 def _load_spec_agents() -> None:
     """Register every saved AgentSpec. No code is executed, so no trust gate."""
-    try:
-        from eli.cognition.agent_spec import list_specs, validate
-    except Exception as exc:
-        log.debug(f"[AGENTBUS] agent specs unavailable: {exc}")
-        return
+    from eli.cognition.agent_spec import list_specs, validate
 
     for _old in [a for a in _ALL_AGENTS if isinstance(a, SpecAgent)]:
         try:

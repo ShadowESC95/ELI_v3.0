@@ -962,10 +962,7 @@ def presents_output(unit: str) -> bool:
 def _promises_work(unit: str) -> bool:
     """Whether a sentence promises work runtime.action_commitment reads: the follow-through carries it out,
     or says nothing ran for it."""
-    try:
-        from eli.runtime.action_commitment import detect_action_commitment
-    except ImportError:
-        return False
+    from eli.runtime.action_commitment import detect_action_commitment
     return detect_action_commitment(unit) is not None
 
 

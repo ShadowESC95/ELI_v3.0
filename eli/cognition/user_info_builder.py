@@ -111,10 +111,7 @@ def _read_profile_json() -> Dict[str, Any]:
 def _merge_profile_sections(sections: Dict[str, List[str]], profile: Dict[str, Any]) -> None:
     if not profile:
         return
-    try:
-        from eli.runtime.identity_validation import normalize_identity_candidate
-    except Exception:
-        normalize_identity_candidate = lambda value, **_: str(value or "").strip()  # type: ignore
+    from eli.runtime.identity_validation import normalize_identity_candidate
 
     name = normalize_identity_candidate(profile.get("name", ""))
     preferred = normalize_identity_candidate(profile.get("preferred_name", ""))

@@ -82,10 +82,7 @@ def thought_moments(space: Dict[str, Any], now: Optional[float] = None) -> List[
     """The moments ELI's thoughts of the last THOUGHT_DAYS bring, in the thought's own words, each
     with the thought it came of; the ones ELI has acted on (space["acted_thoughts"]) are not brought
     again. A memory let go counts once dropped, a recall once it proved wrong."""
-    try:
-        from eli.cognition.thoughts import recent
-    except ImportError:
-        return []
+    from eli.cognition.thoughts import recent
     now = _time.time() if now is None else now
     acted = {int(i) for i in (space or {}).get("acted_thoughts") or [] if str(i).lstrip("-").isdigit()}
     out: List[Dict[str, Any]] = []

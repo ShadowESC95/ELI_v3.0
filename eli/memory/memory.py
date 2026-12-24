@@ -53,12 +53,9 @@ def _clear_memory_singletons() -> None:
     """Clear every cached Memory."""
     with _memory_lock:
         _memory_singletons.clear()
-    try:
-        import eli.runtime.self_improvement as _si
+    import eli.runtime.self_improvement as _si
 
-        _si._self_engine = None
-    except Exception:
-        log.debug("[MEMORY] self_improvement singleton reset failed", exc_info=True)
+    _si._self_engine = None
 
 
 _this_module = _sys.modules[__name__]
@@ -417,10 +414,7 @@ _obs_insert_counts: Dict[str, int] = {}
 
 def _prune_observations(conn, category: str) -> int:
     """Trim `category` down to its retention limit. Returns rows deleted."""
-    try:
-        from eli.core.self_provenance import observation_retention_limit
-    except Exception:
-        return 0
+    from eli.core.self_provenance import observation_retention_limit
     key = str(category or "").strip().lower()
     n = _obs_insert_counts.get(key, 0)
     _obs_insert_counts[key] = n + 1
@@ -1170,9 +1164,8 @@ class Memory(metaclass=_MemoryMeta):
         if not t:
             return {"ok": False, "error": "empty_text"}
 
-        if callable(_eli_should_store_memory_text):
-            if not _eli_should_store_memory_text(t, role=str(source or "user"), tags=tags):
-                return {"ok": False, "skipped": True, "reason": "persistence_gate"}
+        if not _eli_should_store_memory_text(t, role=str(source or "user"), tags=tags):
+            return {"ok": False, "skipped": True, "reason": "persistence_gate"}
 
         meta = metadata or {}
         if isinstance(meta, dict):
@@ -1459,10 +1452,7 @@ class Memory(metaclass=_MemoryMeta):
                 else:
                     vector_results = []
 
-            try:
-                from eli.runtime.reflection import TOPIC_STOPWORDS as _STOP
-            except Exception:
-                _STOP = frozenset()
+            from eli.runtime.reflection import TOPIC_STOPWORDS as _STOP
             _all_terms = [t for t in re.split(r"[^a-zA-Z0-9_]+", q) if len(t) > 1]
             _terms = [t for t in _all_terms if t.lower() not in _STOP] or _all_terms
             fts_rows = []
@@ -1834,10 +1824,7 @@ class Memory(metaclass=_MemoryMeta):
                 "memory about me",
             ))
 
-        try:
-            from eli.runtime.persistence_gate import is_recall_narration as _is_narr
-        except Exception:
-            _is_narr = lambda _t: False
+        from eli.runtime.persistence_gate import is_recall_narration as _is_narr
 
         _filtered = []
         for _hit in out:
@@ -3369,9 +3356,8 @@ class Memory(metaclass=_MemoryMeta):
         user_id: Optional[str] = None,
     ) -> int:
         """Add a conversation turn to the configured DB and any explicit secondaries."""
-        if callable(_eli_should_store_conversation_turn):
-            if not _eli_should_store_conversation_turn(str(role or ""), content):
-                return None
+        if not _eli_should_store_conversation_turn(str(role or ""), content):
+            return None
 
         session_id = session_id or "default-session"
         user_id = user_id or "default-user"
@@ -3549,10 +3535,7 @@ class Memory(metaclass=_MemoryMeta):
     def _capture_stance(self, reply, session_id=None, user_id=None) -> None:
         """Record a position ELI just took, keyed on what the user asked: the user's framing of the subject stays steadier
         across sessions than ELI's wording."""
-        try:
-            from eli.cognition.stance_capture import capture
-        except Exception:
-            return
+        from eli.cognition.stance_capture import capture
         conn = None
         try:
             conn = self._get_connection()
@@ -4731,10 +4714,8 @@ class Memory(metaclass=_MemoryMeta):
             for r in rows:
                 role, content = r[3], r[4]
                 if role == "assistant" and (
-                    (callable(_eli_should_store_conversation_turn)
-                     and not _eli_should_store_conversation_turn("assistant", content or ""))
-                    or (callable(_eli_is_internal_report_dump)
-                        and _eli_is_internal_report_dump(content or ""))
+                    not _eli_should_store_conversation_turn("assistant", content or "")
+                    or _eli_is_internal_report_dump(content or "")
                 ):
                     continue
                 out.append({
@@ -4982,16 +4963,11 @@ class Memory(metaclass=_MemoryMeta):
             conn.close()
 
 
-try:
-    from eli.runtime.persistence_gate import (
-        should_store_conversation_turn as _eli_should_store_conversation_turn,
-        should_store_memory_text as _eli_should_store_memory_text,
-        is_internal_report_dump as _eli_is_internal_report_dump,
-    )
-except Exception:
-    _eli_should_store_conversation_turn = None
-    _eli_should_store_memory_text = None
-    _eli_is_internal_report_dump = None
+from eli.runtime.persistence_gate import (
+    should_store_conversation_turn as _eli_should_store_conversation_turn,
+    should_store_memory_text as _eli_should_store_memory_text,
+    is_internal_report_dump as _eli_is_internal_report_dump,
+)
 
 def rebuild_vector_index_from_search_db() -> Dict[str, Any]:
     """Re-embed every memory the storage policy indexes, through the vector store's own rebuild

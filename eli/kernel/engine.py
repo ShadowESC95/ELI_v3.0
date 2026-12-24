@@ -78,11 +78,6 @@ from eli.kernel.stages._common import _mounted_model_authority_line  # noqa: F40
 from eli.kernel.stages._common import _phatic_rapport_style_rule  # noqa: F401
 
 
-try:
-    from eli.cognition.output_governor import clean_gguf_artifacts as normalize_response, should_store_as_memory
-    _HAS_GOVERNANCE = True
-except ImportError:
-    _HAS_GOVERNANCE = False
 
 try:
     from eli.cognition import gguf_inference
@@ -2932,10 +2927,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if getattr(self, "_orchestrator_active", False):
             return None
 
-        try:
-            from eli.cognition.orchestrator import AgentOrchestrator
-        except Exception:
-            return None
+        from eli.cognition.orchestrator import AgentOrchestrator
 
         self._orchestrator_active = True
         try:
@@ -4906,20 +4898,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 )
             )
         )
-        try:
-            from eli.kernel.pipeline_trace import log_pipeline_stage as _log_stage
-        except Exception:
-            _log_stage = None
+        from eli.kernel.pipeline_trace import log_pipeline_stage as _log_stage
         if not _eli_orch_should_run:
-            if _log_stage:
-                _log_stage(5, component="engine", detail=f"orchestrator_deferred mode={_eli_proc_mode}")
-            else:
-                log.debug(f"[PIPELINE] S05 PLANNER orchestrator deferred mode={_eli_proc_mode}")
+            _log_stage(5, component="engine", detail=f"orchestrator_deferred mode={_eli_proc_mode}")
         if _eli_orch_should_run:
-            if _log_stage:
-                _log_stage(5, component="orchestrator", detail=f"dispatch mode={_eli_proc_mode}")
-            else:
-                log.debug(f"[PIPELINE] S05 PLANNER orchestrator dispatch mode={_eli_proc_mode}")
+            _log_stage(5, component="orchestrator", detail=f"dispatch mode={_eli_proc_mode}")
             _eli_pipe("orchestrator_dispatch", mode=_eli_proc_mode, stream=stream)
             self._turn_resolved_intent = {"text": user_input, "intent": dict(intent or {})}
             try:
@@ -4930,8 +4913,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 )
                 if _orch_result is not None:
                     _eli_pipe("orchestrator_return", mode=_eli_proc_mode, stream=stream)
-                    if _log_stage:
-                        _log_stage(6, component="orchestrator", detail="returned_before_legacy_bus")
+                    _log_stage(6, component="orchestrator", detail="returned_before_legacy_bus")
                     return _orch_result
             except Exception as _orch_err:
                 log.debug(f"[COGNITIVE] internal orchestrator failed, falling back to legacy pipeline: {_orch_err}")
@@ -4954,23 +4936,16 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     agents_used=["memory"] if _phatic_mem else [],
                 )
                 bus_memory_context = _phatic_mem
-                if _log_stage:
-                    _log_stage(
-                        6,
-                        component="agent_bus",
-                        detail="phatic_light" if _phatic_mem else "skipped_phatic",
-                        agents=(["memory"] if _phatic_mem else []),
-                        mem_chars=len(_phatic_mem),
-                        conf=f"{0.45 if _phatic_mem else 0.0:.2f}",
-                        grounding=f"{0.35 if _phatic_mem else 0.0:.2f}",
-                        label="phatic_light" if _phatic_mem else "phatic_skip",
-                    )
-                else:
-                    log.debug(
-                        "[PIPELINE] S06 AGENT_BUS %s (PHATIC — %s)",
-                        "light dossier memory" if _phatic_mem else "skipped",
-                        f"{len(_phatic_mem)} chars" if _phatic_mem else "no dossier context",
-                    )
+                _log_stage(
+                    6,
+                    component="agent_bus",
+                    detail="phatic_light" if _phatic_mem else "skipped_phatic",
+                    agents=(["memory"] if _phatic_mem else []),
+                    mem_chars=len(_phatic_mem),
+                    conf=f"{0.45 if _phatic_mem else 0.0:.2f}",
+                    grounding=f"{0.35 if _phatic_mem else 0.0:.2f}",
+                    label="phatic_light" if _phatic_mem else "phatic_skip",
+                )
             else:
                 from eli.cognition.agent_bus import get_bus
                 _bus = get_bus()
@@ -4991,23 +4966,16 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 _pipe_bus_grounding = float(getattr(bus_result, "grounding_confidence", 0.0) or 0.0)
                 _pipe_bus_label = str(getattr(bus_result, "confidence_label", "?") or "?")
                 _pipe_bus_mem = len(str(bus_memory_context or ""))
-                if _log_stage:
-                    _log_stage(
-                        6,
-                        component="agent_bus",
-                        detail="dispatch",
-                        agents=_pipe_bus_agents,
-                        mem_chars=_pipe_bus_mem,
-                        conf=f"{_pipe_bus_conf:.2f}",
-                        grounding=f"{_pipe_bus_grounding:.2f}",
-                        label=_pipe_bus_label,
-                    )
-                else:
-                    log.debug(
-                        f"[PIPELINE] S06 AGENT_BUS dispatch agents={_pipe_bus_agents} "
-                        f"mem={_pipe_bus_mem}ch conf={_pipe_bus_conf:.2f} "
-                        f"grounding={_pipe_bus_grounding:.2f} ({_pipe_bus_label})"
-                    )
+                _log_stage(
+                    6,
+                    component="agent_bus",
+                    detail="dispatch",
+                    agents=_pipe_bus_agents,
+                    mem_chars=_pipe_bus_mem,
+                    conf=f"{_pipe_bus_conf:.2f}",
+                    grounding=f"{_pipe_bus_grounding:.2f}",
+                    label=_pipe_bus_label,
+                )
 
             try:
                 from eli.world.world_event_bus import fire_confidence_event as _wfce

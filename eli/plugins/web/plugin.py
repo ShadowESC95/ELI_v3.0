@@ -3,25 +3,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 
-try:
-    from eli.plugins.base.base import Plugin
-except Exception:
-    class Plugin:
-        actions: Dict[str, Any] = {}
-
-        def execute(self, action: str, args: Dict[str, Any] | None = None) -> Dict[str, Any]:
-            args = args or {}
-            key = str(action or "").strip()
-            handler = self.actions.get(key) or self.actions.get(key.upper()) or self.actions.get(key.lower())
-            if not handler:
-                return {
-                    "ok": False,
-                    "action": action,
-                    "error": f"Unsupported plugin action: {action}",
-                    "content": f"Unsupported plugin action: {action}",
-                    "response": f"Unsupported plugin action: {action}",
-                }
-            return handler(args)
+from eli.plugins.base.base import Plugin
 
 
 PLUGIN_ID = "web"
@@ -336,10 +318,7 @@ def _duckduckgo_html_search(query: str, max_results: int = 5) -> List[Dict[str, 
     import html as _html
     import urllib.parse as _up
     import urllib.request as _ur
-    try:
-        from eli.core.netguard import guarded_urlopen as _open
-    except Exception:
-        _open = lambda req, timeout=10: _ur.urlopen(req, timeout=timeout)
+    from eli.core.netguard import guarded_urlopen as _open
 
     url = ("https://html.duckduckgo.com/html/?q=" + _up.quote(query)
            + ("&kp=1" if _safe_search_enabled() else ""))
@@ -380,10 +359,7 @@ def _http_get(url: str, timeout: int = 10, data: bytes | None = None) -> str:
     """Guarded HTTP GET/POST → decoded text. Routes through netguard so offline is
     enforced; a realistic browser UA reduces bot-blocking. Returns "" on any failure."""
     import urllib.request as _ur
-    try:
-        from eli.core.netguard import guarded_urlopen as _open
-    except Exception:
-        _open = lambda req, timeout=10: _ur.urlopen(req, timeout=timeout)
+    from eli.core.netguard import guarded_urlopen as _open
     req = _ur.Request(url, data=data, headers={
         "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:124.0) Gecko/20100101 Firefox/124.0",
         "Accept-Language": "en-US,en;q=0.9",

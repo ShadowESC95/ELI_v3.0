@@ -394,10 +394,7 @@ def interest_news_block(user_id=None, max_items: int = 4) -> str:
     if not terms:
         return ""
 
-    try:
-        from eli.tools.news.news_fetcher import fetch_news, search_stored_news
-    except Exception:
-        return ""
+    from eli.tools.news.news_fetcher import fetch_news, search_stored_news
 
     try:
         fetch_news()
@@ -506,10 +503,7 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
     Each article carries a one-sentence gist; bounded so it never bloats the
     prompt. Does NOT call the LLM — see synthesise_news_briefing.
     """
-    try:
-        from eli.tools.news.news_fetcher import NewsFetcher, search_stored_news
-    except Exception:
-        return {"ok": False, "top": [], "interest": [], "synthesis_prompt": ""}
+    from eli.tools.news.news_fetcher import NewsFetcher, search_stored_news
 
     topic = str(topic or "").strip()
     fetcher = NewsFetcher()

@@ -11,7 +11,7 @@ from typing import Any, Dict
 
 from eli.cognition.output_governor import govern_output
 from eli.kernel import request_context as _request_context
-from eli.kernel.stages._common import _HAS_GOVERNANCE, should_store_as_memory, _is_autonomous_source  # noqa: F401
+from eli.kernel.stages._common import should_store_as_memory, _is_autonomous_source  # noqa: F401
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -62,7 +62,7 @@ class MemoryCommitMixin:
             "threads:", "batch:", "gguf loaded:", "confidence:", "agents:",
             "capabilities:", "runtime snapshot failed:"
         )
-        if _HAS_GOVERNANCE and not should_store_as_memory(text, role):
+        if not should_store_as_memory(text, role):
             return
         _user_low = (text or "").lower().strip()
         if any(p in _user_low for p in _eli_self_patterns):

@@ -20,17 +20,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-try:
-    from eli.utils import platform_compat as pc
-except Exception:  # pragma: no cover
-    import sys as _sys
-
-    pc = type("_PC", (), {
-        "LINUX": _sys.platform.startswith("linux"),
-        "MACOS": _sys.platform == "darwin",
-        "WINDOWS": _sys.platform.startswith("win"),
-        "ANDROID": False,
-    })()
+from eli.utils import platform_compat as pc
 
 
 def _run(argv: list[str], *, timeout: float = 5.0) -> tuple[bool, str, str]:

@@ -60,11 +60,7 @@ def _h_analyze_image(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
     if not _ai_os.path.exists(expanded):
         msg = f"Image not found: {expanded}"
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
-    try:
-        from eli.perception.analyze_image import analyze_image_file
-    except Exception as _ai_err:
-        msg = f"Image analysis is unavailable: {_ai_err}"
-        return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
+    from eli.perception.analyze_image import analyze_image_file
     _ai_stem = _AIPP(expanded).stem
     _ai_out = str(get_paths().artifacts_dir / f"image_report_{_ai_stem}.md")
     try:

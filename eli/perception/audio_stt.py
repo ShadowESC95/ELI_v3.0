@@ -1582,10 +1582,7 @@ def _resolve_input_device_index() -> Optional[int]:
     candidates in isolated subprocesses and, on Linux, pins ``PULSE_SOURCE`` when the default source
     is dead). Honours ``ELI_MIC_DEVICE_INDEX`` and ``ELI_MIC_AUTORESOLVE``. Returns the PortAudio
     device index (None for the OS default)."""
-    try:
-        from eli.perception.mic_resolver import resolve_capture, live_device_index
-    except Exception:
-        return None
+    from eli.perception.mic_resolver import resolve_capture, live_device_index
     try:
         choice = resolve_capture()
     except Exception as e:

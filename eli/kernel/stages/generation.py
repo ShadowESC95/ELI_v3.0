@@ -16,7 +16,6 @@ from eli.execution.router_enhanced import route as route_intent
 from eli.execution.executor_enhanced import chat as ollama_chat
 
 from eli.kernel.stages._common import (
-    _HAS_GOVERNANCE,
     _is_brief_phatic_prompt,
     normalize_response,
 )
@@ -238,10 +237,7 @@ def _without_new_promises(text: str) -> str:
     """`text` without its sentences that promise to do something (runtime.action_commitment)."""
     if not text:
         return ""
-    try:
-        from eli.runtime.action_commitment import announces_doing, detect_action_commitment
-    except Exception:
-        return text
+    from eli.runtime.action_commitment import announces_doing, detect_action_commitment
     pieces = re.split(r"((?<=[.!?])[ \t]+|\n+)", str(text))
     kept = [unit + (pieces[i + 1] if i + 1 < len(pieces) else "")
             for i, unit in ((i, pieces[i]) for i in range(0, len(pieces), 2))
@@ -1428,7 +1424,6 @@ class GenerationMixin:
         """The model's own wording of something ELI knows to be so, checked before it is served.
         "" when no model is loaded or what it wrote does not hold up, for the caller's plain fact."""
         from eli.cognition import gguf_inference as _ggi
-        from eli.cognition.self_claims import holds_up
         facts = _request_context.turn_facts_var.get()
         if not _ggi.is_loaded() or (isinstance(facts, dict) and facts.get("_said_in_own_words")):
             return ""
@@ -1448,15 +1443,9 @@ class GenerationMixin:
         with _ggi.force_no_think():
             reply = str(self._get_chat_response(prompt, "", reasoning_mode=reasoning_mode,
                                                 gen_overrides={"max_tokens": room} if room else None) or "").strip()
-        try:
-            from eli.cognition.self_claims import only_what_it_was_given, not_said_yet
-        except ImportError:
-            only_what_it_was_given = not_said_yet = None
-        if only_what_it_was_given is not None:
-            reply = str(only_what_it_was_given(reply, what_to_say, user_input) or "").strip()
-        elif not (reply and holds_up(reply, what_to_say)):
-            reply = ""
-        if reply and already_said and not_said_yet is not None:
+        from eli.cognition.self_claims import only_what_it_was_given, not_said_yet
+        reply = str(only_what_it_was_given(reply, what_to_say, user_input) or "").strip()
+        if reply and already_said:
             reply = not_said_yet(reply, already_said)
         return _without_new_promises(reply)
 
@@ -1507,11 +1496,10 @@ class GenerationMixin:
     ) -> str:
         response = _normalize_assistant_text(user_input, str(text or "").strip())
         response = _output_governor_normalize(user_input, response)
-        if _HAS_GOVERNANCE:
-            try:
-                response = normalize_response(response, user_input)
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
+        try:
+            response = normalize_response(response, user_input)
+        except Exception:
+            log.debug("suppressed exception", exc_info=True)
         response = govern_output(response, is_grounded=is_grounded, evidence=memory_context)
         if not is_grounded:
             try:

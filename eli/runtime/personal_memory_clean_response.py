@@ -213,11 +213,7 @@ def _iter_user_patterns_fresh(con: sqlite3.Connection, limit: int = 200) -> list
     now = _t.time()
     cutoff = now - _VOLATILE_STALE_SECONDS
     travel_cutoff = now - _TRAVEL_STALE_SECONDS
-    try:
-        from eli.cognition.personal_context_gate import looks_like_travel_or_schedule as _is_travel
-    except Exception:
-        def _is_travel(_text: str) -> bool:  # type: ignore[misc]
-            return False
+    from eli.cognition.personal_context_gate import looks_like_travel_or_schedule as _is_travel
     scope = rows_for_this_user(table_columns(con, "user_patterns"))
     if scope is None:
         return []

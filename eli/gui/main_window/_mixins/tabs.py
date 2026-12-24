@@ -1171,11 +1171,7 @@ class TabsMixin:
             log.debug(f"[GUI] plugin consent UI unavailable: {_perm_err}")
 
     def refresh_audit_tab(self):
-        try:
-            from eli.runtime import orchestrator_audit_ledger as _oal
-        except Exception as exc:
-            self.audit_integrity_label.setText(f"⚠️ Audit ledger unavailable: {exc}")
-            return
+        from eli.runtime import orchestrator_audit_ledger as _oal
         try:
             v = _oal.verify_chain()
             if v.get("ok"):

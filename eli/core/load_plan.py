@@ -540,10 +540,7 @@ def note_xr_footprint(force: bool = False) -> Dict[str, float]:
     import json
     import time as _time
     with _xr_lock:
-        try:
-            from eli.world.embodiment import FRESH_SECONDS as interval
-        except Exception:
-            interval = 0.0
+        from eli.world.embodiment import FRESH_SECONDS as interval
         now = _time.monotonic()
         if not force and now - _xr_sampled_at < interval:
             return {}

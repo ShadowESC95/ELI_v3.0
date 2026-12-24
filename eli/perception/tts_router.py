@@ -209,11 +209,8 @@ def _play_wav_blocking(wav_path, *, post_play_tail: float | None = None) -> Play
         return _record_playback(Playback(False, detail="no audio to play"))
 
     _es = None
-    try:
-        from eli.cognition import expression_state as _es_mod
-        _es = _es_mod
-    except Exception:
-        log.debug("[TTS] expression_state unavailable for amplitude lip-sync", exc_info=True)
+    from eli.cognition import expression_state as _es_mod
+    _es = _es_mod
 
     data, sr, why = None, 0, ""
     try:

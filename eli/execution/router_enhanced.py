@@ -4180,10 +4180,7 @@ def _eli_phase11_enrich_pdf_route(raw, result):
         return result
 
 
-try:
-    from eli.execution.portable_intent_contract import try_route as _eli_phase38_portable_try_route
-except Exception:
-    _eli_phase38_portable_try_route = None
+from eli.execution.portable_intent_contract import try_route as _eli_phase38_portable_try_route
 
 
 def _eli_phase38_enrich_pdf_if_needed(raw, result):
@@ -5327,12 +5324,10 @@ try:
                 return None
 
             def _stage_portable_route(text, *_a, **_k):
-                if callable(_eli_phase38_portable_try_route):
-                    try:
-                        return _eli_phase38_portable_try_route(text)
-                    except Exception:
-                        return None
-                return None
+                try:
+                    return _eli_phase38_portable_try_route(text)
+                except Exception:
+                    return None
 
             def _stage_voice_contract(text, *_a, **_k):
                 voice = globals().get("_eli_voice_contract_route")
@@ -5506,15 +5501,9 @@ try:
                     if not prop:
                         return None
                     low = re.sub(r"\s+", " ", str(text or "").strip().lower())
-                    try:
-                        from eli.runtime.grounded_remediation import (
-                            is_affirmation, is_negation,
-                        )
-                    except Exception:
-                        _yw = re.compile(r"\b(yes|yeah|yep|sure|ok|okay|go ahead|go for it|do it|please do|proceed)\b", re.I)
-                        _nw = re.compile(r"\b(no|nope|nah|cancel|don'?t|never mind|leave it|skip it)\b", re.I)
-                        is_affirmation = lambda t: bool(_yw.search(t or ""))
-                        is_negation = lambda t: bool(_nw.search(t or ""))
+                    from eli.runtime.grounded_remediation import (
+                        is_affirmation, is_negation,
+                    )
                     _said = low.split()
 
                     def _first(reader):

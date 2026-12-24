@@ -130,10 +130,7 @@ def date_facts(text: str, now: Optional[float] = None) -> str:
     the date alone, then "24 days" by hand). '' when the message names no date."""
     import re
     from datetime import datetime
-    try:
-        from eli.cognition import query_planner as qp
-    except Exception:
-        return ""
+    from eli.cognition import query_planner as qp
     low = str(text or "").lower()
     n = datetime.fromtimestamp(time.time() if now is None else float(now))
     today = n.replace(hour=0, minute=0, second=0, microsecond=0)

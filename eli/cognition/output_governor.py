@@ -4,11 +4,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-try:
-    from eli.cognition.reasoning_modes import apply_final_reasoning_contract
-except Exception:  # pragma: no cover - fallback during partial imports
-    def apply_final_reasoning_contract(text, mode=None):
-        return str(text or "")
+from eli.cognition.reasoning_modes import apply_final_reasoning_contract
 
 _ROLE_PREFIX_RE = re.compile(
     r"^\s*[\"“‘']?\s*(?:"

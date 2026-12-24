@@ -4009,10 +4009,7 @@ def _action_pre_dispatch(
                     "content": _msg, "response": _msg}
 
     if a in {"OPEN_APP", "OPEN_IDE"}:
-        try:
-            from eli.runtime import grounded_remediation as _gr
-        except Exception:
-            return None
+        from eli.runtime import grounded_remediation as _gr
         _subject = (args.get("app") or args.get("name") or args.get("target")
                     or args.get("message") or args.get("query") or "")
         _app = _gr.extract_app_name(str(_subject))
@@ -4035,10 +4032,7 @@ def _action_pre_dispatch(
     if a in {"CHECK_TARGET_STATUS",
              "PREPARE_REMEDIATION", "CONFIRM_PENDING_REMEDIATION",
              "CANCEL_PENDING_REMEDIATION"}:
-        try:
-            from eli.runtime import grounded_remediation as _gr
-        except Exception:
-            return None
+        from eli.runtime import grounded_remediation as _gr
         _msg = args.get("message") or args.get("query") or a
         _handled = _gr.try_handle_query(str(_msg))
         if _handled:
@@ -4298,14 +4292,7 @@ def _action_post_dispatch(
     def _with_notes(text: str) -> str:
         return "\n\n".join(t for t in (str(text or "").strip(), advice_words) if t).strip()
 
-    try:
-        from eli.runtime import grounded_remediation as _gr
-    except Exception:
-        if advice_words and isinstance(result, dict):
-            combined = _with_notes(result.get("content") or result.get("response") or result.get("error") or "")
-            result["content"] = combined
-            result["response"] = combined
-        return result
+    from eli.runtime import grounded_remediation as _gr
     try:
         _offer = _gr.capture_executor_failure(action, args or {}, result)
         if _offer:

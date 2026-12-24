@@ -15,16 +15,10 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-try:
-    from eli.cognition.output_governor import (  # noqa: F401
-        clean_gguf_artifacts as normalize_response,
-        should_store_as_memory,
-    )
-    _HAS_GOVERNANCE = True
-except ImportError:  # pragma: no cover - governance is optional
-    normalize_response = None
-    should_store_as_memory = None
-    _HAS_GOVERNANCE = False
+from eli.cognition.output_governor import (  # noqa: F401
+    clean_gguf_artifacts as normalize_response,
+    should_store_as_memory,
+)
 
 def _is_brief_phatic_prompt(text: str) -> bool:
     raw = (text or "").strip().lower()
@@ -289,7 +283,6 @@ def _eli_bus_first_ok_result(bus_result, action):
 __all__ = [
     "_eli_bus_first_ok_result",
     "_eli_test_mode",
-    "_HAS_GOVERNANCE",
     "_is_brief_phatic_prompt",
     "normalize_response",
     "should_store_as_memory",

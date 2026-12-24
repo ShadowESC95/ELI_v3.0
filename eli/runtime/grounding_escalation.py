@@ -464,10 +464,7 @@ def web_evidence_relevance(query: str, results: Any) -> float:
     title/snippet (0..1). Uses the canonical `term_overlap`; max over results, so
     one solidly on-topic hit is enough. Fails OPEN (returns 1.0) if scoring is
     unavailable or the query has no content terms — never blocks on a tooling gap."""
-    try:
-        from eli.cognition.scoring import term_overlap, tokenize
-    except Exception:
-        return 1.0
+    from eli.cognition.scoring import term_overlap, tokenize
     if not tokenize(query):
         return 1.0
     best = 0.0

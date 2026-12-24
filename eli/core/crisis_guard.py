@@ -10,11 +10,7 @@ from __future__ import annotations
 import re
 from typing import Optional, Dict
 
-try:
-    from eli.execution.portable_intent_contract import normalise_voice_text as _normalise
-except Exception:  # pragma: no cover - fallback if import graph changes
-    def _normalise(text: str) -> str:
-        return re.sub(r"\s+", " ", str(text or "").strip().lower())
+from eli.execution.portable_intent_contract import normalise_voice_text as _normalise
 
 
 _CRISIS_PATTERNS = [

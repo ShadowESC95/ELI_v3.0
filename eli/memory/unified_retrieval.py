@@ -177,17 +177,13 @@ def format_verified_memory_block(
         _tn = {}
     if shown is None:
         shown = int(_tn.get("cog.mem_semantic_shown", 6))
-    fact_chars = int(_tn.get("cog.mem_fact_chars", 240))
     rendered = hits[:max(0, int(shown))]
     try:
         from eli.memory.retrieval import assess_shown_claims
         assess_shown_claims(rendered)
     except Exception:
         log.debug("shown claims not assessed", exc_info=True)
-    try:
-        from eli.runtime.memory_provenance import format_grounding_memory_line
-    except Exception:
-        format_grounding_memory_line = None  # type: ignore
+    from eli.runtime.memory_provenance import format_grounding_memory_line
     import time as _time
     from eli.cognition.evidence_format import as_of, row_time
     lines: List[str] = []
@@ -197,15 +193,10 @@ def format_verified_memory_block(
             ts_str = _time.strftime("%Y-%m-%d %H:%M", _time.localtime(float(raw_ts))) if raw_ts else ""
         except Exception:
             ts_str = str(raw_ts or "")
-        if format_grounding_memory_line:
-            line = format_grounding_memory_line(h)
-            if ts_str:
-                line = line.replace("] ", f"] [{ts_str}] ", 1)
-            lines.append(as_of(line, raw_ts))
-            continue
-        txt = (h.get("text") or h.get("content") or "").strip()[:fact_chars]
-        if txt:
-            lines.append(f"  - [{ts_str}] {as_of(txt, raw_ts)}")
+        line = format_grounding_memory_line(h)
+        if ts_str:
+            line = line.replace("] ", f"] [{ts_str}] ", 1)
+        lines.append(as_of(line, raw_ts))
     if not lines:
         return ""
     return (

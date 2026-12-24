@@ -13,10 +13,7 @@ def _eli_marketplace_install(query: str):
 
     Chat never grants capabilities: anything that would open the consent dialog is reported as needing the desktop screen.
     """
-    try:
-        from eli.plugins.marketplace import needs_review, preview_install, search
-    except Exception:
-        return None
+    from eli.plugins.marketplace import needs_review, preview_install, search
     try:
         matches = search(query)
     except Exception:

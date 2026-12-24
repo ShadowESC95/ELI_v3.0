@@ -335,12 +335,9 @@ def _inference_runtime_lines() -> str:
 
 def _eli_cognition_pipeline_v2(focus: str = "", question: str = "") -> str:
     focus_l = str(focus or "").strip().lower()
-    try:
-        from eli.runtime.inference_footprint import format_inference_footprint_report
-    except Exception:
-        format_inference_footprint_report = None  # type: ignore[assignment,misc]
+    from eli.runtime.inference_footprint import format_inference_footprint_report
 
-    if focus_l == "inference_ram" and format_inference_footprint_report:
+    if focus_l == "inference_ram":
         return format_inference_footprint_report(include_latency_note=False, question=question)
 
     runtime_block = ""
@@ -353,11 +350,10 @@ def _eli_cognition_pipeline_v2(focus: str = "", question: str = "") -> str:
         parts = []
         if runtime_block:
             parts.append(runtime_block)
-        if format_inference_footprint_report:
-            try:
-                parts.append(format_inference_footprint_report(question=question))
-            except Exception:
-                log.debug("inference footprint unavailable", exc_info=True)
+        try:
+            parts.append(format_inference_footprint_report(question=question))
+        except Exception:
+            log.debug("inference footprint unavailable", exc_info=True)
         parts.append(_COGNITION_PIPELINE_TEXT)
         return "\n\n".join(p for p in parts if p)
 

@@ -322,10 +322,7 @@ def _tone_is_negated(low: str, tone: str) -> bool:
     Scans a short window before the tone word rather than the whole sentence, so
     "not really working, sound cheerful" still sets cheerful.
     """
-    try:
-        from eli.cognition.emotion_palette import resolve_tone as _rt
-    except Exception:
-        return False
+    from eli.cognition.emotion_palette import resolve_tone as _rt
     words = re.findall(r"[a-z']+", low)
     for i, w in enumerate(words):
         try:
