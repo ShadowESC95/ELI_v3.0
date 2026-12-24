@@ -26,16 +26,15 @@ PANEL_MODULES = sorted(f"eli.gui.panels.{p.stem}" for p in (ROOT / "eli" / "gui"
 
 
 def _run(what: str, tmp_path, timeout: int = 300, module: str = WINDOW_MODULE) -> dict:
+    from tests._state_env import state_env
     env = dict(os.environ)
     for key in ("HOME", "USERPROFILE", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
         env[key] = str(tmp_path / "home")
-    env.update(ELI_DATA_DIR=str(tmp_path / "data"), ELI_CONFIG_DIR=str(tmp_path / "config"),
-               ELI_PERSONA_AUTO_PATH=str(tmp_path / "persona.auto.txt"),
-               ELI_WORLD_DIR=str(tmp_path / "world"), ELI_NOTEBOOK_DIR=str(tmp_path / "notebook"),
-               ELI_OFFLINE="1", ELI_FORCE_CPU="1", QT_QPA_PLATFORM="offscreen",
-               # the run's own settings file would take what the window saves (ELI_SETTINGS_FILE wins
-               # over ELI_CONFIG_DIR), and every later test would read it
-               ELI_SETTINGS_FILE=str(tmp_path / "config" / "settings.json"),
+    # every store of its own, the settings file too: the run's user database came through ELI_USER_DB, and the
+    # Self-Improve tab listed the failures every earlier test had logged
+    env.update(state_env(tmp_path / "state"))
+    pathlib.Path(env["ELI_DB_DIR"]).mkdir(parents=True, exist_ok=True)     # made at start, before any store opens
+    env.update(ELI_OFFLINE="1", ELI_FORCE_CPU="1", QT_QPA_PLATFORM="offscreen",
                # a build that stalls prints where every thread is when the time is up, and ends: one on Windows
                # ran out of time and left nothing to say where it had stopped
                ELI_GUI_CHECK_SECONDS=str(timeout))
