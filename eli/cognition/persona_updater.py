@@ -66,7 +66,6 @@ def _top_lines(rows: Any, key: str, limit: int = 8) -> List[str]:
         r"echo\s+\S+\s*>|cat\s+/etc/|ls\s+-la|mkfs|fdisk|kill\s+-9)\b|"
         r"/etc/(?:passwd|shadow|sudoers|hosts)|"
         r"/dev/(?:null|zero|random)|"
-        r"<MagicMock|MagicMock\s+name=|Mock\s+id=|"
         r"HTTPConnectionPool|Max\s+retries\s+exceeded|NewConnectionError|"
         r"ConnectionRefusedError|port=11434|/api/(?:chat|generate|embeddings)|\bollama\b|"
         r"Traceback\s+\(most\s+recent\s+call\s+last\)|\bErrno\s+\d+|"

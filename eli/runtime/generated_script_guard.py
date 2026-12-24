@@ -87,7 +87,6 @@ def _normalise_document_result(result: Any, args: dict[str, Any], action: str) -
         saved_content = raw_content or visible
 
     bad_doc_markers = (
-        "Generated in ELI_TEST_MODE",
         "Requested topic:",
         "(abstract here)",
         "TODO",

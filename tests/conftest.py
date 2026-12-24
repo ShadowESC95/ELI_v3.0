@@ -176,9 +176,6 @@ def _no_repair_offer_from_an_earlier_test():
         shutil.rmtree(pp._path_of(pp._ELIS_OWN).parent, ignore_errors=True)
     if body is not None:
         body._presence_files()[0].unlink(missing_ok=True)
-    if gr is not None or pp is not None or body is not None:
-        from tests._state_env import _forget_resolved_paths
-        _forget_resolved_paths()
 
 
 _FOUND_OFF_MAIN: list = []

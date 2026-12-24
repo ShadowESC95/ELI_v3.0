@@ -375,10 +375,7 @@ def _list_system_voices(refresh: bool = False) -> list[str]:
 
     out: list[str] = []
     try:
-        import pyttsx3 as _p3
-        if type(_p3).__name__ == "MagicMock" or type(getattr(_p3, "init", None)).__name__ == "MagicMock":
-            _SYSTEM_VOICES_CACHE = []
-            return []
+        import pyttsx3  # noqa: F401
     except Exception:
         log.debug("[TTS] pyttsx3 unavailable — no system voices", exc_info=True)
         _SYSTEM_VOICES_CACHE = []

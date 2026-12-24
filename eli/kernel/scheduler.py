@@ -1,5 +1,4 @@
-"""Kernel-local scheduler. eli.planning.scheduler is a consolidation stub that
-intentionally raises — engine.py needs a real one, so it lives here instead."""
+"""The engine's scheduler: jobs run on a thread pool, now or after a delay."""
 
 from __future__ import annotations
 

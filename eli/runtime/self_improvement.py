@@ -582,10 +582,6 @@ class SelfImprovementEngine:
         self.memory: Memory = memory or get_agent_memory()
 
     def log_failure(self, input_text: str, error: str = "", confidence: float = 0.0, context: dict = None):
-        import re as _re_mock
-        if _re_mock.search(r"<\s*(?:Magic)?Mock\b|(?:Magic)?Mock\s+name=|\bMock\s+id=0x",
-                           f"{error} {input_text}"):
-            return
         ctx = dict(context or {}) if isinstance(context, dict) else (context or {})
         if isinstance(ctx, dict) and ctx.get("action") and "capsule" not in ctx:
             try:

@@ -116,13 +116,12 @@ def _runtime_ready() -> bool:
         except Exception:
             log.debug("load_plan: GPU pack activation skipped", exc_info=True)
     try:
-        import llama_cpp
+        import llama_cpp  # noqa: F401
     except Exception as err:
         _runtime_failed.append(f"{type(err).__name__}: {err}")
         log.debug("load_plan: llama_cpp not importable", exc_info=True)
         return False
-    from unittest.mock import Mock
-    return not isinstance(llama_cpp, Mock) and not isinstance(getattr(llama_cpp, "llama_cpp", None), Mock)
+    return True
 
 
 def devices() -> List[Device]:

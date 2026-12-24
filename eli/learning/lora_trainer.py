@@ -122,12 +122,7 @@ def _dataset_report(path: Path, target: str) -> dict[str, Any]:
 
 
 def _as_gb(value: Any) -> float:
-    """Bytes → GiB, but only for a real number.
-
-    torch is stubbed in the test suite and mocked attributes return Mock objects,
-    not ints. Comparing one of those against a VRAM threshold raises TypeError deep
-    inside job building, which the pipeline then swallows as a failed stage.
-    """
+    """Bytes → GiB, or 0.0 for anything that is not a number (no device reported)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return 0.0
     try:

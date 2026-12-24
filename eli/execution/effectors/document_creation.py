@@ -35,55 +35,6 @@ def _h_generate_document(a, args):
 
     fmt = (args.get("format") or "md").lower().strip()
     import os as _os
-    from eli.core.paths import test_mode as _test_mode
-    if _test_mode():
-        import re as _re
-
-        safe_name = _re.sub(r"[^a-z0-9]+", "_", topic.lower())[:50].strip("_")
-        ext = ".md" if fmt == "md" else f".{fmt}"
-        fname = f"{safe_name}{ext}" if safe_name else f"document{ext}"
-
-        doc_dir = documents_dir()
-        doc_dir.mkdir(parents=True, exist_ok=True)
-        doc_path = doc_dir / fname
-
-        content = (
-            f"# {topic}\n\n"
-            "## Purpose\n\n"
-            "This deterministic test-mode document proves that document generation writes a real artifact "
-            "to the documents directory without using the old placeholder body.\n\n"
-            "## Generation Contract\n\n"
-            "- Output must be substantive enough for downstream UI wiring tests.\n"
-            "- Output must not be a blank skeleton, a path echo, or a promise to write later.\n"
-            "- Output must stay in `artifacts/documents`, never `artifacts/scripts`.\n\n"
-            "## Verification Notes\n\n"
-            "The runtime generation path applies the same destination contract while using the local "
-            "model to write the full document body. Test mode keeps the content deterministic so "
-            "regression tests can detect stub leakage without loading a model.\n"
-        )
-        if fmt != "md":
-            content = _re.sub(r"^#+\s*", "", content, flags=_re.M)
-        doc_path.write_text(content, encoding="utf-8")
-
-        return {
-            "ok": True,
-            "action": a,
-            "content": content,
-            "response": json.dumps(
-                {
-                    "event": "artifact_generated",
-                    "kind": "document",
-                    "path": str(doc_path),
-                    "chars": len(content),
-                },
-                ensure_ascii=False,
-                default=str,
-            ),
-            "doc_path": str(doc_path),
-            "filename": fname,
-            "open_in_ide": False,
-        }
-
     _topic_low = topic.lower()
     _requested_doc_type = str(
         args.get("doc_type")

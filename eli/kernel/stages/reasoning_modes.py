@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional
 
 import time
 
-from eli.kernel.stages._common import _WEB_READS, _clarifier_norm, _eli_test_mode
+from eli.kernel.stages._common import _WEB_READS, _clarifier_norm
 from eli.kernel.stages.guards import (
     _REPEAT_MIN_SENTENCE_CHARS,
     _eli_bad_identity_self_report_output,
@@ -607,7 +607,7 @@ class ReasoningModesMixin:
             self._current_grounding_confidence = float((trace or {}).get('grounding_confidence') or 0.0)
         except Exception:
             self._current_grounding_confidence = 0.0
-        if self._supports_mode_algorithm(_mode_str) and not _eli_test_mode():
+        if self._supports_mode_algorithm(_mode_str):
             try:
                 algo_resp = self._run_mode_algorithm(
                     _mode_str, user_input, working_context, gen_overrides, situation_brief
@@ -742,7 +742,6 @@ class ReasoningModesMixin:
         if _failed_executor_is_failed(evidence, action=action or ""):
             return _failed_executor_surface(evidence, query, action=action or "")
 
-        q = (query or "").strip().lower()
         ev = str(evidence or "").strip()
         try:
             from eli.cognition.reasoning_modes import canonical_mode as _eli_syn_mode
@@ -750,15 +749,6 @@ class ReasoningModesMixin:
         except Exception:
             _syn_mode = str(reasoning_mode or "quick").strip().lower() or "quick"
         _nonquick_depth = _syn_mode != "quick"
-
-        if _eli_test_mode():
-            pass
-            if "remember that" in q:
-                return ""
-            if "what do you know about me" in q:
-                return ev[:1200] if ev else "I found stored memories."
-            if q.startswith("list "):
-                return ev[:1200] if ev else "Directory listed."
 
         persona = self.get_persona()
         _ev_max_chars = 10000

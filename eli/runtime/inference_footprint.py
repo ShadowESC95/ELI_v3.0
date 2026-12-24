@@ -6,7 +6,6 @@ import re
 import time
 from pathlib import Path
 from typing import Any, Dict, Optional
-from unittest.mock import Mock
 
 from eli.utils.log import get_logger
 
@@ -88,10 +87,7 @@ def _process_memory() -> Dict[str, int]:
 
 
 def _as_int(value: Any) -> Optional[int]:
-    """int(value), but only for the primitive numeric types a real native binding call returns:
-    `int()` on a MagicMock (llama_cpp is mocked under test) can overflow the C stack, a SIGSEGV
-    no `except` can catch.
-    """
+    """int(value) for a number the native binding returned, else None."""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return int(value)
     return None
@@ -100,8 +96,6 @@ def _as_int(value: Any) -> Optional[int]:
 def _read_llama_live(llm) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     if llm is None:
-        return out
-    if isinstance(llm, Mock):
         return out
     try:
         import llama_cpp.llama_cpp as lc

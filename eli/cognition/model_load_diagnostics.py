@@ -18,7 +18,6 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Optional
-from unittest.mock import Mock
 
 from eli.utils.log import get_logger
 
@@ -100,10 +99,8 @@ def capture_llama_log():
     with _LOG_SINK_LOCK:
         try:
             import llama_cpp
-            proto = None if isinstance(llama_cpp, Mock) else getattr(
-                llama_cpp, "llama_log_callback", None)
-            setter = None if isinstance(llama_cpp, Mock) else getattr(
-                llama_cpp, "llama_log_set", None)
+            proto = getattr(llama_cpp, "llama_log_callback", None)
+            setter = getattr(llama_cpp, "llama_log_set", None)
             if proto is not None and setter is not None:
                 if _LOG_CAPTURE_CB is None:
                     def _cb(level, text, user_data):        # noqa: ARG001
@@ -142,10 +139,8 @@ def llama_accepts(llama_cls, kwargs: dict) -> dict:
 
     Llama takes any unknown name in **kwargs and does nothing with it, so a misnamed argument is
     silent: the KV cache type was passed as `cache_type_k` for months and never applied. A name
-    dropped here is logged. A class that names no parameters of its own (a stand-in) is given
-    everything."""
-    if isinstance(llama_cls, Mock):
-        return dict(kwargs)
+    dropped here is logged. A class that takes only **kwargs (a subclass passing them on) is given
+    everything, since its names cannot be checked."""
     try:
         params = inspect.signature(llama_cls.__init__).parameters
     except (TypeError, ValueError):

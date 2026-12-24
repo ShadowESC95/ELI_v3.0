@@ -2,8 +2,6 @@ import json
 from pathlib import Path
 import pytest
 
-import pytest
-
 
 def test_quick_mode_clarifies_when_below_confidence_threshold():
     from eli.kernel.engine import CognitiveEngine
@@ -92,26 +90,6 @@ def test_runtime_status_context_allows_followup_when_evidence_missing():
 
     assert "do not ask the user a follow-up question" not in context
     assert "ask the narrowest follow-up" in context
-
-
-def test_create_document_test_mode_uses_document_artifacts(monkeypatch, tmp_path):
-    from eli.execution import executor_enhanced as ex
-
-    monkeypatch.setenv("ELI_TEST_MODE", "1")
-    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "artifacts"))
-
-    result = ex.execute("CREATE_DOCUMENT", {"topic": "runtime audit report", "format": "txt"})
-
-    assert result["ok"] is True
-    path = Path(result["doc_path"])
-    assert path.exists()
-    assert "artifacts/documents" in result["doc_path"]
-    assert "artifacts/scripts" not in result["doc_path"]
-    assert "This is a generated text document" not in result["content"]
-    body = path.read_text(encoding="utf-8")
-    assert "Generated in ELI_TEST_MODE" not in body
-    assert "Requested topic:" not in body
-    assert "Generation Contract" in body
 
 
 @pytest.fixture()

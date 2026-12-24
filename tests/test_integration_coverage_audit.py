@@ -1,63 +1,6 @@
-"""Coverage audit: assert that the test suite actually covers the critical paths.
-
-These tests are meta-tests — they verify that the test infrastructure itself
-is not deceiving us. They check:
-
-  1. ELI_TEST_MODE is set in the test environment (so we know when we're
-     bypassing real paths and can explicitly opt out)
-  2. _eli_test_mode() returns True during normal pytest runs
-  3. Tests that explicitly need real algorithm dispatch patch it out correctly
-  4. The streaming path is exercised by at least one test with stream=True
-  5. _run_mode_algorithm is not silently skipped in integration tests
-
-Also includes: response-length sanity tests — a private mode response must
-produce more tokens than a quick-mode response on the same substantive prompt,
-given both are running the real algorithm (no ELI_TEST_MODE bypass).
-"""
-import os
-import pytest
-from unittest.mock import MagicMock, patch
-
-
-class TestTestModeAwareness:
-
-    def test_eli_test_mode_is_set_in_conftest(self):
-        """ELI_TEST_MODE=1 must be in the environment during pytest runs.
-        If it's missing, _eli_test_mode() returns False and algorithm dispatch
-        tries to call GGUF for real — tests will either hang or error."""
-        assert os.environ.get("ELI_TEST_MODE") == "1", (
-            "ELI_TEST_MODE is not set to '1' — conftest.py should set it. "
-            "Without this, integration tests may call real GGUF inference."
-        )
-
-    def test_eli_test_mode_function_returns_true_in_tests(self):
-        from eli.kernel.engine import _eli_test_mode
-        assert _eli_test_mode() is True, (
-            "_eli_test_mode() returned False during pytest — "
-            "multi-pass algorithm dispatch will be attempted with no GGUF model loaded."
-        )
-
-    def test_supports_mode_algorithm_skipped_in_normal_test_run(self):
-        """In normal test mode, _run_chat_reasoning_loop skips the algorithm block.
-        This is why integration tests for the algorithm must patch out test mode."""
-        from eli.kernel.engine import CognitiveEngine, _eli_test_mode
-        assert _eli_test_mode(), (
-            "This test only verifies that test mode IS active during normal runs. "
-            "If it fails, the rest of the test suite may try to run real GGUF."
-        )
-
-    def test_integration_reasoning_tests_patch_test_mode(self):
-        """Verify that the reasoning algorithm tests in test_integration_reasoning_multipass.py
-        call the algorithm methods DIRECTLY rather than going through the test-mode guard."""
-        from eli.kernel.engine import CognitiveEngine
-        engine = CognitiveEngine(auto_init_gguf=False)
-        mock = MagicMock(side_effect=["scratchpad", "final answer"])
-        engine._get_chat_response = mock
-        result = engine._run_chain_of_thought("test question", "", {}, "")
-        assert mock.call_count == 2, (
-            "Direct _run_chain_of_thought call should always make 2 _get_chat_response calls "
-            f"regardless of test mode. Got {mock.call_count}."
-        )
+"""The reasoning modes: each private mode's passes see the earlier passes' output, dispatch reaches all four,
+and their leaks are stripped."""
+from unittest.mock import MagicMock
 
 
 class TestPrivateModeResponseLength:

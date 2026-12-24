@@ -179,7 +179,7 @@ def _build_machine_block(engine: Any) -> str:
         if aw is not None:
             block = aw.context_block()
             live = block.strip() if isinstance(block, str) else str(block or "").strip()
-            if live and "MagicMock" not in live:
+            if live:
                 chunks.append(live[:700])
     except Exception:
         log.debug("suppressed exception", exc_info=True)

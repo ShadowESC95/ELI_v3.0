@@ -134,12 +134,6 @@ def machines_own_state() -> Tuple[str, ...]:
     return tuple(sorted({str(Path(r).expanduser().resolve()) for r in roots}))
 
 
-def _forget_resolved_paths() -> None:
-    from eli.core import paths
-    for cached in (paths.data_dir, paths.config_dir, paths.cache_dir):
-        cached.cache_clear()
-
-
 @contextmanager
 def own_state(root: Path) -> Iterator[OwnState]:
     """Every store under `root`, and test mode on (ELI_TEST_MODE), for as long as it is held, with the
@@ -154,7 +148,6 @@ def own_state(root: Path) -> Iterator[OwnState]:
         for name, value in state_env(root).items():
             mp.setenv(name, value)
         mp.setenv("ELI_TEST_MODE", "1")
-        _forget_resolved_paths()
         if not _HOOKED[0]:
             sys.addaudithook(_note_opened)
             _HOOKED[0] = True
@@ -163,4 +156,3 @@ def own_state(root: Path) -> Iterator[OwnState]:
             yield held
         finally:
             _HELD.remove(held)
-    _forget_resolved_paths()

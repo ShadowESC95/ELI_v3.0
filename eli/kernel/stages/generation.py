@@ -17,7 +17,6 @@ from eli.execution.executor_enhanced import chat as ollama_chat
 
 from eli.kernel.stages._common import (
     _HAS_GOVERNANCE,
-    _eli_test_mode,
     _is_brief_phatic_prompt,
     normalize_response,
 )
@@ -389,12 +388,6 @@ class GenerationMixin:
                 _name = _fn.group(1) if _fn else (_pm.group(1) if _pm else "the file")
                 return (f"✅ Fixed `{_name}`. The corrected file is open in the editor; say “undo that” to have "
                         "the old one back.")
-
-        if _eli_test_mode():
-            gen_overrides = dict(gen_overrides or {})
-            gen_overrides["max_tokens"] = min(
-                int(gen_overrides.get("max_tokens", 96)), 96)
-            gen_overrides["temperature"] = 0.0
 
         prompt = self._prepend_recent_exchange(prompt)
 

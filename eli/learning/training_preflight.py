@@ -22,22 +22,11 @@ REQUIRED_MODULES = [
 
 
 def module_available(name: str) -> bool:
-    """
-    Robust module availability probe.
-
-    importlib.util.find_spec() can raise ValueError when a test/runtime stub
-    exists in sys.modules but has no __spec__.
-    """
-    mod = sys.modules.get(name)
-    if mod is not None:
-        spec = getattr(mod, "__spec__", None)
-        if spec is None:
-            return True
-
-    try:
-        return importlib.util.find_spec(name) is not None
-    except ValueError:
-        return name in sys.modules
+    """Whether `name` is imported already or can be found to import; a name set to None in sys.modules
+    is blocked."""
+    if name in sys.modules:
+        return sys.modules[name] is not None
+    return importlib.util.find_spec(name) is not None
 
 
 def module_report() -> dict[str, dict[str, bool]]:
