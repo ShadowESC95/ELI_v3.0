@@ -56,3 +56,19 @@ def test_gather_autoscale_off_respects_fixed(monkeypatch):
         assert s["cog.mem_semantic_shown"] == 30  # auto off → unchanged
     finally:
         C.delete("cog.gather_auto_scale")
+
+
+def test_a_models_parameters_are_read_from_its_own_file_however_it_states_them(tmp_path):
+    """A file that said only "7B" read as 0 parameters (int("7B") failed), so the world composer judged the model by
+    its file size instead; a mixture of experts counts all its experts."""
+    import pytest
+    from tests.test_any_gguf import _gguf
+    stated = {"count.gguf": ({"general.parameter_count": 3_210_000_000}, 3_210_000_000),
+              "label.gguf": ({"general.size_label": "7B"}, 7_000_000_000),
+              "fraction.gguf": ({"general.size_label": "0.8B"}, 800_000_000),
+              "experts.gguf": ({"general.size_label": "35B-A3B"}, 35_000_000_000),
+              "mixture.gguf": ({"general.size_label": "8x7B"}, 56_000_000_000),
+              "silent.gguf": ({"general.name": "no size given"}, 0)}
+    for name, (meta, count) in stated.items():
+        path = _gguf(tmp_path / name, {"general.architecture": "llama", **meta})
+        assert MT.parameter_count(path) == pytest.approx(count, rel=1e-6), name

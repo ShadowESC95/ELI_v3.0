@@ -165,7 +165,8 @@ def capable() -> bool:
         return said == "1"
     try:
         from eli.cognition import gguf_inference
-        count = int(gguf_inference._gguf_param_count() or 0)
+        from eli.core.model_tier import parameter_count
+        count = parameter_count()
         if count:
             return count >= 3_000_000_000
         path = gguf_inference.get_model_path()
