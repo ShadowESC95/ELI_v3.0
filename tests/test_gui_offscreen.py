@@ -21,7 +21,7 @@ os.environ["ELI_OFFLINE"] = "1"
 import pytest
 
 pytest.importorskip("PySide6.QtWidgets")
-from PySide6.QtWidgets import QApplication, QWidget, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QListWidget, QWidget, QPushButton  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -209,11 +209,18 @@ def test_the_tasks_tab_shows_a_task_and_takes_the_owners_answer(qapp, tmp_path, 
         assert "git push" in shown and "wrote notes.md" in shown and "they are pushed: not done yet" in shown
         w.goal_buttons["Always"].click()
         assert gate.own_work() == ["SHELL_EXEC git push"] and w.goals.item(0, 1).text() == "working on it"
+        allowed = w._allowed_dialog()
+        listed = allowed.findChild(QListWidget)
+        assert [listed.item(i).text() for i in range(listed.count())] == ["SHELL_EXEC git push (none settled yet)"]
         assert not w.goal_buttons["Yes"].isEnabled() and goal_store.load_goals()[0].metadata["work"]["agreed"]
         w.goal_buttons["Pause"].click()
         assert w.goals.item(0, 1).text() == "paused" and goal_store.list_active_goals() == []
         w.goal_buttons["Pause"].click()
         assert w.goals.item(0, 1).text() == "working on it"
+        listed.setCurrentRow(0)
+        next(b for b in allowed.findChildren(QPushButton) if b.text().startswith("Ask me again")).click()
+        assert gate.own_work() == [] and listed.count() == 0
+        allowed.deleteLater()
     finally:
         gate.allow_own_work("SHELL_EXEC git push", False)
         w.deleteLater()

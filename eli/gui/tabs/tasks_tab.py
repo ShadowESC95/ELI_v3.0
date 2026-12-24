@@ -207,23 +207,27 @@ class TasksTab(QWidget):
         self._show(f"Putting back what \"{g['title']}\" changed, as job #{jid} below.")
 
     def _show_allowed(self):
-        from eli.runtime.authority_gate import allow_own_work, own_work
+        self._allowed_dialog().exec()
+
+    def _allowed_dialog(self) -> "QDialog":
+        from eli.runtime.authority_gate import allow_own_work, own_work, standing
         dlg = QDialog(self)
         dlg.setWindowTitle("Always allowed")
         box = QVBoxLayout(dlg)
         kept = QListWidget()
-        kept.addItems(own_work())
-        box.addWidget(QLabel("ELI takes these steps by itself, without asking:"))
+        allowed = own_work()
+        kept.addItems([f"{this} ({standing(this)})" for this in allowed])
+        box.addWidget(QLabel("You said ELI may take these steps by itself, without asking:"))
         box.addWidget(kept)
         stop = QPushButton("Ask me again about the selected one")
 
         def _ask_again():
             if kept.currentItem() is not None:
-                allow_own_work(kept.currentItem().text(), False)
+                allow_own_work(allowed.pop(kept.currentRow()), False)
                 kept.takeItem(kept.currentRow())
         stop.clicked.connect(_ask_again)
         box.addWidget(stop)
-        dlg.exec()
+        return dlg
 
     def _refresh(self):
         self._refresh_goals()

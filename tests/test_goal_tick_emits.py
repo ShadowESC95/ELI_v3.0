@@ -56,7 +56,7 @@ def test_a_goal_tick_waits_for_the_user_and_is_asked_once(tmp_path, monkeypatch)
     whatever the goal was, then drained into observations nobody was asked about."""
     from eli.planning import proposal_queue
     from eli.planning.proposal_memory_bridge import drain_proposals_to_agent_memory
-    goal_store = _queue_and_goals(tmp_path, monkeypatch)
+    _queue_and_goals(tmp_path, monkeypatch)
     goal_tick.governed_goal_tick(now=10_000.0)
     (rec,) = proposal_queue.read_records()
     assert rec.approval_state == "pending_confirmation" and rec.approved_by is None, rec
@@ -219,12 +219,15 @@ def test_a_self_repair_is_suggested_until_the_owner_says_always_for_its_fix_then
     rec = next(r for r in proposal_queue.read_records() if (r.payload.get("metadata") or {}).get("goal_id") == first.goal_id)
     assert goal_tick.answer_goal_proposal(rec.proposal_id, True, always=True)["ok"]
     assert gate.own_work() == ["APPROVE_CANDIDATE"], "always is for the action the goal is done by"
+    assert gate.standing("APPROVE_CANDIDATE") == "none settled yet"
     later = repair(8, "TypeError: bad")
     assert work_loop.may_work_on(later, "proposal_only"), "a fix like those it may always apply is started by itself"
     for n in range(2):
         epistemics.assess(epistemics.ACT, 1.0, request_id=f"act:t{n}:APPROVE_CANDIDATE", class_="APPROVE_CANDIDATE")
         epistemics.settle(f"act:t{n}:APPROVE_CANDIDATE", False, how="undone", kind=epistemics.ACT)
     assert not work_loop.may_work_on(later, "proposal_only"), "fixes the owner keeps putting back are asked about again"
+    assert gate.standing("APPROVE_CANDIDATE") == (
+        "you let 0 of 2 stand; asked again: you put back more of APPROVE_CANDIDATE than you let stand")
     epistemics.forget_fits()
 
 

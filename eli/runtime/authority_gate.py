@@ -151,6 +151,18 @@ def allow_own_work(this: str, always: bool = True) -> None:
     update_settings(own_work=[w for w in own_work() if w != this] + ([this] if always else []))
 
 
+def standing(this: str) -> str:
+    """How the owner treated ELI's own steps of the kinds `this` is of, in words: how many they let stand of those
+    settled, and whether ELI asks again though they said "always" (doubted)."""
+    from eli.cognition.epistemics import ACT, settled
+    action, _, rest = str(this).partition(" ")
+    kinds = kinds_of(action, {"cmd": rest})[1]
+    ys = [int(r["y"]) for r in settled(ACT) if r["class"] in kinds]
+    record = f"you let {sum(ys)} of {len(ys)} stand" if ys else "none settled yet"
+    back = doubted(kinds)
+    return record + (f"; asked again: you put back more of {' and '.join(back)} than you let stand" if back else "")
+
+
 def doubted(kinds: Iterable[str]) -> list:
     """Those of these kinds of work the owner has put back more often than they let it stand."""
     from eli.cognition.epistemics import ACT, base_rate
@@ -323,4 +335,4 @@ def status() -> Dict[str, Any]:
 
 
 __all__ = ["acting_for", "serving_as", "caller", "authorize", "check", "refusal", "record", "flush", "status",
-           "mcp_grants", "mcp_grant_categories", "mcp_may", "own_work", "allow_own_work", "doubted", "earned", "kinds_of", "OWNER", "API", "MCP", "GOAL", "CALLERS"]
+           "mcp_grants", "mcp_grant_categories", "mcp_may", "own_work", "allow_own_work", "standing", "doubted", "earned", "kinds_of", "OWNER", "API", "MCP", "GOAL", "CALLERS"]
