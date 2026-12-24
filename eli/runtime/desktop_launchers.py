@@ -759,7 +759,6 @@ def ensure_desktop_launchers(root: Optional[Path | str] = None) -> bool:
     except Exception:
         log.debug("suppressed exception", exc_info=True)
         return False
-    return False
 
 
 def main(argv: Optional[Iterable[str]] = None) -> int:

@@ -47,11 +47,8 @@ def _plugins_dir() -> Path:
     Falls back to the bundled directory only if the paths module is unavailable. Creates nothing; the
     installer makes the plugin's folder when it writes one.
     """
-    try:
-        from eli.core.paths import plugins_dir as _pd
-        return Path(_pd())
-    except Exception:
-        return _bundled_plugins_dir()
+    from eli.core.paths import plugins_dir as _pd
+    return Path(_pd())
 
 
 def _plugin_search_dirs() -> List[Path]:

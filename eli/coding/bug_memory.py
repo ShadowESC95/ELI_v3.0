@@ -190,15 +190,8 @@ CREATE INDEX IF NOT EXISTS coding_bug_class ON coding_bug_fixes(bug_class);
 
 
 def _default_db_path() -> Path:
-    try:
-        from eli.core.paths import get_paths
-        base = Path(get_paths().db_dir)
-    except Exception:
-        try:
-            from eli.core.paths import data_dir
-            base = Path(data_dir())
-        except Exception:
-            base = Path(__file__).resolve().parents[2] / "artifacts"
+    from eli.core.paths import get_paths
+    base = Path(get_paths().db_dir)
     base.mkdir(parents=True, exist_ok=True)
     return base / "coding_memory.sqlite3"
 

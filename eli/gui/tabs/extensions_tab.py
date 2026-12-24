@@ -83,11 +83,8 @@ _DOC_LINKS = [
 
 def _repo_doc(rel: str) -> Optional[Path]:
     """Locate a shipped doc. Returns None rather than a path that is not there."""
-    try:
-        from eli.core.paths import get_paths
-        roots = [Path(get_paths().project_root)]
-    except Exception:
-        roots = []
+    from eli.core.paths import get_paths
+    roots = [Path(get_paths().project_root)]
     roots.append(Path(__file__).resolve().parents[3])
     for root in roots:
         candidate = root / rel

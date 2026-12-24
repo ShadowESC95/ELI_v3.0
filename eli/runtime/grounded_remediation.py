@@ -74,21 +74,15 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 def _root() -> Path:
-    try:
-        from eli.core.paths import canonical_root
-        return canonical_root(Path(__file__).resolve().parents[3])
-    except Exception:
-        return Path(__file__).resolve().parents[3]
+    from eli.core.paths import canonical_root
+    return canonical_root(Path(__file__).resolve().parents[3])
 
 def _q(value: str) -> str:
     return shlex.quote(str(value))
 
 def _pending_file() -> Path:
-    try:
-        from eli.core.paths import data_dir as _dd
-        base = Path(_dd())
-    except Exception:
-        base = _root() / "artifacts"
+    from eli.core.paths import data_dir as _dd
+    base = Path(_dd())
     path = base / "pending_remediation.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path

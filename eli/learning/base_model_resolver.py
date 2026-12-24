@@ -6,11 +6,8 @@ from typing import Any
 from eli.utils.log import get_logger
 
 
-try:
-    from eli.core.paths import canonical_root
-    PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
-except Exception:
-    PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from eli.core.paths import canonical_root
+PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
 
 log = get_logger(__name__)
 
@@ -118,13 +115,9 @@ def base_search_roots() -> list[Path]:
     packaged install (data dir).
     """
     roots: list[Path] = [PROJECT_ROOT / "models" / "hf", PROJECT_ROOT / "models", PROJECT_ROOT]
-    try:
-        from eli.core.paths import models_dir, data_dir
-        roots.insert(0, Path(models_dir()) / "hf")
-        roots.append(Path(data_dir()) / "models" / "hf")
-    except Exception:
-        log.debug("[lora] eli.core.paths unavailable; using project-relative roots only",
-                  exc_info=True)
+    from eli.core.paths import models_dir, data_dir
+    roots.insert(0, Path(models_dir()) / "hf")
+    roots.append(Path(data_dir()) / "models" / "hf")
     override = os.environ.get("ELI_HF_BASE_DIR")
     if override:
         roots.insert(0, Path(override).expanduser())

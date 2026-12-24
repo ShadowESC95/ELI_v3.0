@@ -222,11 +222,8 @@ def store_blocker() -> str | None:
     import logging
     from pathlib import Path
     _log = logging.getLogger("eli.init_data")
-    try:
-        from eli.core.paths import db_dir
-        d = Path(db_dir())
-    except Exception:
-        return None
+    from eli.core.paths import db_dir
+    d = Path(db_dir())
     try:
         d.mkdir(parents=True, exist_ok=True)
         probe = d / ".write_probe"

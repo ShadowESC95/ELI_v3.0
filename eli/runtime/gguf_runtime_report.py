@@ -26,12 +26,8 @@ def _ts_fmt(ts) -> str:
 
 def query_executor_failures(*, limit: int = 50) -> List[Dict[str, Any]]:
     """Open failures from agent.sqlite3 (executor post-dispatch), portable."""
-    try:
-        from eli.core.paths import agent_db_path
-        db = Path(agent_db_path())
-    except Exception:
-        log.debug("agent_db_path unavailable", exc_info=True)
-        return []
+    from eli.core.paths import agent_db_path
+    db = Path(agent_db_path())
     if not db.is_file():
         return []
     limit = max(1, min(int(limit or 50), 200))
@@ -89,11 +85,8 @@ def _categorize_failure(row: Dict[str, Any]) -> str:
 def format_failure_log_report(*, limit: int = 50, last_only: bool = False) -> str:
     """Grounded executor-failure audit — NOT GGUF console empty-response events."""
     rows = query_executor_failures(limit=1 if last_only else limit)
-    try:
-        from eli.core.paths import agent_db_path
-        db_path = str(agent_db_path())
-    except Exception:
-        db_path = "agent.sqlite3"
+    from eli.core.paths import agent_db_path
+    db_path = str(agent_db_path())
 
     if not rows:
         return (

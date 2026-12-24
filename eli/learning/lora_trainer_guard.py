@@ -12,21 +12,15 @@ from eli.utils.log import get_logger
 from eli.learning.base_model_resolver import resolve_base_model_path
 
 
-try:
-    from eli.core.paths import canonical_root
-    PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
-except Exception:
-    PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from eli.core.paths import canonical_root
+PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
 
 log = get_logger(__name__)
 REGISTRY_PATH = PROJECT_ROOT / "models/lora/registry/eli_phi_targets.json"
 def runs_dir() -> Path:
     """Where training runs are written: the learning folder as it is when a run is written."""
-    try:
-        from eli.core.paths import learning_dir
-        return Path(learning_dir()) / "runs"
-    except Exception:
-        return PROJECT_ROOT / "training" / "runs"
+    from eli.core.paths import learning_dir
+    return Path(learning_dir()) / "runs"
 
 
 ALLOWED_TARGETS = {"eli_phi", "eli_phi_ultra"}

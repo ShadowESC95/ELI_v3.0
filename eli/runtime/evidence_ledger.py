@@ -11,21 +11,14 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 
 def _default_db_path() -> Path:
-    try:
-        from eli.core.paths import get_user_db_path
+    from eli.core.paths import get_user_db_path
 
-        return Path(get_user_db_path()).expanduser().resolve()
-    except Exception:
-        root = Path(__file__).resolve().parents[2]
-        return (root / "artifacts" / "db" / "user.sqlite3").resolve()
+    return Path(get_user_db_path()).expanduser().resolve()
 
 
 def _project_root() -> Path:
-    try:
-        from eli.core.paths import canonical_root
-        return canonical_root(Path(__file__).resolve().parents[2])
-    except Exception:
-        return Path(__file__).resolve().parents[2]
+    from eli.core.paths import canonical_root
+    return canonical_root(Path(__file__).resolve().parents[2])
 
 
 def _artifacts_dir() -> Path:
@@ -33,11 +26,8 @@ def _artifacts_dir() -> Path:
     override = os.environ.get("ELI_ARTIFACTS_DIR")
     if override:
         return Path(override).expanduser().resolve()
-    try:
-        from eli.core.paths import get_paths as _gp
-        return Path(_gp().artifacts_dir)
-    except Exception:
-        return _project_root() / "artifacts"
+    from eli.core.paths import get_paths as _gp
+    return Path(_gp().artifacts_dir)
 
 
 def _json(value: Any) -> str:
@@ -73,11 +63,8 @@ def _audit_key() -> Optional[bytes]:
     env = os.environ.get("ELI_AUDIT_HMAC_KEY", "").strip()
     if env:
         return env.encode("utf-8")
-    try:
-        from eli.core.paths import config_dir
-        kp = Path(config_dir()) / ".audit_hmac_key"
-    except Exception:
-        kp = Path("config") / ".audit_hmac_key"
+    from eli.core.paths import config_dir
+    kp = Path(config_dir()) / ".audit_hmac_key"
     try:
         if kp.exists():
             data = kp.read_text(encoding="utf-8").strip()

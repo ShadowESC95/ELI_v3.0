@@ -283,11 +283,8 @@ def _resolve_model_dir(raw: str) -> str:
     p = Path(raw)
     if p.is_absolute():
         return str(p)
-    try:
-        from eli.core.paths import project_root
-        return str((Path(project_root()) / p).resolve())
-    except Exception:
-        return str(Path(raw).expanduser().resolve())
+    from eli.core.paths import project_root
+    return str((Path(project_root()) / p).resolve())
 
 
 def _model_settings():

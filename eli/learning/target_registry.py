@@ -155,11 +155,8 @@ def _resolve(value: Any) -> Optional[Path]:
     p = Path(str(value)).expanduser()
     if p.is_absolute():
         return p
-    try:
-        from eli.core.paths import training_path
-        return training_path(p)
-    except Exception:
-        return p.resolve()
+    from eli.core.paths import training_path
+    return training_path(p)
 
 
 def validate_name(name: str) -> Optional[str]:

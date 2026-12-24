@@ -3320,11 +3320,8 @@ def _custom_agent_dirs() -> List[Path]:
     extra = (os.environ.get("ELI_CUSTOM_AGENTS_DIR", "") or "").strip()
     if extra:
         dirs.append(Path(extra).expanduser())
-    try:
-        from eli.core.paths import data_dir
-        dirs.append(Path(data_dir()) / "agents" / "custom")
-    except Exception:
-        log.debug("[AGENTBUS] data dir unavailable for custom agents", exc_info=True)
+    from eli.core.paths import data_dir
+    dirs.append(Path(data_dir()) / "agents" / "custom")
     project_root = Path(__file__).resolve().parents[1]
     dirs.append(Path(__file__).resolve().parent / "custom")
     dirs.append(project_root / "brain" / "agents" / "custom")

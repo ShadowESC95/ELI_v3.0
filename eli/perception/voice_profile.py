@@ -61,11 +61,8 @@ def _dir(user_id: str | None = None) -> Path:
             return d
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-    try:
-        from eli.core.paths import models_dir
-        d = models_dir() / "voice_profile"
-    except Exception:
-        d = Path(__file__).resolve().parents[2] / "models" / "voice_profile"
+    from eli.core.paths import models_dir
+    d = models_dir() / "voice_profile"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

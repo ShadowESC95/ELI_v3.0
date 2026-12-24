@@ -6,22 +6,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
-try:
-    from eli.core.paths import canonical_root
-    PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
-except Exception:
-    PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from eli.core.paths import canonical_root
+PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
 
 
 def _db_paths() -> List[Path]:
-    try:
-        from eli.core.paths import user_db_path, agent_db_path
-        return [Path(user_db_path()), Path(agent_db_path())]
-    except Exception:
-        return [
-            PROJECT_ROOT / "artifacts" / "db" / "user.sqlite3",
-            PROJECT_ROOT / "artifacts" / "db" / "agent.sqlite3",
-        ]
+    from eli.core.paths import user_db_path, agent_db_path
+    return [Path(user_db_path()), Path(agent_db_path())]
 
 
 def _connect(db: Path) -> Optional[sqlite3.Connection]:

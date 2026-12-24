@@ -63,38 +63,15 @@ def _as_mapping(obj: Any) -> Mapping[str, Any]:
     return obj if isinstance(obj, Mapping) else {}
 
 
-def _project_root_from_cwd() -> Path:
-    try:
-        from eli.core.paths import project_root as _canonical_root
-        return Path(_canonical_root()).expanduser().resolve()
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    p = Path.cwd().resolve()
-    if (p / "eli").exists():
-        return p
-    for parent in [p, *p.parents]:
-        if (parent / "eli").exists() and (parent / "artifacts").exists():
-            return parent
-    return p
-
 
 def _canonical_runtime_paths() -> dict[str, Path]:
-    try:
-        from eli.core.paths import get_paths
-        p = get_paths()
-        return {
-            "project_root": Path(p.project_root).expanduser().resolve(),
-            "user_db": Path(p.user_db).expanduser().resolve(),
-            "agent_db": Path(p.agent_db).expanduser().resolve(),
-        }
-    except Exception:
-        root = _project_root_from_cwd()
-        artifacts = root / "artifacts"
-        return {
-            "project_root": root,
-            "user_db": artifacts / "db" / "user.sqlite3",
-            "agent_db": artifacts / "db" / "agent.sqlite3",
-        }
+    from eli.core.paths import get_paths
+    p = get_paths()
+    return {
+        "project_root": Path(p.project_root).expanduser().resolve(),
+        "user_db": Path(p.user_db).expanduser().resolve(),
+        "agent_db": Path(p.agent_db).expanduser().resolve(),
+    }
 
 
 def _gpu_probe() -> dict[str, Any]:

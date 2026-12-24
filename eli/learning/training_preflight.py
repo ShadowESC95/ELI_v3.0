@@ -10,11 +10,8 @@ from eli.learning.base_model_resolver import resolve_base_model_path
 from eli.learning import lora_trainer_guard as guard
 
 
-try:
-    from eli.core.paths import canonical_root
-    PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
-except Exception:
-    PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from eli.core.paths import canonical_root
+PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
 
 REQUIRED_MODULES = [
     "torch",

@@ -20,11 +20,8 @@ _LOCK = threading.RLock()
 
 
 def _path() -> Path:
-    try:
-        from eli.core.paths import get_paths
-        base = get_paths().artifacts_dir / "runtime"
-    except Exception:
-        base = Path(__file__).resolve().parents[2] / "artifacts" / "runtime"
+    from eli.core.paths import get_paths
+    base = get_paths().artifacts_dir / "runtime"
     base.mkdir(parents=True, exist_ok=True)
     return base / "active_project.json"
 

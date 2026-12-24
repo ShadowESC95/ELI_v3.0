@@ -435,16 +435,6 @@ def terminal_argv(argv: list[str]) -> list[str] | None:
     return None
 
 
-def terminal_script_argv(script_path: str | Path) -> list[str] | None:
-    """Run a shell script in a visible terminal window on any OS (Terminal.app only takes a file)."""
-    script_path = str(script_path)
-    if MACOS:
-        term = first_available(*MACOS_APP_CANDIDATES["terminal"]) or "Terminal"
-        return ["open", "-a", term, script_path]
-    if WINDOWS:
-        return terminal_argv([script_path])
-    return terminal_argv(["bash", script_path])
-
 
 def app_aliases(name: str | None = None) -> dict[str, str]:
     """App aliases for the current or requested platform: each role resolves to the first installed

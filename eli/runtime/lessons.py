@@ -918,12 +918,8 @@ def _forget_levers() -> None:
 def levers(*, conn: Optional[sqlite3.Connection] = None) -> Dict[Tuple[str, str], str]:
     """Every lever in force (on trial or kept): (kind, unit) -> lever. Read once per FIT_SECONDS."""
     from eli.cognition.epistemics import FIT_SECONDS
-    try:
-        from eli.core.paths import agent_db_path
-        where = str(agent_db_path())
-    except (ImportError, OSError) as failure:
-        log.debug("lesson store path unknown: %s", failure)
-        where = ""
+    from eli.core.paths import agent_db_path
+    where = str(agent_db_path())
     now = time.time()
     if conn is None and now - float(_LEVERS["at"]) < FIT_SECONDS and _LEVERS["where"] == where:
         return dict(_LEVERS["map"])

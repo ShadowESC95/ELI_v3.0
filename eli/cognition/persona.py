@@ -23,11 +23,8 @@ _PERSONA_FILE = Path(
     os.environ.get("ELI_PERSONA_FILE", str(_PERSONA_DIR / "persona.txt"))
 ).expanduser().resolve()
 def _default_persona_auto_file() -> Path:
-    try:
-        from eli.core.paths import persona_auto_path
-        return persona_auto_path()
-    except Exception:
-        return _PERSONA_DIR / "persona.auto.txt"
+    from eli.core.paths import persona_auto_path
+    return persona_auto_path()
 
 
 _cached_persona: Optional[str] = None

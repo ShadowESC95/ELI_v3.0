@@ -646,8 +646,6 @@ def gguf_models_dir() -> Path:
 def embedding_models_dir() -> Path:
     return models_root() / "embeddings"
 
-def training_root() -> Path:
-    return project_root() / "training"
 
 
 def training_path(value: str | os.PathLike) -> Path:

@@ -19,25 +19,16 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 
 
-try:
-    from eli.core.paths import canonical_root
-    PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
-except Exception:
-    PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from eli.core.paths import canonical_root
+PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
 def _db_dir() -> Path:
-    try:
-        from eli.core.paths import db_dir
-        return Path(db_dir())
-    except Exception:
-        return PROJECT_ROOT / "artifacts" / "db"
+    from eli.core.paths import db_dir
+    return Path(db_dir())
 
 
 def _conversations_dir() -> Path:
-    try:
-        from eli.core.paths import conversations_dir
-        return Path(conversations_dir())
-    except Exception:
-        return PROJECT_ROOT / "artifacts" / "conversations"
+    from eli.core.paths import conversations_dir
+    return Path(conversations_dir())
 
 DEFAULT_OUT = "training/datasets/eli_supervised_v0.jsonl"
 DEFAULT_REPORT = "training/datasets/eli_supervised_v0.report.json"

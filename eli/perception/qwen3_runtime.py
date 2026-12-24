@@ -61,11 +61,8 @@ _STATE: Dict[str, Any] = {"state": "", "detail": ""}
 
 
 def runtime_dir() -> Path:
-    try:
-        from eli.core.paths import data_dir
-        return Path(data_dir()) / "runtime" / "qwen3_tts"
-    except Exception:
-        return Path("runtime") / "qwen3_tts"
+    from eli.core.paths import data_dir
+    return Path(data_dir()) / "runtime" / "qwen3_tts"
 
 
 def _windows() -> bool:

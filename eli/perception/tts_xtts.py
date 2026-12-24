@@ -26,11 +26,8 @@ NATURAL_PREFIX = "natural:"
 _DEFAULT_NATURAL = "serena"
 
 def _registry_path() -> Path:
-    try:
-        from eli.core.paths import config_dir
-        base = Path(config_dir())
-    except Exception:
-        base = Path("config")
+    from eli.core.paths import config_dir
+    base = Path(config_dir())
     return base / "voices" / "clones.json"
 
 
@@ -42,11 +39,8 @@ def _refs_dir() -> Path:
         d = Path(named)
         d.mkdir(parents=True, exist_ok=True)
         return d
-    try:
-        from eli.core.paths import models_dir
-        base = Path(models_dir())
-    except Exception:
-        base = Path("models")
+    from eli.core.paths import models_dir
+    base = Path(models_dir())
     d = base / "voice_profiles"
     d.mkdir(parents=True, exist_ok=True)
     return d

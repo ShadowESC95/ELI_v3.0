@@ -164,11 +164,8 @@ def _get_reflection_themes(memory: Any, limit: int = 6) -> List[str]:
         import sqlite3 as _sqlite3
         db_path = getattr(memory, "db_path", None) or getattr(memory, "_db_path", None)
         if db_path is None:
-            try:
-                from eli.core.paths import user_db_path
-                db_path = str(user_db_path())
-            except Exception:
-                return []
+            from eli.core.paths import user_db_path
+            db_path = str(user_db_path())
         con = _sqlite3.connect(str(db_path))
         try:
             rows = con.execute(
@@ -219,11 +216,8 @@ def _get_session_narrative(memory: Any, limit: int = 3) -> List[str]:
         import sqlite3 as _sqlite3
         db_path = getattr(memory, "db_path", None) or getattr(memory, "_db_path", None)
         if db_path is None:
-            try:
-                from eli.core.paths import user_db_path
-                db_path = str(user_db_path())
-            except Exception:
-                return []
+            from eli.core.paths import user_db_path
+            db_path = str(user_db_path())
         con = _sqlite3.connect(str(db_path))
         try:
             out: List[str] = []
@@ -440,11 +434,8 @@ def _read_user_patterns(memory: Any) -> Dict[str, List[str]]:
         import sqlite3 as _sqlite3
         db_path = getattr(memory, "db_path", None) or getattr(memory, "_db_path", None)
         if db_path is None:
-            try:
-                from eli.core.paths import user_db_path
-                db_path = str(user_db_path())
-            except Exception:
-                return {}
+            from eli.core.paths import user_db_path
+            db_path = str(user_db_path())
         con = _sqlite3.connect(str(db_path))
         try:
             try:

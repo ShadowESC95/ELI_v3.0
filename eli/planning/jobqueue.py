@@ -11,11 +11,8 @@ from typing import Any, Dict, List, Optional
 def jobs_dir() -> Path:
     """The queue's folder (its database and each job's output), where the data folder is when a job is
     submitted or run: a constant fixed it at import."""
-    try:
-        from eli.core.paths import data_dir
-        return Path(data_dir()) / "jobs"
-    except Exception:
-        return Path(__file__).resolve().parent.parent / "artifacts" / "jobs"
+    from eli.core.paths import data_dir
+    return Path(data_dir()) / "jobs"
 
 
 def _db() -> sqlite3.Connection:

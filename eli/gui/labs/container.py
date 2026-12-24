@@ -42,11 +42,8 @@ class LabsTab(QWidget):
         return getattr(pw, "_memory", None) or getattr(pw, "memory", None)
 
     def _get_db_path(self) -> Optional[str]:
-        try:
-            from eli.core.paths import user_db_path
-            return str(user_db_path())
-        except Exception:
-            return None
+        from eli.core.paths import user_db_path
+        return str(user_db_path())
 
     def _build_ui(self):
         layout = QVBoxLayout(self)

@@ -113,11 +113,8 @@ def kokoro_manifest() -> List[KokoroFile]:
 
 def kokoro_dir() -> Path:
     """Where ELI keeps the Kokoro files it fetched (writable)."""
-    try:
-        from eli.core.paths import models_dir
-        return Path(models_dir()) / "tts" / "kokoro"
-    except Exception:
-        return Path("models") / "tts" / "kokoro"
+    from eli.core.paths import models_dir
+    return Path(models_dir()) / "tts" / "kokoro"
 
 
 def _kokoro_roots() -> List[Path]:
@@ -127,11 +124,8 @@ def _kokoro_roots() -> List[Path]:
     bundle = getattr(sys, "_MEIPASS", None)
     if bundle:
         roots.append(Path(bundle) / "tts_kokoro")
-    try:
-        from eli.core.paths import project_root
-        roots.append(Path(project_root()) / "tts_kokoro")
-    except Exception:
-        log.debug("voice_assets: project root unknown", exc_info=True)
+    from eli.core.paths import project_root
+    roots.append(Path(project_root()) / "tts_kokoro")
     seen, out = set(), []
     for r in roots:
         if str(r) not in seen:

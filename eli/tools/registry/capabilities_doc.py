@@ -17,11 +17,8 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-try:
-    from eli.core.paths import canonical_root
-    ELI_ROOT = canonical_root(Path(__file__).resolve().parents[3])
-except Exception:
-    ELI_ROOT = Path(__file__).resolve().parents[3]
+from eli.core.paths import canonical_root
+ELI_ROOT = canonical_root(Path(__file__).resolve().parents[3])
 OUT = ELI_ROOT / "blueprints" / "capabilities_and_actions.md"
 
 

@@ -147,12 +147,9 @@ def marker_paths() -> list[Path]:
         paths.append(license_dir() / "trial.json")
     except Exception:
         log.debug("license dir unavailable for trial marker", exc_info=True)
-    try:
-        from eli.core.paths import data_dir
+    from eli.core.paths import data_dir
 
-        paths.append(data_dir() / ".eli_trial_state.json")
-    except Exception:
-        log.debug("data dir unavailable for trial marker", exc_info=True)
+    paths.append(data_dir() / ".eli_trial_state.json")
     if not paths:
         paths.append(Path.home() / ".eli-v3-trial-state.json")
     paths += [folder / _FIXED_NAME for folder in _fixed_marker_dirs()]
@@ -187,12 +184,9 @@ def used_before() -> bool:
     """ELI v3's own data from earlier use on this machine (its databases). With no trial record
     that means a trial was used and its records deleted, so none starts again."""
     folders = list(_default_data_dirs())
-    try:
-        from eli.core.paths import data_dir
+    from eli.core.paths import data_dir
 
-        folders.append(data_dir())
-    except Exception:
-        pass
+    folders.append(data_dir())
     for folder in folders:
         db = Path(folder) / "db"
         try:

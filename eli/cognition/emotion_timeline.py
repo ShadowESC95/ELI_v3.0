@@ -78,14 +78,8 @@ def valence_of(emotion: str) -> str:
 
 
 def _db_path() -> Path:
-    try:
-        from eli.core.paths import user_db_path
-        return Path(user_db_path())
-    except Exception:
-        root = Path(os.environ.get("ELI_ROOT", Path(__file__).resolve().parents[2]))
-        p = root / "artifacts" / "db" / "user.sqlite3"
-        p.parent.mkdir(parents=True, exist_ok=True)
-        return p
+    from eli.core.paths import user_db_path
+    return Path(user_db_path())
 
 
 def _connect() -> sqlite3.Connection:
@@ -253,11 +247,8 @@ def baseline(user_id: str = "", days: Optional[int] = None) -> Dict[str, Any]:
 
 
 def _cooldown_path() -> Path:
-    try:
-        from eli.core.paths import get_paths
-        base = Path(get_paths().artifacts_dir) / "runtime"
-    except Exception:
-        base = Path(__file__).resolve().parents[2] / "artifacts" / "runtime"
+    from eli.core.paths import get_paths
+    base = Path(get_paths().artifacts_dir) / "runtime"
     base.mkdir(parents=True, exist_ok=True)
     return base / "emotion_checkin.json"
 

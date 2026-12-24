@@ -1580,11 +1580,8 @@ class SelfImprovementEngine:
             "dry_run": dry_run,
             "details": [],
         }
-        try:
-            from eli.core.paths import patch_capability
-            results["patch_capability"] = patch_capability()
-        except Exception:
-            log.debug("patch_capability unavailable", exc_info=True)
+        from eli.core.paths import patch_capability
+        results["patch_capability"] = patch_capability()
 
         if not failures:
             _need = "≥1 occurrence" if int(min_cluster_size) <= 1 else f"≥{int(min_cluster_size)} occurrences"

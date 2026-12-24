@@ -45,11 +45,8 @@ def gate_unknown() -> bool:
 
 
 def _runtime_dir() -> Path:
-    try:
-        from eli.core.paths import get_paths
-        d = Path(get_paths().artifacts_dir) / "runtime" / "voice" / "speakers"
-    except Exception:
-        d = Path(__file__).resolve().parents[2] / "artifacts" / "runtime" / "voice" / "speakers"
+    from eli.core.paths import get_paths
+    d = Path(get_paths().artifacts_dir) / "runtime" / "voice" / "speakers"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

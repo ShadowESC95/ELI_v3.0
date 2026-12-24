@@ -27,11 +27,8 @@ def _store_path() -> Path:
     env = os.environ.get("ELI_API_USERS_FILE", "").strip()
     if env:
         return Path(env).expanduser()
-    try:
-        from eli.core.paths import config_dir
-        return Path(config_dir()) / "api_users.json"
-    except Exception:
-        return Path("config") / "api_users.json"
+    from eli.core.paths import config_dir
+    return Path(config_dir()) / "api_users.json"
 
 
 def _hash(token: str) -> str:

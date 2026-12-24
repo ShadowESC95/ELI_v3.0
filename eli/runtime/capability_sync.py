@@ -240,11 +240,8 @@ class CapabilitySync:
 
     def __init__(self, repo_root: Optional[Path] = None):
         if repo_root is None:
-            try:
-                from eli.core.paths import get_paths
-                repo_root = get_paths().project_root
-            except Exception:
-                repo_root = Path(__file__).resolve().parents[3]
+            from eli.core.paths import get_paths
+            repo_root = get_paths().project_root
         self.repo_root = Path(repo_root)
         self.inventory_path = self._state_dir() / self.INVENTORY_FILE
         self.snapshot_path = self._state_dir() / self.SNAPSHOT_FILE

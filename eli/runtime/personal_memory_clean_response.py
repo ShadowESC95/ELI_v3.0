@@ -9,11 +9,8 @@ from typing import Any, Iterable
 from eli.runtime.personal_memory_render import request_user, rows_for_this_user
 
 
-try:
-    from eli.core.paths import canonical_root
-    ROOT = canonical_root(Path(__file__).resolve().parents[2])
-except Exception:
-    ROOT = Path(__file__).resolve().parents[2]
+from eli.core.paths import canonical_root
+ROOT = canonical_root(Path(__file__).resolve().parents[2])
 
 
 def db_paths() -> tuple[Path, Path]:
@@ -28,13 +25,9 @@ def db_paths() -> tuple[Path, Path]:
     fixed in personal_memory_surface, where "who am I?" reported the user DB
     missing at a /tmp/.mount_* path.
     """
-    try:
-        from eli.core.paths import get_paths as _gp
-        p = _gp()
-        return Path(p.user_db), Path(p.agent_db)
-    except Exception:
-        base = ROOT / "artifacts" / "db"
-        return base / "user.sqlite3", base / "agent.sqlite3"
+    from eli.core.paths import get_paths as _gp
+    p = _gp()
+    return Path(p.user_db), Path(p.agent_db)
 
 
 _POISON_PATTERNS = [

@@ -61,12 +61,8 @@ ONBOARDING_NUDGE = (
 def _db_path(db_path: Optional[Path | str] = None) -> Path:
     if db_path:
         return Path(db_path)
-    try:
-        from eli.core.paths import user_db_path
-        return Path(user_db_path())
-    except Exception:
-        from eli.runtime.profile_extractor import _user_db
-        return _user_db()
+    from eli.core.paths import user_db_path
+    return Path(user_db_path())
 
 
 def _resolve_user_id(user_id: Optional[str] = None) -> str:

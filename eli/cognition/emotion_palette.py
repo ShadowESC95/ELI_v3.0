@@ -159,11 +159,8 @@ _ALL_CACHE: Optional[Dict[str, Dict[str, Any]]] = None
 
 def _tones_path():
     from pathlib import Path
-    try:
-        from eli.core.paths import config_dir
-        base = Path(config_dir())
-    except Exception:
-        base = Path("config")
+    from eli.core.paths import config_dir
+    base = Path(config_dir())
     return base / "voices" / "tones.json"
 
 

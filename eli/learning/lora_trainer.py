@@ -12,11 +12,8 @@ from eli.utils.log import get_logger
 from eli.learning.training_preflight import preflight_target
 
 
-try:
-    from eli.core.paths import canonical_root
-    PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
-except Exception:
-    PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from eli.core.paths import canonical_root
+PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
 
 log = get_logger(__name__)
 from eli.learning.lora_trainer_guard import runs_dir  # noqa: E402

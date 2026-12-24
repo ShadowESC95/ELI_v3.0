@@ -18,11 +18,8 @@ def _root() -> Path:
 
 
 def _user_db() -> Path:
-    try:
-        from eli.core.paths import user_db_path
-        return Path(user_db_path())
-    except Exception:
-        return _root() / "artifacts" / "db" / "user.sqlite3"
+    from eli.core.paths import user_db_path
+    return Path(user_db_path())
 
 
 def _clean(value: Any, limit: int = 600) -> str:

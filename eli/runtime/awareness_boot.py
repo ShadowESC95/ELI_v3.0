@@ -220,11 +220,8 @@ def boot_awareness(
     t0 = time.time()
 
     if repo_root is None:
-        try:
-            from eli.core.paths import get_paths
-            repo_root = Path(get_paths().project_root)
-        except Exception:
-            repo_root = Path(__file__).resolve().parents[3]
+        from eli.core.paths import get_paths
+        repo_root = Path(get_paths().project_root)
 
     if not quiet:
         log.info("awareness: booting …")

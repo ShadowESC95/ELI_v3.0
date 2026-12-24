@@ -7,11 +7,8 @@ def _root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 def write_incident(payload: dict) -> str:
-    try:
-        from eli.core.paths import data_dir as _data_dir
-        outdir = _data_dir() / "incidents"
-    except Exception:
-        outdir = _root() / "artifacts" / "incidents"
+    from eli.core.paths import data_dir as _data_dir
+    outdir = _data_dir() / "incidents"
     outdir.mkdir(parents=True, exist_ok=True)
     path = outdir / f"{datetime.now(timezone.utc):%Y%m%d}.jsonl"
     record = {"ts": datetime.now(timezone.utc).isoformat(), **(payload or {})}

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import os
-from eli.core.paths import get_paths
 """
 ELI Knowledge Graph — SQLite-backed entity-relation store.
 Lives inside user.sqlite3 alongside the memories/FTS5 tables.
@@ -114,11 +112,8 @@ END;
 
 
 def _db_path() -> Path:
-    try:
-        from eli.core.paths import knowledge_graph_db_path
-        return Path(knowledge_graph_db_path())
-    except Exception:
-        return Path(os.environ.get("ELI_MEMORY_DB", os.environ.get("ELI_MEMORY_DB_PATH", str(get_paths().user_db))))
+    from eli.core.paths import knowledge_graph_db_path
+    return Path(knowledge_graph_db_path())
 
 
 def _connect(path: Path) -> sqlite3.Connection:

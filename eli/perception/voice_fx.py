@@ -76,11 +76,8 @@ def _has_ffmpeg() -> bool:
 
 
 def _presets_path() -> Path:
-    try:
-        from eli.core.paths import config_dir
-        base = Path(config_dir())
-    except Exception:
-        base = Path("config")
+    from eli.core.paths import config_dir
+    base = Path(config_dir())
     return base / "voices" / "characters.json"
 
 

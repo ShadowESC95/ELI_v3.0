@@ -15,11 +15,8 @@ from eli.learning.dataset_filters import (
 )
 
 
-try:
-    from eli.core.paths import canonical_root
-    PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
-except Exception:
-    PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from eli.core.paths import canonical_root
+PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
 
 DEFAULT_IN = "training/datasets/eli_supervised_v0.with_self_model.jsonl"
 REGISTRY = PROJECT_ROOT / "models/lora/registry/eli_phi_targets.json"

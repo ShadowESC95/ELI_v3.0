@@ -2958,11 +2958,8 @@ def _user_model_path_is_valid(settings: Dict[str, Any]) -> bool:
     raw = str(settings.get("model_path") or "").strip()
     if not raw:
         return False
-    try:
-        from eli.core.paths import project_root
-        root = project_root()
-    except Exception:
-        root = Path.cwd()
+    from eli.core.paths import project_root
+    root = project_root()
     p = Path(raw)
     if not p.is_absolute():
         p = (root / p).resolve()

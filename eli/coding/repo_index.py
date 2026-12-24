@@ -29,22 +29,16 @@ _instance: Optional["RepoIndex"] = None
 
 
 def _index_db_path() -> Path:
-    try:
-        from eli.core.paths import db_dir
-        return Path(db_dir()) / "coding_repo_index.sqlite3"
-    except Exception:
-        return Path(__file__).resolve().parents[2] / "artifacts" / "coding_repo_index.sqlite3"
+    from eli.core.paths import db_dir
+    return Path(db_dir()) / "coding_repo_index.sqlite3"
 
 
 def _index_root() -> Path:
     override = os.environ.get("ELI_REPO_INDEX_ROOT", "").strip()
     if override:
         return Path(override).expanduser().resolve()
-    try:
-        from eli.core.paths import project_root
-        return Path(project_root()) / "eli"
-    except Exception:
-        return Path(__file__).resolve().parents[1]
+    from eli.core.paths import project_root
+    return Path(project_root()) / "eli"
 
 
 class RepoIndex:

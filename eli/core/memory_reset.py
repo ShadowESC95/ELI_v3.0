@@ -57,12 +57,8 @@ _BLANK_PERSONA_TEMPLATE = Path(__file__).resolve().parents[2] / "config" / "temp
 
 def bases():
     """(data_dir, config_dir) resolved via eli.core.paths (dev + platformdirs)."""
-    try:
-        from eli.core.paths import get_paths, data_dir
-        return Path(data_dir()), Path(get_paths().config_dir)
-    except Exception:
-        repo = Path(__file__).resolve().parents[2]
-        return repo / "artifacts", repo / "config"
+    from eli.core.paths import get_paths, data_dir
+    return Path(data_dir()), Path(get_paths().config_dir)
 
 
 def _skip(p: Path) -> bool:

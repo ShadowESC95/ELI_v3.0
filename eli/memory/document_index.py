@@ -253,11 +253,8 @@ def find_named_document(name: Any, said: Any = "") -> Optional[str]:
     folders = user_dirs()
     user_folders = [Path(folders[k]).expanduser() for k in ("desktop", "documents", "downloads") if folders.get(k)]
     roots = [Path.cwd(), Path.home(), *user_folders]
-    try:
-        from eli.core.paths import documents_dir
-        roots.append(Path(documents_dir()))
-    except (ImportError, OSError, ValueError) as e:
-        log.debug("documents folder unavailable for a document name: %s", e)
+    from eli.core.paths import documents_dir
+    roots.append(Path(documents_dir()))
 
     def _look_for(candidate: str) -> Optional[str]:
         for root in roots:
@@ -886,11 +883,8 @@ def eli_written(path: Any) -> bool:
     """A document ELI wrote itself (a report, a folder summary): it sits in ELI's documents folder.
     The index reads that folder so "what did that report say" can be answered, and its passages are
     labelled so ELI's own summary is never taken for the sources it summarised."""
-    try:
-        from eli.core.paths import documents_dir
-        return Path(str(path)).resolve().is_relative_to(Path(documents_dir()).resolve())
-    except Exception:
-        return False
+    from eli.core.paths import documents_dir
+    return Path(str(path)).resolve().is_relative_to(Path(documents_dir()).resolve())
 
 
 def format_passages(hits: Sequence[Dict[str, Any]], *, max_chars: int = 6000) -> str:

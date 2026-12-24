@@ -30,11 +30,8 @@ _DEFAULT_PHRASES = ["computer", "hey computer", "eli", "hey eli"]
 
 
 def _model_dir() -> Path:
-    try:
-        from eli.core.paths import models_dir
-        d = models_dir() / "wakeword"
-    except Exception:
-        d = Path(__file__).resolve().parents[2] / "models" / "wakeword"
+    from eli.core.paths import models_dir
+    d = models_dir() / "wakeword"
     return d
 
 

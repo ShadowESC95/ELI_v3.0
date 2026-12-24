@@ -209,11 +209,8 @@ def _artifacts_dir() -> Path:
     while the daemon in the same process was correctly using
     ~/.local/share/ELI_v3/artifacts/db/user.sqlite3.
     """
-    try:
-        from eli.core.paths import get_paths as _gp
-        return Path(_gp().artifacts_dir)
-    except Exception:
-        return Path(__file__).resolve().parents[2] / "artifacts"
+    from eli.core.paths import get_paths as _gp
+    return Path(_gp().artifacts_dir)
 
 
 def personal_memory_surface(question: Any = None) -> str:

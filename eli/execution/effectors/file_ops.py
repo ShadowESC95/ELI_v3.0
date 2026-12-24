@@ -140,11 +140,8 @@ def _h_create_file(a, args):
 
     p = _P_cf(_os_cf.path.expanduser(path))
     if not p.is_absolute():
-        try:
-            from eli.core.paths import get_paths as _gp_cf
-            base = _P_cf(_gp_cf().artifacts_dir) / "scratch"
-        except Exception:
-            base = _P_cf(_tf_cf.gettempdir())
+        from eli.core.paths import get_paths as _gp_cf
+        base = _P_cf(_gp_cf().artifacts_dir) / "scratch"
         p = base / p
     try:
         p = p.resolve()

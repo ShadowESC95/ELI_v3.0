@@ -267,11 +267,8 @@ def _runtime_key() -> str:
 
 
 def _cache_file() -> Optional[Path]:
-    try:
-        from eli.core.paths import get_paths
-        return Path(get_paths().artifacts_dir) / "llama_runtime_smoke.json"
-    except Exception:
-        return None
+    from eli.core.paths import get_paths
+    return Path(get_paths().artifacts_dir) / "llama_runtime_smoke.json"
 
 
 def preflight_runtime() -> Optional[str]:

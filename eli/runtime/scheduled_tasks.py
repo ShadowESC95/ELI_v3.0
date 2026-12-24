@@ -46,11 +46,8 @@ def _store_path() -> Path:
     if _env:
         base = Path(_env).expanduser() / "runtime"
     else:
-        try:
-            from eli.core.paths import get_paths
-            base = get_paths().artifacts_dir / "runtime"
-        except Exception:
-            base = Path(__file__).resolve().parents[2] / "artifacts" / "runtime"
+        from eli.core.paths import get_paths
+        base = get_paths().artifacts_dir / "runtime"
     base.mkdir(parents=True, exist_ok=True)
     return base / "scheduled_tasks.json"
 
@@ -174,11 +171,8 @@ def _worker_eval(request: str):
     import subprocess
     import sys as _sys
     from pathlib import Path as _P
-    try:
-        from eli.core.paths import project_root as _pr
-        repo = _P(_pr())
-    except Exception:
-        repo = _P(__file__).resolve().parents[2]
+    from eli.core.paths import project_root as _pr
+    repo = _P(_pr())
     out = {"ok": True}
     try:
         evdir = repo / "artifacts" / "eval"

@@ -5613,11 +5613,8 @@ def _ensure_lan_cert():
     import datetime
     import ipaddress
     from pathlib import Path
-    try:
-        from eli.core.paths import get_paths
-        cdir = Path(get_paths().config_dir) / "certs"
-    except Exception:
-        cdir = Path("config") / "certs"
+    from eli.core.paths import get_paths
+    cdir = Path(get_paths().config_dir) / "certs"
     cdir.mkdir(parents=True, exist_ok=True)
     crt, key = cdir / "eli-lan.crt", cdir / "eli-lan.key"
     ip = _lan_ip()
@@ -5669,14 +5666,6 @@ def _ensure_lan_cert():
             pass
     return str(crt), str(key)
 
-
-def _osc8(url: str, label: str | None = None) -> str:
-    """Wrap a URL as an OSC 8 terminal hyperlink — Ctrl/Cmd-clickable in terminals that
-    support them (GNOME Terminal, kitty, iTerm2, WezTerm, foot…). The label defaults to
-    the URL itself, so it stays visible and copy-pasteable either way. (NB: `cat -v` and
-    log files always show the raw escapes — that is NOT how a live terminal renders it.)"""
-    label = label or url
-    return f"\033]8;;{url}\033\\{label}\033]8;;\033\\"
 
 
 def _open_browser_async(url: str, delay: float = 1.2) -> bool:

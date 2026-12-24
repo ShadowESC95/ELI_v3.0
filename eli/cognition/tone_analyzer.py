@@ -220,11 +220,8 @@ def _get_db_path(memory: Any) -> Optional[str]:
     p = getattr(memory, "db_path", None) or getattr(memory, "_db_path", None)
     if p:
         return str(p)
-    try:
-        from eli.core.paths import user_db_path
-        return str(user_db_path())
-    except Exception:
-        return None
+    from eli.core.paths import user_db_path
+    return str(user_db_path())
 
 
 def _fetch_recent_user_turns(db_path: str, limit: int = ANALYSIS_WINDOW) -> List[str]:

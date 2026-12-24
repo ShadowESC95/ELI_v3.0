@@ -150,11 +150,8 @@ def read_own_log(*, tail: Optional[int] = None, contains: str = "", since: Optio
 
     named = path or _console.get("path")
     if not named:
-        try:
-            from eli.core.paths import logs_dir
-            named = Path(logs_dir()) / CONSOLE_LOG_NAME
-        except Exception:
-            named = None
+        from eli.core.paths import logs_dir
+        named = Path(logs_dir()) / CONSOLE_LOG_NAME
     where = Path(named) if named else None
     if where is None or not (where.exists() or any(where.parent.glob(where.name + ".*"))):
         return {"ok": False, "error": "ELI's console is not being kept (the session log setting is off)",
@@ -271,12 +268,8 @@ def keep_crash_record(folder=None) -> Optional[dict]:
     if _crash:
         return _crash.get("previous")
     if folder is None:
-        try:
-            from eli.core.paths import logs_dir
-            folder = logs_dir()
-        except Exception:
-            logging.getLogger("eli").debug("crash record not kept", exc_info=True)
-            return None
+        from eli.core.paths import logs_dir
+        folder = logs_dir()
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     previous = last_session_end(folder)

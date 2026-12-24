@@ -38,13 +38,9 @@ _TTS_ENGINE_TIP = (
 
 from eli.core.mem_units import file_size_gib, bytes_to_gib
 
-try:
-    from eli.core.paths import get_paths as _get_paths
-    _MODELS_DIR = _get_paths().models_dir
-    _PROJECT_ROOT = _get_paths().project_root
-except Exception:
-    _MODELS_DIR = Path("models")
-    _PROJECT_ROOT = Path(".")
+from eli.core.paths import get_paths as _get_paths
+_MODELS_DIR = _get_paths().models_dir
+_PROJECT_ROOT = _get_paths().project_root
 
 MODEL_PROVIDER_LABELS = {
     "bundled_gguf": "Bundled GGUF",

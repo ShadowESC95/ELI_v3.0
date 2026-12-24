@@ -115,14 +115,11 @@ def recommend_repair_path(user_input: str) -> Dict[str, Any]:
 
 def _live_maintenance_snapshot() -> List[str]:
     lines: List[str] = []
-    try:
-        from eli.core.paths import patch_capability, source_root
+    from eli.core.paths import patch_capability, source_root
 
-        cap = patch_capability()
-        lines.append(f"- patch_root: {source_root()}")
-        lines.append(f"- patch_capability: {cap}")
-    except Exception as exc:
-        lines.append(f"- patch_capability: unavailable ({exc!r})")
+    cap = patch_capability()
+    lines.append(f"- patch_root: {source_root()}")
+    lines.append(f"- patch_capability: {cap}")
 
     try:
         from eli.runtime.self_improvement import get_self_improvement

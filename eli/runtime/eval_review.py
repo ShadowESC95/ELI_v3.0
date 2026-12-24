@@ -6,7 +6,6 @@ In-process on purpose: the rubric judge asks the already-loaded chat model.
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 from typing import Any, Callable, Optional
 
 
@@ -16,11 +15,8 @@ def _harness():
         from tools.eval import run_eval
         return run_eval
     except Exception:
-        try:
-            from eli.core.paths import project_root
-            root = str(project_root())
-        except Exception:
-            root = str(Path(__file__).resolve().parents[2])
+        from eli.core.paths import project_root
+        root = str(project_root())
         if root not in sys.path:
             sys.path.insert(0, root)
         from tools.eval import run_eval  # noqa: F811

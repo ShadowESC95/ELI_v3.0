@@ -19,20 +19,6 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-def _probe_device(idx, seconds=0.6):
-    """Open a device briefly and return its mean RMS, or None if it can't read; reads are capped so a dead device cannot hang the probe."""
-    try:
-        m = sr.Microphone(device_index=idx)
-        with m as src:
-            reads = max(1, int(seconds * src.SAMPLE_RATE / src.CHUNK))
-            rms_vals = []
-            for _ in range(reads):
-                buf = src.stream.read(src.CHUNK)
-                rms_vals.append(audioop.rms(buf, src.SAMPLE_WIDTH))
-            return sum(rms_vals) // len(rms_vals)
-    except Exception:
-        return None
-
 
 def _resolve_device():
     """The device ELI itself listens on (audio_stt._resolve_input_device_index, mic_resolver's choice)."""

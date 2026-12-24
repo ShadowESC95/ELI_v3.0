@@ -11,11 +11,8 @@ from typing import Any, Dict
 
 
 def _project_root() -> Path:
-    try:
-        from eli.core.paths import canonical_root
-        return canonical_root(Path(__file__).resolve().parents[2])
-    except Exception:
-        return Path(__file__).resolve().parents[2]
+    from eli.core.paths import canonical_root
+    return canonical_root(Path(__file__).resolve().parents[2])
 
 
 def _read_json(path: Path) -> Dict[str, Any]:
@@ -373,15 +370,11 @@ def import_health(modules: list[str] | None = None) -> Dict[str, Any]:
 
 def runtime_truth_report(engine: Any = None) -> Dict[str, Any]:
     root = _project_root()
-    try:
-        from eli.core.paths import get_paths as _gp
-        from eli.core.runtime_settings import _settings_file
-        _p = _gp()
-        settings_path = _settings_file()
-        snapshot_path = Path(_p.artifacts_dir) / "runtime_snapshot.json"
-    except Exception:
-        settings_path = root / "config" / "settings.json"
-        snapshot_path = root / "artifacts" / "runtime_snapshot.json"
+    from eli.core.paths import get_paths as _gp
+    from eli.core.runtime_settings import _settings_file
+    _p = _gp()
+    settings_path = _settings_file()
+    snapshot_path = Path(_p.artifacts_dir) / "runtime_snapshot.json"
     settings = _read_json(settings_path)
     snapshot = _read_json(snapshot_path)
 

@@ -129,12 +129,9 @@ def _describe(target: Any) -> dict[str, Any]:
 def registry_dirs() -> list[Path]:
     """Folders where separately installed bundles register themselves."""
     out: list[Path] = []
-    try:
-        from eli.core.paths import data_dir
+    from eli.core.paths import data_dir
 
-        out.append(data_dir() / "bundles")
-    except Exception:
-        log.debug("data_dir unavailable", exc_info=True)
+    out.append(data_dir() / "bundles")
     from eli.core.paths import user_root
 
     out.append(user_root() / "bundles")

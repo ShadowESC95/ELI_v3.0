@@ -26,21 +26,15 @@ def _root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 def _artifacts() -> Path:
-    try:
-        from eli.core.paths import data_dir as _data_dir
-        p = _data_dir()
-    except Exception:
-        p = _root() / "artifacts"
+    from eli.core.paths import data_dir as _data_dir
+    p = _data_dir()
     p.mkdir(parents=True, exist_ok=True)
     return p
 
 def _paths() -> Dict[str, Path]:
     a = _artifacts()
-    try:
-        from eli.core.paths import user_db_path
-        db_path = Path(user_db_path())
-    except Exception:
-        db_path = a / "db" / "user.sqlite3"
+    from eli.core.paths import user_db_path
+    db_path = Path(user_db_path())
 
     try:
         from eli.kernel.state import _profile_path as runtime_profile_path

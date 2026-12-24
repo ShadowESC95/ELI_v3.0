@@ -56,11 +56,8 @@ def _path() -> Path:
 
 
 def _path_of(key: str) -> Path:
-    try:
-        from eli.core.paths import get_paths
-        base = Path(get_paths().artifacts_dir) / "runtime"
-    except Exception:
-        base = Path(__file__).resolve().parents[2] / "artifacts" / "runtime"
+    from eli.core.paths import get_paths
+    base = Path(get_paths().artifacts_dir) / "runtime"
     base.mkdir(parents=True, exist_ok=True)
     if key == _DESKTOP:
         return base / "pending_proposal.json"

@@ -19,11 +19,8 @@ from typing import Any, Dict, List, Optional
 
 
 def _get_db() -> Path:
-    try:
-        from eli.core.paths import user_db_path
-        return Path(user_db_path())
-    except Exception:
-        return Path(__file__).resolve().parents[3] / "artifacts" / "db" / "user.sqlite3"
+    from eli.core.paths import user_db_path
+    return Path(user_db_path())
 
 
 _CREATE_TABLE = """

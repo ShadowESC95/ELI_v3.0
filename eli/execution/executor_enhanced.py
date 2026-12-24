@@ -4530,16 +4530,6 @@ try:
 except NameError:
     _ELI_SCHEMA_CONTRACT_ORIGINAL_EXECUTE = execute
 
-    def _eli_schema_failure(action_name, message):
-        return {
-            "ok": False,
-            "action": action_name,
-            "error": str(message),
-            "content": str(message),
-            "response": str(message),
-            "evidence": [str(message)],
-        }
-
     def _eli_schema_normalise_failure(action_name, result):
         if not isinstance(result, dict):
             return result
@@ -5350,15 +5340,8 @@ try:
 
     def _eli_memory_count_path():
         from pathlib import Path
-        try:
-            from eli.core.paths import user_db_path
-            return Path(user_db_path())
-        except Exception:
-            try:
-                from eli.core.paths import get_paths
-                return Path(get_paths().artifacts_dir) / "db" / "user.sqlite3"
-            except Exception:
-                return Path.cwd() / "artifacts" / "db" / "user.sqlite3"
+        from eli.core.paths import user_db_path
+        return Path(user_db_path())
 
     def _eli_table_exists(conn, table):
         try:
@@ -5397,12 +5380,8 @@ try:
         try:
             import faiss
             from pathlib import Path
-            try:
-                from eli.core.paths import data_dir
-                idx = Path(data_dir()) / "vectors" / "index.faiss"
-            except Exception:
-                root = Path(__file__).resolve().parents[2]
-                idx = root / "artifacts" / "vectors" / "index.faiss"
+            from eli.core.paths import data_dir
+            idx = Path(data_dir()) / "vectors" / "index.faiss"
             if not idx.exists():
                 return 0
             return int(getattr(faiss.read_index(str(idx)), "ntotal", 0) or 0)
@@ -5488,14 +5467,10 @@ try:
 
     def _eli_recent_mem_paths() -> dict:
         out = {}
-        try:
-            from eli.core.paths import get_paths
-            paths = get_paths()
-            root = _eli_recent_mem_Path(getattr(paths, "root", "") or _eli_recent_mem_Path.cwd())
-            artifacts = _eli_recent_mem_Path(getattr(paths, "artifacts_dir", "") or (root / "artifacts"))
-        except Exception:
-            root = _eli_recent_mem_Path.cwd()
-            artifacts = root / "artifacts"
+        from eli.core.paths import get_paths
+        paths = get_paths()
+        root = _eli_recent_mem_Path(getattr(paths, "root", "") or _eli_recent_mem_Path.cwd())
+        artifacts = _eli_recent_mem_Path(getattr(paths, "artifacts_dir", "") or (root / "artifacts"))
 
         out["root"] = root
         out["user_db"] = artifacts / "db" / "user.sqlite3"

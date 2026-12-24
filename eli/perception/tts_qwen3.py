@@ -194,11 +194,8 @@ def needs(kind: str = "custom") -> Dict[str, Any]:
 
 
 def _weights_dir() -> Path:
-    try:
-        from eli.core.paths import models_dir
-        return Path(models_dir()) / "tts" / "qwen3"
-    except Exception:
-        return Path("models") / "tts" / "qwen3"
+    from eli.core.paths import models_dir
+    return Path(models_dir()) / "tts" / "qwen3"
 
 
 def _sha256(path: Path) -> str:

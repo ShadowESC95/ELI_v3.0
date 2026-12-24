@@ -18,11 +18,8 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 def _artifacts_dir() -> Path:
-    try:
-        from eli.core.paths import get_paths
-        d = Path(get_paths().artifacts_dir)
-    except Exception:
-        d = Path(__file__).resolve().parents[2] / "artifacts"
+    from eli.core.paths import get_paths
+    d = Path(get_paths().artifacts_dir)
     d.mkdir(parents=True, exist_ok=True)
     return d
 

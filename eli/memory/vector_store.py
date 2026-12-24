@@ -514,11 +514,8 @@ class VectorStore:
         """The memories the index should hold: the rows the storage policy embeds, with their ids.
         None when the database cannot be read."""
         import sqlite3 as _sq
-        try:
-            from eli.core.paths import user_db_path
-            db_path = str(user_db_path())
-        except Exception:
-            return None
+        from eli.core.paths import user_db_path
+        db_path = str(user_db_path())
         try:
             con = _sq.connect(db_path)
             try:
@@ -818,11 +815,8 @@ def _get_index_paths(create: bool = True) -> tuple:
         if not base.is_absolute():
             base = _project_root() / base
     else:
-        try:
-            from eli.core.paths import artifacts_dir
-            base = artifacts_dir()
-        except Exception:
-            base = _project_root() / "artifacts"
+        from eli.core.paths import artifacts_dir
+        base = artifacts_dir()
 
     vdir = base / "vectors"
     if not create:

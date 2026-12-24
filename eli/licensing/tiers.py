@@ -11,11 +11,8 @@ from eli.licensing.types import VALID_TIERS
 
 
 def _policy_path() -> Path:
-    try:
-        from eli.core.paths import project_root
-        return project_root() / "config" / "licensing" / "tier_policy.json"
-    except Exception:
-        return Path(__file__).resolve().parents[2] / "config" / "licensing" / "tier_policy.json"
+    from eli.core.paths import project_root
+    return project_root() / "config" / "licensing" / "tier_policy.json"
 
 
 @lru_cache(maxsize=1)
@@ -56,9 +53,6 @@ def default_expires_at(tier: str) -> str | None:
 
 def eula_path(tier: str) -> Path:
     rel = str(tier_config(tier).get("eula") or "COMMERCIAL_EULA.md")
-    try:
-        from eli.core.paths import project_root
-        root = project_root()
-    except Exception:
-        root = Path(__file__).resolve().parents[2]
+    from eli.core.paths import project_root
+    root = project_root()
     return (root / rel).resolve()

@@ -5,11 +5,8 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-try:
-    from eli.core.paths import canonical_root
-    _ROOT = canonical_root(Path(__file__).resolve().parents[2])
-except Exception:
-    _ROOT = Path(__file__).resolve().parents[2]
+from eli.core.paths import canonical_root
+_ROOT = canonical_root(Path(__file__).resolve().parents[2])
 
 
 def project_root() -> Path:

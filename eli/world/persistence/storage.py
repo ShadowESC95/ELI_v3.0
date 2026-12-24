@@ -24,11 +24,8 @@ def _world_dir() -> Path:
     override = os.environ.get("ELI_WORLD_DIR")
     if override:
         return Path(override).expanduser().resolve()
-    try:
-        from eli.core.paths import get_paths as _gp
-        return Path(_gp().artifacts_dir) / "world"
-    except Exception:
-        return Path(__file__).resolve().parents[4] / "artifacts" / "world"
+    from eli.core.paths import get_paths as _gp
+    return Path(_gp().artifacts_dir) / "world"
 
 
 def world_dir() -> Path:

@@ -17,11 +17,8 @@ _ICON_REL_CANDIDATES = (
 def _project_root(root: Optional[Path] = None) -> Optional[Path]:
     if root is not None:
         return Path(root).expanduser().resolve()
-    try:
-        from eli.core.paths import project_root
-        return Path(project_root())
-    except Exception:
-        return None
+    from eli.core.paths import project_root
+    return Path(project_root())
 
 
 def source_icon_path(root: Optional[Path] = None) -> Optional[Path]:

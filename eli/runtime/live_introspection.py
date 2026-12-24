@@ -13,20 +13,14 @@ log = get_logger(__name__)
 
 
 def _root() -> Path:
-    try:
-        from eli.core.paths import canonical_root
-        return canonical_root(Path(__file__).resolve().parents[2])
-    except Exception:
-        return Path(__file__).resolve().parents[2]
+    from eli.core.paths import canonical_root
+    return canonical_root(Path(__file__).resolve().parents[2])
 
 
 def _artifacts_dir() -> Path:
     """The artifacts dir the loader actually writes to (honours the override)."""
-    try:
-        from eli.core.paths import get_paths as _gp
-        return Path(_gp().artifacts_dir)
-    except Exception:
-        return _root() / "artifacts"
+    from eli.core.paths import get_paths as _gp
+    return Path(_gp().artifacts_dir)
 
 
 def _artifacts() -> Path:

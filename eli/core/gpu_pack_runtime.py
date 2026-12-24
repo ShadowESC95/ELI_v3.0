@@ -20,11 +20,8 @@ def _import_gpu_pack_module():
     meipass = getattr(sys, "_MEIPASS", "")
     if meipass:
         candidates.append(Path(meipass) / "packaging" / "pyinstaller")
-    try:
-        from eli.core.paths import project_root
-        candidates.append(Path(project_root()) / "packaging" / "pyinstaller")
-    except Exception:
-        log.debug("project_root unavailable for gpu pack import path", exc_info=True)
+    from eli.core.paths import project_root
+    candidates.append(Path(project_root()) / "packaging" / "pyinstaller")
     for base in candidates:
         if (base / "eli_gpu_pack.py").is_file():
             sys.path.insert(0, str(base))
