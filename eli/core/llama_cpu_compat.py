@@ -177,6 +177,23 @@ def smart_app_control() -> str:
         return ""
 
 
+# Where Smart App Control is switched, with the warning Windows gives about it, said alike in every notice
+SAC_WHERE = ("Smart App Control is in Windows Security > App & browser control > Smart App Control (read Windows' "
+             "note there before switching it off: on some versions it can only be switched on again by resetting "
+             "Windows)")
+
+
+def gpu_pack_blocked() -> str:
+    """Why ELI's GPU pack cannot be used on this PC, "" when nothing stops it. With Smart App Control on, Windows runs
+    only files it trusts or that are code-signed, and the pack's are not: the pack was not offered, nothing said so,
+    and a small model took tens of seconds a reply on the processor of a PC with a graphics card."""
+    if smart_app_control() != "on":
+        return ""
+    return ("Smart App Control is on on this PC: Windows runs a program only when it already trusts it or it is "
+            "code-signed, and ELI's GPU pack is not code-signed, so ELI runs its models on the processor, much slower "
+            f"than on the graphics card. {SAC_WHERE}; once it is off, restart ELI and it offers the pack.")
+
+
 def quiet_loader_errors() -> None:
     """Windows shows its own "Bad Image" box for every library it refuses to load, one per attempt, over
     ELI's own notice of the same thing. Loading failures are reported to the caller instead, in this process
@@ -217,9 +234,7 @@ def runtime_failure_notice(detail: str) -> Tuple[str, str]:
         return ("Windows blocked ELI's inference engine",
                 f"Windows did not let ELI load its inference library:\n\n{said}\n\n"
                 f"{who}{after}Windows allows it.\n\n"
-                "On your own PC, Smart App Control is in Windows Security > App & browser control > Smart App "
-                "Control (read Windows' note there before switching it off: on some versions it can only be "
-                "switched on again by resetting Windows). On a PC your organisation manages, ask its "
+                f"On your own PC, {SAC_WHERE}. On a PC your organisation manages, ask its "
                 "administrator to allow ELI. Or run ELI in server mode against another machine on your network.")
     if kind == "missing":
         return ("A library ELI's inference engine needs is missing",

@@ -275,8 +275,12 @@ def _gpu_pack_state() -> Dict[str, Any]:
     backend = gp.pack_backend_for()
     dest = gp._eli_root() / "runtime" / "gpu"
     old = gp.outdated_pack(dest)
+    from eli.core.llama_cpu_compat import gpu_pack_blocked
+    blocked = gpu_pack_blocked()
     if (gp.gpu_pack_looks_installed(dest) or gp.gpu_pack_operational(dest)) and _llama_gpu_offload_available():
         text, verb = f"Active ({gp._pack_backend(dest) or 'GPU'}) — layer offload available.", "Reinstall"
+    elif blocked:
+        return {"text": blocked, "verb": "Install", "cuda": False, "vulkan": False}
     elif gp.pack_switched_off_by_cpu_choice():
         text, verb = ("Installed, but switched off by an earlier \"Use CPU only\" choice. "
                       "Click Enable (no download), then restart ELI."), "Enable"

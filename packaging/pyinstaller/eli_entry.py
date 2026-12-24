@@ -1011,16 +1011,20 @@ def _first_run_gpu_offer() -> None:
                      f"(llama.cpp {old} → {_gp.bundled_runtime_version()})…")
         else:
             from eli.core.hardware_profile import detect_hardware, integrated_gpu_label
-            from eli.core.llama_cpu_compat import smart_app_control
-            if smart_app_control() == "on":
-                # Windows refuses a library it does not already trust unless it is code-signed, and the pack's
-                # are not: no download that cannot be used. Offered again once it is off; no choice recorded.
-                print("[gpu-pack] Smart App Control is on; the GPU pack is not offered")
-                return
+            from eli.core.llama_cpu_compat import gpu_pack_blocked
             hp = detect_hardware()
             runtime.mkdir(parents=True, exist_ok=True)
             if not hp.has_gpu:
                 marker.write_text("cpu-no-gpu-hardware", encoding="utf-8")
+                return
+            blocked = gpu_pack_blocked()
+            if blocked:
+                # no download that cannot be used, and said once: offered again once it is off, no choice recorded
+                print(f"[gpu-pack] {blocked}")
+                told = runtime / ".gpu_blocked_told"
+                if not told.exists():
+                    told.write_text(blocked, encoding="utf-8")
+                    _message_box_warning("ELI - GPU acceleration", blocked)
                 return
 
             nvidia, vulkan, intel_igpu = _gpu_vendor_flags(hp)
@@ -1105,7 +1109,9 @@ def _first_run_gpu_offer() -> None:
                 body += f"\n\nFull log: {log_path}"
             _message_box_warning("ELI - GPU acceleration", body)
     except Exception:
-        pass  # never block the GUI boot on the chooser
+        # never blocks the window, whose start-up window offers the pack too; said in the console log
+        import traceback
+        print("[gpu-pack] the GPU pack offer could not be made:\n" + traceback.format_exc(), file=sys.stderr)
 
 
 _SINGLETON_LOCK = None   # the open lock file; the OS holds the lock until this process ends
