@@ -129,8 +129,8 @@ def test_phase71_executor_uses_canonical_middleware_table():
 def test_phase71_router_uses_explicit_priority_pipeline():
     from eli.execution import router_enhanced as mod
 
-    assert getattr(mod, "_ELI_ROUTE_PRIORITY_PIPELINE_V1", False) is True
-    assert hasattr(mod, "_ELI_ROUTE_PRIORITY_STAGES")
+    assert mod.route is mod._eli_priority_route and mod.classify is mod.route
+    assert "parser" in dict(mod._ELI_ROUTE_PRIORITY_STAGES)
 
 
 def test_phase71_grounding_gate_uses_immutable_policy_engine():

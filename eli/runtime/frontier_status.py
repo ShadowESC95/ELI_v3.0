@@ -215,10 +215,8 @@ def _chatflow_wiring_status() -> Dict[str, Any]:
     try:
         from eli.execution import router_enhanced as router
 
-        result["router_priority_pipeline"] = bool(
-            getattr(router, "_ELI_ROUTE_PRIORITY_PIPELINE_V1", False)
-        )
         stages = getattr(router, "_ELI_ROUTE_PRIORITY_STAGES", ()) or ()
+        result["router_priority_pipeline"] = bool(stages)
         result["router_priority_stage_count"] = len(stages)
     except Exception:
         log.debug("suppressed exception", exc_info=True)

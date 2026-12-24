@@ -1478,7 +1478,7 @@ def when_said_topic(text: str) -> Optional[str]:
     return "" if _TIMESTAMPS_OF_RE.search(t) else None
 
 
-def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
+def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     """`_clause_depth` is internal: the long-question guard re-routes a trailing
     clause through this same function, and must not recurse further than once."""
 
@@ -3219,9 +3219,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     return _mk("CHAT", {"message": raw}, 0.6, matched_by="fallback.chat")
 
 
-_ROUTE_CORE = route
-
-
 import re as _eli_open_typo_re
 
 def _eli_open_typo_norm(v):
@@ -3257,98 +3254,6 @@ def _eli_mqc_clean_query(q: str) -> str:
         flags=_eli_mqc_re.I,
     )
     return _eli_mqc_re.sub(r"\s+", " ", q).strip()
-
-
-def _eli_voice_contract_text_from_call(args, kwargs):
-    for item in args:
-        if isinstance(item, str) and item.strip():
-            return item
-    for key in ("text", "message", "command", "prompt", "query", "utterance"):
-        item = kwargs.get(key)
-        if isinstance(item, str) and item.strip():
-            return item
-    return ""
-
-def _eli_voice_contract_norm(text):
-    import re
-    text = str(text or "").lower()
-    text = text.replace("’", "'").replace("“", '"').replace("”", '"')
-    text = text.replace(" per cent", "%").replace(" percent", "%")
-    text = re.sub(r"[^a-z0-9%'\s]+", " ", text)
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
-
-def _eli_voice_contract_route(text):
-    import re
-
-    raw = str(text or "").strip()
-    norm = _eli_voice_contract_norm(raw)
-    if not norm:
-        return None
-
-    from eli.execution.routing.command_parser import volume_said
-    volume = volume_said(raw)
-    if volume is not None:
-        return volume
-
-    if re.fullmatch(r"(?:open|launch|show)\s+(?:system\s+)?settings", norm):
-        return {
-            "action": "OPEN_APP",
-            "args": {"name": "settings", "app": "settings"},
-            "confidence": 0.999,
-            "meta": {
-                "matched_by": "voice_runtime_contract.open_settings_direct",
-                "normalized": "open settings",
-            },
-        }
-
-    return None
-
-def _eli_voice_contract_wrap_callable(fn):
-    if not callable(fn) or getattr(fn, "_eli_voice_contract_wrapped", False):
-        return fn
-
-    def _wrapped(*args, **kwargs):
-        shortcut = _eli_voice_contract_route(_eli_voice_contract_text_from_call(args, kwargs))
-        if shortcut is not None:
-            return shortcut
-        return fn(*args, **kwargs)
-
-    try:
-        _wrapped.__name__ = getattr(fn, "__name__", "_wrapped")
-        _wrapped.__doc__ = getattr(fn, "__doc__", None)
-        _wrapped._eli_voice_contract_wrapped = True
-    except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
-    return _wrapped
-
-_eli_voice_contract_route_names = (
-    "route",
-    "route_text",
-    "route_command",
-    "route_intent",
-    "parse",
-    "parse_intent",
-    "parse_command",
-    "classify",
-    "classify_intent",
-)
-
-for _name in _eli_voice_contract_route_names:
-    _fn = globals().get(_name)
-    if callable(_fn) and _fn is not _eli_voice_contract_route:
-        globals()[_name] = _eli_voice_contract_wrap_callable(_fn)
-
-for _obj in list(globals().values()):
-    if isinstance(_obj, type):
-        for _name in _eli_voice_contract_route_names:
-            try:
-                _method = getattr(_obj, _name, None)
-                if callable(_method):
-                    setattr(_obj, _name, _eli_voice_contract_wrap_callable(_method))
-            except Exception:
-                _SWLOG.debug("suppressed exception", exc_info=True)
-
 
 
 import re as _eli_lrf_re
@@ -4598,16 +4503,7 @@ def _eli_phase38_open_typo_or_core_route(raw, *args, **kwargs):
             "meta": {"matched_by": "eli.open_typo.browser", "normalized": t},
         }
 
-    core = globals().get("_ROUTE_CORE")
-    if callable(core):
-        return core(raw, *args, **kwargs)
-
-    return {
-        "action": "CHAT",
-        "args": {"message": str(raw or "")},
-        "confidence": 0.25,
-        "meta": {"matched_by": "phase38.missing_route_core_fallback"},
-    }
+    return _route_core(raw, *args, **kwargs)
 
 
 def _eli_media_contract_post(raw, result):
@@ -5037,672 +4933,656 @@ def _eli_phase38_identity_scope_post(raw, out):
 
 log.debug("[ROUTER] router_enhanced module loaded — canonical dispatch pipeline active")
 
-try:
-    if not globals().get("_ELI_ROUTE_PRIORITY_PIPELINE_V1"):
-        _ELI_ROUTE_PRIORITY_PIPELINE_V1 = True
+def _eli_route_priority_stages():
+    def _stage_precedence(text, *_a, **_k):
+        return _eli_phase38_route_precedence_contract(text)
 
-        def _eli_route_priority_stages():
-            def _stage_precedence(text, *_a, **_k):
-                return _eli_phase38_route_precedence_contract(text)
+    def _stage_frontier_status(text, *_a, **_k):
+        return _eli_phase38_frontier_status_contract(text)
 
-            def _stage_frontier_status(text, *_a, **_k):
-                return _eli_phase38_frontier_status_contract(text)
+    def _stage_mcp_explicit(text, *_a, **_k):
+        m = re.search(r"\b(?:run|call|use|invoke)\s+(?:the\s+)?mcp\s+tool\s+"
+                      r"(?P<t>[\w.\-]+)(?:\s+with\s+(?P<rest>.+))?$",
+                      str(text or ""), re.I)
+        if not m:
+            return None
+        args = {"tool": m.group("t")}
+        rest = (m.groupdict().get("rest") or "").strip()
+        if rest:
+            try:
+                parsed = json.loads(rest)
+                if isinstance(parsed, dict):
+                    args["arguments"] = parsed
+            except Exception:
+                args["arguments"] = {"input": rest}
+        return {"action": "MCP_CALL", "args": args, "confidence": 0.97,
+                "matched_by": "mcp.call_explicit"}
 
-            def _stage_mcp_explicit(text, *_a, **_k):
-                m = re.search(r"\b(?:run|call|use|invoke)\s+(?:the\s+)?mcp\s+tool\s+"
-                              r"(?P<t>[\w.\-]+)(?:\s+with\s+(?P<rest>.+))?$",
-                              str(text or ""), re.I)
-                if not m:
-                    return None
-                args = {"tool": m.group("t")}
-                rest = (m.groupdict().get("rest") or "").strip()
-                if rest:
-                    try:
-                        parsed = json.loads(rest)
-                        if isinstance(parsed, dict):
-                            args["arguments"] = parsed
-                    except Exception:
-                        args["arguments"] = {"input": rest}
-                return {"action": "MCP_CALL", "args": args, "confidence": 0.97,
-                        "matched_by": "mcp.call_explicit"}
+    def _stage_parser(text, *_a, **_k):
+        from eli.execution.routing.command_parser import asking_the_rules, route_command
+        if asking_the_rules():
+            return None
+        raw, low = _normalize_text(text)
+        return route_command(str(text or ""), raw, low, low, strict=True)
 
-            def _stage_parser(text, *_a, **_k):
-                from eli.execution.routing.command_parser import asking_the_rules, route_command
-                if asking_the_rules():
-                    return None
-                raw, low = _normalize_text(text)
-                return route_command(str(text or ""), raw, low, low, strict=True)
+    def _stage_runtime_question(text, *_a, **_k):
+        from eli.execution.routing.command_parser import asking_the_rules, route_runtime_question
+        if asking_the_rules():
+            return None
+        raw, low = _normalize_text(text)
+        return route_runtime_question(str(text or ""), raw, low, low)
 
-            def _stage_runtime_question(text, *_a, **_k):
-                from eli.execution.routing.command_parser import asking_the_rules, route_runtime_question
-                if asking_the_rules():
-                    return None
-                raw, low = _normalize_text(text)
-                return route_runtime_question(str(text or ""), raw, low, low)
+    def _stage_report_question(text, *_a, **_k):
+        from eli.execution.routing.command_parser import asking_the_rules, route_report_question
+        if asking_the_rules():
+            return None
+        raw, low = _normalize_text(text)
+        return route_report_question(str(text or ""), raw, low, low)
 
-            def _stage_report_question(text, *_a, **_k):
-                from eli.execution.routing.command_parser import asking_the_rules, route_report_question
-                if asking_the_rules():
-                    return None
-                raw, low = _normalize_text(text)
-                return route_report_question(str(text or ""), raw, low, low)
+    def _stage_computer_use_explicit(text, *_a, **_k):
+        m = re.match(r"^\s*computer[\s_-]?use\b[:,]?\s*(.+)$", str(text or ""), re.I)
+        if not m:
+            return None
+        goal = m.group(1).strip(" .?!,")
+        if not goal:
+            return None
+        return {"action": "COMPUTER_USE", "args": {"goal": goal},
+                "confidence": 0.97, "matched_by": "computer_use.explicit"}
 
-            def _stage_computer_use_explicit(text, *_a, **_k):
-                m = re.match(r"^\s*computer[\s_-]?use\b[:,]?\s*(.+)$", str(text or ""), re.I)
-                if not m:
-                    return None
-                goal = m.group(1).strip(" .?!,")
-                if not goal:
-                    return None
-                return {"action": "COMPUTER_USE", "args": {"goal": goal},
-                        "confidence": 0.97, "matched_by": "computer_use.explicit"}
+    def _stage_identity_audit(text, *_a, **_k):
+        return _eli_phase39_identity_audit_contract(text)
 
-            def _stage_identity_audit(text, *_a, **_k):
-                return _eli_phase39_identity_audit_contract(text)
+    def _stage_memory_runtime_lock(text, *_a, **_k):
+        if _eli_memory_runtime_route_lock_should_trigger(text):
+            return _eli_memory_runtime_route_lock_result(text)
+        return None
 
-            def _stage_memory_runtime_lock(text, *_a, **_k):
-                if _eli_memory_runtime_route_lock_should_trigger(text):
-                    return _eli_memory_runtime_route_lock_result(text)
-                return None
+    def _stage_gui_actual_scan(text, *_a, **_k):
+        if _eli_gui_audit_actual_scan_v2(text):
+            return {
+                "action": "GUI_RUNTIME_AUDIT",
+                "args": {
+                    "question": str(text or ""),
+                    "proof_requested": True,
+                    "audit_depth": "proof",
+                    "require_timestamps": True,
+                    "require_full_file_read_evidence": True,
+                },
+                "confidence": 0.995,
+                "meta": {
+                    "matched_by": "router.gui_audit_actual_scan_proof_v2",
+                    "need_grounding": True,
+                    "allow_chat_without_evidence": False,
+                    "task_family": "grounded_audit",
+                    "forbid_chat_fallback": True,
+                },
+            }
+        return None
 
-            def _stage_gui_actual_scan(text, *_a, **_k):
-                if _eli_gui_audit_actual_scan_v2(text):
-                    return {
-                        "action": "GUI_RUNTIME_AUDIT",
-                        "args": {
-                            "question": str(text or ""),
-                            "proof_requested": True,
-                            "audit_depth": "proof",
-                            "require_timestamps": True,
-                            "require_full_file_read_evidence": True,
-                        },
-                        "confidence": 0.995,
-                        "meta": {
-                            "matched_by": "router.gui_audit_actual_scan_proof_v2",
-                            "need_grounding": True,
-                            "allow_chat_without_evidence": False,
-                            "task_family": "grounded_audit",
-                            "forbid_chat_fallback": True,
-                        },
-                    }
-                return None
+    def _stage_self_report_recent_updates(text, *_a, **_k):
+        if _eli_self_report_recent_updates_question(text):
+            return {
+                "action": "SELF_REPORT",
+                "args": {"question": str(text or ""), "self_report_scope": "recent_updates"},
+                "confidence": 0.995,
+                "meta": {
+                    "matched_by": "self_report.recent_updates_grounded",
+                    "task_family": "self_report_runtime",
+                    "grounded_required": True,
+                    "forbid_chat_fallback": True,
+                    "forbid_fake_update_claims": True,
+                    "allow_chat_without_evidence": False,
+                },
+            }
+        return None
 
-            def _stage_self_report_recent_updates(text, *_a, **_k):
-                if _eli_self_report_recent_updates_question(text):
-                    return {
-                        "action": "SELF_REPORT",
-                        "args": {"question": str(text or ""), "self_report_scope": "recent_updates"},
-                        "confidence": 0.995,
-                        "meta": {
-                            "matched_by": "self_report.recent_updates_grounded",
-                            "task_family": "self_report_runtime",
-                            "grounded_required": True,
-                            "forbid_chat_fallback": True,
-                            "forbid_fake_update_claims": True,
-                            "allow_chat_without_evidence": False,
-                        },
-                    }
-                return None
+    def _stage_recent_memory(text, *_a, **_k):
+        if _eli_recent_memory_processing_question(text):
+            return {
+                "action": "MEMORY_STATUS",
+                "args": {"question": str(text or ""), "memory_scope": "recent_processing"},
+                "confidence": 0.995,
+                "meta": {
+                    "matched_by": "memory.recent_processing_grounded",
+                    "task_family": "memory_runtime",
+                    "grounded_required": True,
+                    "forbid_chat_fallback": True,
+                    "forbid_fake_memory_activity": True,
+                    "allow_chat_without_evidence": False,
+                },
+            }
+        return None
 
-            def _stage_recent_memory(text, *_a, **_k):
-                if _eli_recent_memory_processing_question(text):
-                    return {
-                        "action": "MEMORY_STATUS",
-                        "args": {"question": str(text or ""), "memory_scope": "recent_processing"},
-                        "confidence": 0.995,
-                        "meta": {
-                            "matched_by": "memory.recent_processing_grounded",
-                            "task_family": "memory_runtime",
-                            "grounded_required": True,
-                            "forbid_chat_fallback": True,
-                            "forbid_fake_memory_activity": True,
-                            "allow_chat_without_evidence": False,
-                        },
-                    }
-                return None
+    def _stage_memory_count(text, *_a, **_k):
+        if _eli_is_memory_count_question(text):
+            return {
+                "action": "MEMORY_STATUS",
+                "args": {"question": str(text or ""), "memory_scope": "count_only"},
+                "confidence": 0.995,
+                "meta": {
+                    "matched_by": "memory.count.grounded_synthesis",
+                    "allow_chat_without_evidence": False,
+                    "requires_grounded_synthesis": True,
+                    "requires_output_validation": True,
+                    "quick_direct_allowed": True,
+                    "forbid_unverified_generation": True,
+                },
+            }
+        return None
 
-            def _stage_memory_count(text, *_a, **_k):
-                if _eli_is_memory_count_question(text):
-                    return {
-                        "action": "MEMORY_STATUS",
-                        "args": {"question": str(text or ""), "memory_scope": "count_only"},
-                        "confidence": 0.995,
-                        "meta": {
-                            "matched_by": "memory.count.grounded_synthesis",
-                            "allow_chat_without_evidence": False,
-                            "requires_grounded_synthesis": True,
-                            "requires_output_validation": True,
-                            "quick_direct_allowed": True,
-                            "forbid_unverified_generation": True,
-                        },
-                    }
-                return None
+    def _stage_profile_scope_explicit(text, *_a, **_k):
+        low = _eli_profile_scope_low(text)
+        if _eli_is_explicit_preference_request(low):
+            return _eli_profile_scope_result(
+                "PERSONAL_MEMORY_SUMMARY",
+                text,
+                "preferences_detail",
+                matched_by="profile.scope_contract.preferences_detail",
+            )
+        if _eli_is_full_profile_dump(low):
+            return _eli_profile_scope_result(
+                "PERSONAL_MEMORY_SUMMARY",
+                text,
+                "full_profile",
+                matched_by="profile.scope_contract.full_profile",
+            )
+        return None
 
-            def _stage_profile_scope_explicit(text, *_a, **_k):
-                low = _eli_profile_scope_low(text)
-                if _eli_is_explicit_preference_request(low):
-                    return _eli_profile_scope_result(
-                        "PERSONAL_MEMORY_SUMMARY",
-                        text,
-                        "preferences_detail",
-                        matched_by="profile.scope_contract.preferences_detail",
-                    )
-                if _eli_is_full_profile_dump(low):
-                    return _eli_profile_scope_result(
-                        "PERSONAL_MEMORY_SUMMARY",
-                        text,
-                        "full_profile",
-                        matched_by="profile.scope_contract.full_profile",
-                    )
-                return None
+    def _stage_final_memory_contract(text, *_a, **_k):
+        return _eli_phase38_final_memory_question_contract(text)
 
-            def _stage_final_memory_contract(text, *_a, **_k):
-                return _eli_phase38_final_memory_question_contract(text)
+    def _stage_runtime_or_name_contract(text, *_a, **_k):
+        return _eli_phase38_runtime_status_or_name_source_contract(text)
 
-            def _stage_runtime_or_name_contract(text, *_a, **_k):
-                return _eli_phase38_runtime_status_or_name_source_contract(text)
-
-            def _stage_generate_script_prepass(text, *_a, **_k):
-                """Fire BEFORE GPU/runtime guards so 'write a bash script that monitors GPU...'
+    def _stage_generate_script_prepass(text, *_a, **_k):
+        """Fire BEFORE GPU/runtime guards so 'write a bash script that monitors GPU...'
                 always routes to GENERATE_SCRIPT, not GPU_STATUS."""
-                import re as _rgs
-                raw2 = str(text or "").strip()
-                low2 = raw2.lower()
-                _complaint_starts = (
-                    "you did not", "you didn't", "you just", "that script", "this script",
-                    "why did you", "why didn't you", "where is", "where did",
-                )
-                _complaint_frags = (
-                    "did not generate", "didn't generate", "never ran", "not generated",
-                    "no ide opened", "did not open", "didn't open",
-                )
-                if low2.startswith(_complaint_starts) or any(f in low2 for f in _complaint_frags):
-                    return None
-                if _rgs.search(r"\b(generate|write|create)\b", low2) and \
-                   _rgs.search(r"\b(behaviou?ral\s+|unit\s+)?tests?\b", low2):
-                    return None
-                if raw2.rstrip().endswith("?"):
-                    return None
-                _CREATION_VERBS = {
-                    "write", "writ", "writes", "wrtie", "wright",
-                    "create", "creat", "craete", "cretae", "creaet", "crete", "crate",
-                    "generate", "generat", "genrate", "genarate", "gnerate", "generete",
-                    "make", "mak", "makes",
-                    "build", "buil", "builds",
-                    "code", "cod", "codes",
-                }
-                _first_tok = low2.split()[0] if low2.split() else ""
-                if _first_tok not in _CREATION_VERBS:
-                    return None
-                from eli.execution.routing.command_parser import says_a_note
-                if says_a_note(raw2):
-                    return None
-                if _rgs.search(
-                    r"\b(?:not|don'?t|never|no|stop|without|rather\s+than|instead\s+of)\b\s+\w*\s*"
-                    r"(?:generate|write|create|build|make)\b", low2):
-                    return None
-                _NON_CODE_SCRIPT2 = _rgs.compile(
-                    r"\b(?:for|about|on|regarding)\s+(?:[\w]+\s+)*?"
-                    r"(?:presentation|slides?|talk|speech|podcast|film|movie|play|show|actors?|"
-                    r"onboarding|marketing|campaign|video|youtube|event|ceremony|wedding|"
-                    r"performance|audience|interview|screenplay)\b", _rgs.I)
-                _CREATIVE_SCRIPT2 = _rgs.compile(
-                    r"\b(?:film\s+script|movie\s+script|play\s+script|podcast\s+script|"
-                    r"write\s+a\s+(?:podcast|film|stage|theatre|movie)\s+script|"
-                    r"theatre\s+script|stage\s+script|script\s+for\s+(?:a\s+)?(?:film|movie|"
-                    r"play|podcast|show|talk|video|event|presentation|slides?|actors?|"
-                    r"onboarding|ceremony|wedding|performance|audience|interview|"
-                    r"marketing|campaign|youtube))\b", _rgs.I)
-                if _NON_CODE_SCRIPT2.search(raw2) or _CREATIVE_SCRIPT2.search(raw2):
-                    return None
-                _LANG_RE = _rgs.compile(
-                    r"\b(?:bash|python|shell|sh|javascript|js|typescript|ts|ruby|perl|"
-                    r"powershell|zsh|fish|lua|go|golang|rust|c\+\+|cpp|java|"
-                    r"script|function|program|module|code)\b", _rgs.I)
-                if _LANG_RE.search(raw2):
-                    return _eli_schedule_prepass(raw2) or {
-                        "action": "GENERATE_SCRIPT",
-                        "args": {"description": raw2, "use_gguf_only": True, "forbid_ollama": True},
-                        "confidence": 0.97,
-                        "meta": {"matched_by": "eli.generate_script_prepass"},
-                    }
-                return None
+        import re as _rgs
+        raw2 = str(text or "").strip()
+        low2 = raw2.lower()
+        _complaint_starts = (
+            "you did not", "you didn't", "you just", "that script", "this script",
+            "why did you", "why didn't you", "where is", "where did",
+        )
+        _complaint_frags = (
+            "did not generate", "didn't generate", "never ran", "not generated",
+            "no ide opened", "did not open", "didn't open",
+        )
+        if low2.startswith(_complaint_starts) or any(f in low2 for f in _complaint_frags):
+            return None
+        if _rgs.search(r"\b(generate|write|create)\b", low2) and \
+           _rgs.search(r"\b(behaviou?ral\s+|unit\s+)?tests?\b", low2):
+            return None
+        if raw2.rstrip().endswith("?"):
+            return None
+        _CREATION_VERBS = {
+            "write", "writ", "writes", "wrtie", "wright",
+            "create", "creat", "craete", "cretae", "creaet", "crete", "crate",
+            "generate", "generat", "genrate", "genarate", "gnerate", "generete",
+            "make", "mak", "makes",
+            "build", "buil", "builds",
+            "code", "cod", "codes",
+        }
+        _first_tok = low2.split()[0] if low2.split() else ""
+        if _first_tok not in _CREATION_VERBS:
+            return None
+        from eli.execution.routing.command_parser import says_a_note
+        if says_a_note(raw2):
+            return None
+        if _rgs.search(
+            r"\b(?:not|don'?t|never|no|stop|without|rather\s+than|instead\s+of)\b\s+\w*\s*"
+            r"(?:generate|write|create|build|make)\b", low2):
+            return None
+        _NON_CODE_SCRIPT2 = _rgs.compile(
+            r"\b(?:for|about|on|regarding)\s+(?:[\w]+\s+)*?"
+            r"(?:presentation|slides?|talk|speech|podcast|film|movie|play|show|actors?|"
+            r"onboarding|marketing|campaign|video|youtube|event|ceremony|wedding|"
+            r"performance|audience|interview|screenplay)\b", _rgs.I)
+        _CREATIVE_SCRIPT2 = _rgs.compile(
+            r"\b(?:film\s+script|movie\s+script|play\s+script|podcast\s+script|"
+            r"write\s+a\s+(?:podcast|film|stage|theatre|movie)\s+script|"
+            r"theatre\s+script|stage\s+script|script\s+for\s+(?:a\s+)?(?:film|movie|"
+            r"play|podcast|show|talk|video|event|presentation|slides?|actors?|"
+            r"onboarding|ceremony|wedding|performance|audience|interview|"
+            r"marketing|campaign|youtube))\b", _rgs.I)
+        if _NON_CODE_SCRIPT2.search(raw2) or _CREATIVE_SCRIPT2.search(raw2):
+            return None
+        _LANG_RE = _rgs.compile(
+            r"\b(?:bash|python|shell|sh|javascript|js|typescript|ts|ruby|perl|"
+            r"powershell|zsh|fish|lua|go|golang|rust|c\+\+|cpp|java|"
+            r"script|function|program|module|code)\b", _rgs.I)
+        if _LANG_RE.search(raw2):
+            return _eli_schedule_prepass(raw2) or {
+                "action": "GENERATE_SCRIPT",
+                "args": {"description": raw2, "use_gguf_only": True, "forbid_ollama": True},
+                "confidence": 0.97,
+                "meta": {"matched_by": "eli.generate_script_prepass"},
+            }
+        return None
 
-            def _stage_runtime_cognition_failure_guard(text, *_a, **_k):
-                rcfg = globals().get("_eli_runtime_cognition_failure_guard")
-                if callable(rcfg):
-                    try:
-                        out = rcfg(text)
-                        if out:
-                            return out
-                    except Exception:
-                        _SWLOG.debug("suppressed exception", exc_info=True)
-                return None
+    def _stage_runtime_cognition_failure_guard(text, *_a, **_k):
+        rcfg = globals().get("_eli_runtime_cognition_failure_guard")
+        if callable(rcfg):
+            try:
+                out = rcfg(text)
+                if out:
+                    return out
+            except Exception:
+                _SWLOG.debug("suppressed exception", exc_info=True)
+        return None
 
-            def _stage_self_improvement_guard(text, *_a, **_k):
-                sig = globals().get("_eli_self_improvement_phrase_guard")
-                if callable(sig):
-                    try:
-                        out = sig(text)
-                        if out:
-                            return out
-                    except Exception:
-                        _SWLOG.debug("suppressed exception", exc_info=True)
-                return None
+    def _stage_self_improvement_guard(text, *_a, **_k):
+        sig = globals().get("_eli_self_improvement_phrase_guard")
+        if callable(sig):
+            try:
+                out = sig(text)
+                if out:
+                    return out
+            except Exception:
+                _SWLOG.debug("suppressed exception", exc_info=True)
+        return None
 
-            def _stage_personal_memory_pre_route(text, *_a, **_k):
-                pm_pre = globals().get("_eli_pm_pre_route")
-                if callable(pm_pre):
-                    try:
-                        out = pm_pre(text)
-                        if out is not None:
-                            return out
-                    except Exception:
-                        _SWLOG.debug("suppressed exception", exc_info=True)
-                return None
+    def _stage_personal_memory_pre_route(text, *_a, **_k):
+        pm_pre = globals().get("_eli_pm_pre_route")
+        if callable(pm_pre):
+            try:
+                out = pm_pre(text)
+                if out is not None:
+                    return out
+            except Exception:
+                _SWLOG.debug("suppressed exception", exc_info=True)
+        return None
 
-            def _stage_lrf_pre_route(text, *_a, **_k):
-                lrf_pre = globals().get("_eli_lrf_pre_route")
-                if callable(lrf_pre):
-                    try:
-                        out = lrf_pre(text)
-                        if out is not None:
-                            return out
-                    except Exception:
-                        _SWLOG.debug("suppressed exception", exc_info=True)
-                return None
+    def _stage_lrf_pre_route(text, *_a, **_k):
+        lrf_pre = globals().get("_eli_lrf_pre_route")
+        if callable(lrf_pre):
+            try:
+                out = lrf_pre(text)
+                if out is not None:
+                    return out
+            except Exception:
+                _SWLOG.debug("suppressed exception", exc_info=True)
+        return None
 
-            def _stage_resume_task_pre_route(text, *_a, **_k):
-                resume_pre = globals().get("_eli_resume_task_pre_route")
-                if callable(resume_pre):
-                    try:
-                        out = resume_pre(text)
-                        if out is not None:
-                            return out
-                    except Exception:
-                        _SWLOG.debug("suppressed exception", exc_info=True)
-                return None
+    def _stage_resume_task_pre_route(text, *_a, **_k):
+        resume_pre = globals().get("_eli_resume_task_pre_route")
+        if callable(resume_pre):
+            try:
+                out = resume_pre(text)
+                if out is not None:
+                    return out
+            except Exception:
+                _SWLOG.debug("suppressed exception", exc_info=True)
+        return None
 
-            def _stage_portable_route(text, *_a, **_k):
-                try:
-                    return _eli_phase38_portable_try_route(text)
-                except Exception:
-                    return None
+    def _stage_portable_route(text, *_a, **_k):
+        try:
+            return _eli_phase38_portable_try_route(text)
+        except Exception:
+            return None
 
-            def _stage_voice_contract(text, *_a, **_k):
-                voice = globals().get("_eli_voice_contract_route")
-                if callable(voice):
-                    try:
-                        out = voice(text)
-                        if out is not None:
-                            return out
-                    except Exception:
-                        _SWLOG.debug("suppressed exception", exc_info=True)
-                return None
+    def _stage_persona_override(text, *_a, **_k):
+        return _eli_phase38_persona_override_contract(text)
 
-            def _stage_persona_override(text, *_a, **_k):
-                return _eli_phase38_persona_override_contract(text)
+    def _stage_followup_passthrough(text, *_a, **_k):
+        return _eli_phase38_followup_passthrough_contract(text)
 
-            def _stage_followup_passthrough(text, *_a, **_k):
-                return _eli_phase38_followup_passthrough_contract(text)
+    def _stage_identity_contract(text, *_a, **_k):
+        return _eli_phase38_identity_contract(text)
 
-            def _stage_identity_contract(text, *_a, **_k):
-                return _eli_phase38_identity_contract(text)
+    def _stage_set_user_name(text, *_a, **_k):
+        import re as _re
+        low = _re.sub(r"\s+", " ", str(text or "").lower()).strip()
+        return _route_set_user_name(str(text or ""), low)
 
-            def _stage_set_user_name(text, *_a, **_k):
-                import re as _re
-                low = _re.sub(r"\s+", " ", str(text or "").lower()).strip()
-                return _route_set_user_name(str(text or ""), low)
+    def _stage_set_communication_style(text, *_a, **_k):
+        import re as _re
+        low = _re.sub(r"\s+", " ", str(text or "").lower()).strip()
+        return _route_set_communication_style(str(text or ""), low)
 
-            def _stage_set_communication_style(text, *_a, **_k):
-                import re as _re
-                low = _re.sub(r"\s+", " ", str(text or "").lower()).strip()
-                return _route_set_communication_style(str(text or ""), low)
-
-            def _stage_web_lookup(text, *_a, **_k):
-                """Real-time factual lookups / explicit web search → WEB_SEARCH
+    def _stage_web_lookup(text, *_a, **_k):
+        """Real-time factual lookups / explicit web search → WEB_SEARCH
                 when network is on. Runs late (just before the core router) so
                 every specific grounded/memory/identity/media stage wins first;
                 this only catches what would otherwise be a stale-weights CHAT."""
-                try:
-                    _raw, _low = _normalize_text(text)
-                    return _eli_web_lookup_prepass(_raw, _low)
-                except Exception:
-                    return None
+        try:
+            _raw, _low = _normalize_text(text)
+            return _eli_web_lookup_prepass(_raw, _low)
+        except Exception:
+            return None
 
-            def _stage_core_router(text, *a, **k):
-                return _eli_phase38_open_typo_or_core_route(text, *a, **k)
+    def _stage_core_router(text, *a, **k):
+        return _eli_phase38_open_typo_or_core_route(text, *a, **k)
 
-            def _stage_pending_habit_confirm(text, *_a, **_k):
-                """Pre-pass: when ELI has offered to add a detected habit, intercept
+    def _stage_pending_habit_confirm(text, *_a, **_k):
+        """Pre-pass: when ELI has offered to add a detected habit, intercept
                 YES/NO so a plain 'yes' approves it (enables the rule) and 'no'
                 dismisses it — before anything else swallows the reply."""
-                try:
-                    import re as _re
-                    from eli.planning.habits import get_pending_habit
-                    from eli.runtime import grounded_remediation as _gr
-                    if not get_pending_habit():
-                        return None
-                    low = _re.sub(r"\s+", " ", str(text or "").strip().lower()).strip(" .!")
-                    if len(low.split()) > 6:
-                        return None
-                    if _gr.NO_RE.match(low) or _re.fullmatch(
-                            r"(no thanks|not now|dismiss|skip( it)?|nope)", low):
-                        return {
-                            "action": "DECLINE_HABIT",
-                            "args": {"message": low},
-                            "confidence": 0.98,
-                            "meta": {"matched_by": "pending_habit.no_intercept"},
-                        }
-                    if _gr.YES_RE.match(low) or _re.fullmatch(
-                            r"(add it|add the habit|sure(,? add it)?|please do|sounds good|yes please)", low):
-                        return {
-                            "action": "CONFIRM_HABIT",
-                            "args": {"message": low},
-                            "confidence": 0.98,
-                            "meta": {"matched_by": "pending_habit.yes_intercept"},
-                        }
-                except Exception:
-                    _SWLOG.debug("suppressed exception", exc_info=True)
+        try:
+            import re as _re
+            from eli.planning.habits import get_pending_habit
+            from eli.runtime import grounded_remediation as _gr
+            if not get_pending_habit():
                 return None
+            low = _re.sub(r"\s+", " ", str(text or "").strip().lower()).strip(" .!")
+            if len(low.split()) > 6:
+                return None
+            if _gr.NO_RE.match(low) or _re.fullmatch(
+                    r"(no thanks|not now|dismiss|skip( it)?|nope)", low):
+                return {
+                    "action": "DECLINE_HABIT",
+                    "args": {"message": low},
+                    "confidence": 0.98,
+                    "meta": {"matched_by": "pending_habit.no_intercept"},
+                }
+            if _gr.YES_RE.match(low) or _re.fullmatch(
+                    r"(add it|add the habit|sure(,? add it)?|please do|sounds good|yes please)", low):
+                return {
+                    "action": "CONFIRM_HABIT",
+                    "args": {"message": low},
+                    "confidence": 0.98,
+                    "meta": {"matched_by": "pending_habit.yes_intercept"},
+                }
+        except Exception:
+            _SWLOG.debug("suppressed exception", exc_info=True)
+        return None
 
-            def _stage_pending_code_fix_confirm(text, *_a, **_k):
-                """Pre-pass: when an EXAMINE_CODE fix offer is pending, intercept
+    def _stage_pending_code_fix_confirm(text, *_a, **_k):
+        """Pre-pass: when an EXAMINE_CODE fix offer is pending, intercept
                 YES/NO (and 'fix it' / 'fix the logic ones too') before anything
                 else swallows them. Separate pending-state from package repairs."""
-                try:
-                    import re as _re
-                    from eli.runtime import code_examiner as _ce
-                    from eli.runtime import grounded_remediation as _gr
-                    if not _ce.get_pending_fix():
-                        return None
-                    low = _re.sub(r"\s+", " ", str(text or "").strip().lower()).strip(" .!")
-                    if len(low.split()) > 7:
-                        return None
-                    if _gr.NO_RE.match(low) or _re.fullmatch(
-                            r"(leave it|not now|skip( it)?|don'?t|do not|no thanks|nope)", low):
-                        return {
-                            "action": "CANCEL_CODE_FIX",
-                            "args": {"message": low},
-                            "confidence": 0.98,
-                            "meta": {"matched_by": "pending_code_fix.no_intercept"},
-                        }
-                    if _gr.YES_RE.match(low) or _re.fullmatch(
-                            r"(fix it|fix them|fix it please|apply( it| them)?|patch it|"
-                            r"yes please|yes,? fix (it|them)|fix the logic ones( too)?|"
-                            r"yes,? includ(e|ing) the logic ones?)", low):
-                        return {
-                            "action": "CONFIRM_CODE_FIX",
-                            "args": {"message": low},
-                            "confidence": 0.98,
-                            "meta": {"matched_by": "pending_code_fix.yes_intercept"},
-                        }
-                except Exception:
-                    _SWLOG.debug("suppressed exception", exc_info=True)
+        try:
+            import re as _re
+            from eli.runtime import code_examiner as _ce
+            from eli.runtime import grounded_remediation as _gr
+            if not _ce.get_pending_fix():
                 return None
+            low = _re.sub(r"\s+", " ", str(text or "").strip().lower()).strip(" .!")
+            if len(low.split()) > 7:
+                return None
+            if _gr.NO_RE.match(low) or _re.fullmatch(
+                    r"(leave it|not now|skip( it)?|don'?t|do not|no thanks|nope)", low):
+                return {
+                    "action": "CANCEL_CODE_FIX",
+                    "args": {"message": low},
+                    "confidence": 0.98,
+                    "meta": {"matched_by": "pending_code_fix.no_intercept"},
+                }
+            if _gr.YES_RE.match(low) or _re.fullmatch(
+                    r"(fix it|fix them|fix it please|apply( it| them)?|patch it|"
+                    r"yes please|yes,? fix (it|them)|fix the logic ones( too)?|"
+                    r"yes,? includ(e|ing) the logic ones?)", low):
+                return {
+                    "action": "CONFIRM_CODE_FIX",
+                    "args": {"message": low},
+                    "confidence": 0.98,
+                    "meta": {"matched_by": "pending_code_fix.yes_intercept"},
+                }
+        except Exception:
+            _SWLOG.debug("suppressed exception", exc_info=True)
+        return None
 
-            def _stage_pending_remediation_confirm(text, *_a, **_k):
-                """
+    def _stage_pending_remediation_confirm(text, *_a, **_k):
+        """
                 Pre-pass: if a remediation offer is pending (e.g. 'install netflix?'),
                 intercept YES/NO and an install/download of the thing offered before anything
                 else can swallow them as CHAT or block them as fragments.
                 """
-                try:
-                    import re as _re
-                    from eli.runtime import grounded_remediation as _gr
-                    if not _gr.get_pending():
-                        return None
-                    low = _re.sub(r"\s+", " ", str(text or "").strip().lower())
-                    if _gr.YES_RE.match(low):
-                        return {
-                            "action": "CONFIRM_PENDING_REMEDIATION",
-                            "args": {"message": low},
-                            "confidence": 0.99,
-                            "meta": {"matched_by": "pending_remediation.yes_intercept"},
-                        }
-                    if _gr.NO_RE.match(low):
-                        return {
-                            "action": "CANCEL_PENDING_REMEDIATION",
-                            "args": {"message": low},
-                            "confidence": 0.99,
-                            "meta": {"matched_by": "pending_remediation.no_intercept"},
-                        }
-                    if _gr.names_the_offer(low):
-                        return {
-                            "action": "CONFIRM_PENDING_REMEDIATION",
-                            "args": {"message": low},
-                            "confidence": 0.97,
-                            "meta": {"matched_by": "pending_remediation.install_download_intercept"},
-                        }
-                except Exception:
-                    _SWLOG.debug("suppressed exception", exc_info=True)
+        try:
+            import re as _re
+            from eli.runtime import grounded_remediation as _gr
+            if not _gr.get_pending():
                 return None
+            low = _re.sub(r"\s+", " ", str(text or "").strip().lower())
+            if _gr.YES_RE.match(low):
+                return {
+                    "action": "CONFIRM_PENDING_REMEDIATION",
+                    "args": {"message": low},
+                    "confidence": 0.99,
+                    "meta": {"matched_by": "pending_remediation.yes_intercept"},
+                }
+            if _gr.NO_RE.match(low):
+                return {
+                    "action": "CANCEL_PENDING_REMEDIATION",
+                    "args": {"message": low},
+                    "confidence": 0.99,
+                    "meta": {"matched_by": "pending_remediation.no_intercept"},
+                }
+            if _gr.names_the_offer(low):
+                return {
+                    "action": "CONFIRM_PENDING_REMEDIATION",
+                    "args": {"message": low},
+                    "confidence": 0.97,
+                    "meta": {"matched_by": "pending_remediation.install_download_intercept"},
+                }
+        except Exception:
+            _SWLOG.debug("suppressed exception", exc_info=True)
+        return None
 
-            def _stage_timestamp_and_shell_followup(text, *_a, **_k):
-                """Real timestamp diagnostics, and the commands ELI gave, before
+    def _stage_timestamp_and_shell_followup(text, *_a, **_k):
+        """Real timestamp diagnostics, and the commands ELI gave, before
                 pending-proposal 'yes' hijacks or OPEN_APP steals 'that command'."""
-                try:
-                    routed = _run_the_commands_given(str(text or "")) or _eli_shell_prepass(str(text or ""))
-                    if isinstance(routed, dict) and routed.get("action"):
-                        return routed
-                except Exception:
-                    _SWLOG.debug("suppressed exception", exc_info=True)
-                return None
+        try:
+            routed = _run_the_commands_given(str(text or "")) or _eli_shell_prepass(str(text or ""))
+            if isinstance(routed, dict) and routed.get("action"):
+                return routed
+        except Exception:
+            _SWLOG.debug("suppressed exception", exc_info=True)
+        return None
 
-            def _stage_pending_proposal_confirm(text, *_a, **_k):
-                """The user's message read against what ELI's last reply left open
+    def _stage_pending_proposal_confirm(text, *_a, **_k):
+        """The user's message read against what ELI's last reply left open
                 (eli.runtime.pending_proposal): a "yes" runs what was offered, a pick
                 ("the second one", "do 1-3") runs those steps, an answer to a detail an
                 action asked for completes that request. A decline clears it and falls
                 through to chat."""
-                try:
-                    from eli.runtime import pending_proposal as _pp
-                    prop = _pp.get_follow_up()
-                    if not prop:
-                        return None
-                    low = re.sub(r"\s+", " ", str(text or "").strip().lower())
-                    from eli.runtime.grounded_remediation import (
-                        is_affirmation, is_negation,
-                    )
-                    _said = low.split()
-
-                    def _first(reader):
-                        return next((i for i in range(1, len(_said) + 1) if reader(" ".join(_said[:i]))), None)
-
-                    _no_at, _yes_at = _first(is_negation), _first(is_affirmation)
-                    if _no_at is not None and (_yes_at is None or _no_at < _yes_at):
-                        _pp.clear_pending_proposal()
-                        return None
-                    offered = bool(prop.get("command") or prop.get("items"))
-                    chosen = []
-                    if offered and _pp.is_consent(low):
-                        chosen = _pp.chosen_items(prop, low)
-                    elif offered:
-                        chosen = _pp.selection(prop, low)
-                    if chosen:
-                        _pp.clear_pending_proposal()
-                        got = _pp.agreed(chosen, offer=prop.get("question") or prop.get("summary") or "",
-                                         written=prop.get("written") or "")
-                        cmds = got["commands"]
-                        if got["tasks"] or got["explicit"] or got["saves"] or got.get("shell"):
-                            return _mk("CHAT", {"message": text, "agreed": got}, 0.95,
-                                       matched_by="pending_proposal.confirm")
-                        if len(cmds) == 1:
-                            routed = route(cmds[0])
-                            if isinstance(routed, dict):
-                                routed.setdefault("meta", {})
-                                routed["meta"]["matched_by"] = "pending_proposal.confirm"
-                                routed["meta"]["rerouted_from_proposal"] = cmds[0]
-                                return routed
-                        elif cmds:
-                            return _mk("MULTI_COMMAND", {"commands": cmds, "raw": " and ".join(cmds),
-                                                         "results_only": True}, 0.95,
-                                       matched_by="pending_proposal.confirm")
-                        return None
-                    waiting = prop.get("awaiting") if isinstance(prop.get("awaiting"), dict) else None
-                    if waiting and _pp.is_the_detail(text, waiting.get("needs")):
-                        _pp.clear_pending_proposal()
-                        _asked_cmd = str(waiting.get("command") or "")
-                        _detail = _pp.detail_of(text, waiting.get("needs"))
-                        if waiting.get("arg") and waiting.get("action"):
-                            return _mk(str(waiting["action"]).upper(),
-                                       {**dict(waiting.get("args") or {}), str(waiting["arg"]): _detail}, 0.95,
-                                       matched_by="pending_proposal.answer")
-                        whole = route(_asked_cmd.replace("{answer}", _detail) if "{answer}" in _asked_cmd
-                                      else f"{_asked_cmd} {_detail}".strip())
-                        if str(whole.get("action") or "").upper() == str(waiting.get("action") or "").upper():
-                            whole.setdefault("meta", {})
-                            whole["meta"]["matched_by"] = "pending_proposal.answer"
-                            return whole
-                        return None
-                    follow = _pp.follow_up_on(prop, text)
-                    if follow:
-                        return _mk(follow["action"], follow["args"], 0.9,
-                                   matched_by="pending_proposal.follow_up",
-                                   meta_extra={"follow_up_of": follow["listed_by"],
-                                               "follow_up_item": (follow.get("item") or {}).get("n")})
-                    if offered and is_affirmation(low):
-                        _pp.clear_pending_proposal()
-                        return None
-                except Exception:
-                    _SWLOG.debug("pending proposal stage failed", exc_info=True)
-                    return None
+        try:
+            from eli.runtime import pending_proposal as _pp
+            prop = _pp.get_follow_up()
+            if not prop:
                 return None
-
-            return (
-                ("pending_habit_confirm", _stage_pending_habit_confirm),
-                ("pending_code_fix_confirm", _stage_pending_code_fix_confirm),
-                ("pending_remediation_confirm", _stage_pending_remediation_confirm),
-                ("timestamp_and_shell_followup", _stage_timestamp_and_shell_followup),
-                ("pending_proposal_confirm", _stage_pending_proposal_confirm),
-                ("read_linked_page", lambda t, *a, **k: _eli_linked_page_prepass(str(t or ""))),
-                ("parser", _stage_parser),
-                ("runtime_question", _stage_runtime_question),
-                ("report_question", _stage_report_question),
-                ("mcp_explicit", _stage_mcp_explicit),
-                ("computer_use_explicit", _stage_computer_use_explicit),
-                ("precedence", _stage_precedence),
-                ("identity_audit", _stage_identity_audit),
-                ("frontier_status", _stage_frontier_status),
-                ("memory_runtime_lock", _stage_memory_runtime_lock),
-                ("gui_actual_scan", _stage_gui_actual_scan),
-                ("agenda", lambda t, *a, **k: _eli_agenda_prepass(t)),
-                ("self_report_recent_updates", _stage_self_report_recent_updates),
-                ("recent_memory", _stage_recent_memory),
-                ("memory_count", _stage_memory_count),
-                ("profile_scope_explicit", _stage_profile_scope_explicit),
-                ("final_memory_contract", _stage_final_memory_contract),
-                ("runtime_or_name_contract", _stage_runtime_or_name_contract),
-                ("generate_script_prepass", _stage_generate_script_prepass),
-                ("runtime_cognition_failure_guard", _stage_runtime_cognition_failure_guard),
-                ("self_improvement_guard", _stage_self_improvement_guard),
-                ("personal_memory_pre_route", _stage_personal_memory_pre_route),
-                ("lrf_pre_route", _stage_lrf_pre_route),
-                ("resume_task_pre_route", _stage_resume_task_pre_route),
-                ("multi_command_prepass", lambda t, *a, **k: _eli_multi_command_prepass(t)),
-                ("schedule_prepass", lambda t, *a, **k: _eli_schedule_prepass(t)),
-                ("set_user_name", _stage_set_user_name),
-                ("set_communication_style", _stage_set_communication_style),
-                ("portable_route", _stage_portable_route),
-                ("weather_prepass", lambda t, *a, **k: _eli_weather_prepass(t)),
-                ("voice_contract", _stage_voice_contract),
-                ("persona_override", _stage_persona_override),
-                ("followup_passthrough", _stage_followup_passthrough),
-                ("identity_contract", _stage_identity_contract),
-                ("web_lookup", _stage_web_lookup),
-                ("core_router", _stage_core_router),
+            low = re.sub(r"\s+", " ", str(text or "").strip().lower())
+            from eli.runtime.grounded_remediation import (
+                is_affirmation, is_negation,
             )
+            _said = low.split()
 
-        _ELI_ROUTE_PRIORITY_STAGES = _eli_route_priority_stages()
-        _ELI_STATE_STAGES = frozenset(("pending_habit_confirm", "pending_code_fix_confirm", "pending_remediation_confirm",
-                                       "timestamp_and_shell_followup", "pending_proposal_confirm", "read_linked_page"))
+            def _first(reader):
+                return next((i for i in range(1, len(_said) + 1) if reader(" ".join(_said[:i]))), None)
 
-        def _eli_route_apply_post_contracts(raw, out):
-            out = _eli_media_contract_post(raw, out)
-            out = _eli_phase38_media_query_cleaner_post(out)
-            out = _eli_phase38_tiny_fragment_post(raw, out)
-            out = _eli_phase38_personal_memory_summary_compat_post(out)
-            out = _eli_phase38_identity_scope_post(raw, out)
+            _no_at, _yes_at = _first(is_negation), _first(is_affirmation)
+            if _no_at is not None and (_yes_at is None or _no_at < _yes_at):
+                _pp.clear_pending_proposal()
+                return None
+            offered = bool(prop.get("command") or prop.get("items"))
+            chosen = []
+            if offered and _pp.is_consent(low):
+                chosen = _pp.chosen_items(prop, low)
+            elif offered:
+                chosen = _pp.selection(prop, low)
+            if chosen:
+                _pp.clear_pending_proposal()
+                got = _pp.agreed(chosen, offer=prop.get("question") or prop.get("summary") or "",
+                                 written=prop.get("written") or "")
+                cmds = got["commands"]
+                if got["tasks"] or got["explicit"] or got["saves"] or got.get("shell"):
+                    return _mk("CHAT", {"message": text, "agreed": got}, 0.95,
+                               matched_by="pending_proposal.confirm")
+                if len(cmds) == 1:
+                    routed = route(cmds[0])
+                    if isinstance(routed, dict):
+                        routed.setdefault("meta", {})
+                        routed["meta"]["matched_by"] = "pending_proposal.confirm"
+                        routed["meta"]["rerouted_from_proposal"] = cmds[0]
+                        return routed
+                elif cmds:
+                    return _mk("MULTI_COMMAND", {"commands": cmds, "raw": " and ".join(cmds),
+                                                 "results_only": True}, 0.95,
+                               matched_by="pending_proposal.confirm")
+                return None
+            waiting = prop.get("awaiting") if isinstance(prop.get("awaiting"), dict) else None
+            if waiting and _pp.is_the_detail(text, waiting.get("needs")):
+                _pp.clear_pending_proposal()
+                _asked_cmd = str(waiting.get("command") or "")
+                _detail = _pp.detail_of(text, waiting.get("needs"))
+                if waiting.get("arg") and waiting.get("action"):
+                    return _mk(str(waiting["action"]).upper(),
+                               {**dict(waiting.get("args") or {}), str(waiting["arg"]): _detail}, 0.95,
+                               matched_by="pending_proposal.answer")
+                whole = route(_asked_cmd.replace("{answer}", _detail) if "{answer}" in _asked_cmd
+                              else f"{_asked_cmd} {_detail}".strip())
+                if str(whole.get("action") or "").upper() == str(waiting.get("action") or "").upper():
+                    whole.setdefault("meta", {})
+                    whole["meta"]["matched_by"] = "pending_proposal.answer"
+                    return whole
+                return None
+            follow = _pp.follow_up_on(prop, text)
+            if follow:
+                return _mk(follow["action"], follow["args"], 0.9,
+                           matched_by="pending_proposal.follow_up",
+                           meta_extra={"follow_up_of": follow["listed_by"],
+                                       "follow_up_item": (follow.get("item") or {}).get("n")})
+            if offered and is_affirmation(low):
+                _pp.clear_pending_proposal()
+                return None
+        except Exception:
+            _SWLOG.debug("pending proposal stage failed", exc_info=True)
+            return None
+        return None
 
-            if isinstance(out, dict):
-                low = _eli_profile_scope_low(raw)
-                action = str(out.get("action") or "").upper()
+    return (
+        ("pending_habit_confirm", _stage_pending_habit_confirm),
+        ("pending_code_fix_confirm", _stage_pending_code_fix_confirm),
+        ("pending_remediation_confirm", _stage_pending_remediation_confirm),
+        ("timestamp_and_shell_followup", _stage_timestamp_and_shell_followup),
+        ("pending_proposal_confirm", _stage_pending_proposal_confirm),
+        ("read_linked_page", lambda t, *a, **k: _eli_linked_page_prepass(str(t or ""))),
+        ("parser", _stage_parser),
+        ("runtime_question", _stage_runtime_question),
+        ("report_question", _stage_report_question),
+        ("mcp_explicit", _stage_mcp_explicit),
+        ("computer_use_explicit", _stage_computer_use_explicit),
+        ("precedence", _stage_precedence),
+        ("identity_audit", _stage_identity_audit),
+        ("frontier_status", _stage_frontier_status),
+        ("memory_runtime_lock", _stage_memory_runtime_lock),
+        ("gui_actual_scan", _stage_gui_actual_scan),
+        ("agenda", lambda t, *a, **k: _eli_agenda_prepass(t)),
+        ("self_report_recent_updates", _stage_self_report_recent_updates),
+        ("recent_memory", _stage_recent_memory),
+        ("memory_count", _stage_memory_count),
+        ("profile_scope_explicit", _stage_profile_scope_explicit),
+        ("final_memory_contract", _stage_final_memory_contract),
+        ("runtime_or_name_contract", _stage_runtime_or_name_contract),
+        ("generate_script_prepass", _stage_generate_script_prepass),
+        ("runtime_cognition_failure_guard", _stage_runtime_cognition_failure_guard),
+        ("self_improvement_guard", _stage_self_improvement_guard),
+        ("personal_memory_pre_route", _stage_personal_memory_pre_route),
+        ("lrf_pre_route", _stage_lrf_pre_route),
+        ("resume_task_pre_route", _stage_resume_task_pre_route),
+        ("multi_command_prepass", lambda t, *a, **k: _eli_multi_command_prepass(t)),
+        ("schedule_prepass", lambda t, *a, **k: _eli_schedule_prepass(t)),
+        ("set_user_name", _stage_set_user_name),
+        ("set_communication_style", _stage_set_communication_style),
+        ("portable_route", _stage_portable_route),
+        ("weather_prepass", lambda t, *a, **k: _eli_weather_prepass(t)),
+        ("persona_override", _stage_persona_override),
+        ("followup_passthrough", _stage_followup_passthrough),
+        ("identity_contract", _stage_identity_contract),
+        ("web_lookup", _stage_web_lookup),
+        ("core_router", _stage_core_router),
+    )
 
-                if action == "PERSONAL_MEMORY_SUMMARY" and _eli_is_generic_profile_inventory(low):
-                    out = dict(out)
-                    out["args"] = dict(out.get("args") or {})
-                    out["args"]["question"] = str(raw or "")
-                    out["args"]["profile_scope"] = "inventory_only"
-                    out["meta"] = dict(out.get("meta") or {})
-                    out["meta"]["profile_scope_contract"] = "inventory_only"
-                    out["meta"]["forbid_preference_detail"] = True
-                    out["meta"]["forbid_project_detail"] = True
-                    out["meta"]["active_user_scoped"] = True
+_ELI_ROUTE_PRIORITY_STAGES = _eli_route_priority_stages()
+_ELI_STATE_STAGES = frozenset(("pending_habit_confirm", "pending_code_fix_confirm", "pending_remediation_confirm",
+                               "timestamp_and_shell_followup", "pending_proposal_confirm", "read_linked_page"))
 
-                if action == "MEMORY_STATUS" and _eli_is_memory_count_question(raw):
-                    out = dict(out)
-                    out["args"] = dict(out.get("args") or {})
-                    out["args"]["question"] = str(raw or "")
-                    out["args"]["memory_scope"] = "count_only"
-                    out["meta"] = dict(out.get("meta") or {})
-                    out["meta"]["matched_by"] = "memory.count.grounded_synthesis.post_route"
-                    out["meta"]["requires_grounded_synthesis"] = True
-                    out["meta"]["requires_output_validation"] = True
-                    out["meta"]["quick_direct_allowed"] = True
-                    out["meta"]["forbid_unverified_generation"] = True
+def _eli_route_apply_post_contracts(raw, out):
+    out = _eli_media_contract_post(raw, out)
+    out = _eli_phase38_media_query_cleaner_post(out)
+    out = _eli_phase38_tiny_fragment_post(raw, out)
+    out = _eli_phase38_personal_memory_summary_compat_post(out)
+    out = _eli_phase38_identity_scope_post(raw, out)
 
-            return out
+    if isinstance(out, dict):
+        low = _eli_profile_scope_low(raw)
+        action = str(out.get("action") or "").upper()
 
-        _ELI_WORD_RULE_STAGES = frozenset((
-            "schedule_prepass", "portable_route", "voice_contract", "web_lookup", "core_router"))
-        _ELI_REPLY_STAGES = frozenset((
-            "pending_habit_confirm", "pending_code_fix_confirm", "pending_remediation_confirm",
-            "pending_proposal_confirm", "mcp_explicit", "computer_use_explicit", "multi_command_prepass"))
+        if action == "PERSONAL_MEMORY_SUMMARY" and _eli_is_generic_profile_inventory(low):
+            out = dict(out)
+            out["args"] = dict(out.get("args") or {})
+            out["args"]["question"] = str(raw or "")
+            out["args"]["profile_scope"] = "inventory_only"
+            out["meta"] = dict(out.get("meta") or {})
+            out["meta"]["profile_scope_contract"] = "inventory_only"
+            out["meta"]["forbid_preference_detail"] = True
+            out["meta"]["forbid_project_detail"] = True
+            out["meta"]["active_user_scoped"] = True
 
-        def _eli_fits(text, candidate):
-            try:
-                from eli.execution.route_contracts import fits
-                from eli.runtime.command_splitter import without_correction_lead
-                return fits(without_correction_lead(text), candidate)
-            except Exception:
-                _SWLOG.debug("fits check failed", exc_info=True)
-                return True
+        if action == "MEMORY_STATUS" and _eli_is_memory_count_question(raw):
+            out = dict(out)
+            out["args"] = dict(out.get("args") or {})
+            out["args"]["question"] = str(raw or "")
+            out["args"]["memory_scope"] = "count_only"
+            out["meta"] = dict(out.get("meta") or {})
+            out["meta"]["matched_by"] = "memory.count.grounded_synthesis.post_route"
+            out["meta"]["requires_grounded_synthesis"] = True
+            out["meta"]["requires_output_validation"] = True
+            out["meta"]["quick_direct_allowed"] = True
+            out["meta"]["forbid_unverified_generation"] = True
 
-        def _eli_told(stage_name, text, candidate) -> bool:
-            """Whether a stage's match is carried out. By what the action does, not only by which
+    return out
+
+_ELI_WORD_RULE_STAGES = frozenset((
+    "schedule_prepass", "portable_route", "voice_contract", "web_lookup", "core_router"))
+_ELI_REPLY_STAGES = frozenset((
+    "pending_habit_confirm", "pending_code_fix_confirm", "pending_remediation_confirm",
+    "pending_proposal_confirm", "mcp_explicit", "computer_use_explicit", "multi_command_prepass"))
+
+def _eli_fits(text, candidate):
+    try:
+        from eli.execution.route_contracts import fits
+        from eli.runtime.command_splitter import without_correction_lead
+        return fits(without_correction_lead(text), candidate)
+    except Exception:
+        _SWLOG.debug("fits check failed", exc_info=True)
+        return True
+
+def _eli_told(stage_name, text, candidate) -> bool:
+    """Whether a stage's match is carried out. By what the action does, not only by which
             stage matched it: every stage's rules match words, and "you remind me of my brother" set
             an alarm from a stage the six word-rule stages did not include. An action that changes
             something is carried out only when a sentence of the message tells ELI to do it
             (route_contracts.fits); a word-rule stage's reading action only when it was asked for."""
-            if stage_name in _ELI_REPLY_STAGES or not isinstance(candidate, dict):
-                return True
-            try:
-                from eli.execution.route_contracts import (asks_what_was_done, cannot_take, changes_something,
-                                                           does_work)
-                action = candidate.get("action")
-                mismatch = cannot_take(text, candidate)
-                if mismatch:
-                    _SWLOG.debug("[ROUTER] %s is not for this: %s", action, mismatch)
-                    return False
-                if (changes_something(action) or does_work(action)) and asks_what_was_done(text):
-                    return False
-                if stage_name in _ELI_WORD_RULE_STAGES or changes_something(action):
-                    return _eli_fits(text, candidate)
-            except Exception:
-                _SWLOG.debug("route gate failed", exc_info=True)
-            return True
+    if stage_name in _ELI_REPLY_STAGES or not isinstance(candidate, dict):
+        return True
+    try:
+        from eli.execution.route_contracts import (asks_what_was_done, cannot_take, changes_something,
+                                                   does_work)
+        action = candidate.get("action")
+        mismatch = cannot_take(text, candidate)
+        if mismatch:
+            _SWLOG.debug("[ROUTER] %s is not for this: %s", action, mismatch)
+            return False
+        if (changes_something(action) or does_work(action)) and asks_what_was_done(text):
+            return False
+        if stage_name in _ELI_WORD_RULE_STAGES or changes_something(action):
+            return _eli_fits(text, candidate)
+    except Exception:
+        _SWLOG.debug("route gate failed", exc_info=True)
+    return True
 
-        def _eli_target_took_the_rest(whole) -> bool:
-            """Whether a command took the rest of the message as its target: "open steam, set an
+def _eli_target_took_the_rest(whole) -> bool:
+    """Whether a command took the rest of the message as its target: "open steam, set an
             alarm for 30 minutes, and tell me the meaning of life" opened an app by that whole
             name, and "look up the tide tables and tell me what you can see" searched for the instruction."""
-            from eli.execution.route_contracts import TARGET_ARGS
-            from eli.runtime.command_splitter import holds_more_than_one
-            args = (whole or {}).get("args") or {}
-            return any(isinstance(args.get(k), str) and holds_more_than_one(args[k]) for k in TARGET_ARGS)
+    from eli.execution.route_contracts import TARGET_ARGS
+    from eli.runtime.command_splitter import holds_more_than_one
+    args = (whole or {}).get("args") or {}
+    return any(isinstance(args.get(k), str) and holds_more_than_one(args[k]) for k in TARGET_ARGS)
 
-        def _eli_carried_by(tells, told, whole, told_parts=()) -> bool:
-            """Whether the command the whole message routed to carries this instruction: it is that
+def _eli_carried_by(tells, told, whole, told_parts=()) -> bool:
+    """Whether the command the whole message routed to carries this instruction: it is that
             command with what the instructions name ("write a note saying buy milk", "open the
             browser and search kite"), or the instruction is inside what it was given ("call mom" in
             the note's text). "open steam, set an alarm for 30 minutes" set the timer and left "open
@@ -5710,297 +5590,293 @@ try:
             played a search for the complaint and the song together, because the whole message had
             also routed to a play. What the whole command was given has to be said by the
             instructions that are that command (`told_parts`, with this one)."""
-            from eli.execution.route_contracts import TARGET_ARGS
-            words = lambda t: re.findall(r"[a-z0-9']+", str(t).lower())   # noqa: E731
-            whole_args = (whole or {}).get("args") or {}
-            action = str((whole or {}).get("action") or "").upper()
-            if str((told or {}).get("action") or "").upper() == action:
-                said = set()
-                for part_tells, part_told in [(tells, told), *told_parts]:
-                    if str((part_told or {}).get("action") or "").upper() != action:
-                        continue
-                    part_args = (part_told or {}).get("args") or {}
-                    said |= set(words(part_tells)) | {w for k in TARGET_ARGS if isinstance(part_args.get(k), str)
-                                                      for w in words(part_args[k])}
-                return all(w in said for k in TARGET_ARGS if isinstance(whole_args.get(k), str)
-                           for w in words(whole_args[k]))
-            given = " ".join(str(v) for v in whole_args.values() if isinstance(v, str))
-            return bool(words(tells)) and " ".join(words(tells)) in " ".join(words(given))
+    from eli.execution.route_contracts import TARGET_ARGS
+    words = lambda t: re.findall(r"[a-z0-9']+", str(t).lower())   # noqa: E731
+    whole_args = (whole or {}).get("args") or {}
+    action = str((whole or {}).get("action") or "").upper()
+    if str((told or {}).get("action") or "").upper() == action:
+        said = set()
+        for part_tells, part_told in [(tells, told), *told_parts]:
+            if str((part_told or {}).get("action") or "").upper() != action:
+                continue
+            part_args = (part_told or {}).get("args") or {}
+            said |= set(words(part_tells)) | {w for k in TARGET_ARGS if isinstance(part_args.get(k), str)
+                                              for w in words(part_args[k])}
+        return all(w in said for k in TARGET_ARGS if isinstance(whole_args.get(k), str)
+                   for w in words(whole_args[k]))
+    given = " ".join(str(v) for v in whole_args.values() if isinstance(v, str))
+    return bool(words(tells)) and " ".join(words(tells)) in " ".join(words(given))
 
-        def _eli_what_it_points_back_at(parts, routed, *args, **kwargs):
-            """"..., and yes - keep March 3rd as the boiler service day, remember that": an instruction whose object only
+def _eli_what_it_points_back_at(parts, routed, *args, **kwargs):
+    """"..., and yes - keep March 3rd as the boiler service day, remember that": an instruction whose object only
             points back ("remember that", "write that down") is about the clause said just before it, when what it then
             routes to keeps words (the catalogue says it takes a text). Read alone, "remember that" asked for ELI's last
             reply, and the birthday was never stored. The clause it takes is no longer talk."""
-            from eli.execution.effectors.registry import facets_of
-            from eli.execution.route_contracts import is_command
-            from eli.runtime.command_splitter import _CLAUSE_END, _LEAD, POINTS_BACK_ONLY
-            parts, routed = [dict(p) for p in parts], list(routed)
-            for at in range(1, len(parts)):
-                ask = POINTS_BACK_ONLY.match(_without_courtesy(parts[at]["tells"] or ""))
-                if not ask or parts[at - 1]["tells"] or not parts[at - 1]["said"].strip():
-                    continue
-                clause = _LEAD.sub("", _CLAUSE_END.split(parts[at - 1]["said"].strip(" ,;.!"))[-1], count=1).strip(" ,;.!")
-                if not clause:
-                    continue
-                filled = f"{ask.group('verb')}{ask.group('down') or ''} that {clause}"
-                told = _eli_route_with_courtesy(filled, *args, **kwargs)
-                if is_command(told) and "text" in (facets_of(str(told.get("action") or "")).get("takes") or {}):
-                    routed[at] = (filled, told)
-                    parts[at] = {"said": f"{parts[at - 1]['said']} {parts[at]['said']}", "tells": filled}
-                    parts[at - 1] = {"said": "", "tells": ""}
-            return parts, routed
+    from eli.execution.effectors.registry import facets_of
+    from eli.execution.route_contracts import is_command
+    from eli.runtime.command_splitter import _CLAUSE_END, _LEAD, POINTS_BACK_ONLY
+    parts, routed = [dict(p) for p in parts], list(routed)
+    for at in range(1, len(parts)):
+        ask = POINTS_BACK_ONLY.match(_without_courtesy(parts[at]["tells"] or ""))
+        if not ask or parts[at - 1]["tells"] or not parts[at - 1]["said"].strip():
+            continue
+        clause = _LEAD.sub("", _CLAUSE_END.split(parts[at - 1]["said"].strip(" ,;.!"))[-1], count=1).strip(" ,;.!")
+        if not clause:
+            continue
+        filled = f"{ask.group('verb')}{ask.group('down') or ''} that {clause}"
+        told = _eli_route_with_courtesy(filled, *args, **kwargs)
+        if is_command(told) and "text" in (facets_of(str(told.get("action") or "")).get("takes") or {}):
+            routed[at] = (filled, told)
+            parts[at] = {"said": f"{parts[at - 1]['said']} {parts[at]['said']}", "tells": filled}
+            parts[at - 1] = {"said": "", "tells": ""}
+    return parts, routed
 
-        def _eli_said_to_eli(parts, routed):
-            """"WHY ARE YOU STILL OPENING THINGS I NEVER ASKED FOR?! STOP!!": a verb with nothing to act on, beside
+def _eli_said_to_eli(parts, routed):
+    """"WHY ARE YOU STILL OPENING THINGS I NEVER ASKED FOR?! STOP!!": a verb with nothing to act on, beside
             talk about what ELI is doing, is said to ELI about that, and is answered with the rest. Read alone, "STOP"
             stopped the film in the browser. Said beside anything else ("ugh, this song. stop") it is carried out."""
-            from eli.cognition.self_claims import about_eli
-            from eli.execution.route_contracts import is_command
-            from eli.execution.routing.command_parser import read as read_command
-            talk = " ".join(p["said"] for p, (t, o) in zip(parts, routed) if not (t and is_command(o))).strip()
-            if not talk or not about_eli(talk):
-                return routed
-            out = []
-            for tells, told in routed:
-                said = read_command(_without_courtesy(tells)) if tells and is_command(told) else None
-                out.append((tells, None) if said is not None and not said.object and not said.modifiers else (tells, told))
-            return out
+    from eli.cognition.self_claims import about_eli
+    from eli.execution.route_contracts import is_command
+    from eli.execution.routing.command_parser import read as read_command
+    talk = " ".join(p["said"] for p, (t, o) in zip(parts, routed) if not (t and is_command(o))).strip()
+    if not talk or not about_eli(talk):
+        return routed
+    out = []
+    for tells, told in routed:
+        said = read_command(_without_courtesy(tells)) if tells and is_command(told) else None
+        out.append((tells, None) if said is not None and not said.object and not said.modifiers else (tells, told))
+    return out
 
-        def _eli_instructions_and_talk(text, whole, *args, **kwargs):
-            """A message of several sentences or instructions that is not one command: the ones that
+def _eli_instructions_and_talk(text, whole, *args, **kwargs):
+    """A message of several sentences or instructions that is not one command: the ones that
             tell ELI to do something are carried out, and the rest is talk to be answered.
 
             "see, you can do it! open spotify" was answered by the model alone, which wrote that
             it had opened Spotify. A complaint ending in "open nasa website" stopped the film and
             never opened anything."""
-            try:
-                from eli.execution.route_contracts import goes_by_what_was_found, is_command
-                from eli.runtime.command_splitter import read_message
-                from eli.cognition.supplied_in_message import supplied_as_data, without_supplied_text
-                if supplied_as_data(text):
-                    return None
-                if ((whole or {}).get("meta") or {}).get("matched_by") == "parser.saying":
-                    return None
-                own_words = without_supplied_text(text)
-                chained = is_command(whole) or bool(((whole or {}).get("meta") or {}).get("not_told"))
-                parts = read_message(own_words, chains=chained)
-                if not (2 <= len(parts) <= 12):
-                    return None
-                steps, talk, told_parts = [], [], []
-                routed = [(part["tells"], _eli_route_with_courtesy(part["tells"], *args, **kwargs) if part["tells"] else None)
-                          for part in parts]
-                parts, routed = _eli_what_it_points_back_at(parts, routed, *args, **kwargs)
-                routed = _eli_said_to_eli(parts, routed)
-                if goes_by_what_was_found(routed):
-                    return _mk("EXECUTE_GOAL", {"goal": own_words}, 0.92, matched_by="message.task")
-                for part, (tells, told) in zip(parts, routed):
-                    if tells and is_command(told):
-                        steps.append(tells.rstrip(" .!"))
-                        told_parts.append((tells, told))
-                    else:
-                        talk.append(part["said"])
-                from eli.execution.effectors.registry import facets_of
-                from eli.execution.route_contracts import changes_something
-                _whole_facets = facets_of(str((whole or {}).get("action") or ""))
-                if (not steps and is_command(whole) and not changes_something(whole.get("action"))
-                        and _whole_facets.get("takes") == {} and _whole_facets.get("direct")):
-                    from eli.execution.routing.command_parser import talk as _talk
-                    from eli.memory.salience import is_question
-                    asked = [p["said"] for p in parts if not p["tells"] and str(
-                        (_eli_route_with_courtesy(p["said"], *args, **kwargs) or {}).get("action")) == str(whole.get("action"))]
-                    others = [p["said"] for p in parts if p["said"] not in asked]
-                    rest = " ".join(others).strip()
-                    if len(asked) == 1 and any(is_question(o) and _talk(o) for o in others):
-                        return _mk("CHAT", {"message": text, "agreed": {"commands": asked, "tasks": [rest], "offer": "",
-                                                                         "rest_of_message": True}},
-                                   0.95, matched_by="message.instructions_and_talk")
-                if not steps or len(steps) > 5:
-                    return None
-                if (is_command(whole) and not _eli_target_took_the_rest(whole)
-                        and all(_eli_carried_by(tells, told, whole, told_parts) for tells, told in told_parts)):
-                    return None
-                rest = " ".join(talk).strip()
-                if len(re.findall(r"[A-Za-z0-9']+", _without_courtesy(rest) if rest else "")) < 3:
-                    rest = ""
-                if (rest and len(told_parts) == 1 and not changes_something(told_parts[0][1].get("action"))
-                        and not re.search(r"\b(?:this|that|these|those|it|them)\b", told_parts[0][0], re.I)):
-                    out = dict(told_parts[0][1])
-                    out["meta"] = dict(out.get("meta") or {}, read_as="message.read_and_answer")
-                    return out
-                if not rest:
-                    if len(steps) == 1:
-                        out = _eli_route_with_courtesy(steps[0], *args, **kwargs)
-                        out.setdefault("meta", {})["read_as"] = "message.instructions"
-                        return out
-                    return _mk("MULTI_COMMAND", {"commands": steps, "raw": text}, 0.92,
-                               matched_by="message.instructions")
-                return _mk("CHAT", {"message": text,
-                                    "agreed": {"commands": steps, "tasks": [rest], "offer": "",
-                                               "rest_of_message": True}},
+    try:
+        from eli.execution.route_contracts import goes_by_what_was_found, is_command
+        from eli.runtime.command_splitter import read_message
+        from eli.cognition.supplied_in_message import supplied_as_data, without_supplied_text
+        if supplied_as_data(text):
+            return None
+        if ((whole or {}).get("meta") or {}).get("matched_by") == "parser.saying":
+            return None
+        own_words = without_supplied_text(text)
+        chained = is_command(whole) or bool(((whole or {}).get("meta") or {}).get("not_told"))
+        parts = read_message(own_words, chains=chained)
+        if not (2 <= len(parts) <= 12):
+            return None
+        steps, talk, told_parts = [], [], []
+        routed = [(part["tells"], _eli_route_with_courtesy(part["tells"], *args, **kwargs) if part["tells"] else None)
+                  for part in parts]
+        parts, routed = _eli_what_it_points_back_at(parts, routed, *args, **kwargs)
+        routed = _eli_said_to_eli(parts, routed)
+        if goes_by_what_was_found(routed):
+            return _mk("EXECUTE_GOAL", {"goal": own_words}, 0.92, matched_by="message.task")
+        for part, (tells, told) in zip(parts, routed):
+            if tells and is_command(told):
+                steps.append(tells.rstrip(" .!"))
+                told_parts.append((tells, told))
+            else:
+                talk.append(part["said"])
+        from eli.execution.effectors.registry import facets_of
+        from eli.execution.route_contracts import changes_something
+        _whole_facets = facets_of(str((whole or {}).get("action") or ""))
+        if (not steps and is_command(whole) and not changes_something(whole.get("action"))
+                and _whole_facets.get("takes") == {} and _whole_facets.get("direct")):
+            from eli.execution.routing.command_parser import talk as _talk
+            from eli.memory.salience import is_question
+            asked = [p["said"] for p in parts if not p["tells"] and str(
+                (_eli_route_with_courtesy(p["said"], *args, **kwargs) or {}).get("action")) == str(whole.get("action"))]
+            others = [p["said"] for p in parts if p["said"] not in asked]
+            rest = " ".join(others).strip()
+            if len(asked) == 1 and any(is_question(o) and _talk(o) for o in others):
+                return _mk("CHAT", {"message": text, "agreed": {"commands": asked, "tasks": [rest], "offer": "",
+                                                                 "rest_of_message": True}},
                            0.95, matched_by="message.instructions_and_talk")
-            except Exception:
-                _SWLOG.debug("sentence reading failed", exc_info=True)
-                return None
-
-        def _eli_route_with_courtesy(raw="", *args, **kwargs):
-            text = str(raw or "")
-            clean = _without_courtesy(text)
-            if clean != text:
-                out = _eli_priority_route_core(clean, *args, **kwargs)
-                if isinstance(out, dict) and str(out.get("action") or "").upper() not in ("", "CHAT"):
-                    return out
-            out = _eli_priority_route_core(text, *args, **kwargs)
-            addressed = _ADDRESSED.match(text)
-            if addressed and isinstance(out, dict) and str(out.get("action") or "").upper() in ("", "CHAT"):
-                from eli.execution.route_contracts import is_command
-                if len(addressed.group("cmd").split()) > 1:
-                    return out
-                alone = _eli_priority_route_core(addressed.group("cmd"), *args, **kwargs)
-                if is_command(alone):
-                    return alone
+        if not steps or len(steps) > 5:
+            return None
+        if (is_command(whole) and not _eli_target_took_the_rest(whole)
+                and all(_eli_carried_by(tells, told, whole, told_parts) for tells, told in told_parts)):
+            return None
+        rest = " ".join(talk).strip()
+        if len(re.findall(r"[A-Za-z0-9']+", _without_courtesy(rest) if rest else "")) < 3:
+            rest = ""
+        if (rest and len(told_parts) == 1 and not changes_something(told_parts[0][1].get("action"))
+                and not re.search(r"\b(?:this|that|these|those|it|them)\b", told_parts[0][0], re.I)):
+            out = dict(told_parts[0][1])
+            out["meta"] = dict(out.get("meta") or {}, read_as="message.read_and_answer")
             return out
+        if not rest:
+            if len(steps) == 1:
+                out = _eli_route_with_courtesy(steps[0], *args, **kwargs)
+                out.setdefault("meta", {})["read_as"] = "message.instructions"
+                return out
+            return _mk("MULTI_COMMAND", {"commands": steps, "raw": text}, 0.92,
+                       matched_by="message.instructions")
+        return _mk("CHAT", {"message": text,
+                            "agreed": {"commands": steps, "tasks": [rest], "offer": "",
+                                       "rest_of_message": True}},
+                   0.95, matched_by="message.instructions_and_talk")
+    except Exception:
+        _SWLOG.debug("sentence reading failed", exc_info=True)
+        return None
 
-        def _eli_misspelt_command(text, whole, *args, **kwargs):
-            """A short message that is a command with a letter wrong ("vol don"): the one reading
+def _eli_route_with_courtesy(raw="", *args, **kwargs):
+    text = str(raw or "")
+    clean = _without_courtesy(text)
+    if clean != text:
+        out = _eli_priority_route_core(clean, *args, **kwargs)
+        if isinstance(out, dict) and str(out.get("action") or "").upper() not in ("", "CHAT"):
+            return out
+    out = _eli_priority_route_core(text, *args, **kwargs)
+    addressed = _ADDRESSED.match(text)
+    if addressed and isinstance(out, dict) and str(out.get("action") or "").upper() in ("", "CHAT"):
+        from eli.execution.route_contracts import is_command
+        if len(addressed.group("cmd").split()) > 1:
+            return out
+        alone = _eli_priority_route_core(addressed.group("cmd"), *args, **kwargs)
+        if is_command(alone):
+            return alone
+    return out
+
+def _eli_misspelt_command(text, whole, *args, **kwargs):
+    """A short message that is a command with a letter wrong ("vol don"): the one reading
             with a word corrected that routes to a command. It went to chat, which wrote "Volume
             down again." while nothing ran."""
-            try:
-                from eli.execution.route_contracts import TARGET_ARGS, is_command
-                from eli.runtime.command_splitter import COMPLETERS, misspelt_commands
-                if is_command(whole):
-                    return None
-                found = []
-                for reading, corrected in misspelt_commands(text):
-                    out = _eli_route_with_courtesy(reading, *args, **kwargs)
-                    given = " ".join(str(v) for k, v in (out.get("args") or {}).items()
-                                     if k in TARGET_ARGS + ("text", "message", "content") and isinstance(v, str))
-                    target = re.findall(r"[a-z]+", given.lower())
-                    if is_command(out) and corrected not in target and not (target and set(target) <= set(COMPLETERS)):
-                        found.append((reading, out))
-                if len({str(o.get("action")) for _r, o in found}) != 1:
-                    return None
-                reading, out = found[0]
-                out = dict(out)
-                out["meta"] = dict(out.get("meta") or {}, read_as=f"misspelt: {reading}")
-                return out
-            except Exception:
-                _SWLOG.debug("misspelling check failed", exc_info=True)
-                return None
+    try:
+        from eli.execution.route_contracts import TARGET_ARGS, is_command
+        from eli.runtime.command_splitter import COMPLETERS, misspelt_commands
+        if is_command(whole):
+            return None
+        found = []
+        for reading, corrected in misspelt_commands(text):
+            out = _eli_route_with_courtesy(reading, *args, **kwargs)
+            given = " ".join(str(v) for k, v in (out.get("args") or {}).items()
+                             if k in TARGET_ARGS + ("text", "message", "content") and isinstance(v, str))
+            target = re.findall(r"[a-z]+", given.lower())
+            if is_command(out) and corrected not in target and not (target and set(target) <= set(COMPLETERS)):
+                found.append((reading, out))
+        if len({str(o.get("action")) for _r, o in found}) != 1:
+            return None
+        reading, out = found[0]
+        out = dict(out)
+        out["meta"] = dict(out.get("meta") or {}, read_as=f"misspelt: {reading}")
+        return out
+    except Exception:
+        _SWLOG.debug("misspelling check failed", exc_info=True)
+        return None
 
-        def _eli_priority_route(raw="", *args, **kwargs):
-            try:
-                from eli.runtime.command_splitter import correction, starts_with_command
-                from eli.runtime.pending_proposal import get_follow_up
-                _repeated = correction(str(raw or ""))
-                if _repeated and starts_with_command(_repeated, after_lead=True) and not get_follow_up():
-                    raw = _repeated
-            except Exception:
-                _SWLOG.debug("correction lead not read", exc_info=True)
-            whole = _eli_route_with_courtesy(raw, *args, **kwargs)
-            said = str(raw or "")
-            routed = _eli_instructions_and_talk(said, whole, *args, **kwargs)
-            if routed:
-                return routed
-            try:
-                from eli.execution.route_contracts import asks_for_work_here, is_command
-                from eli.cognition.supplied_in_message import supplied_as_data
-                if not is_command(whole) and not supplied_as_data(said) and asks_for_work_here(said):
-                    return _mk("EXECUTE_GOAL", {"goal": said}, 0.9, matched_by="message.task")
-            except Exception:
-                _SWLOG.debug("task not read", exc_info=True)
-            try:
-                from eli.execution.routing.command_parser import read_as_talk
-                talked = read_as_talk(said, whole)
-            except (ImportError, AttributeError, TypeError, ValueError, OSError):
-                _SWLOG.debug("talk not read", exc_info=True)
-                talked = whole
-            return talked if talked is not whole else (_eli_misspelt_command(said, whole, *args, **kwargs) or whole)
+def _eli_priority_route(raw="", *args, **kwargs):
+    try:
+        from eli.runtime.command_splitter import correction, starts_with_command
+        from eli.runtime.pending_proposal import get_follow_up
+        _repeated = correction(str(raw or ""))
+        if _repeated and starts_with_command(_repeated, after_lead=True) and not get_follow_up():
+            raw = _repeated
+    except Exception:
+        _SWLOG.debug("correction lead not read", exc_info=True)
+    whole = _eli_route_with_courtesy(raw, *args, **kwargs)
+    said = str(raw or "")
+    routed = _eli_instructions_and_talk(said, whole, *args, **kwargs)
+    if routed:
+        return routed
+    try:
+        from eli.execution.route_contracts import asks_for_work_here, is_command
+        from eli.cognition.supplied_in_message import supplied_as_data
+        if not is_command(whole) and not supplied_as_data(said) and asks_for_work_here(said):
+            return _mk("EXECUTE_GOAL", {"goal": said}, 0.9, matched_by="message.task")
+    except Exception:
+        _SWLOG.debug("task not read", exc_info=True)
+    try:
+        from eli.execution.routing.command_parser import read_as_talk
+        talked = read_as_talk(said, whole)
+    except (ImportError, AttributeError, TypeError, ValueError, OSError):
+        _SWLOG.debug("talk not read", exc_info=True)
+        talked = whole
+    return talked if talked is not whole else (_eli_misspelt_command(said, whole, *args, **kwargs) or whole)
 
-        def _eli_priority_route_core(raw="", *args, **kwargs):
-            text = str(raw or "")
-            result = None
-            matched_by = "unmatched"
-            _trace = str(__import__("os").environ.get("ELI_PIPELINE_TRACE", "")).strip().lower() in {"1", "true", "yes", "on"}
-            _perf = __import__("time").perf_counter
-            _route_t0 = _perf()
+def _eli_priority_route_core(raw="", *args, **kwargs):
+    text = str(raw or "")
+    result = None
+    matched_by = "unmatched"
+    _trace = str(__import__("os").environ.get("ELI_PIPELINE_TRACE", "")).strip().lower() in {"1", "true", "yes", "on"}
+    _perf = __import__("time").perf_counter
+    _route_t0 = _perf()
 
-            if _trace:
-                _preview = text.replace("\n", " ").strip()
-                if len(_preview) > 160:
-                    _preview = _preview[:157] + "..."
-                log.debug(f"[PIPELINE][ROUTER] begin text={_preview!r}")
+    if _trace:
+        _preview = text.replace("\n", " ").strip()
+        if len(_preview) > 160:
+            _preview = _preview[:157] + "..."
+        log.debug(f"[PIPELINE][ROUTER] begin text={_preview!r}")
 
-            not_told = None
-            for stage_name, stage_fn in _ELI_ROUTE_PRIORITY_STAGES:
-                _stage_t0 = _perf() if _trace else 0.0
-                try:
-                    candidate = stage_fn(text, *args, **kwargs)
-                except Exception:
-                    candidate = None
-                if _trace:
-                    _dt = (_perf() - _stage_t0) * 1000.0
-                    log.debug(
-                        f"[PIPELINE][ROUTER] stage={stage_name} hit={candidate is not None} dt_ms={_dt:.2f}",
-                    )
-                if candidate is not None and not _eli_told(stage_name, text, candidate):
-                    not_told = not_told or {
-                        "action": str(candidate.get("action") or ""), "stage": stage_name,
-                        "matched_by": str((candidate.get("meta") or {}).get("matched_by") or "")}
-                    continue
-                if candidate is not None:
-                    result = candidate
-                    matched_by = stage_name
-                    break
+    not_told = None
+    for stage_name, stage_fn in _ELI_ROUTE_PRIORITY_STAGES:
+        _stage_t0 = _perf() if _trace else 0.0
+        try:
+            candidate = stage_fn(text, *args, **kwargs)
+        except Exception:
+            candidate = None
+        if _trace:
+            _dt = (_perf() - _stage_t0) * 1000.0
+            log.debug(
+                f"[PIPELINE][ROUTER] stage={stage_name} hit={candidate is not None} dt_ms={_dt:.2f}",
+            )
+        if candidate is not None and not _eli_told(stage_name, text, candidate):
+            not_told = not_told or {
+                "action": str(candidate.get("action") or ""), "stage": stage_name,
+                "matched_by": str((candidate.get("meta") or {}).get("matched_by") or "")}
+            continue
+        if candidate is not None:
+            result = candidate
+            matched_by = stage_name
+            break
 
-            if result is None:
-                result = {
-                    "action": "CHAT",
-                    "args": {"message": text},
-                    "confidence": 0.25,
-                    "meta": {"matched_by": "eli.priority_pipeline.fallback_chat"},
-                }
-            if not_told and str(result.get("action") or "").upper() in ("", "CHAT", "NOOP"):
-                result = {
-                    "action": "CHAT",
-                    "args": {"message": text},
-                    "confidence": 0.6,
-                    "meta": {"matched_by": "router.not_an_instruction", "not_told": not_told,
-                             "allow_chat_without_evidence": True},
-                }
-                matched_by = "not_an_instruction"
+    if result is None:
+        result = {
+            "action": "CHAT",
+            "args": {"message": text},
+            "confidence": 0.25,
+            "meta": {"matched_by": "eli.priority_pipeline.fallback_chat"},
+        }
+    if not_told and str(result.get("action") or "").upper() in ("", "CHAT", "NOOP"):
+        result = {
+            "action": "CHAT",
+            "args": {"message": text},
+            "confidence": 0.6,
+            "meta": {"matched_by": "router.not_an_instruction", "not_told": not_told,
+                     "allow_chat_without_evidence": True},
+        }
+        matched_by = "not_an_instruction"
 
-            if matched_by not in _ELI_STATE_STAGES and isinstance(result, dict):
-                from eli.execution.routing.command_parser import catalogue_phrase
-                named = catalogue_phrase(text)
-                if (named is not None and str(result.get("action") or "").upper() != named["action"]
-                        and _eli_told("catalogue_phrase", text, named)):
-                    result, matched_by = named, "catalogue_phrase"
+    if matched_by not in _ELI_STATE_STAGES and isinstance(result, dict):
+        from eli.execution.routing.command_parser import catalogue_phrase
+        named = catalogue_phrase(text)
+        if (named is not None and str(result.get("action") or "").upper() != named["action"]
+                and _eli_told("catalogue_phrase", text, named)):
+            result, matched_by = named, "catalogue_phrase"
 
-            contracted = _eli_route_apply_post_contracts(text, result)
-            if (isinstance(contracted, dict) and isinstance(result, dict)
-                    and str(contracted.get("action") or "").upper() != str(result.get("action") or "").upper()
-                    and not _eli_told("post_contract", text, contracted)):
-                contracted = result
-            result = contracted
-            if isinstance(result, dict):
-                meta = dict(result.get("meta") or {})
-                meta.setdefault("priority_pipeline_stage", matched_by)
-                result["meta"] = meta
-                if _trace:
-                    _total = (_perf() - _route_t0) * 1000.0
-                    log.debug(
-                        f"[PIPELINE][ROUTER] final action={result.get('action')} "
-                        f"confidence={result.get('confidence')} stage={matched_by} total_ms={_total:.2f}",
-                    )
-            return _eli_phase38_enrich_pdf_if_needed(text, result)
+    contracted = _eli_route_apply_post_contracts(text, result)
+    if (isinstance(contracted, dict) and isinstance(result, dict)
+            and str(contracted.get("action") or "").upper() != str(result.get("action") or "").upper()
+            and not _eli_told("post_contract", text, contracted)):
+        contracted = result
+    result = contracted
+    if isinstance(result, dict):
+        meta = dict(result.get("meta") or {})
+        meta.setdefault("priority_pipeline_stage", matched_by)
+        result["meta"] = meta
+        if _trace:
+            _total = (_perf() - _route_t0) * 1000.0
+            log.debug(
+                f"[PIPELINE][ROUTER] final action={result.get('action')} "
+                f"confidence={result.get('confidence')} stage={matched_by} total_ms={_total:.2f}",
+            )
+    return _eli_phase38_enrich_pdf_if_needed(text, result)
 
-        route = _eli_priority_route  # type: ignore[assignment]
-        route_intent = route
-        route_command = route
-        parse_command = route
-        classify = route
-
-        log.debug("[ROUTER] explicit priority pipeline installed")
-except Exception as _eli_route_priority_pipeline_err:
-    log.debug(f"[ROUTER] explicit priority pipeline install failed: {_eli_route_priority_pipeline_err}")
+route = _eli_priority_route  # type: ignore[assignment]
+route_intent = route
+route_command = route
+parse_command = route
+classify = route

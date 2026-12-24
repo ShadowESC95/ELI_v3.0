@@ -42,7 +42,7 @@ def test_meta_continuity_diagnostic_guard_actually_fires(text):
     swallowed it, silently downgrading these to bare CHAT with no contract."""
     import eli.execution.router_enhanced as R
 
-    out = R._ROUTE_CORE(text)
+    out = R._route_core(text)
 
     assert out["action"] == "CHAT"
     meta = out.get("meta") or {}
@@ -60,4 +60,4 @@ def test_core_route_does_not_raise_on_continuity_vocabulary():
                   "awareness", "reasoning mode", "constitutional",
                   "chain of thought", "pipeline", "fallback",
                   "runtime audit", "what is with", "why are you"):
-        R._ROUTE_CORE(f"can you {token}")
+        R._route_core(f"can you {token}")

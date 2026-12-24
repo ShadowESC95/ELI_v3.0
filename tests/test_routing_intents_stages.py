@@ -69,7 +69,7 @@ def test_each_stage_is_reachable_and_owns_its_intent(stage_name, text, action):
     assert direct is not None, f"{stage_name} did not claim {text!r}"
     assert direct["action"] == action
 
-    via_route = R._ROUTE_CORE(text)
+    via_route = R._route_core(text)
     assert via_route["action"] == action
 
 
@@ -111,7 +111,7 @@ def test_topic_without_a_verb_stays_unrouted():
     import eli.execution.router_enhanced as R
 
     for text in ("voice", "please accent", "voice now"):
-        assert R._ROUTE_CORE(text) is None, text
+        assert R._route_core(text) is None, text
 
 
 def test_execute_runs_only_a_command():

@@ -134,9 +134,7 @@ def main() -> int:
     gate_mod = importlib.import_module("eli.runtime.deterministic_grounding_gate")
     engine_mod = importlib.import_module("eli.kernel.engine")
 
-    if not getattr(router_mod, "_ELI_ROUTE_PRIORITY_PIPELINE_V1", False):
-        failures.append("Router priority pipeline flag is not active")
-    if not hasattr(router_mod, "_ELI_ROUTE_PRIORITY_STAGES"):
+    if not getattr(router_mod, "_ELI_ROUTE_PRIORITY_STAGES", ()):
         failures.append("Router stage table missing")
     if not getattr(exec_mod, "_ELI_EXECUTOR_MIDDLEWARE_TABLE", ()):
         failures.append("Executor middleware table missing")
@@ -164,7 +162,7 @@ def main() -> int:
             failures.append(f"Route mismatch for {prompt!r}: expected {expected}, got {got}")
 
     print("=== Runtime Flags ===")
-    print(f"router._ELI_ROUTE_PRIORITY_PIPELINE_V1={getattr(router_mod, '_ELI_ROUTE_PRIORITY_PIPELINE_V1', None)}")
+    print(f"router stages={[name for name, _st in getattr(router_mod, '_ELI_ROUTE_PRIORITY_STAGES', ())]}")
     print(f"executor middleware={[name for name, _mw in getattr(exec_mod, '_ELI_EXECUTOR_MIDDLEWARE_TABLE', ())]}")
     print(f"grounding._ELI_DETERMINISTIC_GROUNDING_POLICY_ENGINE_V1={getattr(gate_mod, '_ELI_DETERMINISTIC_GROUNDING_POLICY_ENGINE_V1', None)}")
     try:
