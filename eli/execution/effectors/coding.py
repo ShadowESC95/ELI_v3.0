@@ -673,7 +673,6 @@ def _h_fix_file(a, args):
     _bg = _maybe_background_code_work(a, args)
     if _bg is not None:
         return _bg
-    from pathlib import Path as _Path
     import re as _re_ff
     path = str(args.get("path") or "").strip()
     path = _re_ff.sub(r'^file\s+', '', path, flags=_re_ff.IGNORECASE).strip()

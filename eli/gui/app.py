@@ -3,7 +3,6 @@ ELI Launcher — hardware-aware model selector with auto-tuned parameters.
 """
 from __future__ import annotations
 import json
-import multiprocessing
 import sys
 from pathlib import Path
 

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from eli.core.sqlite_util import apply_pragmas
 import time
 import subprocess
 from pathlib import Path

@@ -11,7 +11,6 @@ from datetime import datetime
 
 import os
 import re
-import shutil
 from pathlib import Path
 
 from eli.utils.log import get_logger
@@ -37,9 +36,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from eli.core.paths import get_paths
 import threading
 
-from eli.execution.effectors._base import (  # noqa: E402,F401
-    _full_control, _get_security_manager, _run, _run_ok, _shell_command_allowed_fallback,
-)
+from eli.execution.effectors._base import _full_control, _get_security_manager, _run, _run_ok  # noqa: E402,F401
 
 def _get_canonical_memory():
     """Imported late, to keep out of an import cycle."""
@@ -2572,38 +2569,10 @@ def _state_user_name(st: Dict[str, Any] = None) -> str:
 
 
 from eli.execution.effectors.media import (  # noqa: F401
-    _ensure_spotify_running,
-    _BROWSER_PLAYERS,
-    _MEDIA_STATE,
-    _TARGET_ALIASES,
-    _get_active_player,
-    _mpv_alive,
-    _mpv_ipc,
-    _mpv_quit,
-    _mpv_socket_path,
-    _playerctl,
-    _resolve_media_target,
-    _set_now_playing,
-    _spotify_clear_track_repeat,
-    _spotify_is_liked_songs_request,
-    _spotify_is_playing,
-    _spotify_live_meta,
-    _spotify_open_liked_songs,
-    _spotify_open_uri,
-    _spotify_play,
-    _spotify_running,
-    _spotify_search,
-    _spotify_wait_running,
-    _targets_mpv,
-    next_media,
-    now_playing,
-    pause_media,
-    play_media,
-    play_specific,
-    previous_media,
-    repeat_media,
-    shuffle_media,
-    stop_media,
+    _BROWSER_PLAYERS, _get_active_player, _mpv_alive, _mpv_ipc, _mpv_quit, _mpv_socket_path, _playerctl,
+    _resolve_media_target, _set_now_playing, _spotify_is_playing, _spotify_open_uri, _spotify_play,
+    _spotify_running, _spotify_search, _targets_mpv, next_media, now_playing, pause_media, play_media,
+    play_specific, previous_media, repeat_media, shuffle_media, stop_media,
 )
 
 
@@ -3082,8 +3051,7 @@ def _env_int(name: str, default: int) -> int:
         return int(default)
 
 
-import tempfile
-from eli.utils.platform_compat import notify, play_alarm_sound
+from eli.utils.platform_compat import notify
 
 OLLAMA_HOST = (os.environ.get("ELI_OLLAMA_HOST") or os.environ.get("OLLAMA_HOST") or "http://127.0.0.1:11434").rstrip("/")
 _OLLAMA_HOST = OLLAMA_HOST
@@ -3109,7 +3077,6 @@ def _notify(title: str, msg: str):
             log.debug(f"[NOTIFY] {title}: {msg}")
 
 
-from eli.execution.effectors._base import _save_artifact  # noqa: E402,F401
 
 
 def _eli_self_description_block(limit: int = 2600) -> str:

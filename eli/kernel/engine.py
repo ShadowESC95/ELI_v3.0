@@ -52,83 +52,17 @@ from eli.kernel.stages._common import (  # noqa: F401
     _WEB_READS,
 )
 from eli.kernel.stages.fast_actions import (  # noqa: F401
-    _ALWAYS_AS_IS,
-    _DIRECT_FINAL_ACTIONS,
-    _DIRECT_RESULT_ACTIONS,
-    _LIVE_STATE_ACTIONS,
-    _LIVE_STATE_ACTION_SUFFIXES,
-    _PHASE45_DIRECT_FAST_ACTIONS,
-    _is_live_state_action,
-    _is_soft_informational_action,
-    _held_to_requested_format,
-    _told_to_do_it,
-    _phase45_action_name,
-    _phase45_force_direct_result,
-    _phase45_result_text,
-    _shown_as_is,
+    _ALWAYS_AS_IS, _DIRECT_FINAL_ACTIONS, _DIRECT_RESULT_ACTIONS, _PHASE45_DIRECT_FAST_ACTIONS,
+    _is_soft_informational_action, _held_to_requested_format, _told_to_do_it, _phase45_action_name,
+    _phase45_force_direct_result, _shown_as_is,
 )
-from eli.kernel.stages.generation import (  # noqa: F401
-    _TRACE_TEXT_CHARS,
-    _eli_conversation_semantic_guard,
-    _eli_is_rapport_prompt,
-    _eli_rapport_prompt_instruction,
-    _followthrough_may_run,
-    _ft_summarise_findings,
-)
+from eli.kernel.stages.generation import _TRACE_TEXT_CHARS, _followthrough_may_run  # noqa: F401
 from eli.kernel.stages.guards import (  # noqa: F401
-    _ANTI_REPEAT_BLOCK_RE,
-    _ECHO_MAX_SOURCES,
-    _ECHO_MIN_HEAD_CHARS,
-    _ECHO_MIN_SENTENCE_CHARS,
-    _ECHO_RATIO,
-    _GREETING_DISQUALIFIER_RE,
-    _GREETING_FUZZ,
-    _GREETING_FUZZ_MIN_LEN,
-    _GREETING_LEAD_SKIP,
-    _GREETING_MAX_WORDS,
-    _GREETING_STEMS,
-    _MUTATING_SELF_ACTIONS,
-    _REPEAT_COMPARE_AGAINST,
-    _REPEAT_HEAD_CHARS,
-    _REPEAT_MIN_REDACT_CHARS,
-    _REPEAT_MIN_SENTENCE_CHARS,
-    _REPEAT_OPENING_MIN_CHARS,
-    _REPEAT_OPENING_RATIO,
-    _REPEAT_RATIO,
-    _REPEAT_REQUESTED_RE,
-    _REPEAT_RETRY_TEMP_BUMP,
-    _REPEAT_STEM_MIN_CHARS,
-    _REPEAT_STEM_WORDS,
-    _REPORTS_ABOUT_STATE,
-    _RepeatDetected,
-    _SENTENCE_SPLIT_RE,
-    _deprimed_persona_brief,
-    _eli_bad_identity_self_report_output,
-    _eli_identity_self_report_request,
-    _failed_executor_action_name,
-    _failed_executor_errors,
-    _failed_executor_is_failed,
-    _failed_executor_is_failed_block,
-    _failed_executor_paths,
-    _failed_executor_query_from_prompt,
-    _failed_executor_relevant_block,
-    _failed_executor_surface,
-    _first_sentence,
-    _is_greeting_turn,
-    _is_repeat_of_recent,
-    _opening_stem,
-    _opens_by_echoing,
-    _prior_sentences,
-    _redact_prior_replies,
-    _repeat_ratio,
-    _sentence_seen_before,
-    _split_sentences_with_gaps,
-    _stream_holding_back_repeats,
-    _instruction_sentences,
-    _strip_prompt_leak,
-    _strip_reasoning_scaffold,
-    _strip_repeated_opening,
-    _user_asked_for_a_repeat,
+    _ANTI_REPEAT_BLOCK_RE, _ECHO_MAX_SOURCES, _REPEAT_RETRY_TEMP_BUMP, _RepeatDetected, _deprimed_persona_brief,
+    _eli_bad_identity_self_report_output, _eli_identity_self_report_request, _failed_executor_is_failed,
+    _failed_executor_surface, _is_greeting_turn, _is_repeat_of_recent, _opening_stem, _opens_by_echoing,
+    _redact_prior_replies, _stream_holding_back_repeats, _instruction_sentences, _strip_reasoning_scaffold,
+    _strip_repeated_opening, _user_asked_for_a_repeat,
 )
 from eli.kernel.stages.lifecycle import (  # noqa: F401
     _ELI_NATIVE_TEARDOWN_DONE,
@@ -136,26 +70,10 @@ from eli.kernel.stages.lifecycle import (  # noqa: F401
 from eli.kernel.stages.memory_commit import (  # noqa: F401
     log,
 )
-from eli.kernel.stages.output_text import (  # noqa: F401
-    _SYS_DIAG_RE,
-    _normalize_assistant_text,
-    _policy_identity_memory_response,
-    _sanitize_identity_drift,
-    _strip_special_tokens,
-    _strip_system_diag_lines,
-)
-from eli.kernel.stages.persona_text import (  # noqa: F401
-    _BAD_ASSISTANT_IDENTITY_DRIFT_SNIPPETS,
-    _IDENTITY_OR_PHATIC_FASTPATH_RE,
-    _eli_is_identity_or_phatic_fastpath,
-    _eli_is_subjective_opinion_prompt,
-    _eli_sanitize_identity_context_block,
-    _eli_scrub_recent_turns_for_identity,
-    _load_persona_text,
-)
+from eli.kernel.stages.output_text import _normalize_assistant_text  # noqa: F401
+from eli.kernel.stages.persona_text import _load_persona_text  # noqa: F401
 from eli.kernel.stages._common import _phatic_generation_budget  # noqa: F401
 from eli.kernel.stages._common import _clarifier_norm  # noqa: F401
-from eli.kernel.stages._common import ELI_BUDGET_MEMORY_CHARS_PER_TOKEN  # noqa: F401
 from eli.kernel.stages._common import _mounted_model_authority_line  # noqa: F401
 from eli.kernel.stages._common import _phatic_rapport_style_rule  # noqa: F401
 

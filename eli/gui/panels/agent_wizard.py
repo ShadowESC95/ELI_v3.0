@@ -71,8 +71,7 @@ class AgentEditDialog(QDialog):
 
 
 from eli.gui.panels._qt import (  # noqa: E402
-    QComboBox, QGroupBox, QLabel, QListWidget, QListWidgetItem, QMessageBox,
-    QSpinBox, QSplitter, QTabWidget, QWidget, Qt,
+    QComboBox, QGroupBox, QLabel, QListWidget, QListWidgetItem, QMessageBox, QSpinBox, QTabWidget, QWidget, Qt,
 )
 
 

@@ -28,7 +28,6 @@ Settings key: "gaze_engine_enabled" (bool) in runtime_settings.
 from __future__ import annotations
 
 import json
-import os
 import sys
 import threading
 import time

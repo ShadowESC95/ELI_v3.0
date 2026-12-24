@@ -2049,7 +2049,6 @@ class ELIAudioSTT:
             return ""
 
     def _voice_profile_path(self):
-        from pathlib import Path
         uid = self._voice_profile_user_id()
         if uid and uid not in ("", "default-user"):
             try:

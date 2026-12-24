@@ -31,16 +31,12 @@ from eli.planning.proposal_memory_bridge import drain_proposals_to_agent_memory
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from eli.memory import (
-    get_memory,
-    get_agent_memory,
-    resolve_db_paths,
-)
+from eli.memory import get_memory, get_agent_memory
 
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
-from eli.cognition.inference_broker import BASE_WINDOW_S, OwnerPace as _OwnerPace, owner_pace  # noqa: E402,F401
+from eli.cognition.inference_broker import owner_pace  # noqa: E402,F401
 
 _PACE = owner_pace()
 
