@@ -8,136 +8,7 @@ from eli.gui.widgets.command_bar import CommandBar
 from eli.gui.main_window.widgets import _FlowLayout, _GlobalScrollZoom
 
 
-if CENTRAL_IMPORTS_AVAILABLE and get_memory:
-    _central_mem = get_memory()
-    memory_system = CentralMemoryAdapter(_central_mem)
-else:
-    class MemorySystem:
-        def __init__(self, db_path: Optional[Path] = None):
-            self.db_path = db_path or gui_memory_db()
-            self._init_db()
-        def _init_db(self):
-            import sqlite3
-            conn = sqlite3.connect(str(self.db_path))
-            from eli.core.sqlite_util import apply_pragmas
-            apply_pragmas(conn, db_path=str(self.db_path), synchronous="NORMAL")
-            conn.executescript("""
-                CREATE TABLE IF NOT EXISTS memories (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    timestamp TEXT NOT NULL,
-                    kind TEXT NOT NULL DEFAULT 'note',
-                    text TEXT NOT NULL,
-                    tags TEXT DEFAULT '',
-                    source TEXT DEFAULT 'user',
-                    confidence REAL DEFAULT 0.8
-                );
-                CREATE INDEX IF NOT EXISTS idx_memories_timestamp ON memories(timestamp);
-                CREATE INDEX IF NOT EXISTS idx_memories_kind ON memories(kind);
-                CREATE TABLE IF NOT EXISTS events (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    timestamp TEXT NOT NULL,
-                    event_type TEXT NOT NULL,
-                    description TEXT NOT NULL,
-                    metadata TEXT DEFAULT '{}'
-                );
-                CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events(timestamp);
-            """)
-            conn.commit()
-            conn.close()
-        def store(self, text: str, tags: List[str] = None, kind: str = "note",
-                  source: str = "user", confidence: float = 0.8) -> bool:
-            import sqlite3
-            try:
-                conn = sqlite3.connect(str(self.db_path))
-                cursor = conn.cursor()
-                tags_str = ",".join(tags) if tags else ""
-                timestamp = now_timestamp()
-                cursor.execute("""
-                    INSERT INTO memories (timestamp, kind, text, tags, source, confidence)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                """, (timestamp, kind, text, tags_str, source, confidence))
-                conn.commit()
-                conn.close()
-                return True
-            except Exception as e:
-                print(f"❌ Memory store error: {e}")
-                return False
-        def search(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
-            import sqlite3
-            try:
-                conn = sqlite3.connect(str(self.db_path))
-                conn.row_factory = sqlite3.Row
-                cursor = conn.cursor()
-                cursor.execute("""
-                    SELECT * FROM memories
-                    WHERE text LIKE ? OR tags LIKE ?
-                    ORDER BY timestamp DESC
-                    LIMIT ?
-                """, (f"%{query}%", f"%{query}%", limit))
-                results = [dict(row) for row in cursor.fetchall()]
-                conn.close()
-                return results
-            except Exception as e:
-                print(f"❌ Memory search error: {e}")
-                return []
-        def get_recent(self, limit: int = 20) -> List[Dict[str, Any]]:
-            import sqlite3
-            try:
-                conn = sqlite3.connect(str(self.db_path))
-                conn.row_factory = sqlite3.Row
-                cursor = conn.cursor()
-                cursor.execute("""
-                    SELECT * FROM memories
-                    ORDER BY timestamp DESC
-                    LIMIT ?
-                """, (limit,))
-                results = [dict(row) for row in cursor.fetchall()]
-                conn.close()
-                return results
-            except Exception as e:
-                print(f"❌ Memory get recent error: {e}")
-                return []
-        def get_stats(self) -> Dict[str, Any]:
-            import sqlite3
-            try:
-                conn = sqlite3.connect(str(self.db_path))
-                cursor = conn.cursor()
-                cursor.execute("SELECT COUNT(*) FROM memories")
-                _row = cursor.fetchone(); total = _row[0] if _row else 0
-                cursor.execute("SELECT kind, COUNT(*) FROM memories GROUP BY kind")
-                by_kind = dict(cursor.fetchall())
-                conn.close()
-                return {"total": total, "by_kind": by_kind}
-            except Exception as e:
-                print(f"❌ Memory stats error: {e}")
-                return {"total": 0, "by_kind": {}}
-        def log_event(self, event_type: str, description: str, metadata: Dict = None):
-            import sqlite3, json
-            try:
-                conn = sqlite3.connect(str(self.db_path))
-                cursor = conn.cursor()
-                timestamp = now_timestamp()
-                meta_str = json.dumps(metadata or {})
-                cursor.execute("""
-                    INSERT INTO events (timestamp, event_type, description, metadata)
-                    VALUES (?, ?, ?, ?)
-                """, (timestamp, event_type, description, meta_str))
-                conn.commit()
-                conn.close()
-            except Exception as e:
-                print(f"❌ Event log error: {e}")
-        def get_habit_rules(self, enabled_only: bool = True) -> List[Dict[str, Any]]:
-            return []
-        def add_habit_rule(self, name: str, command: str, hour: int, minute: int,
-                           days: list = None, enabled: bool = True) -> int:
-            return -1
-        def update_habit_rule(self, rule_id: int, **fields) -> bool:
-            return False
-        def delete_habit_rule(self, rule_id: int):
-            pass
-        def toggle_habit_rule(self, rule_id: int, enabled: bool):
-            pass
-    memory_system = MemorySystem()
+memory_system = CentralMemoryAdapter(get_memory())
 
 
 model_manager = LocalModelManager()
@@ -252,9 +123,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self._runtime_stats_timer = None
         self._memory_stats_timer = None
         self._proactive_status_timer = None
-        self._central_memory = None
-        if CENTRAL_IMPORTS_AVAILABLE and get_memory:
-            self._central_memory = get_memory()
+        self._central_memory = get_memory()
 
         try:
             from eli.perception.voice_worker_streaming import VoiceWorker as _StreamingVW

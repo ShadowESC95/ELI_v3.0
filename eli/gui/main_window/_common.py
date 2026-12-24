@@ -71,12 +71,8 @@ if str(_BOOT_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_BOOT_PROJECT_ROOT))
 
 
-try:
-    from eli.core.paths import project_root as _eli_canonical_root
-    _BOOT_PROJECT_ROOT = Path(_eli_canonical_root())
-except Exception:
-    import logging as _boot_logging
-    _boot_logging.getLogger("eli.gui.boot").debug("suppressed exception", exc_info=True)
+from eli.core.paths import project_root as _eli_canonical_root
+_BOOT_PROJECT_ROOT = Path(_eli_canonical_root())
 
 
 try:
@@ -93,23 +89,11 @@ except ImportError as _qt_load_error:
     sys.exit(1)
 
 
-try:
-    from eli.core import config
-    from eli.core.paths import get_paths
-    from eli.memory import get_memory, Memory
-    from eli.cognition import gguf_inference
-    from eli.planning.proactive_daemon import start_daemon
-    CENTRAL_IMPORTS_AVAILABLE = True
-    print("✅ Central ELI modules loaded.")
-except ImportError as e:
-    CENTRAL_IMPORTS_AVAILABLE = False
-    print(f"⚠️  Central ELI modules not available – GUI will operate with limited functionality. Error: {e}")
-    config = None
-    get_paths = None
-    get_memory = None
-    gguf_inference = None
-    Memory = None
-    start_daemon = None
+from eli.core import config
+from eli.core.paths import get_paths, models_dir
+from eli.memory import get_memory, Memory
+from eli.cognition import gguf_inference
+from eli.planning.proactive_daemon import start_daemon
 
 
 def _eli_gui_visible_text(result):
@@ -128,71 +112,38 @@ PROJECT_ROOT = _BOOT_PROJECT_ROOT
 
 
 def gui_config_dir() -> Path:
-    try:
-        from eli.core.paths import config_dir as _config_dir
-        return Path(_config_dir())
-    except Exception:
-        return PROJECT_ROOT / "config"
+    from eli.core.paths import config_dir as _config_dir
+    return Path(_config_dir())
 
 
 def gui_custom_models_dir() -> Path:
     return gui_config_dir() / "models"
 
 
-def gui_memory_db() -> Path:
-    if CENTRAL_IMPORTS_AVAILABLE and get_paths:
-        return Path(get_paths().memory_db)
-    return PROJECT_ROOT / "artifacts" / "db" / "user.sqlite3"
-
-
 def gui_conversations_dir() -> Path:
-    if CENTRAL_IMPORTS_AVAILABLE and get_paths:
-        return Path(get_paths().conversations_dir)
-    return PROJECT_ROOT / "artifacts" / "conversations"
+    return Path(get_paths().conversations_dir)
 
 
 def gui_data_dir() -> Path:
-    if CENTRAL_IMPORTS_AVAILABLE and get_paths:
-        return Path(get_paths().artifacts_dir)
-    return PROJECT_ROOT / "artifacts"
+    return Path(get_paths().artifacts_dir)
+
+
+BUNDLED_MODEL_DIR = Path(models_dir())
 
 
 def _eli_pick_any_bundled_model() -> str:
     try:
-        root = PROJECT_ROOT / "models"
-        if root.exists():
-            for p in sorted(root.rglob("*.gguf")):
-                if p.is_file():
-                    return str(p)
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
+        for p in sorted(BUNDLED_MODEL_DIR.rglob("*.gguf")):
+            if p.is_file():
+                return str(p)
+    except OSError:
+        log.debug("model folder unreadable", exc_info=True)
     return ""
 
 
-if CENTRAL_IMPORTS_AVAILABLE and get_paths:
-    _paths = get_paths()
-    DEFAULT_MODEL_PATH = str(_paths.model) if _paths.model and _paths.model.exists() else _eli_pick_any_bundled_model()
-    BUNDLED_MODEL_DIR = PROJECT_ROOT / "models"
-else:
-    DEFAULT_MODEL_PATH = _eli_pick_any_bundled_model()
-    BUNDLED_MODEL_DIR = PROJECT_ROOT / "models"
-
-
-if CENTRAL_IMPORTS_AVAILABLE and config:
-    ELI_SYSTEM_PROMPT = config.get_eli_persona()
-else:
-    def _load_eli_persona() -> str:
-        for p in [
-            PROJECT_ROOT / "eli" / "brain" / "persona" / "persona.txt",
-            PROJECT_ROOT / "eli" / "brain" / "cognition" / "persona.txt",
-            PROJECT_ROOT / "config" / "persona.txt",
-        ]:
-            if p.exists():
-                return p.read_text().strip()
-        return "You are ELI, a helpful local AI assistant."
-    ELI_SYSTEM_PROMPT = _load_eli_persona()
-    ELI_SYSTEM_PROMPT = ELI_SYSTEM_PROMPT.replace('- "Now prove it." is your catchphrase.\n', '')
-    ELI_SYSTEM_PROMPT = ELI_SYSTEM_PROMPT.replace('"Now prove it." is your catchphrase.\n', '')
+_paths = get_paths()
+DEFAULT_MODEL_PATH = str(_paths.model) if _paths.model and _paths.model.exists() else _eli_pick_any_bundled_model()
+ELI_SYSTEM_PROMPT = config.get_eli_persona()
 
 
 MODEL_PROVIDER_LABELS = {
