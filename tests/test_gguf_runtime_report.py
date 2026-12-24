@@ -183,7 +183,7 @@ def test_a_conversation_given_as_messages_asks_its_last_message_with_the_rest_la
         {"role": "user", "content": "And that number doubled?"},
     ])
     assert system == "Be brief."
-    head, _, asked = prompt.rpartition("\n\nYou: ")
+    head, _, asked = prompt.rpartition("\n\nUser: ")
     assert asked == "And that number doubled?"
-    assert head.startswith("[Recent conversation") and "You: What is 17 plus 25?" in head and "ELI: 42" in head
+    assert head.startswith("[Recent conversation") and "User: What is 17 plus 25?" in head and "ELI: 42" in head
     assert _eli_normalize_prompt(messages=[{"role": "user", "content": "Hello there"}]) == ("", "Hello there")

@@ -981,11 +981,14 @@ def main():
         log.debug("suppressed exception", exc_info=True)
     app.setApplicationName(APP_NAME)
 
-    # First start: the wizard, when no model is installed
-    try:
-        _existing_models = discover_gguf_models()
-    except Exception:
-        _existing_models = []
+    # First start: the wizard, when no chat model is installed (every build carries the memory embedder, which
+    # counted as a model, so the wizard and its model list never opened on a packaged install)
+    def _chat_models():
+        try:
+            return [m for m in discover_gguf_models() if not m.get("not_chat") and not m.get("draft_only")]
+        except Exception:
+            return []
+    _existing_models = _chat_models()
     if not _existing_models:
         _wizard = FirstBootWizard()
         _accepted = _wizard.exec()
@@ -1024,10 +1027,7 @@ def main():
         except Exception as _persist_err:
             log.debug(f"[ELI] First-boot selection persist failed: {_persist_err}")
         # Look again after the wizard: the user may have added a model
-        try:
-            _existing_models = discover_gguf_models()
-        except Exception:
-            _existing_models = []
+        _existing_models = _chat_models()
         if not _existing_models:
             # Wizard closed with no model: start anyway and say so
             log.debug("[ELI] No models installed. GUI will launch without a model loaded.")

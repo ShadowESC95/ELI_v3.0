@@ -146,7 +146,7 @@ def test_the_tone_and_the_emotion_timeline_take_the_users_words_not_elis_instruc
     monkeypatch.setattr(emotion_timeline, "record", lambda *a, **k: recorded.append(k.get("user_text")) or True)
     from eli.kernel.stages import prompt_assembly as _pa
     me, _ = passes
-    assert _pa._users_own_words("...\n\nYou: Think through the following request step by step.") == \
+    assert _pa._users_own_words("...\n\nUser: Think through the following request step by step.") == \
         "doing well, good redemption bud"
     rc.turn_facts_var.set(None)
-    assert _pa._users_own_words("earlier talk\n\nYou: hello there") == "hello there"
+    assert _pa._users_own_words("earlier talk\n\nUser: hello there") == "hello there"

@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 from eli.gui.panels._qt import (
     QAbstractSpinBox, QEvent, QFrame, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget,
     QDoubleSpinBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QLabel, QLineEdit, QTimer,
-    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox,
+    QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
     QTabWidget, QThread, QToolButton, QVBoxLayout, QHBoxLayout, QWidget, Qt,
     QApplication, now_hms, pyqtSignal,
 )
@@ -275,8 +275,12 @@ def _gpu_pack_state() -> Dict[str, Any]:
     backend = gp.pack_backend_for()
     dest = gp._eli_root() / "runtime" / "gpu"
     old = gp.outdated_pack(dest)
+    from eli.core.llama_cpu_compat import gpu_pack_blocked
+    blocked = gpu_pack_blocked()
     if (gp.gpu_pack_looks_installed(dest) or gp.gpu_pack_operational(dest)) and _llama_gpu_offload_available():
         text, verb = f"Active ({gp._pack_backend(dest) or 'GPU'}) — layer offload available.", "Reinstall"
+    elif blocked:
+        return {"text": blocked, "verb": "Install", "cuda": False, "vulkan": False}
     elif gp.pack_switched_off_by_cpu_choice():
         text, verb = ("Installed, but switched off by an earlier \"Use CPU only\" choice. "
                       "Click Enable (no download), then restart ELI."), "Enable"
@@ -625,20 +629,15 @@ class StartupModelSelectionDialog(QDialog):
         form.addRow("Voice engine", self.tts_engine_combo)
         layout.addLayout(form)
 
-        # The model of each of ELI's other jobs, the same part as the Models page (eli/gui/panels/model_jobs.py);
-        # read from the model folders when first opened, so the window opens as fast as before
-        self._jobs_toggle = QToolButton()
-        self._jobs_toggle.setText("Models for ELI's other jobs (vision, image generation, speech to text, memory)")
-        self._jobs_toggle.setCheckable(True)
-        self._jobs_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self._jobs_toggle.setArrowType(Qt.ArrowType.RightArrow)
-        layout.addWidget(self._jobs_toggle)
-        self._jobs_area = QScrollArea()
-        self._jobs_area.setWidgetResizable(True)
-        self._jobs_area.setVisible(False)
+        # The model of each of ELI's other jobs, the same part as the Models page (eli/gui/panels/model_jobs.py), and
+        # every job's models to download, the same part as the first-boot wizard's (eli/gui/panels/model_catalogue)
         self.model_jobs = None
-        layout.addWidget(self._jobs_area)
-        self._jobs_toggle.toggled.connect(self._show_model_jobs)
+        self.model_catalogue = None
+        self._jobs_toggle = self._fold(
+            layout, "Models for ELI's other jobs (vision, image generation, speech to text, memory)",
+            self._build_model_jobs)
+        self._downloads_toggle = self._fold(
+            layout, "Download models (chat, vision, memory, speech to text)", self._build_model_catalogue)
 
         self.auto_tune_checkbox = QCheckBox(
             "Hardware tuning is required for GGUF and runs before load"
@@ -1361,23 +1360,59 @@ class StartupModelSelectionDialog(QDialog):
             except Exception:
                 pass
 
-    def _show_model_jobs(self, shown: bool) -> None:
-        """The other jobs' models, built and read from the model folders the first time they are opened."""
-        self._jobs_toggle.setArrowType(Qt.ArrowType.DownArrow if shown else Qt.ArrowType.RightArrow)
-        if shown and self.model_jobs is None:
-            from eli.core.runtime_settings import load_settings
-            from eli.gui.panels.model_jobs import ModelJobs
+    @staticmethod
+    def _fold(layout, text: str, build) -> "QToolButton":
+        """A section under a toggle, made by build() the first time it is opened, so the window opens as fast as
+        before."""
+        toggle = QToolButton()
+        toggle.setText(text)
+        toggle.setCheckable(True)
+        toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        toggle.setArrowType(Qt.ArrowType.RightArrow)
+        layout.addWidget(toggle)
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setVisible(False)
+        layout.addWidget(area)
 
-            def _card(parent_layout, title: str) -> QFormLayout:
-                box = QGroupBox(title)
-                form = QFormLayout(box)
-                parent_layout.addWidget(box)
-                return form
+        def shown(on: bool) -> None:
+            toggle.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
+            if on and area.widget() is None:
+                area.setWidget(build())
+            area.setVisible(on)
+        toggle.toggled.connect(shown)
+        return toggle
 
-            self.model_jobs = ModelJobs(_card, QLabel)
-            self.model_jobs.load(load_settings() or {})
-            self._jobs_area.setWidget(self.model_jobs)
-        self._jobs_area.setVisible(shown)
+    def _build_model_jobs(self) -> "QWidget":
+        """The other jobs' models, read from the model folders."""
+        from eli.core.runtime_settings import load_settings
+        from eli.gui.panels.model_jobs import ModelJobs
+
+        def _card(parent_layout, title: str) -> QFormLayout:
+            box = QGroupBox(title)
+            form = QFormLayout(box)
+            parent_layout.addWidget(box)
+            return form
+
+        self.model_jobs = ModelJobs(_card, QLabel)
+        self.model_jobs.load(load_settings() or {})
+        return self.model_jobs
+
+    def _build_model_catalogue(self) -> "QWidget":
+        from eli.gui.panels.model_catalogue import ModelCatalogue
+        self.model_catalogue = ModelCatalogue(self)
+        self.model_catalogue.downloaded.connect(self._on_model_downloaded)
+        return self.model_catalogue
+
+    def _on_model_downloaded(self, res: Dict[str, Any]) -> None:
+        """A chat model downloaded is listed and chosen to load; another job's shows in that job's list."""
+        if res.get("kind") == "chat" and res.get("path"):
+            at = self.provider_combo.findData("bundled_gguf")
+            if at >= 0:
+                self.provider_combo.setCurrentIndex(at)
+            self._select_model_path(str(res["path"]))
+        elif self.model_jobs is not None:
+            self.model_jobs.refresh()
 
     def _sync_model_path_from_combo(self):
         if self.selected_provider() == "ollama":
@@ -1470,34 +1505,6 @@ class StartupModelSelectionDialog(QDialog):
 
 
 # ── Model download worker ──
-
-class _ModelDownloadThread(QThread):
-    """Runs a curated GGUF download off the UI thread. Routed through netguard
-    (offline-by-default preserved; the download opens a scoped allow window)."""
-    progress = pyqtSignal(int, int)        # percent_milli (0-1000), done_mib
-    finished_result = pyqtSignal(dict)     # download_model() result dict
-
-    def __init__(self, entry: Dict[str, Any], parent=None):
-        super().__init__(parent)
-        self._entry = entry
-
-    def run(self):
-        try:
-            from eli.core.model_download import download_model
-            def _emit_progress(done: int, total: int) -> None:
-                # Qt int signals are 32-bit — raw byte counts overflow on multi-GB models.
-                pct = int(min(1000, round(1000 * done / total))) if total > 0 else 0
-                done_mib = min(int(done // (1024 * 1024)), 2_000_000)
-                self.progress.emit(pct, done_mib)
-
-            res = download_model(
-                self._entry,
-                progress_cb=_emit_progress,
-            )
-        except Exception as exc:  # never let a worker crash take down the wizard
-            res = {"ok": False, "error": f"Download crashed: {exc}"}
-        self.finished_result.emit(dict(res))
-
 
 class _SupportAssetsThread(QThread):
     """Fetch required embedder + voice weights (idempotent) off the UI thread."""
@@ -1725,60 +1732,14 @@ class FirstBootWizard(QDialog):
         hint.setStyleSheet("color:#60a5fa;font-size:11px;")
         gv.addWidget(hint)
 
-        # ── Download a model (curated, offline-by-default respected) ──
+        # ── Download models: every job's, from ELI's catalogue (eli/gui/panels/model_catalogue) ──
         dl_title = QLabel("— or — download one now:")
         dl_title.setStyleSheet("color:#22d3ee;font-weight:bold;margin-top:8px;")
         gv.addWidget(dl_title)
-
-        dl_row = QHBoxLayout()
-        self._dl_combo = QComboBox()
-        # Every chat model by the owner's hardware tiers and each tier's roles (fast, normal, large), each with
-        # where it would run on this machine and the recommended one chosen (core/model_download.options); one
-        # too big for it is shown, not offered. Vision models and the embedder are chosen at first launch or
-        # with `python -m eli.core.model_download --choose`.
-        self._dl_catalog: List[Dict[str, Any]] = []
-        _offered: List[Dict[str, Any]] = []
-        try:
-            from eli.core.model_download import ROLES, _fmt_size_gib as _fmt_gib, options, tier_label
-            _offered = options()
-        except Exception as _cat_err:
-            log.debug(f"[wizard] model catalog unavailable: {_cat_err}")
-        _tier = None
-        for _o in _offered:
-            _e = _o["entry"]
-            if _o["tier"] != _tier:
-                _tier = _o["tier"]
-                self._dl_combo.addItem(f"— for {tier_label(_tier)} —", None)
-                self._dl_combo.model().item(self._dl_combo.count() - 1).setEnabled(False)
-            _label = (f"{ROLES.get(_o['role'], _o['role'])}: {_e.get('name','?')}  · {_fmt_gib(_e.get('size_gb'))} · "
-                      f"{_e.get('licence', '')} · {_o['words']}")
-            if _o["recommended"]:
-                _label += "  (recommended)"
-            self._dl_combo.addItem(_label, _e.get("key"))
-            if _o["placement"] == "too_big":
-                self._dl_combo.model().item(self._dl_combo.count() - 1).setEnabled(False)
-            self._dl_catalog.append(_e)
-            if _o["recommended"]:
-                self._dl_combo.setCurrentIndex(self._dl_combo.count() - 1)
-        self._dl_btn = QPushButton("Download")
-        self._dl_btn.setObjectName("wizPrimary")
-        self._dl_btn.clicked.connect(self._start_download)
-        dl_row.addWidget(self._dl_combo, stretch=1)
-        dl_row.addWidget(self._dl_btn)
-        gv.addLayout(dl_row)
-
-        self._dl_progress = QProgressBar()
-        self._dl_progress.setVisible(False)
-        gv.addWidget(self._dl_progress)
-        self._dl_status = QLabel("")
-        self._dl_status.setWordWrap(True)
-        self._dl_status.setStyleSheet("color:#34f5c5;font-size:11px;")
-        gv.addWidget(self._dl_status)
-        if not self._dl_catalog:
-            self._dl_combo.setEnabled(False)
-            self._dl_btn.setEnabled(False)
-            self._dl_status.setText("Download catalog unavailable — browse to a .gguf instead.")
-        self._dl_thread: Optional[_ModelDownloadThread] = None
+        from eli.gui.panels.model_catalogue import ModelCatalogue
+        self._catalogue = ModelCatalogue(self)
+        self._catalogue.downloaded.connect(self._on_model_downloaded)
+        gv.addWidget(self._catalogue, stretch=1)
 
         sup_title = QLabel("Required support assets (auto):")
         sup_title.setStyleSheet("color:#22d3ee;font-weight:bold;margin-top:10px;")
@@ -2029,102 +1990,34 @@ class FirstBootWizard(QDialog):
 
     # ── Download ──
 
-    def _start_download(self):
-        if getattr(self, "_dl_thread", None) is not None and self._dl_thread.isRunning():
+    def _on_model_downloaded(self, res: Dict[str, Any]):
+        """A chat model downloaded is the one this wizard chooses, said with how much of it fits the GPU; another
+        job's model shows in the support assets' state."""
+        if res.get("kind") != "chat":
+            self._refresh_support_status()
             return
-        key = self._dl_combo.currentData()
-        entry = next((e for e in self._dl_catalog if e.get("key") == key), None)
-        if not entry:
-            QMessageBox.warning(self, "No model selected", "Pick a model to download first.")
-            return
+        path = str(res.get("path") or "")
+        self._wiz_path.setText(path)
+        self._selected_path = path
+        self._start_support_assets()
         try:
-            from eli.core.model_download import _fmt_size_gib as _fmt_gib
+            from eli.core.hardware_profile import detect_hardware, layers_for_model, recommend
+            _hw = detect_hardware()
+            if _hw.has_gpu and path:
+                _sz_gb = file_size_gib(path)
+                _probe = [{"name": Path(path).name, "path": path,
+                           "size_bytes": Path(path).stat().st_size, "size_gb": _sz_gb}]
+                _layers = int(recommend(_hw, _probe).n_gpu_layers)
+                _total = layers_for_model(path, _sz_gb)
+                if 0 <= _layers < _total:
+                    status = self._catalogue.status
+                    status.setText(status.text() + (
+                        "\n⚠ None of its layers fit the GPU's free memory, so it runs on the processor."
+                        if _layers == 0 else
+                        f"\n⚠ {_layers} of its {_total} layers fit the GPU's free memory; "
+                        "the rest run on the processor."))
         except Exception:
-            _fmt_gib = lambda gb: f"~{float(gb or 0)*1e9/(1024**3):.1f} GiB"
-        if QMessageBox.question(
-            self, "Download model",
-            f"Download {entry.get('name')} ({_fmt_gib(entry.get('size_gb'))}) into\n{_MODELS_DIR}?\n\n"
-            "This is a one-time, deliberate network download. ELI stays offline "
-            "by default afterwards.",
-        ) != QMessageBox.StandardButton.Yes:
-            return
-        self._dl_btn.setEnabled(False)
-        self._dl_combo.setEnabled(False)
-        self._dl_progress.setVisible(True)
-        self._dl_progress.setRange(0, 0)  # indeterminate until first progress
-        self._dl_status.setText(f"Downloading {entry.get('name')} …")
-        self._dl_thread = _ModelDownloadThread(entry, parent=self)
-        self._dl_thread.progress.connect(self._on_dl_progress)
-        self._dl_thread.finished_result.connect(self._on_dl_done)
-        self._dl_thread.start()
-
-    def _on_dl_progress(self, pct_milli: int, done_mib: int):
-        gib_done = done_mib / 1024.0
-        if pct_milli > 0:
-            self._dl_progress.setRange(0, 1000)
-            self._dl_progress.setValue(min(pct_milli, 1000))
-            if pct_milli >= 1000:
-                self._dl_status.setText(
-                    f"Downloaded {gib_done:.2f} GiB — verifying & saving, do NOT close…")
-            else:
-                est_total_gib = gib_done * 1000.0 / max(pct_milli, 1)
-                self._dl_status.setText(
-                    f"Downloading … {gib_done:.2f} / ~{est_total_gib:.2f} GiB")
-        else:
-            self._dl_status.setText(f"Downloading … {gib_done:.2f} GiB")
-
-    def _on_dl_done(self, res: Dict[str, Any]):
-        self._dl_btn.setEnabled(True)
-        self._dl_combo.setEnabled(True)
-        # Never show "Downloaded" unless the finalised file is on disk.
-        if res.get("ok") and res.get("path") and not Path(str(res.get("path"))).is_file():
-            res = {"ok": False,
-                   "error": f"Finalised file missing on disk: {res.get('path')} — "
-                            "check free space/antivirus, then Download again (resumes)."}
-        if res.get("ok"):
-            path = res.get("path", "")
-            self._wiz_path.setText(path)
-            self._selected_path = path
-            self._dl_progress.setRange(0, 1)
-            self._dl_progress.setValue(1)
-            verb = "Already present" if res.get("already_present") else "Downloaded"
-            # Show the REAL on-disk size, and flag when it differs from the catalog's estimate.
-            _act = res.get("size_gib_actual")
-            _sz = f" ({_act:.2f} GiB)" if isinstance(_act, (int, float)) and _act else ""
-            _warn = ""
-            if res.get("size_mismatch") and _act:
-                try:
-                    from eli.core.model_download import _as_gib as _ag
-                    _est = f"~{_ag(res.get('size_gb_estimate')):.1f}"
-                except Exception:
-                    _est = f"~{res.get('size_gb_estimate')}"
-                _warn = (f"  ⚠ actual {_act:.2f} GiB vs {_est} GiB listed")
-            self._dl_status.setText(f"✓ {verb}: {path}{_sz}{_warn}")
-            self._start_support_assets()
-            try:
-                from eli.core.hardware_profile import detect_hardware, layers_for_model, recommend
-                _hw = detect_hardware()
-                if _hw.has_gpu and path:
-                    _sz_gb = file_size_gib(path)
-                    _probe = [{"name": Path(path).name, "path": path,
-                               "size_bytes": Path(path).stat().st_size, "size_gb": _sz_gb}]
-                    _layers = int(recommend(_hw, _probe).n_gpu_layers)
-                    _total = layers_for_model(path, _sz_gb)
-                    if 0 <= _layers < _total:
-                        self._dl_status.setText(self._dl_status.text() + (
-                            "\n⚠ None of its layers fit the GPU's free memory, so it runs on the processor."
-                            if _layers == 0 else
-                            f"\n⚠ {_layers} of its {_total} layers fit the GPU's free memory; "
-                            "the rest run on the processor."))
-                        self._dl_status.setStyleSheet("color:#ffd166;font-size:11px;")
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
-        else:
-            self._dl_progress.setVisible(False)
-            err = res.get("error", "unknown error")
-            self._dl_status.setText(f"✗ {err}")
-            QMessageBox.warning(self, "Download failed",
-                                f"{err}\n\nYou can retry, or browse to a .gguf you already have.")
+            log.debug("suppressed exception", exc_info=True)
 
     def _wiz_refresh_gpu_pack_controls(self) -> None:
         _show_gpu_pack_state(self, self._wiz_gpu_status, self._wiz_gpu_vulkan_btn,

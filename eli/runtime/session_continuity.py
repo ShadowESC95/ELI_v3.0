@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
+from eli.cognition.evidence_format import ASKED, PERSON
+
 # How far back the live session thread reaches (user + ELI turns).
 SESSION_THREAD_MAX_TURNS = 12
 SESSION_THREAD_CHARS_PER_TURN = 320
@@ -113,7 +115,7 @@ def build_session_thread_block(
         role, content = _normalise_turn(item)
         if not content:
             continue
-        label = "User" if role == "user" else "ELI"
+        label = PERSON if role == "user" else "ELI"
         if len(content) > max_chars_per:
             content = content[: max_chars_per - 3].rstrip() + "..."
         lines.append(_stamped(item, f"{label}: {content}"))
@@ -196,7 +198,7 @@ def build_inline_exchange_block(
         if not content:
             continue
         if role == "user":
-            label, cap = "You", max_chars_per * 2
+            label, cap = PERSON, max_chars_per * 2
             # Pasted text is someone else's (correction_patterns.split_pasted).
             from eli.cognition.correction_patterns import split_pasted
             own, pasted = split_pasted(content)
@@ -225,13 +227,13 @@ def build_inline_exchange_block(
 
 
 def fit_exchange_prompt(prompt: str, budget: int) -> str:
-    """A prompt of [Recent conversation] + "You: <message>" cut to `budget` characters by dropping
+    """A prompt of [Recent conversation] + "User: <message>" cut to `budget` characters by dropping
     the oldest whole lines, never the message or the newest turns. (Cutting the string from the
     front took the news briefing a follow-up was about and left half a line.)"""
     prompt = str(prompt or "")
     if len(prompt) <= budget:
         return prompt
-    head, sep, msg = prompt.rpartition("\n\nYou: ")
+    head, sep, msg = prompt.rpartition(ASKED)
     if not sep:
         return prompt[-budget:]
     tail = sep + msg
@@ -246,5 +248,5 @@ def fit_exchange_prompt(prompt: str, budget: int) -> str:
         kept.append(line)
         room -= len(line) + 1
     if not kept:
-        return ("You: " + msg)[-budget:]
+        return (f"{PERSON}: " + msg)[-budget:]
     return "\n".join(([header] if header else []) + list(reversed(kept))) + tail

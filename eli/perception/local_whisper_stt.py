@@ -1,9 +1,10 @@
 import logging
 import os
+import sys
 import threading
 import types
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional
 
 
 from eli.utils.log import get_logger
@@ -14,8 +15,9 @@ _MODEL_KEY = None
 _MODEL_LOCK = threading.Lock()
 _MODEL_LOADING = False   # True while a download/load is in progress
 _MODEL_READY = threading.Event()  # set once the model is loaded successfully
-_CUDA_FAILED = False  # set permanently once CUDA OOM occurs; prevents re-escalation
+_CUDA_FAILED = False  # set for the session once whisper failed on the GPU; it stays on the CPU
 _LOAD_ERROR = ""     # why the last load failed ("" once one works), for whisper_status
+_CUDA_WHY = ""       # what broke whisper on the GPU, for whisper_status
 
 
 def _env(name, default):
@@ -78,8 +80,8 @@ def _setting(key: str) -> str:
 def available_models(model_dir: Optional[str] = None) -> list:
     """The speech models ELI can use, as [{"name", "on_disk"}]: every name faster-whisper knows
     (its own list, not one kept here), and any model folder found under the whisper directory;
-    `on_disk` says whether the weights are already on this computer (the others download on
-    first use)."""
+    `on_disk` says whether the weights are already on this computer and `mb` their size there (the others are
+    fetched with download_speech_model)."""
     root = Path(_resolve_model_dir(model_dir or _env("ELI_WHISPER_MODEL_DIR", "models/whisper")))
     names: list = []
     try:
@@ -94,7 +96,37 @@ def available_models(model_dir: Optional[str] = None) -> list:
         for folder in sorted(root.iterdir()):
             if folder.is_dir() and (folder / "model.bin").is_file() and folder.name not in names:
                 names.append(folder.name)
-    return [{"name": n, "on_disk": _whisper_weights_mb(n, str(root)) > 0} for n in names]
+    return [{"name": n, "on_disk": _whisper_weights_mb(n, str(root)) > 0, "mb": _whisper_weights_mb(n, str(root))}
+            for n in names]
+
+
+def download_speech_model(name: str = "") -> dict:
+    """Fetch a speech model's files into ELI's whisper folder without loading it, so the speech recognition already
+    running is left alone, in a network window opened for it: the person chose the download. Its licence goes beside
+    it, and a model named here becomes the one ELI hears with, as a downloaded embedder or vision model does.
+    {"ok", "name", "already_present", "error"}."""
+    model, model_dir = _model_settings()[:2]
+    model = name or model
+    present = whisper_cache_ready(model_dir, model)
+    if not present:
+        try:
+            from eli.core.netguard import allow_network
+            with allow_network(f"speech model: {model}"):
+                faster_whisper().utils.download_model(model, cache_dir=model_dir)
+        except Exception as exc:   # noqa: BLE001 - the network, the disk or the library: said to the person
+            log.warning("[LOCAL_STT] speech model %s was not downloaded: %s", model, exc)
+            return {"ok": False, "name": model, "already_present": False, "error": str(exc)}
+    try:
+        from eli.runtime import model_licences
+        model_licences.place("faster-whisper", Path(model_dir))
+    except Exception:
+        log.debug("whisper licence not placed", exc_info=True)
+    if name:
+        from eli.core.runtime_settings import update_settings
+        update_settings(**{STT_MODEL_SETTING: name})
+    ok = whisper_cache_ready(model_dir, model)
+    return {"ok": ok, "name": model, "already_present": present,
+            **({} if ok else {"error": f"{model} is not in {model_dir} after the download"})}
 
 
 def _whisper_hub_dir(model: str) -> str:
@@ -137,6 +169,38 @@ def _measured_footprint_mb(card: dict, model: str) -> Optional[float]:
 def _record_footprint(card: dict, model: str, mb: float) -> None:
     from eli.perception.gpu_room import record_footprint
     record_footprint(_FOOTPRINTS, card, model, mb)
+
+
+# What ctranslate2 loads to run whisper on an NVIDIA card, by the name the system's loader looks for. ELI's builds carry
+# the CPU torch and no cuDNN (and the GPU pack only cuBLAS), so on a machine without them it loaded on the card and
+# failed at its first transcription, or ended the process.
+_CUDA_LIBRARIES = {"win32": ("cublas64_12.dll", "cudnn64_9.dll"), "linux": ("libcublas.so.12", "libcudnn.so.9")}
+_LIBRARIES_MISSING: Dict[tuple, str] = {}
+
+
+def _libraries_missing(names) -> str:
+    """Those of `names` this process cannot load, by name as the loader finds it or from NVIDIA's wheels beside ELI
+    (nvidia/<part>/lib or bin, torch/lib), ", "-joined; "" when every one loads. Once per set of names."""
+    names = tuple(names)
+    if names not in _LIBRARIES_MISSING:
+        import ctypes
+        import sys as _sys
+        roots = [Path(p) for p in _sys.path if p and Path(p).is_dir()]
+        missing = []
+        for name in names:
+            places = [name] + [str(f) for r in roots for f in (*r.glob(f"nvidia/*/lib/{name}"),
+                                                               *r.glob(f"nvidia/*/bin/{name}"), r / "torch" / "lib" / name)
+                               if Path(f).is_file()]
+            for place in places:
+                try:
+                    ctypes.CDLL(place)
+                    break
+                except OSError:
+                    continue
+            else:
+                missing.append(name)
+        _LIBRARIES_MISSING[names] = ", ".join(missing)
+    return _LIBRARIES_MISSING[names]
 
 
 def _gpu_room_for_whisper(model: str, model_dir: str) -> bool:
@@ -206,6 +270,7 @@ def whisper_status() -> dict:
             "loading": _MODEL_LOADING,
             "load_error": _LOAD_ERROR,
             "cuda_failed": _CUDA_FAILED,
+            "cuda_failed_why": _CUDA_WHY,
             "gpu_total_mb": int((_whisper_card() or {}).get("total_mb") or 0),
         }
     except Exception as exc:
@@ -213,12 +278,9 @@ def whisper_status() -> dict:
 
 
 def _offline_whisper_missing_message() -> str:
-    return (
-        "Whisper STT model not installed locally. ELI is offline-by-default, so "
-        "voice transcription cannot download from huggingface.co. "
-        "On the server host run: .venv/bin/python -m eli.runtime.voice_assets "
-        "(or re-run ./INSTALL_ELI.sh with network enabled)."
-    )
+    model = _model_settings()[0]
+    return (f"the speech model {model} is not on this computer, and ELI fetches nothing while it is offline: "
+            "download it under Settings ▸ Models ▸ Download models ▸ Speech to text")
 
 
 def _resolve_model_dir(raw: str) -> str:
@@ -244,7 +306,13 @@ def _model_settings():
     else:
         # decided once per model, so whisper's own memory does not flip the answer and reload it
         if model not in _DEVICE_DECIDED:
-            _DEVICE_DECIDED[model] = "cuda" if _gpu_room_for_whisper(model, model_dir) else "cpu"
+            room = _gpu_room_for_whisper(model, model_dir)
+            missing = _libraries_missing(_CUDA_LIBRARIES.get(sys.platform, ())) if room else ""
+            if missing:
+                global _CUDA_WHY
+                _CUDA_WHY = f"{missing} not found on this machine"
+                log.info("[LOCAL_STT] speech recognition runs on the CPU: %s, which it needs on the GPU", _CUDA_WHY)
+            _DEVICE_DECIDED[model] = "cuda" if room and not missing else "cpu"
         device = _DEVICE_DECIDED[model]
     compute_type = _env(
         "ELI_WHISPER_COMPUTE_TYPE", "int8_float16" if device == "cuda" else "int8")
@@ -272,7 +340,7 @@ def _model_settings():
 
 
 def get_model():
-    global _MODEL, _MODEL_KEY, _MODEL_LOADING, _CUDA_FAILED, _LOAD_ERROR
+    global _MODEL, _MODEL_KEY, _MODEL_LOADING, _CUDA_FAILED, _LOAD_ERROR, _CUDA_WHY
 
     model, model_dir, device, compute_type, local_only = _model_settings()
     key = (model, model_dir, device, compute_type, local_only)
@@ -312,7 +380,7 @@ def get_model():
             except Exception as _stt_dev_err:
                 # GPU load failed: CPU for the rest of the session.
                 if str(device).lower() == "cuda":
-                    _CUDA_FAILED = True
+                    _CUDA_FAILED, _CUDA_WHY = True, str(_stt_dev_err) or type(_stt_dev_err).__name__
                     log.debug(
                         f"[LOCAL_STT] CUDA load failed "
                         f"({type(_stt_dev_err).__name__}: {_stt_dev_err}); "
@@ -371,8 +439,11 @@ def preload_model() -> bool:
                                                 vad_filter=False, without_timestamps=True)
             for _seg in segments:
                 pass
-        except Exception:
-            log.debug("[LOCAL_STT] warm-up transcription skipped", exc_info=True)
+        except Exception as exc:
+            # it loads on the GPU and fails at its first transcription when a library it needs there is missing
+            # (cuDNN on Windows): found here, at start, and not at the first thing the owner says
+            _reload_model_on_cpu(exc)
+            return False
         if _free_before_load is not None:
             card = _whisper_card()
             if card and card.get("free_mb") is not None:
@@ -478,14 +549,20 @@ def _do_transcribe(model, audio, language: str | None) -> str:
     return text
 
 
-def _reload_model_on_cpu() -> None:
-    """Replace the global model with a CPU instance so STT survives VRAM exhaustion.
-    Sets _CUDA_FAILED so get_model() never attempts CUDA again this session."""
-    global _MODEL, _MODEL_KEY, _CUDA_FAILED
+def _reload_model_on_cpu(why: BaseException) -> None:
+    """Whisper on the CPU for the rest of the session, as it failed on the GPU (`why`): out of memory, or a library
+    it needs there that is not found."""
+    global _MODEL, _MODEL_KEY, _CUDA_FAILED, _CUDA_WHY
     _CUDA_FAILED = True  # set before loading so _model_settings() returns cpu/int8
+    _CUDA_WHY = str(why) or type(why).__name__
+    try:
+        import torch
+        torch.cuda.empty_cache()
+    except Exception:
+        log.debug("suppressed exception", exc_info=True)
     WhisperModel = faster_whisper().WhisperModel
     model_name, model_dir, _device, _compute, local_only = _model_settings()
-    log.warning("[LOCAL_STT] CUDA OOM — reloading whisper on CPU (int8); CUDA disabled for this session")
+    log.warning("[LOCAL_STT] speech recognition failed on the GPU (%s); it runs on the CPU from now on", _CUDA_WHY)
     _MODEL = WhisperModel(
         model_name,
         device="cpu",
@@ -501,28 +578,16 @@ def _is_samples(audio) -> bool:
 
 
 def _transcribe_with_fallback(audio, language: str | None) -> str:
-    """Transcribe samples or a file path, retrying once on CPU if CUDA runs out of VRAM."""
+    """Transcribe samples or a file path; a model on the GPU that fails is moved to the CPU and tried once more.
+    Only out-of-memory errors were moved, so on Windows, where it loads on the GPU without cuDNN and fails at its
+    first transcription, everything said came back empty."""
     model = get_model()
     try:
         return _do_transcribe(model, audio, language)
-    except RuntimeError as exc:
-        _exc_str = str(exc).lower()
-        _is_vram_failure = (
-            "out of memory" in _exc_str
-            or "cublas_status_alloc_failed" in _exc_str
-            or "cuda error" in _exc_str
-            or "cufft" in _exc_str
-        )
-        if not _is_vram_failure:
+    except Exception as exc:
+        if (_MODEL_KEY or ("", "", ""))[2] != "cuda":
             raise
-        # CUDA VRAM failure: flush cache and retry once on CPU
-        log.warning("[LOCAL_STT] CUDA failure during transcription — flushing cache and retrying on CPU")
-        try:
-            import torch
-            torch.cuda.empty_cache()
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-        _reload_model_on_cpu()
+        _reload_model_on_cpu(exc)
         return _do_transcribe(_MODEL, audio, language)
 
 

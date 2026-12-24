@@ -456,7 +456,7 @@ def test_times_the_user_names_are_worked_out_against_the_clock():
     assert "8am = 08:00 today, 1 h 6 min ago" in time_facts("the call was at 8am", now)
     assert time_facts("how are you", now) == ""
     from eli.kernel.engine import _date_facts_line
-    assert "TIME FACTS" in _date_facts_line("earlier turns\n\nYou: is 7.30pm too late for dinner")
+    assert "TIME FACTS" in _date_facts_line("earlier turns\n\nUser: is 7.30pm too late for dinner")
 
 
 # ── changing and removing what is on the calendar ────────────────────────────

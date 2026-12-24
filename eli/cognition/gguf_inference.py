@@ -51,7 +51,8 @@ def _eli_normalize_prompt(prompt=None, messages=None, system=None, **kwargs):
     except Exception:
         log.debug("earlier turns not laid out", exc_info=True)
         block = ""
-    return sys_text, (block + "\n\nYou: " + asked) if block else asked
+    from eli.cognition.evidence_format import ASKED
+    return sys_text, (block + ASKED + asked) if block else asked
 
 
 import itertools
@@ -419,17 +420,6 @@ def _gguf_model_metadata() -> dict:
         return {}
 
 
-def _gguf_param_count() -> int:
-    """Parameter count from embedded metadata, else 0."""
-    md = _gguf_model_metadata()
-    for k in ("general.parameter_count", "general.size_label"):
-        v = md.get(k)
-        if v:
-            try:
-                return int(str(v).split()[0].replace(",", ""))
-            except Exception:
-                continue
-    return 0
 def _canonical_eli_persona() -> str:
     try:
         from eli.cognition.persona import get_persona as _get_persona

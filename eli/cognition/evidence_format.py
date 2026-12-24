@@ -112,13 +112,21 @@ def row_time(row: Any) -> Optional[float]:
     return next((v for v in (_ts(row.get(k)) for k in ("event_ts", "ts", "timestamp")) if v), None)
 
 
+# The person's lines in every prompt are "User", ELI's are "ELI". The person's were "You" in the recent conversation,
+# and the system prompt calls the model "you" (You are ELI): a small model read "You: my name is ..." as said of
+# itself and took the person's name for its own. "User:" also stops a reply that writes on as the person
+# (model_output_tokens.LABEL_STOP_TOKENS); "You:" stopped none.
+PERSON = "User"
+ASKED = f"\n\n{PERSON}: "      # what comes before the message to answer, after the recent conversation
+
+
 def latest_user_message(prompt: str) -> str:
     """The user's own message when recent history has been put in front of it
-    ("...\n\nYou: <message>"). Tone and date reading used the whole thing, so a "!!"
+    ("...\n\nUser: <message>"). Tone and date reading used the whole thing, so a "!!"
     two turns back made a calm question read as "ecstatic"."""
     text = str(prompt or "")
-    i = text.rfind("\n\nYou: ")
-    return text[i + len("\n\nYou: "):] if i >= 0 else text
+    i = text.rfind(ASKED)
+    return text[i + len(ASKED):] if i >= 0 else text
 
 
 def date_facts(text: str, now: Optional[float] = None) -> str:

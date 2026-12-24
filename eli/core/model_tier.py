@@ -71,6 +71,45 @@ def detect_tier() -> str:
     return tier
 
 
+def _label_count(label: str) -> int:
+    """Parameters in a size label as GGUF files write it: "0.8B", "7B", "35B-A3B" (all of a mixture of
+    experts, not its active share), "8x7B"; 0 when it says none."""
+    import re
+    scale = {"K": 1e3, "M": 1e6, "B": 1e9, "T": 1e12}
+    m = re.match(r"\s*(?:(\d+)x)?(\d+(?:\.\d+)?)\s*([KMBT])", str(label or ""), re.IGNORECASE)
+    if not m:
+        return 0
+    return int(int(m.group(1) or 1) * float(m.group(2)) * scale[m.group(3).upper()])
+
+
+def parameter_count(path: Optional[Path] = None) -> int:
+    """The parameters in the file at `path`, from its header (general.parameter_count, else its size label); with no
+    path, the configured model's, else the loaded model's metadata. 0 when none says."""
+    metas = []
+    try:
+        from eli.core.gguf_sizes import header_meta
+        p = path or _model_path()
+        if p:
+            metas.append(header_meta(p))
+    except Exception:
+        pass
+    if path is None:
+        try:
+            from eli.cognition.gguf_inference import _gguf_model_metadata
+            metas.append(_gguf_model_metadata())
+        except Exception:
+            pass
+    for meta in metas:
+        try:
+            count = int(meta.get("general.parameter_count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        count = count or _label_count(str(meta.get("general.size_label") or ""))
+        if count > 0:
+            return count
+    return 0
+
+
 def tier_scale(tier: Optional[str] = None) -> float:
     """Budget multiplier for the tier (1.0 = small = current default)."""
     return float(_TIER_SCALE.get(tier or detect_tier(), 1.0))

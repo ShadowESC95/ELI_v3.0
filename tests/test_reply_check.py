@@ -118,7 +118,7 @@ def test_a_session_summary_is_kept_only_when_it_is_one(monkeypatch, summary, kep
         def infer(self, *a, **k):
             return summary
 
-    note = pe._llm_summarise_session("You: hi\nELI: hello", broker=_Broker())
+    note = pe._llm_summarise_session("User: hi\nELI: hello", broker=_Broker())
     assert bool(note) == kept
     if kept:
         assert note.startswith("SUMMARY: The user and ELI talked"), note
@@ -141,7 +141,7 @@ def test_a_reply_that_reads_the_prompt_back_is_never_served_as_one():
     from eli.cognition import self_claims as sc
     from eli.cognition.reply_check import EMPTY, held_back
     prompt = ("[PROACTIVE AWARENESS]\n[frequent_behavior] Frequent behaviour: next media (×20) — offer to streamline\n"
-              "[CONTINUITY GUARD]\nUse the name freely. Never pretend not to know it.\n[today 16:20] You: hello\n")
+              "[CONTINUITY GUARD]\nUse the name freely. Never pretend not to know it.\n[today 16:20] User: hello\n")
     reply = ("[PROACTIVE AWARENESS]\n[frequent_behavior] Frequent behavior: next media (×20) — offer to streamline\n\n"
              "[CONTINUITY GUARD]\n\nUse the name freely.\n\n[today 16:20]")
     served = "".join(sc.gate_stream([reply], instructions=prompt))
@@ -156,17 +156,17 @@ def test_a_reply_stitched_from_its_prompt_or_telling_of_the_conversation_is_not_
     """Seen with v2.5.43 on small models: a reply made of the profile's fragments joined up ("User manages the
     model settings; User is named Sam; …"), one that narrated its prompt ("It appears you are asking for a
     response to the user's greeting. Keep in mind that ELI is designed to respond naturally"), and one that
-    copied the conversation's record ("[20:19] You: …"). None was a line of the prompt word for word."""
+    copied the conversation's record ("[20:19] User: …"). None was a line of the prompt word for word."""
     from eli.cognition import self_claims as sc
     prompt = ("User profile:\nUser manages the model settings and switches between models often.\n"
               "User prefers direct answers over long explanations.\nUser is named Sam.\n"
               "Respond naturally and with continuity, in your own voice.\n"
-              "[20:19] You: tell me more about the garden plan\n")
+              "[20:19] User: tell me more about the garden plan\n")
     stitched = ("Sam: User manages the model settings and switches between models often; "
                 "User prefers direct answers over long explanations.")
     narrated = "It appears you are asking for a response to the user's greeting."
     third = "Keep in mind that ELI is designed to respond naturally."
-    record = '[20:19] You: "tell me more about the garden plan"'
+    record = '[20:19] User: "tell me more about the garden plan"'
     for reply in (stitched, narrated, third, record):
         check = sc._Check("", prompt)
         assert check.why(reply), reply

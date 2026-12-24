@@ -260,3 +260,16 @@ def test_a_gpu_pack_windows_refused_is_not_called_fully_functional_on_the_proces
     said = gp._windows_refused("Traceback ...\n" + _BLOCKED_BY_WINDOWS + "\nmore")
     assert "WinError 4551" in said
     assert gp._windows_refused("ggml_cuda_init: no device") == ""
+
+
+def test_a_pc_whose_windows_keeps_the_gpu_pack_off_is_told_so(monkeypatch):
+    """With Smart App Control on, the first launch did not offer the GPU pack and said so only in the console: a 3B
+    model took tens of seconds a reply on the processor of a PC with a graphics card, and nothing said why. What
+    stops the pack is said where the pack is offered; nothing is said when nothing stops it."""
+    for state in ("off", "evaluation", ""):
+        monkeypatch.setattr(lcc, "smart_app_control", lambda s=state: s)
+        assert lcc.gpu_pack_blocked() == ""
+    monkeypatch.setattr(lcc, "smart_app_control", lambda: "on")
+    why = lcc.gpu_pack_blocked()
+    assert "Smart App Control is on" in why and "processor" in why and lcc.SAC_WHERE in why
+    assert lcc.SAC_WHERE in lcc.runtime_failure_notice(_BLOCKED_BY_WINDOWS)[1]

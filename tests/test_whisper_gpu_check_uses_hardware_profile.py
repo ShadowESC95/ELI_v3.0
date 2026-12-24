@@ -202,7 +202,7 @@ def test_an_offline_install_without_the_model_fails_each_time_at_once(tmp_path, 
         with pytest.raises(RuntimeError):
             stt.get_model()
         assert stt._MODEL_LOADING is False, "whisper is left 'loading' after a load that failed"
-    assert "not installed locally" in stt._LOAD_ERROR
+    assert "small.en is not on this computer" in stt._LOAD_ERROR and "Download models" in stt._LOAD_ERROR
 
 
 def test_a_live_recording_is_handed_over_from_memory(monkeypatch):
@@ -236,3 +236,60 @@ def test_a_live_recording_is_handed_over_from_memory(monkeypatch):
     audio = seen["audio"]
     assert isinstance(audio, np.ndarray) and audio.dtype == np.float32 and len(audio) == 1600
     assert abs(float(audio.mean()) - 2000 / 32768) < 1e-6
+
+
+def test_speech_that_cannot_be_turned_into_words_is_said_once_for_each_reason(tmp_path, monkeypatch, caplog):
+    """A failed transcription was logged at debug and came back empty: on Windows the level meter moved and nothing
+    said was acted on, and nothing said why. Here it fails for real: an offline install without its model."""
+    import logging
+    import numpy as np
+    import speech_recognition as sr
+    from eli.perception.audio_stt import ELIAudioSTT
+    _reset_model_state(monkeypatch)
+    monkeypatch.setenv("ELI_WHISPER_MODEL_DIR", str(tmp_path))
+    monkeypatch.setenv("ELI_WHISPER_LOCAL_ONLY", "1")
+    listener, told = ELIAudioSTT(), []
+    listener.on_unheard = told.append
+    said = sr.AudioData(np.full(16000, 2000, dtype="<i2").tobytes(), 16000, 2)
+    with caplog.at_level(logging.WARNING, logger="eli.perception.audio_stt"):
+        assert listener._recognize(said) == "" and listener._recognize(said) == ""
+    assert len(told) == 1 and told[0], "the window is told once, with the reason"
+    assert [r.getMessage() for r in caplog.records if "could not be turned into words" in r.getMessage()] == [
+        f"[STT] what was said could not be turned into words: {told[0]}"]
+
+
+def test_whisper_needs_its_gpu_libraries_to_load_before_it_is_put_on_the_card():
+    """ELI's builds carry no cuDNN: whisper loaded on an NVIDIA card there and failed at its first transcription.
+    What cannot be loaded is named; real libraries, found as the system's loader finds them."""
+    import sys
+    import pytest
+    if sys.platform != "linux":
+        pytest.skip("the names of the C library and a missing one are Linux names")
+    stt._LIBRARIES_MISSING.clear()
+    assert stt._libraries_missing(("libc.so.6",)) == ""
+    assert stt._libraries_missing(("libc.so.6", "libnot-a-library.so.1")) == "libnot-a-library.so.1"
+    assert set(stt._CUDA_LIBRARIES) >= {"win32", "linux"}
+
+
+def test_a_speech_model_here_is_licensed_and_chosen_and_a_wrong_name_is_refused(tmp_path, monkeypatch):
+    """The model lists download a speech model with download_speech_model (a packaged install never had one, and the
+    microphone was heard and never understood): one already here is not fetched again, gets its licence beside it and
+    becomes the model ELI hears with; a name faster-whisper does not know is refused before anything goes online."""
+    from tests._state_env import state_env
+    from eli.core.runtime_settings import load_settings
+    from eli.runtime.model_licences import licence_file
+    for name, value in state_env(tmp_path / "state").items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_path / "settings.json"))
+    monkeypatch.delenv("ELI_WHISPER_MODEL", raising=False)
+    whisper = tmp_path / "whisper"
+    snapshot = whisper / stt._whisper_hub_dir("tiny") / "snapshots" / "a"
+    snapshot.mkdir(parents=True)
+    (snapshot / "model.bin").write_bytes(b"weights")
+    monkeypatch.setenv("ELI_WHISPER_MODEL_DIR", str(whisper))
+    assert stt.download_speech_model("tiny") == {"ok": True, "name": "tiny", "already_present": True}
+    assert (whisper / licence_file("faster-whisper")).is_file()
+    assert load_settings()["stt_model"] == "tiny"
+    refused = stt.download_speech_model("no-such-model")
+    assert not refused["ok"] and "no-such-model" in refused["error"]
+    assert load_settings()["stt_model"] == "tiny"

@@ -34,6 +34,24 @@ def test_inline_exchange_excludes_current_user_message():
     assert block.count("But does Tubi") == 0
 
 
+def test_the_persons_lines_are_never_called_you():
+    """The person's lines were "You:" in the recent conversation and the model is "you" (You are ELI): a small model
+    took "You: my name is Sam" as said of itself and gave the person's name as its own. Both blocks, and the message
+    to answer, call the person "User", which also stops a reply that writes on as them."""
+    from eli.cognition.evidence_format import ASKED, latest_user_message
+    from eli.cognition.model_output_tokens import LABEL_STOP_TOKENS
+    turns = [{"role": "user", "content": "my name is Sam"}, {"role": "assistant", "content": "Nice to meet you, Sam."},
+             {"role": "user", "content": "what is my name?"}]
+    inline = build_inline_exchange_block(turns, user_input="what is my name?")
+    thread = build_session_thread_block(turns, user_input="what is my name?")
+    for block in (inline, thread):
+        said = [line.split("] ", 1)[-1] for line in block.splitlines()]
+        assert "User: my name is Sam" in said and "ELI: Nice to meet you, Sam." in said
+        assert not any(line.startswith("You") for line in said)
+    assert ASKED == "\n\nUser: " and latest_user_message(inline + ASKED + "what is my name?") == "what is my name?"
+    assert ASKED.rstrip(" ") in LABEL_STOP_TOKENS
+
+
 def test_session_has_prior_turns():
     turns = [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}]
     assert session_has_prior_turns(turns, "c")
@@ -94,7 +112,7 @@ def test_the_exchange_fits_its_budget_keeping_the_newest():
 def test_a_prompt_over_budget_drops_old_lines_not_the_message():
     from eli.runtime.session_continuity import fit_exchange_prompt
     prompt = ("[Recent conversation — x]\n" + "\n".join(f"ELI: old {i} " + "z" * 100 for i in range(20))
-              + "\n\nYou: go deeper on the sea wall vote")
+              + "\n\nUser: go deeper on the sea wall vote")
     out = fit_exchange_prompt(prompt, 700)
-    assert out.endswith("You: go deeper on the sea wall vote")
+    assert out.endswith("User: go deeper on the sea wall vote")
     assert out.startswith("[Recent conversation") and "old 19" in out and "old 0 " not in out

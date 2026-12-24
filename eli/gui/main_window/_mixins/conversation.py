@@ -507,6 +507,8 @@ class ConversationMixin:
                 stt.on_unclear = lambda heard: self.status_signal.emit(
                     f"🎤 Not sure I heard that right (“{heard}”). Say it again.")
                 stt.on_unavailable = self.mic_unavailable_signal.emit
+                stt.on_unheard = lambda why: self.status_signal.emit(
+                    f"🎤 I heard you, but speech recognition failed ({why}). Settings ▸ Audio shows its state.")
                 start_audio_listening(callback=_cb)
                 self._stt_stop_ref = stop_audio_listening
                 log.debug("[STT] listening started — say: computer, <command>")
