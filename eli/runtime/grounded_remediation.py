@@ -74,8 +74,8 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 def _root() -> Path:
-    from eli.core.paths import canonical_root
-    return canonical_root(Path(__file__).resolve().parents[3])
+    from eli.core.paths import project_root
+    return project_root()
 
 def _q(value: str) -> str:
     return shlex.quote(str(value))

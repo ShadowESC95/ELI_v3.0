@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Iterable, Mapping, Any
 
 
-from eli.core.paths import canonical_root
-PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
+from eli.core.paths import project_root
+PROJECT_ROOT = project_root()
 
 PROJECT_ALIAS_PATH_RE = re.compile(
     r"(?:"

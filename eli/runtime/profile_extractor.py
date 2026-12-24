@@ -9,6 +9,7 @@ from typing import Any
 
 from eli.runtime.identity_validation import extract_explicit_identity_facts
 from eli.utils.log import get_logger
+from eli.utils.sqlite_meta import table_exists
 
 log = get_logger(__name__)
 
@@ -30,14 +31,6 @@ def _clean(value: Any, limit: int = 600) -> str:
         return s[: limit - 1].rstrip() + "…"
     return s
 
-
-def _table_exists(cur: sqlite3.Cursor, table: str) -> bool:
-    return bool(
-        cur.execute(
-            "SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name=?",
-            (table,),
-        ).fetchone()
-    )
 
 
 def pattern_owner(user_id: Any = None) -> str:
@@ -195,7 +188,7 @@ def retire_unfounded_readings(cur: sqlite3.Cursor, *, reweigh: bool = False) -> 
 
     Returns {owner: [values that no longer hold]}, for the brief rebuilt from these rows."""
     retired: dict[str, list[str]] = {}
-    if not (_table_exists(cur, "user_patterns") and _table_exists(cur, "memory_claims")):
+    if not (table_exists(cur, "user_patterns") and table_exists(cur, "memory_claims")):
         return retired
     try:
         from eli.memory import claims as _claims
@@ -366,7 +359,7 @@ def backfill_semantic_from_patterns(cur: sqlite3.Cursor) -> int:
     Promotion goes through _promote_to_semantic, the live path's filter and dedupe.
     """
     try:
-        if not _table_exists(cur, "semantic") or not _table_exists(cur, "user_patterns"):
+        if not table_exists(cur, "semantic") or not table_exists(cur, "user_patterns"):
             return 0
         existing = cur.execute("SELECT COUNT(*) FROM semantic").fetchone()
         if existing and int(existing[0] or 0) > 0:
@@ -564,7 +557,7 @@ def fold_restated_patterns(cur: sqlite3.Cursor) -> int:
     is written to belief_revisions, as every value taken out is, its own claim closed, and removed.
     Two kinds that each hold one value both stand. Returns the rows folded away; nothing on a store
     with no fact kept twice, so it runs at every start."""
-    if not _table_exists(cur, "user_patterns"):
+    if not table_exists(cur, "user_patterns"):
         return 0
     try:
         from eli.cognition.belief import PROVENANCE_WEIGHT
@@ -609,7 +602,7 @@ def fold_restated_patterns(cur: sqlite3.Cursor) -> int:
                                 reason=f"the same fact as {kept[2]}, kept once", now=now)
                 _claims.retire(cur, str(ptype or ""), subject=_claims.user_subject(who), value=str(data or ""), now=now)
                 cur.execute("DELETE FROM user_patterns WHERE id = ?", (row_id,))
-                if (_table_exists(cur, "semantic")
+                if (table_exists(cur, "semantic")
                         and split_evidence(str(data or ""))[0].lower() != split_evidence(str(kept[3] or ""))[0].lower()):
                     cur.execute("DELETE FROM semantic WHERE lower(COALESCE(fact, '')) = lower(?) "
                                 "AND COALESCE(NULLIF(user_id, ''), 'default') = ? "
@@ -773,7 +766,7 @@ def _promote_to_semantic(
         return False
     owner = _semantic_user(who)
     try:
-        if not _table_exists(cur, "semantic"):
+        if not table_exists(cur, "semantic"):
             return False
         label, quote = split_evidence(fact)
         row = cur.execute(
@@ -987,7 +980,7 @@ def _answer_open_conflicts(cur: sqlite3.Cursor, user_text: str, question: str, w
     for relation in settled:
         row = cur.execute("SELECT value FROM memory_claims WHERE subject = ? AND relation = ? AND status = 'current' "
                           "ORDER BY id DESC LIMIT 1", (subject, relation)).fetchone()
-        if not row or not _table_exists(cur, "user_patterns"):
+        if not row or not table_exists(cur, "user_patterns"):
             continue
         kept = str(row[0])
         try:
@@ -1052,7 +1045,7 @@ def backfill_user_patterns(db_path: Path | None = None, limit: int = 2500) -> di
         if rows:
             _mark(source, upto)
 
-    if _table_exists(cur, "conversation_turns"):
+    if table_exists(cur, "conversation_turns"):
         rows = cur.execute(
             """
             SELECT content, user_id AS who, COALESCE(ts, timestamp, 0) AS at
@@ -1065,7 +1058,7 @@ def backfill_user_patterns(db_path: Path | None = None, limit: int = 2500) -> di
         ).fetchall()
         _replay(rows, "conversation_turns", lambda r: r["content"])
 
-    if _table_exists(cur, "memories"):
+    if table_exists(cur, "memories"):
         cols = {r[1] for r in cur.execute("PRAGMA table_info(memories)")}
         who = "user_id" if "user_id" in cols else "NULL"
         kind = "kind" if "kind" in cols else "''"
@@ -1176,7 +1169,7 @@ def purge_software_talk(db_path: Path | None = None) -> int:
         return 0
     try:
         cur = con.cursor()
-        if not _table_exists(cur, "user_patterns"):
+        if not table_exists(cur, "user_patterns"):
             return 0
         rows = cur.execute(
             "SELECT id, pattern_type, COALESCE(pattern_data, ''), COALESCE(ts, timestamp, 0) FROM user_patterns "
@@ -1185,7 +1178,7 @@ def purge_software_talk(db_path: Path | None = None) -> int:
             keep = str(data)
             if str(ptype).startswith("project"):
                 said = ""
-                if _table_exists(cur, "conversation_turns") and ts:
+                if table_exists(cur, "conversation_turns") and ts:
                     said = " ".join(r[0] or "" for r in cur.execute(
                         "SELECT content FROM conversation_turns WHERE lower(role)='user' AND "
                         "COALESCE(ts, timestamp, 0) BETWEEN ? AND ?", (float(ts) - 86400, float(ts) + 3600)))
@@ -1678,7 +1671,7 @@ def write_llm_session_summary(
     con.row_factory = sqlite3.Row
     cur = con.cursor()
     try:
-        if not _table_exists(cur, "conversation_turns"):
+        if not table_exists(cur, "conversation_turns"):
             return {"inserted": False, "reason": "conversation_turns missing"}
 
         where, params = "", []
@@ -1890,7 +1883,7 @@ def backfill_facts_from_sessions(
     con.row_factory = sqlite3.Row
     cur = con.cursor()
     try:
-        if not _table_exists(cur, "conversation_turns"):
+        if not table_exists(cur, "conversation_turns"):
             out["reason"] = "conversation_turns missing"
             return out
         out["patterns_before"] = cur.execute(

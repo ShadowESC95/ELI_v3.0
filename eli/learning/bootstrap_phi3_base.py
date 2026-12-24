@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Any
 
 
-from eli.core.paths import canonical_root
-PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
+from eli.core.paths import project_root
+PROJECT_ROOT = project_root()
 
 DEFAULT_REPO_ID = "microsoft/Phi-3-mini-4k-instruct"
 DEFAULT_LOCAL_DIR = PROJECT_ROOT / "models/hf/Phi-3-mini-4k-instruct"

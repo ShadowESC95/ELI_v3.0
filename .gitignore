@@ -78,6 +78,7 @@ blueprints/*
 !blueprints/build_blueprint_pdf.py
 !blueprints/build_capabilities_pdf.py
 !blueprints/build_manual_pdf.py
+!blueprints/pdf_tables.py
 
 # ── Generated / auto-updated files (manifest tracked; blueprint markdown local) ─
 eli/capability_inventory.generated.json

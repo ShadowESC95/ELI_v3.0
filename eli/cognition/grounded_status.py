@@ -6,8 +6,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
-from eli.core.paths import canonical_root
-PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
+from eli.core.paths import project_root
+from eli.utils.sqlite_meta import open_existing, table_columns, table_names
+PROJECT_ROOT = project_root()
 
 
 def _db_paths() -> List[Path]:
@@ -15,30 +16,7 @@ def _db_paths() -> List[Path]:
     return [Path(user_db_path()), Path(agent_db_path())]
 
 
-def _connect(db: Path) -> Optional[sqlite3.Connection]:
-    if not db.exists():
-        return None
-    try:
-        con = sqlite3.connect(str(db))
-        con.row_factory = sqlite3.Row
-        return con
-    except Exception:
-        return None
 
-
-def _tables(con: sqlite3.Connection) -> List[str]:
-    try:
-        rows = con.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchall()
-        return [str(r[0]) for r in rows]
-    except Exception:
-        return []
-
-
-def _columns(con: sqlite3.Connection, table: str) -> List[str]:
-    try:
-        return [str(r[1]) for r in con.execute(f"PRAGMA table_info({table})").fetchall()]
-    except Exception:
-        return []
 
 
 def _best_text_column(con: sqlite3.Connection, table: str) -> Optional[str]:
@@ -49,7 +27,7 @@ def _best_text_column(con: sqlite3.Connection, table: str) -> Optional[str]:
     `content` exists but is empty while `text` or `value` carries the real data.
     Do not choose by name alone.
     """
-    cols = _columns(con, table)
+    cols = table_columns(con, table)
 
     preferred = (
         "text",
@@ -130,13 +108,13 @@ def _memory_counts() -> Dict[str, Any]:
             "tables": {},
         }
 
-        con = _connect(db)
+        con = open_existing(db)
         if con is None:
             out["databases"].append(db_info)
             continue
 
         try:
-            for table in _tables(con):
+            for table in table_names(con):
                 count = _count_table(con, table)
                 db_info["tables"][table] = count
 
@@ -188,13 +166,13 @@ def format_memory_inventory(limit: int = 16) -> str:
 
     def collect_samples(table: str, max_rows: int) -> list[str]:
         db = user_db
-        con = _connect(db)
+        con = open_existing(db)
         if con is None:
             return []
 
         out: list[str] = []
         try:
-            if table not in _tables(con):
+            if table not in table_names(con):
                 return []
 
             col = _best_text_column(con, table)
@@ -224,15 +202,15 @@ def format_memory_inventory(limit: int = 16) -> str:
 
     def table_distribution(table: str, column: str, max_rows: int = 12) -> list[str]:
         db = user_db
-        con = _connect(db)
+        con = open_existing(db)
         if con is None:
             return []
 
         out: list[str] = []
         try:
-            if table not in _tables(con):
+            if table not in table_names(con):
                 return []
-            if column not in _columns(con, table):
+            if column not in table_columns(con, table):
                 return []
 
             q = f"""

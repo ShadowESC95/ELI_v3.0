@@ -6,22 +6,10 @@ from typing import List, Tuple
 
 from eli.runtime.personal_memory_clean_response import build_clean_personal_memory_response
 from eli.utils.log import get_logger
+from eli.utils.sqlite_meta import table_columns, table_exists
 log = get_logger(__name__)
 
-def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    try:
-        return conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-            (name,),
-        ).fetchone() is not None
-    except Exception:
-        return False
 
-def _columns(conn: sqlite3.Connection, table: str) -> List[str]:
-    try:
-        return [str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
-    except Exception:
-        return []
 
 def build_personal_memory_deep_response(user_input: str = "", mode_label: str = "") -> str:
     """What ELI keeps about the user, in full: the clean personal-memory report."""
@@ -36,10 +24,10 @@ def _recent_user_inputs(limit: int = 6) -> List[str]:
         if not db.exists():
             return []
         with sqlite3.connect(str(db), timeout=3.0) as conn:
-            if not _table_exists(conn, "conversation_turns"):
+            if not table_exists(conn, "conversation_turns"):
                 return []
             from eli.runtime.personal_memory_render import rows_for_this_user
-            scope = rows_for_this_user(_columns(conn, "conversation_turns"))
+            scope = rows_for_this_user(table_columns(conn, "conversation_turns"))
             if scope is None:
                 return []
             rows = conn.execute(

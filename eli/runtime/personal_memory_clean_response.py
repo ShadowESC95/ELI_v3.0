@@ -9,8 +9,9 @@ from typing import Any, Iterable
 from eli.runtime.personal_memory_render import request_user, rows_for_this_user
 
 
-from eli.core.paths import canonical_root
-ROOT = canonical_root(Path(__file__).resolve().parents[2])
+from eli.core.paths import project_root
+from eli.utils.sqlite_meta import open_existing, table_columns, table_exists
+ROOT = project_root()
 
 
 def db_paths() -> tuple[Path, Path]:
@@ -99,33 +100,7 @@ _FACT_PATTERNS = [
 ]
 
 
-def _connect(db: Path) -> sqlite3.Connection | None:
-    if not db.exists():
-        return None
-    try:
-        con = sqlite3.connect(str(db))
-        con.row_factory = sqlite3.Row
-        return con
-    except Exception:
-        return None
 
-
-def _table_exists(con: sqlite3.Connection, table: str) -> bool:
-    try:
-        row = con.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
-            (table,),
-        ).fetchone()
-        return row is not None
-    except Exception:
-        return False
-
-
-def _columns(con: sqlite3.Connection, table: str) -> list[str]:
-    try:
-        return [r[1] for r in con.execute(f'PRAGMA table_info("{table}")')]
-    except Exception:
-        return []
 
 
 def _clean_text(value: Any) -> str:
@@ -193,10 +168,10 @@ def _extract_fact(text: str) -> str | None:
 
 
 def _iter_table_texts(con: sqlite3.Connection, table: str, limit: int = 80) -> Iterable[str]:
-    if not _table_exists(con, table):
+    if not table_exists(con, table):
         return []
 
-    cols = _columns(con, table)
+    cols = table_columns(con, table)
     preferred = [
         "text", "value", "content", "observation", "details", "pattern_data",
         "summary", "name", "title", "description", "tags",
@@ -233,7 +208,7 @@ def _iter_user_patterns_fresh(con: sqlite3.Connection, limit: int = 200) -> list
     """user_patterns rows as clean facts, MOST RECENT first, with stale volatile
     facts (projects/interests not reaffirmed within the window) dropped so recall
     reflects current focus rather than everything ever mentioned."""
-    if not _table_exists(con, "user_patterns"):
+    if not table_exists(con, "user_patterns"):
         return []
     import time as _t
     now = _t.time()
@@ -244,7 +219,7 @@ def _iter_user_patterns_fresh(con: sqlite3.Connection, limit: int = 200) -> list
     except Exception:
         def _is_travel(_text: str) -> bool:  # type: ignore[misc]
             return False
-    scope = rows_for_this_user(_columns(con, "user_patterns"))
+    scope = rows_for_this_user(table_columns(con, "user_patterns"))
     if scope is None:
         return []
     try:
@@ -274,7 +249,7 @@ def _collect_facts() -> tuple[list[str], dict[str, int]]:
     counts: dict[str, int] = {}
 
     for db_label, db in zip(("user_db", "agent_db"), db_paths()):
-        con = _connect(db)
+        con = open_existing(db)
         if con is None:
             counts[f"{db_label}:missing"] = 1
             continue
@@ -287,11 +262,11 @@ def _collect_facts() -> tuple[list[str], dict[str, int]]:
             "habit_rules",
             "improvements",
         ]:
-            if not _table_exists(con, table):
+            if not table_exists(con, table):
                 counts[f"{db_label}.{table}"] = 0
                 continue
 
-            scope = rows_for_this_user(_columns(con, table))
+            scope = rows_for_this_user(table_columns(con, table))
             try:
                 n = (con.execute(f'SELECT COUNT(*) FROM "{table}" WHERE {scope[0]}', scope[1]).fetchone()[0]
                      if scope is not None else 0)

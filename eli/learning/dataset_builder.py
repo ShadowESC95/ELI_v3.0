@@ -19,8 +19,9 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 
 
-from eli.core.paths import canonical_root
-PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
+from eli.core.paths import project_root
+from eli.utils.sqlite_meta import table_columns
+PROJECT_ROOT = project_root()
 def _db_dir() -> Path:
     from eli.core.paths import db_dir
     return Path(db_dir())
@@ -137,9 +138,6 @@ def list_tables(conn: sqlite3.Connection) -> list[str]:
             and not any(str(name).startswith(v + "_") for v in virtual)]
 
 
-def columns(conn: sqlite3.Connection, table: str) -> list[str]:
-    return [r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
-
 
 def pick(d: dict[str, Any], names: list[str]) -> str:
     lower = {k.lower(): k for k in d}
@@ -153,7 +151,7 @@ def pick(d: dict[str, Any], names: list[str]) -> str:
 
 
 def rows_as_dicts(conn: sqlite3.Connection, table: str, limit: int = 2000) -> list[dict[str, Any]]:
-    cols = columns(conn, table)
+    cols = table_columns(conn, table)
     if not cols:
         return []
     qcols = ", ".join([f'"{c}"' for c in cols])

@@ -8,13 +8,14 @@ from typing import Any, Dict, List
 
 from eli.runtime.identity_validation import extract_explicit_identity_facts
 from eli.utils.log import get_logger
+from eli.utils.sqlite_meta import coalesce_expr, time_column_expr, table_columns, table_exists
 
 log = get_logger(__name__)
 
 
 def _root() -> Path:
-    from eli.core.paths import canonical_root
-    return canonical_root(Path(__file__).resolve().parents[2])
+    from eli.core.paths import project_root
+    return project_root()
 
 
 def _artifacts_dir() -> Path:
@@ -77,49 +78,13 @@ def _conn() -> sqlite3.Connection | None:
         return None
 
 
-def _table_exists(conn: sqlite3.Connection, table: str) -> bool:
-    try:
-        row = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-            (table,),
-        ).fetchone()
-        return bool(row)
-    except Exception:
-        return False
-
-
 def _count(conn: sqlite3.Connection, table: str) -> int:
     try:
-        if _table_exists(conn, table):
+        if table_exists(conn, table):
             return int(conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] or 0)
     except Exception:
         log.debug("suppressed exception", exc_info=True)
     return 0
-
-
-def _columns(conn: sqlite3.Connection, table: str) -> List[str]:
-    try:
-        if _table_exists(conn, table):
-            return [str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    return []
-
-
-def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
-    return set(_columns(conn, table))
-
-
-def _sql_coalesce_expr(cols: set[str], names: list[str], fallback: str = "''") -> str:
-    present = [n for n in names if n in cols]
-    if not present:
-        return fallback
-    return "COALESCE(" + ", ".join(present + [fallback]) + ")"
-
-
-def _sql_time_expr(cols: set[str]) -> str:
-    return _sql_coalesce_expr(cols, ["created_at", "timestamp", "ts", "id"], "0")
-
 
 
 def _clean_value(v: str) -> str:
@@ -151,12 +116,12 @@ def mine_user_fact_candidates(limit: int = 12) -> List[str]:
 
     try:
         if conn is not None:
-            if _table_exists(conn, "user_patterns"):
-                cols = _table_columns(conn, "user_patterns")
+            if table_exists(conn, "user_patterns"):
+                cols = table_columns(conn, "user_patterns")
                 if active_uid and "user_id" in cols:
-                    text_expr = _sql_coalesce_expr(cols, ["pattern_data", "text", "content", "value"], "''")
-                    type_expr = _sql_coalesce_expr(cols, ["pattern_type", "kind", "tags"], "''")
-                    time_expr = _sql_time_expr(cols)
+                    text_expr = coalesce_expr(cols, ["pattern_data", "text", "content", "value"], "''")
+                    type_expr = coalesce_expr(cols, ["pattern_type", "kind", "tags"], "''")
+                    time_expr = time_column_expr(cols)
 
                     for r in conn.execute(
                         f"""
@@ -182,8 +147,8 @@ def mine_user_fact_candidates(limit: int = 12) -> List[str]:
                         elif typ.startswith("research."):
                             add(txt if txt.lower().startswith("research") else f"research: {txt}")
 
-            if _table_exists(conn, "conversation_turns"):
-                cols = _table_columns(conn, "conversation_turns")
+            if table_exists(conn, "conversation_turns"):
+                cols = table_columns(conn, "conversation_turns")
                 if "content" in cols:
                     where = "WHERE LOWER(COALESCE(role,''))='user' AND COALESCE(content,'') != ''"
                     params: list[Any] = []
@@ -192,7 +157,7 @@ def mine_user_fact_candidates(limit: int = 12) -> List[str]:
                         where += " AND COALESCE(user_id,'') = ?"
                         params.append(active_uid)
 
-                    time_expr = _sql_time_expr(cols)
+                    time_expr = time_column_expr(cols)
 
                     rows.extend(
                         str(r[0] or "")
@@ -208,11 +173,11 @@ def mine_user_fact_candidates(limit: int = 12) -> List[str]:
                         ).fetchall()
                     )
 
-            if _table_exists(conn, "memories"):
-                cols = _table_columns(conn, "memories")
+            if table_exists(conn, "memories"):
+                cols = table_columns(conn, "memories")
                 if active_uid and "user_id" in cols:
-                    text_expr = _sql_coalesce_expr(cols, ["text", "value", "content"], "''")
-                    time_expr = _sql_time_expr(cols)
+                    text_expr = coalesce_expr(cols, ["text", "value", "content"], "''")
+                    time_expr = time_column_expr(cols)
 
                     rows.extend(
                         str(r[0] or "")
@@ -565,8 +530,8 @@ def build_report(action: str, user_input: str = "") -> Dict[str, Any]:
         if conn is not None:
             try:
                 for t in ["memories", "conversation_turns", "observations", "recall_log", "habits", "improvements", "memories_fts"]:
-                    if _table_exists(conn, t):
-                        tables[t] = _columns(conn, t)
+                    if table_exists(conn, t):
+                        tables[t] = table_columns(conn, t)
                         counts[t] = _count(conn, t)
             finally:
                 conn.close()

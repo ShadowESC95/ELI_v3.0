@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from eli.setup.status import project_root
+from eli.core.paths import project_root
 
 _PROGRESS_RE = re.compile(
     r"\[ELI-PROGRESS\]\s+phase=(?P<phase>\S+)\s+pct=(?P<pct>\d+)\s+msg=(?P<msg>.*)",

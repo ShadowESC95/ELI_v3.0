@@ -3,15 +3,14 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
-from pathlib import Path
 from typing import Any
 
 from eli.learning.base_model_resolver import resolve_base_model_path
 from eli.learning import lora_trainer_guard as guard
 
 
-from eli.core.paths import canonical_root
-PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
+from eli.core.paths import project_root
+PROJECT_ROOT = project_root()
 
 REQUIRED_MODULES = [
     "torch",

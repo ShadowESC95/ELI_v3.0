@@ -11,8 +11,8 @@ from typing import Any, Dict
 
 
 def _project_root() -> Path:
-    from eli.core.paths import canonical_root
-    return canonical_root(Path(__file__).resolve().parents[2])
+    from eli.core.paths import project_root
+    return project_root()
 
 
 def _read_json(path: Path) -> Dict[str, Any]:

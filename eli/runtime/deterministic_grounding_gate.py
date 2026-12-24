@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
 
 import logging as _swlog_logging
 _SWLOG = _swlog_logging.getLogger(__name__)
@@ -12,8 +11,8 @@ from typing import Any
 
 from eli.core.hardware_profile import describe_gpus as _describe_gpus
 
-from eli.core.paths import canonical_root
-PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
+from eli.core.paths import project_root as _project_root
+PROJECT_ROOT = _project_root()
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -79,10 +78,6 @@ import re as _eli_re
 import json as _eli_json
 from pathlib import Path as _EliPath
 from typing import Any as _EliAny, Mapping as _EliMapping
-
-
-def _eli_project_root_v2() -> _EliPath:
-    return _EliPath(__file__).resolve().parents[2]
 
 
 def _eli_json_file_v2(path: _EliPath) -> dict:
@@ -167,7 +162,7 @@ def _eli_wants_personal_memory_v2(text: str) -> bool:
 
 
 def _eli_runtime_truth_v2(mode_label: str = "") -> str:
-    root = _eli_project_root_v2()
+    root = _project_root()
     snap = _runtime_snapshot()
     settings = _eli_settings_v2()
 
@@ -425,7 +420,7 @@ _COGNITION_PIPELINE_TEXT = """Cognition pipeline, input to output:
 
 
 def _eli_runtime_audit_v2() -> str:
-    root = _eli_project_root_v2()
+    root = _project_root()
     snap = _runtime_snapshot()
     settings = _eli_settings_v2()
     paths = _eli_db_paths_v2()
@@ -2121,18 +2116,10 @@ def _render_v13(prev, action, args=None, user_input="", mode_label="") -> str:
 import getpass as _eli_v14_getpass
 import re as _eli_v14_re
 import socket as _eli_v14_socket
-from pathlib import Path as _EliV14Path
 
 
 from eli.utils.log import get_logger
 log = get_logger(__name__)
-
-def _eli_v14_project_root() -> _EliV14Path:
-    try:
-        return _EliV14Path(__file__).resolve().parents[2]
-    except Exception:
-        return _EliV14Path.cwd()
-
 
 def _eli_v14_context_window():
     try:
@@ -2143,7 +2130,7 @@ def _eli_v14_context_window():
 
 
 def _eli_v14_runtime_data() -> dict:
-    root = _eli_v14_project_root()
+    root = _project_root()
     snap = _runtime_snapshot()
     settings = _eli_settings_v2()
 

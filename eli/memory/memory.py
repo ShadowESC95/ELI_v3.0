@@ -18,6 +18,7 @@ from eli.core import paths as core_paths
 from eli.core.paths import path_get as _path_value
 from eli.utils.log import get_logger
 from eli.plugins.sandbox import entry_point
+from eli.utils.sqlite_meta import table_columns, table_exists, table_names
 
 log = get_logger(__name__)
 
@@ -146,10 +147,6 @@ def _validate_identifier(name: str, context: str = "identifier") -> str:
     return name
 
 
-def _table_names(conn: sqlite3.Connection) -> set[str]:
-    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-
-
 class _MemoryMeta(type):
     """Setting Memory._instance = None clears the cached instances."""
 
@@ -165,14 +162,14 @@ def _eli_count_table(conn, table_name: str) -> int:
         _validate_identifier(table_name, "table")
     except (ValueError, Exception):
         return 0
-    if not _has_table(conn, table_name):
+    if not table_exists(conn, table_name):
         return 0
     row = conn.execute(f'SELECT COUNT(*) FROM "{table_name}"').fetchone()
     return int((row[0] if row else 0) or 0)
 
 
 def _add_column_if_missing(conn, table, name, decl):
-    cols = _table_columns(conn, table)
+    cols = table_columns(conn, table)
     if name not in cols:
         t = _validate_identifier(table, "table")
         _validate_identifier(name, "column")
@@ -186,7 +183,7 @@ def _migrate_memory_provenance(conn) -> None:
               AND COALESCE(verification_status, 'verified') = 'verified'
               AND COALESCE(provenance_kind, 'user_verbatim') = 'user_verbatim'"""
     try:
-        cols = _table_columns(conn, "memories")
+        cols = table_columns(conn, "memories")
         if "verification_status" not in cols or not conn.execute(
                 f"SELECT EXISTS(SELECT 1 FROM memories {match})").fetchone()[0]:
             return
@@ -274,7 +271,7 @@ _OWN_REFLECTION_KINDS = ("reflection", "assistant_insight")
 def _ensure_owner_columns(conn) -> None:
     for table in _OWNED_TABLES:
         try:
-            if _has_table(conn, table):
+            if table_exists(conn, table):
                 _add_column_if_missing(conn, table, "user_id", "TEXT DEFAULT ''")
         except Exception:
             log.debug("[MEMORY] owner column not added to %s", table, exc_info=True)
@@ -283,7 +280,7 @@ def _ensure_owner_columns(conn) -> None:
 def _owned_scope(conn, table: str, user_id=None) -> tuple:
     """(" AND ...", params) keeping the turn's user's rows of one of _OWNED_TABLES; nothing when the
     table has no owner column yet."""
-    if "user_id" not in _table_columns(conn, table):
+    if "user_id" not in table_columns(conn, table):
         return "", ()
     from eli.memory import policy as _policy
     return _policy.scope_sql("user_id", _policy.owner_key(user_id))
@@ -325,13 +322,6 @@ def _ensure_memory_indexes(conn) -> None:
             log.debug("[MEMORY] index %s not created: %s", name, exc)
     log.debug("[MEMORY] recall indexes ensured (%d/%d)", created, len(indexes))
 
-
-def _table_columns(conn, table):
-    try:
-        t = _validate_identifier(table, "table")
-        return [r[1] for r in conn.execute(f"PRAGMA table_info({t})").fetchall()]
-    except (ValueError, Exception):
-        return []
 
 
 def _ensure_contract_schema(conn):
@@ -438,7 +428,7 @@ def _prune_observations(conn, category: str) -> int:
         return 0
     limit = int(observation_retention_limit(key))
     try:
-        cols = _table_columns(conn, "observations")
+        cols = table_columns(conn, "observations")
         cat_col = "category" if "category" in cols else ("source" if "source" in cols else None)
         if not cat_col:
             return 0
@@ -721,7 +711,7 @@ def _ensure_full_memory_schema(conn):
 def _ensure_conversation_search(conn) -> None:
     """A full-text index over what was said (conversation_turns), kept by triggers whoever writes the turn."""
     try:
-        have = _has_table(conn, "conversation_turns_fts")
+        have = table_exists(conn, "conversation_turns_fts")
         conn.executescript("""
             CREATE VIRTUAL TABLE IF NOT EXISTS conversation_turns_fts
                 USING fts5(content, content='conversation_turns', content_rowid='id');
@@ -885,18 +875,8 @@ def _get_habit_events_window(self, event_type=None, days=14, user_key=None):
     finally:
         conn.close()
 
-def _has_table(conn, table):
-    try:
-        row = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-            (table,),
-        ).fetchone()
-        return row is not None
-    except Exception:
-        return False
-
 def _insert_payload(conn, table, payload):
-    cols = set(_table_columns(conn, table))
+    cols = set(table_columns(conn, table))
     ordered = [k for k in payload.keys() if k in cols]
     vals = [payload[k] for k in ordered]
     sql = f"INSERT INTO {table} ({', '.join(ordered)}) VALUES ({', '.join(['?'] * len(ordered))})"
@@ -979,7 +959,7 @@ def _ensure_profile_schema(conn):
     ]:
         _add_column_if_missing(conn, "learning_replay", n, d)
 
-    if _has_table(conn, "session_summaries"):
+    if table_exists(conn, "session_summaries"):
         for n, d in [
             ("user_id", "TEXT"),
             ("started_at", "REAL"),
@@ -991,7 +971,7 @@ def _ensure_profile_schema(conn):
         ]:
             _add_column_if_missing(conn, "session_summaries", n, d)
 
-    if _has_table(conn, "observations"):
+    if table_exists(conn, "observations"):
         for n, d in [
             ("category", "TEXT"),
             ("observation", "TEXT"),
@@ -1093,7 +1073,7 @@ class Memory(metaclass=_MemoryMeta):
         tag_blob = ",".join([x.strip() for x in (tags or []) if x.strip()])
         if ts is None:
             ts = time.time()
-        cols = _table_columns(conn, "memories")
+        cols = table_columns(conn, "memories")
         row = {
             "ts": ts, "timestamp": ts, "kind": kind, "text": t, "value": t, "tags": tag_blob,
             "source": source, "confidence": float(confidence), "weight": 1.0,
@@ -1154,7 +1134,7 @@ class Memory(metaclass=_MemoryMeta):
         """If this user already has this statement stored, count the new sighting and return its id."""
         if not text_key:
             return None
-        cols = _table_columns(conn, "memories")
+        cols = table_columns(conn, "memories")
         if "text_key" not in cols or "seen_count" not in cols:
             return None
         scope, scope_params = _memory_scope(cols, "", user_key or "")
@@ -1327,9 +1307,9 @@ class Memory(metaclass=_MemoryMeta):
             return []
         conn = self._get_connection()
         try:
-            if not _has_table(conn, "memories"):
+            if not table_exists(conn, "memories"):
                 return []
-            mine, mine_params = _memory_scope(_table_columns(conn, "memories"))
+            mine, mine_params = _memory_scope(table_columns(conn, "memories"))
             rows = conn.execute("""
                 SELECT id, COALESCE(text,''), COALESCE(tags,''), COALESCE(timestamp, ts, id)
                 FROM memories
@@ -1359,9 +1339,9 @@ class Memory(metaclass=_MemoryMeta):
     def get_recent_semantic_memories(self, limit=20):
         conn = self._get_connection()
         try:
-            if not _has_table(conn, "memories"):
+            if not table_exists(conn, "memories"):
                 return []
-            mine, mine_params = _memory_scope(_table_columns(conn, "memories"))
+            mine, mine_params = _memory_scope(table_columns(conn, "memories"))
             rows = conn.execute("""
                 SELECT id, COALESCE(timestamp, ts, id), COALESCE(kind,''), COALESCE(text,''), COALESCE(tags,''), COALESCE(source,'')
                 FROM memories WHERE 1=1""" + mine + """
@@ -1404,7 +1384,7 @@ class Memory(metaclass=_MemoryMeta):
         limit = int(limit or 10)
         conn = self._get_connection()
         try:
-            cols = _table_columns(conn, "memories")
+            cols = table_columns(conn, "memories")
             text_expr = "LOWER(COALESCE(text, content, ''))" if "content" in cols else "LOWER(COALESCE(text, ''))"
             time_expr = "COALESCE(timestamp, ts, 0)"
             time_expr_m = "COALESCE(m.timestamp, m.ts, 0)"
@@ -1486,7 +1466,7 @@ class Memory(metaclass=_MemoryMeta):
             _all_terms = [t for t in re.split(r"[^a-zA-Z0-9_]+", q) if len(t) > 1]
             _terms = [t for t in _all_terms if t.lower() not in _STOP] or _all_terms
             fts_rows = []
-            if _terms and _has_table(conn, "memories_fts"):
+            if _terms and table_exists(conn, "memories_fts"):
                 try:
                     fts_q = " OR ".join('text:"{}"'.format(t.replace('"', '')) for t in _terms)
                     fts_rows = conn.execute(
@@ -1604,7 +1584,7 @@ class Memory(metaclass=_MemoryMeta):
 
             _q_low = q.lower()
             _about_user = bool(re.search(r"\b(?:who am i|about me|know me|remember me|my name|my identity)\b", _q_low))
-            if _about_user and _has_table(conn, "semantic"):
+            if _about_user and table_exists(conn, "semantic"):
                 try:
                     from eli.cognition.scoring import tokenize as _sem_tok
                     _q_words = set(_sem_tok(q)) - {"name", "know", "remember", "identity"}
@@ -1644,7 +1624,7 @@ class Memory(metaclass=_MemoryMeta):
                         })
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
-            if len(out) < 2 and _has_table(conn, "conversation_turns"):
+            if len(out) < 2 and table_exists(conn, "conversation_turns"):
                 try:
                     _q_low2 = q.lower()
                     _fb_stop = {
@@ -1718,7 +1698,7 @@ class Memory(metaclass=_MemoryMeta):
             try:
                 _rnow = _now_ts()
                 _logged = [int(_h["id"]) for _h in out if str(_h.get("id", "")).isdigit()]
-                if _logged and _has_table(conn, "recall_log"):
+                if _logged and table_exists(conn, "recall_log"):
                     conn.executemany(
                         "INSERT INTO recall_log (ts, timestamp, query, results_count, result_count, memory_id) "
                         "VALUES (?, ?, '', ?, ?, ?)", [(_rnow, _rnow, len(out), len(out), _mid) for _mid in _logged])
@@ -1735,7 +1715,7 @@ class Memory(metaclass=_MemoryMeta):
         read from them) are all superseded: one less the sureness of the claim that now stands for
         that relation. A memory with a current claim, or none, is not listed."""
         ids = sorted({int(i) for i in ids if str(i).isdigit()})
-        if not ids or not _has_table(conn, "memory_claims"):
+        if not ids or not table_exists(conn, "memory_claims"):
             return {}
         marks = ",".join("?" * len(ids))
         try:
@@ -1940,7 +1920,7 @@ class Memory(metaclass=_MemoryMeta):
         now = time.time()
         conn = self._get_connection()
         try:
-            cols = _table_columns(conn, "memories")
+            cols = table_columns(conn, "memories")
             base = float(half_life_days) if half_life_days else self.adaptive_half_life(conn)
             floor = max(0.0, min(1.0, float(min_weight)))
             cutoff_ts = now - (max(0, int(older_than_days)) * 86400)
@@ -1980,7 +1960,7 @@ class Memory(metaclass=_MemoryMeta):
             _fts_delete(conn, r["id"], r.get("text") or "", r.get("tags") or "")
             ids.append(r["id"])
         conn.executemany("DELETE FROM memories WHERE id = ?", [(i,) for i in ids])
-        if ids and _has_table(conn, "memory_links"):
+        if ids and table_exists(conn, "memory_links"):
             conn.executemany("DELETE FROM memory_links WHERE a = ? OR b = ?", [(i, i) for i in ids])
         try:
             from eli.memory.vector_store import get_vector_store
@@ -1998,17 +1978,17 @@ class Memory(metaclass=_MemoryMeta):
         if not doomed:
             return
         marks = ",".join("?" * len(doomed))
-        if _has_table(conn, "memory_claims"):
+        if table_exists(conn, "memory_claims"):
             from eli.memory.claims import repoint_sources
             repoint_sources(conn, doomed, keep_id)
-        if _has_table(conn, "memory_lineage"):
+        if table_exists(conn, "memory_lineage"):
             for column in ("child_id", "parent_id"):
                 conn.execute(f"UPDATE OR IGNORE memory_lineage SET {column} = ? WHERE {column} IN ({marks})",
                              [keep_id] + doomed)
             conn.execute("DELETE FROM memory_lineage WHERE child_id = parent_id")
-        if _has_table(conn, "recall_log"):
+        if table_exists(conn, "recall_log"):
             conn.execute(f"UPDATE recall_log SET memory_id = ? WHERE memory_id IN ({marks})", [keep_id] + doomed)
-        if _has_table(conn, "memory_links"):
+        if table_exists(conn, "memory_links"):
             for column in ("a", "b"):
                 conn.execute(f"UPDATE OR IGNORE memory_links SET {column} = ? WHERE {column} IN ({marks})",
                              [keep_id] + doomed)
@@ -2020,7 +2000,7 @@ class Memory(metaclass=_MemoryMeta):
         summary: Dict[str, Any] = {"groups": 0, "removed": 0, "scanned": 0, "dry_run": bool(dry_run)}
         conn = self._get_connection()
         try:
-            cols = _table_columns(conn, "memories")
+            cols = table_columns(conn, "memories")
             have = "seen_count" in cols
             sel = ("id, COALESCE(text, content, value, ''), COALESCE(tags, ''), source, kind, "
                    "COALESCE(importance, 0.5), COALESCE(weight, 1.0), COALESCE(timestamp, ts, 0)")
@@ -2118,7 +2098,7 @@ class Memory(metaclass=_MemoryMeta):
         out: Dict[str, Any] = {"promoted": 0, "demoted": 0, "dry_run": bool(dry_run)}
         conn = self._get_connection()
         try:
-            cols = _table_columns(conn, "memories")
+            cols = table_columns(conn, "memories")
             if "recall_count" not in cols or "corrected_count" not in cols:
                 return out
             rows = conn.execute(
@@ -2157,7 +2137,7 @@ class Memory(metaclass=_MemoryMeta):
         out: Dict[str, Any] = {"archived": 0, "dry_run": bool(dry_run)}
         conn = self._get_connection()
         try:
-            cols = _table_columns(conn, "memories")
+            cols = table_columns(conn, "memories")
             if "origin" not in cols:
                 return out
             rows = conn.execute(
@@ -2213,7 +2193,7 @@ class Memory(metaclass=_MemoryMeta):
                 return []
             hits = " + ".join("(lower(COALESCE(text, '')) LIKE ?)" for _ in words)
             need = max(1, int(round(len(words) * 0.6)))
-            mine, mine_params = _memory_scope(_table_columns(conn, "memories_archive"))
+            mine, mine_params = _memory_scope(table_columns(conn, "memories_archive"))
             rows = conn.execute(
                 f"SELECT id, COALESCE(text, ''), origin, archived_at, archive_reason, ({hits}) AS h FROM memories_archive "
                 f"WHERE ({hits}) >= ?{mine} ORDER BY h DESC, archived_at DESC LIMIT ?",
@@ -2233,7 +2213,7 @@ class Memory(metaclass=_MemoryMeta):
         conn = self._get_connection()
         back: List[int] = []
         try:
-            cols = _table_columns(conn, "memories")
+            cols = table_columns(conn, "memories")
             names = ", ".join(f'"{c}"' for c in cols)
             n = 0
             for i in ids:
@@ -2316,7 +2296,7 @@ class Memory(metaclass=_MemoryMeta):
                 f"SELECT id, COALESCE(text, content, ''), COALESCE(tags, '') FROM memories WHERE {self._FILED_DOCUMENTS}")]
             paths = sorted({m.group(1).strip() for r in rows for m in [re.match(r"PDF (.+)\nPages read:", r["text"])] if m})
             report: Dict[str, Any] = {"memories": len(rows), "documents": len(paths), "relations": 0, "entities": 0}
-            has_graph = _has_table(conn, "kg_relations") and _has_table(conn, "kg_entities")
+            has_graph = table_exists(conn, "kg_relations") and table_exists(conn, "kg_entities")
             if has_graph:
                 report["relations"] = conn.execute("SELECT COUNT(*) FROM kg_relations WHERE source = 'tool'").fetchone()[0]
             if dry_run or not (rows or report["relations"]):
@@ -2376,7 +2356,7 @@ class Memory(metaclass=_MemoryMeta):
                 everyone.update(frontier)
             report["derived"] = len(everyone) - len(wanted)
             marks = ",".join("?" * len(everyone))
-            whose = "COALESCE(user_id, '')" if "user_id" in _table_columns(conn, "memories") else "''"
+            whose = "COALESCE(user_id, '')" if "user_id" in table_columns(conn, "memories") else "''"
             rows = [{"id": r[0], "text": r[1] or "", "tags": r[2] or "", "ts": r[3] or 0, "source": r[4] or "user",
                      "user_id": r[5] or ""}
                     for r in conn.execute(
@@ -2415,7 +2395,7 @@ class Memory(metaclass=_MemoryMeta):
         but the ones being forgotten with it. Such a word (a code, a name said once) can only have
         come from this memory, so whatever holds it was made from it."""
         from eli.cognition.scoring import tokenize
-        has_turns = _has_table(conn, "conversation_turns")
+        has_turns = table_exists(conn, "conversation_turns")
         out = set()
         for w in set(tokenize(text)):
             if len(w) < 4 and not any(ch.isdigit() for ch in w):
@@ -2459,7 +2439,7 @@ class Memory(metaclass=_MemoryMeta):
         conn = self._get_connection()
         try:
             Memory._erasing(conn)
-            if _has_table(conn, "failures"):
+            if table_exists(conn, "failures"):
                 cols = {r[1] for r in conn.execute("PRAGMA table_info(failures)")}
                 copies = [c for c in self._FAILURE_CONTEXT_COPIES + self._FAILURE_REQUEST_COPIES if c in cols]
                 for row in conn.execute("SELECT id, COALESCE(error, ''), COALESCE(examples, '[]'), "
@@ -2508,7 +2488,7 @@ class Memory(metaclass=_MemoryMeta):
         """Commit a forget so nothing of it is left in the file: each full-text index merged into one segment (FTS5 keeps
         a deleted row's words in its old segment until a merge), and the write-ahead log checkpointed and emptied."""
         for name in Memory._TEXT_INDEXES:
-            if _has_table(conn, name):
+            if table_exists(conn, name):
                 conn.execute(f"INSERT INTO {name}({name}) VALUES('optimize')")
         conn.commit()
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -2519,7 +2499,7 @@ class Memory(metaclass=_MemoryMeta):
         (a whole result) only when it holds the memory. In a store of ELI's own (`own_words`) a row's words are its own
         account of a fault, and count only when they quote the memory; what it was about is the person's request. The
         audit chain commits to each row's words, so they go through the ledger's own redaction."""
-        if not _has_table(conn, "runtime_events"):
+        if not table_exists(conn, "runtime_events"):
             return
         from eli.memory import policy as _policy
         from eli.runtime import evidence_ledger as _ledger
@@ -2570,7 +2550,7 @@ class Memory(metaclass=_MemoryMeta):
             return bool(only_here & held)
 
         def has(name: str) -> bool:
-            return _has_table(conn, name)
+            return table_exists(conn, name)
 
         def columns(name: str) -> set:
             return {r[1] for r in conn.execute(f"PRAGMA table_info({name})")}
@@ -2719,7 +2699,7 @@ class Memory(metaclass=_MemoryMeta):
             if self._meta_get(conn, "claims_extract_version") == _claims.EXTRACT_VERSION:
                 out["skipped"] = "current"
                 return out
-            if "conversation_turns" not in _table_names(conn):
+            if "conversation_turns" not in table_names(conn):
                 return out
             rows = conn.execute("SELECT role, content, COALESCE(ts, timestamp, 0), COALESCE(user_id, '') "
                                 "FROM conversation_turns ORDER BY COALESCE(ts, timestamp, 0), id").fetchall()
@@ -2834,7 +2814,7 @@ class Memory(metaclass=_MemoryMeta):
             return {}
         conn = self._get_connection()
         try:
-            cols = _table_columns(conn, "memories")
+            cols = table_columns(conn, "memories")
             wanted = ["COALESCE(text, content, '')", "COALESCE(timestamp, ts, 0)", "COALESCE(source, '')",
                       "COALESCE(importance, 0.5)",
                       "COALESCE(recall_count, 0)" if "recall_count" in cols else "0",
@@ -2871,7 +2851,7 @@ class Memory(metaclass=_MemoryMeta):
             return 0
         conn = self._get_connection()
         try:
-            cols = _table_columns(conn, "memories")
+            cols = table_columns(conn, "memories")
             if "recall_count" not in cols or "corrected_count" not in cols:
                 return 0
             now = time.time()
@@ -2928,7 +2908,7 @@ class Memory(metaclass=_MemoryMeta):
         and one unused for long next to nothing."""
         from eli.memory import policy as _policy
         ids = sorted({int(i) for i in ids if str(i).isdigit()})
-        if not ids or not _has_table(conn, "memory_links"):
+        if not ids or not table_exists(conn, "memory_links"):
             return {}
         marks = ",".join("?" * len(ids))
         try:
@@ -2955,7 +2935,7 @@ class Memory(metaclass=_MemoryMeta):
         out: Dict[str, Any] = {"rekeyed": 0}
         conn = self._get_connection()
         try:
-            if "text_key" not in _table_columns(conn, "memories"):
+            if "text_key" not in table_columns(conn, "memories"):
                 return out
             if self._meta_get(conn, "text_key_version") == _policy.KEY_VERSION:
                 out["skipped"] = "current"
@@ -2982,7 +2962,7 @@ class Memory(metaclass=_MemoryMeta):
         out = {"filled": 0, "relabelled": 0, "redated": 0}
         conn = self._get_connection()
         try:
-            cols = _table_columns(conn, "memories")
+            cols = table_columns(conn, "memories")
             if "origin" not in cols:
                 return out
             out.update(self._relabel_origins(conn, dry_run))
@@ -3089,7 +3069,7 @@ class Memory(metaclass=_MemoryMeta):
         from eli.cognition.epistemics import DAYS
         cutoff = float(now if now is not None else time.time()) - float(DAYS) * 86400.0
         out: Dict[str, int] = {}
-        if _has_table(conn, "improvements"):
+        if table_exists(conn, "improvements"):
             stale = conn.execute("SELECT COUNT(*) FROM improvements WHERE COALESCE(status, 'pending') IN ('pending', 'open') "
                                  "AND COALESCE(timestamp, ts, created_at, 0) < ?", (cutoff,)).fetchone()[0]
             out["improvements_closed"] = int(stale or 0)
@@ -3097,9 +3077,9 @@ class Memory(metaclass=_MemoryMeta):
                 conn.execute("UPDATE improvements SET status = 'obsolete' WHERE COALESCE(status, 'pending') IN "
                              "('pending', 'open') AND COALESCE(timestamp, ts, created_at, 0) < ?", (cutoff,))
         for table, when in self._LOGS:
-            if not _has_table(conn, table):
+            if not table_exists(conn, table):
                 continue
-            cols = set(_table_columns(conn, table))
+            cols = set(table_columns(conn, table))
             expr = when if {"ts", "timestamp"} <= cols else ("ts" if "ts" in cols else "timestamp" if "timestamp" in cols else "")
             if not expr:
                 continue
@@ -3118,7 +3098,7 @@ class Memory(metaclass=_MemoryMeta):
         try:
             out.update(self._prune_logs(conn, dry_run=dry_run))
             from eli.cognition.stance_store import compact_revisions
-            if _has_table(conn, "eli_stances") and _has_table(conn, "memory_claims"):
+            if table_exists(conn, "eli_stances") and table_exists(conn, "memory_claims"):
                 from eli.memory import claims as _claims
                 if dry_run:
                     out["stance_claims_moved"] = conn.execute(
@@ -3127,13 +3107,13 @@ class Memory(metaclass=_MemoryMeta):
                         (_claims.SUBJECT_USER,)).fetchone()[0]
                 else:
                     out["stance_claims_moved"] = _claims.move_stance_claims(conn)
-            if _has_table(conn, "belief_revisions"):
+            if table_exists(conn, "belief_revisions"):
                 dup = conn.execute("SELECT COUNT(*) - COUNT(DISTINCT kind || '|' || topic || '|' || old_value || '|' || new_value) "
                                    "FROM belief_revisions").fetchone()[0]
                 out["revisions_removed"] = int(dup or 0)
                 if not dry_run and dup:
                     compact_revisions(conn.cursor())
-            if _has_table(conn, "user_patterns") and "corroboration" in _table_columns(conn, "user_patterns"):
+            if table_exists(conn, "user_patterns") and "corroboration" in table_columns(conn, "user_patterns"):
                 days = conn.execute("SELECT COUNT(DISTINCT date(COALESCE(timestamp, ts), 'unixepoch')) "
                                     "FROM conversation_turns WHERE role = 'user'").fetchone()[0] or 1
                 n = conn.execute("SELECT COUNT(*) FROM user_patterns WHERE COALESCE(corroboration, 1) > ?", (days,)).fetchone()[0]
@@ -3154,7 +3134,7 @@ class Memory(metaclass=_MemoryMeta):
         ensure_profile_tables(self.db_path)
         conn = self._get_connection()
         try:
-            if not _has_table(conn, "semantic"):
+            if not table_exists(conn, "semantic"):
                 return out
             rows = conn.execute("SELECT id, fact, COALESCE(created_at, 0), COALESCE(evidence_count, 1), evidence "
                                 "FROM semantic ORDER BY COALESCE(created_at, 0), id").fetchall()
@@ -3190,11 +3170,11 @@ class Memory(metaclass=_MemoryMeta):
             q = lambda sql, *a: conn.execute(sql, a).fetchone()[0]
             ids = {r[0] for r in conn.execute("SELECT id FROM memories")}
             rep["memories"] = len(ids)
-            rep["archived"] = q("SELECT COUNT(*) FROM memories_archive") if _has_table(conn, "memories_archive") else 0
-            if _has_table(conn, "memories_fts_docsize"):
+            rep["archived"] = q("SELECT COUNT(*) FROM memories_archive") if table_exists(conn, "memories_archive") else 0
+            if table_exists(conn, "memories_fts_docsize"):
                 fts = {r[0] for r in conn.execute("SELECT id FROM memories_fts_docsize")}
                 rep["fts_indexed"], rep["fts_missing"], rep["fts_orphans"] = len(fts), len(ids - fts), len(fts - ids)
-            cols = _table_columns(conn, "memories")
+            cols = table_columns(conn, "memories")
             if "text_key" in cols:
                 rep["duplicate_groups"] = q("SELECT COUNT(*) FROM (SELECT 1 FROM memories WHERE text_key <> '' "
                                             "GROUP BY text_key, origin HAVING COUNT(*) > 1)")
@@ -3212,7 +3192,7 @@ class Memory(metaclass=_MemoryMeta):
                                missing_vectors=len(embeddable - vec_ids))
             except Exception:
                 rep["vectors"] = None
-            if _has_table(conn, "session_summaries") and _has_table(conn, "conversation_turns"):
+            if table_exists(conn, "session_summaries") and table_exists(conn, "conversation_turns"):
                 sess = {r[0] for r in conn.execute("SELECT DISTINCT session_id FROM conversation_turns")}
                 summ = {r[0] for r in conn.execute("SELECT DISTINCT session_id FROM session_summaries")}
                 rep["sessions"], rep["sessions_without_summary"], rep["summaries_without_session"] = len(sess), len(sess - summ), len(summ - sess)
@@ -3252,13 +3232,13 @@ class Memory(metaclass=_MemoryMeta):
                 return out
             old = set()
             for table in ("conversation_turns", "conversations", "session_summaries", "emotion_events", "user_model"):
-                if _has_table(conn, table):
+                if table_exists(conn, table):
                     old |= {r[0] for r in conn.execute(f"SELECT DISTINCT user_id FROM {table}") if r[0]}
             old = {u for u in old if u != owner and self._UUID.match(u)}
             if not old:
                 return out
             for table in ("conversation_turns", "conversations", "session_summaries", "emotion_events"):
-                if _has_table(conn, table):
+                if table_exists(conn, table):
                     for u in old:
                         out["rows"] += conn.execute(f"UPDATE {table} SET user_id = ? WHERE user_id = ?", (owner, u)).rowcount
             self._merge_user_models(conn, owner, old)
@@ -3272,7 +3252,7 @@ class Memory(metaclass=_MemoryMeta):
             conn.close()
 
     def _merge_user_models(self, conn, owner: str, old: set) -> None:
-        if not _has_table(conn, "user_model"):
+        if not table_exists(conn, "user_model"):
             return
         import json as _json
         from eli.memory import policy as _policy
@@ -3400,7 +3380,7 @@ class Memory(metaclass=_MemoryMeta):
         _was_deduped = [False]
 
         def _write_to_conn(conn):
-            ccols = _table_columns(conn, "conversations")
+            ccols = table_columns(conn, "conversations")
             row = conn.execute(
                 "SELECT id FROM conversations WHERE session_id = ? AND user_id = ? ORDER BY id DESC LIMIT 1",
                 (session_id, user_id),
@@ -3627,7 +3607,7 @@ class Memory(metaclass=_MemoryMeta):
             ).fetchall()
 
             if not rows:
-                ccols = set(_table_columns(conn, "conversations"))
+                ccols = set(table_columns(conn, "conversations"))
                 if {"session_id", "content"} <= ccols:
                     role_expr = "role" if "role" in ccols else "'assistant'"
                     user_expr = "user_id" if "user_id" in ccols else "''"
@@ -3698,7 +3678,7 @@ class Memory(metaclass=_MemoryMeta):
     def get_session_summaries(self, user_id=None, limit=20):
         conn = self._get_connection()
         try:
-            cols = _table_columns(conn, "session_summaries")
+            cols = table_columns(conn, "session_summaries")
             has_user = "user_id" in cols
             order_col = "timestamp" if "timestamp" in cols else ("ended_at" if "ended_at" in cols else "id")
             sql = "SELECT session_id"
@@ -3734,7 +3714,7 @@ class Memory(metaclass=_MemoryMeta):
         themselves are get_recent_conversation's."""
         conn = self._get_connection()
         try:
-            if not _has_table(conn, "conversation_turns"):
+            if not table_exists(conn, "conversation_turns"):
                 return []
             from eli.memory import policy as _policy
             mine, mine_params = _policy.scope_sql("user_id", _policy.owner_key(user_id), raw_ids=True)
@@ -3755,9 +3735,9 @@ class Memory(metaclass=_MemoryMeta):
         own (_OWN_REFLECTION_KINDS, or tagged reflection), of the turn's user's memories. limit -1: all."""
         conn = self._get_connection()
         try:
-            if not _has_table(conn, "memories"):
+            if not table_exists(conn, "memories"):
                 return []
-            mine, mine_params = _memory_scope(_table_columns(conn, "memories"))
+            mine, mine_params = _memory_scope(table_columns(conn, "memories"))
             kinds = ",".join("?" * len(_OWN_REFLECTION_KINDS))
             rows = conn.execute(
                 "SELECT id, COALESCE(timestamp, ts, 0), COALESCE(kind, ''), COALESCE(text, ''), COALESCE(tags, ''), "
@@ -3825,7 +3805,7 @@ class Memory(metaclass=_MemoryMeta):
         try:
             joiner = " AND " if match_all else " OR "
             params: list = []
-            if _has_table(conn, "conversation_turns_fts"):
+            if table_exists(conn, "conversation_turns_fts"):
                 conditions = ("id IN (SELECT rowid FROM conversation_turns_fts WHERE conversation_turns_fts MATCH ?)")
                 params.append(joiner.join('"{}"*'.format(kw.replace('"', '')) for kw in keywords))
             else:
@@ -3933,7 +3913,7 @@ class Memory(metaclass=_MemoryMeta):
         from eli.runtime.memory_provenance import verification_filter_sql
         conn = self._get_connection()
         try:
-            cols = _table_columns(conn, "memories")
+            cols = table_columns(conn, "memories")
             when = "COALESCE(event_ts, timestamp, ts, 0)" if "event_ts" in cols else "COALESCE(timestamp, ts, 0)"
             text = "COALESCE(text, content, '')"
             imp = "COALESCE(importance, 0.5)" if "importance" in cols else "0.5"
@@ -3960,7 +3940,7 @@ class Memory(metaclass=_MemoryMeta):
         period's other memories (memories_between keeps the strongest few) they could be cut."""
         conn = self._get_connection()
         try:
-            cols = _table_columns(conn, "memories")
+            cols = table_columns(conn, "memories")
             when = "COALESCE(event_ts, timestamp, ts, 0)" if "event_ts" in cols else "COALESCE(timestamp, ts, 0)"
             mine, mine_params = _memory_scope(cols, "", user_id)
             rows = conn.execute(
@@ -3976,7 +3956,7 @@ class Memory(metaclass=_MemoryMeta):
         """The newest memories, newest first."""
         conn = self._get_connection()
         try:
-            mine, mine_params = _memory_scope(_table_columns(conn, "memories"))
+            mine, mine_params = _memory_scope(table_columns(conn, "memories"))
             cursor = conn.execute(
                 "SELECT id, ts, timestamp, kind, text, tags, source, confidence, weight "
                 "FROM memories WHERE 1=1" + mine + " ORDER BY COALESCE(timestamp, ts, id) DESC LIMIT ?",
@@ -4074,7 +4054,7 @@ class Memory(metaclass=_MemoryMeta):
 
         conn = self._get_connection()
         try:
-            if _has_table(conn, "user_patterns"):
+            if table_exists(conn, "user_patterns"):
                 window = _now_ts() - float(days) * 86400.0
                 mine, mine_params = _owned_scope(conn, "user_patterns")
                 rows = conn.execute(
@@ -4295,7 +4275,7 @@ class Memory(metaclass=_MemoryMeta):
     def get_habit_rules(self, enabled_only=True):
         conn = self._get_connection()
         try:
-            cols = set(_table_columns(conn, "habit_rules"))
+            cols = set(table_columns(conn, "habit_rules"))
             time_expr = "COALESCE(timestamp, ts, id)"
             sql = "SELECT id"
             sql += ", COALESCE(name, '')"
@@ -4626,7 +4606,7 @@ class Memory(metaclass=_MemoryMeta):
             by_kind = {}
             raw_memories = _eli_count_table(conn, "memories")
             processed_memories = 0
-            if _has_table(conn, "memories"):
+            if table_exists(conn, "memories"):
                 rows = conn.execute(
                     """
                     SELECT COALESCE(kind, 'note') AS kind, COUNT(*)
@@ -4646,7 +4626,7 @@ class Memory(metaclass=_MemoryMeta):
                 ).fetchone()
                 processed_memories = int((row[0] if row else 0) or 0)
             semantic_count = 0
-            if _has_table(conn, "semantic"):
+            if table_exists(conn, "semantic"):
                 try: semantic_count = conn.execute("SELECT COUNT(*) FROM semantic").fetchone()[0] or 0
                 except Exception: pass
 
@@ -4796,7 +4776,7 @@ class Memory(metaclass=_MemoryMeta):
     def get_recent_failures(self, limit=20):
         conn = self._get_connection()
         try:
-            if not _has_table(conn, "failures"):
+            if not table_exists(conn, "failures"):
                 return []
             rows = conn.execute(
                 """
@@ -4822,7 +4802,7 @@ class Memory(metaclass=_MemoryMeta):
         Returns how many."""
         conn = self._get_connection()
         try:
-            if not _has_table(conn, "failures"):
+            if not table_exists(conn, "failures"):
                 return 0
             if id is not None:
                 cur = conn.execute("UPDATE failures SET status='resolved' WHERE id=?", (int(id),))
@@ -4845,7 +4825,7 @@ class Memory(metaclass=_MemoryMeta):
         or closed as no longer found)."""
         conn = self._get_connection()
         try:
-            if not _has_table(conn, "improvements"):
+            if not table_exists(conn, "improvements"):
                 return []
             rows = conn.execute(
                 f"""
@@ -4871,9 +4851,9 @@ class Memory(metaclass=_MemoryMeta):
         a trend is compared like with like, not against the newest rows of any kind."""
         conn = self._get_connection()
         try:
-            if not _has_table(conn, "observations"):
+            if not table_exists(conn, "observations"):
                 return []
-            cols = _table_columns(conn, "observations")
+            cols = table_columns(conn, "observations")
             category_expr = "category" if "category" in cols else ("source" if "source" in cols else "'system'")
             obs_expr = "observation" if "observation" in cols else ("content" if "content" in cols else ("text" if "text" in cols else "''"))
             content_expr = "content" if "content" in cols else ("observation" if "observation" in cols else ("text" if "text" in cols else "''"))

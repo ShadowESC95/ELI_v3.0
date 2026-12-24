@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from eli.core.secure_io import secure_write_text
+from eli.utils.sqlite_meta import coalesce_expr, time_column_expr, table_columns, table_exists
 
 _LOCK = threading.RLock()
 _BG_THREAD = None
@@ -82,20 +83,6 @@ def _load_meta() -> Dict[str, Any]:
 def _save_meta(meta: Dict[str, Any]) -> None:
     _atomic_write_json(_paths()["meta"], meta)
 
-def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name=?",
-        (name,),
-    ).fetchone()
-    return bool(row)
-
-
-def _columns(conn: sqlite3.Connection, name: str) -> set[str]:
-    try:
-        return {str(r[1]) for r in conn.execute(f'PRAGMA table_info("{name}")').fetchall()}
-    except Exception:
-        return set()
-
 
 def _active_user_id() -> str:
     try:
@@ -104,16 +91,6 @@ def _active_user_id() -> str:
     except Exception:
         return ""
 
-
-def _sql_coalesce_expr(cols: set[str], names: list[str], fallback: str = "''") -> str:
-    present = [n for n in names if n in cols]
-    if not present:
-        return fallback
-    return "COALESCE(" + ", ".join(present + [fallback]) + ")"
-
-
-def _sql_time_expr(cols: set[str]) -> str:
-    return _sql_coalesce_expr(cols, ["created_at", "timestamp", "ts", "id"], "0")
 
 def _query_all(conn: sqlite3.Connection, sql: str, params=()) -> List[tuple]:
     try:
@@ -226,10 +203,10 @@ def _is_profile_noise(text: Any, tags: str = "", kind: str = "", source: str = "
 
 def _gather_semantic(conn: sqlite3.Connection, user_id: str | None = None) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
-    if not _table_exists(conn, "semantic"):
+    if not table_exists(conn, "semantic"):
         return out
 
-    cols = _columns(conn, "semantic")
+    cols = table_columns(conn, "semantic")
     where = ""
     params: tuple[Any, ...] = ()
     if user_id and "user_id" in cols:
@@ -268,14 +245,14 @@ def _gather_semantic(conn: sqlite3.Connection, user_id: str | None = None) -> Li
 
 def _gather_user_patterns(conn: sqlite3.Connection, user_id: str | None = None) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
-    if not _table_exists(conn, "user_patterns"):
+    if not table_exists(conn, "user_patterns"):
         return out
 
-    cols = _columns(conn, "user_patterns")
+    cols = table_columns(conn, "user_patterns")
 
-    text_expr = _sql_coalesce_expr(cols, ["pattern_data", "text", "content", "value"], "''")
-    type_expr = _sql_coalesce_expr(cols, ["pattern_type", "kind", "tags"], "''")
-    time_expr = _sql_time_expr(cols)
+    text_expr = coalesce_expr(cols, ["pattern_data", "text", "content", "value"], "''")
+    type_expr = coalesce_expr(cols, ["pattern_type", "kind", "tags"], "''")
+    time_expr = time_column_expr(cols)
 
     if "user_id" in cols:
         where = "WHERE COALESCE(user_id,'') = ? AND COALESCE(%s, '') != ''" % text_expr
@@ -318,18 +295,18 @@ def _gather_user_patterns(conn: sqlite3.Connection, user_id: str | None = None) 
 
 def _gather_stable_memories(conn: sqlite3.Connection, user_id: str | None = None) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
-    if not _table_exists(conn, "memories"):
+    if not table_exists(conn, "memories"):
         return out
 
-    cols = _columns(conn, "memories")
+    cols = table_columns(conn, "memories")
 
     if "user_id" not in cols:
         return out
 
-    text_expr = _sql_coalesce_expr(cols, ["text", "value", "content"], "''")
-    tags_expr = _sql_coalesce_expr(cols, ["tags", "kind", "source"], "''")
+    text_expr = coalesce_expr(cols, ["text", "value", "content"], "''")
+    tags_expr = coalesce_expr(cols, ["tags", "kind", "source"], "''")
     importance_expr = "COALESCE(importance, confidence, weight, 0)" if any(x in cols for x in ["importance", "confidence", "weight"]) else "0"
-    time_expr = _sql_time_expr(cols)
+    time_expr = time_column_expr(cols)
 
     rows = _query_all(
         conn,
@@ -380,10 +357,10 @@ def _gather_stable_memories(conn: sqlite3.Connection, user_id: str | None = None
     return out
 
 def _gather_recent_turns(conn: sqlite3.Connection, user_id: str | None = None) -> List[str]:
-    if not _table_exists(conn, "conversation_turns"):
+    if not table_exists(conn, "conversation_turns"):
         return []
 
-    cols = _columns(conn, "conversation_turns")
+    cols = table_columns(conn, "conversation_turns")
     if "content" not in cols:
         return []
 

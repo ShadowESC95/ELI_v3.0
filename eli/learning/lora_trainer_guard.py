@@ -12,8 +12,8 @@ from eli.utils.log import get_logger
 from eli.learning.base_model_resolver import resolve_base_model_path
 
 
-from eli.core.paths import canonical_root
-PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
+from eli.core.paths import project_root as _project_root
+PROJECT_ROOT = _project_root()
 
 log = get_logger(__name__)
 REGISTRY_PATH = PROJECT_ROOT / "models/lora/registry/eli_phi_targets.json"

@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Any
 
 
-from eli.core.paths import canonical_root
-PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
+from eli.core.paths import project_root
+PROJECT_ROOT = project_root()
 
 
 def _artifact_event(kind: str, path: Path, **extra: Any) -> str:

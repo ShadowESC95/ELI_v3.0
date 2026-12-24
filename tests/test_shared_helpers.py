@@ -1,19 +1,7 @@
 """Helpers that replaced copy-pasted versions in many modules."""
-from pathlib import Path
 
-from eli.core.paths import canonical_root, path_get
+from eli.core.paths import path_get
 from eli.utils.jsonio import read_json_dict, read_jsonl_dicts
-
-
-def test_canonical_root_prefers_the_real_root(tmp_path, monkeypatch):
-    monkeypatch.setenv("ELI_PROJECT_ROOT", str(tmp_path))
-    assert canonical_root(Path("/nonexistent/fallback")) == tmp_path.resolve()
-
-
-def test_canonical_root_falls_back_when_resolution_fails(monkeypatch):
-    import eli.core.paths as P
-    monkeypatch.setattr(P, "project_root", lambda: (_ for _ in ()).throw(RuntimeError("no root")))
-    assert canonical_root(Path("/fallback")) == Path("/fallback")
 
 
 def test_path_get_reads_dicts_and_objects():
@@ -77,3 +65,28 @@ def test_small_state_files_are_written_through_a_scratch_file_of_their_own(tmp_p
     if os.name == "posix":
         for written in (trust, seen, manifest, publishers):
             assert written.stat().st_mode & 0o777 == 0o600, written.name
+
+
+def test_sqlite_meta_reads_tables_columns_and_odd_names(tmp_path):
+    import sqlite3
+    from eli.utils.sqlite_meta import coalesce_expr, open_existing, table_columns, table_exists, table_names, time_column_expr
+    db = tmp_path / "s.sqlite3"
+    assert open_existing(db) is None and not db.exists(), "reading made a database"
+    con = sqlite3.connect(db)
+    con.execute('CREATE TABLE notes (id INTEGER, text TEXT, created_at REAL)')
+    con.execute('CREATE TABLE "odd ""name""" (a TEXT)')
+    con.execute("CREATE VIEW recent AS SELECT * FROM notes")
+    con.commit(); con.close()
+    con = open_existing(db)
+    assert con.row_factory is sqlite3.Row
+    assert table_names(con) == ['notes', 'odd "name"']
+    assert table_exists(con, "notes") and table_exists(con, "recent") and not table_exists(con, "missing")
+    assert table_exists(con.cursor(), "notes")
+    assert table_columns(con, "notes") == ["id", "text", "created_at"]
+    assert table_columns(con, 'odd "name"') == ["a"] and table_columns(con, "missing") == []
+    cols = table_columns(con, "notes")
+    assert coalesce_expr(cols, ["body", "text"]) == "COALESCE(text, '')"
+    assert coalesce_expr(cols, ["body"], "0") == "0"
+    assert time_column_expr(cols) == "COALESCE(created_at, id, 0)"
+    con.close()
+    assert table_columns(con, "notes") == [] and not table_exists(con, "notes"), "a closed connection is an empty store"

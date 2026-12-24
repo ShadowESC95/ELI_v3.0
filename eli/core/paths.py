@@ -519,18 +519,6 @@ def path_get(obj, key, default=None):
     return getattr(obj, key, default)
 
 
-def canonical_root(fallback: Path) -> Path:
-    """The project root, honouring ELI_PROJECT_ROOT and frozen builds.
-
-    ``fallback`` (the module's own parent directory) is used only if resolution fails;
-    in a frozen build that directory is inside the read-only bundle.
-    """
-    try:
-        return Path(project_root())
-    except Exception:
-        return fallback
-
-
 @lru_cache(maxsize=1)
 def source_root() -> Path:
     """Writable ELI source tree used for self-patching and code examination.

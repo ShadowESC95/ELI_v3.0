@@ -6,6 +6,7 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Any
+from eli.utils.sqlite_meta import table_exists
 
 
 def is_personal_memory_query(user_text: Any) -> bool:
@@ -66,14 +67,6 @@ def _clean(value: Any, limit: int = 520) -> str:
     return s
 
 
-def _table_exists(cur: sqlite3.Cursor, table: str) -> bool:
-    return bool(
-        cur.execute(
-            "SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name=?",
-            (table,),
-        ).fetchone()
-    )
-
 
 def _scope(cur: sqlite3.Cursor, table: str):
     """The rows of `table` this request's user may see (personal_memory_render.rows_for_this_user)."""
@@ -84,7 +77,7 @@ def _scope(cur: sqlite3.Cursor, table: str):
 
 def _count(cur: sqlite3.Cursor, table: str) -> int:
     try:
-        if not _table_exists(cur, table):
+        if not table_exists(cur, table):
             return 0
         scope = _scope(cur, table)
         if scope is None:
@@ -270,7 +263,7 @@ def personal_memory_surface(question: Any = None) -> str:
     ]:
         counts[table] = _count(cur, table)
 
-    _seen = _scope(cur, "user_patterns") if _table_exists(cur, "user_patterns") else None
+    _seen = _scope(cur, "user_patterns") if table_exists(cur, "user_patterns") else None
     if _seen is not None:
         rows = cur.execute(
             f"""
@@ -296,7 +289,7 @@ def personal_memory_surface(question: Any = None) -> str:
             elif ptype.startswith("research."):
                 research.append(_item("user_patterns", r["id"], pdata, 300, 4, ts_value))
 
-    _seen = _scope(cur, "memories") if _table_exists(cur, "memories") else None
+    _seen = _scope(cur, "memories") if table_exists(cur, "memories") else None
     if _seen is not None:
         rows = cur.execute(
             f"""
@@ -332,7 +325,7 @@ def personal_memory_surface(question: Any = None) -> str:
             elif source_l == "user" and re.search(r"\bphysics\b|\bchemistry\b|\bbiology\b|\bengineering\b|\bsimulation\b|\bresearch\b|\bexperiment\b|\btheory\b", text, re.IGNORECASE):
                 research.append(_item("memories", r["id"], text, 160, 3, ts_value))
 
-    _seen = _scope(cur, "conversation_turns") if _table_exists(cur, "conversation_turns") else None
+    _seen = _scope(cur, "conversation_turns") if table_exists(cur, "conversation_turns") else None
     if _seen is not None:
         rows = cur.execute(
             f"""
@@ -374,7 +367,7 @@ def personal_memory_surface(question: Any = None) -> str:
     research = _uniq(research, 3)
 
     try:
-        if _table_exists(cur, "recall_log"):
+        if table_exists(cur, "recall_log"):
             now = time.time()
             total = len(identity) + len(prefs) + len(eli_project) + len(research)
             cur.execute(

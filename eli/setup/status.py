@@ -1,17 +1,10 @@
 """Read-only setup completeness checks for first-run / grandparent setup."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-from eli.core.paths import canonical_root
-_ROOT = canonical_root(Path(__file__).resolve().parents[2])
-
-
-def project_root() -> Path:
-    env = os.environ.get("ELI_PROJECT_ROOT", "").strip()
-    return Path(env).resolve() if env else _ROOT
+from eli.core.paths import project_root
 
 
 def venv_python() -> Path:
