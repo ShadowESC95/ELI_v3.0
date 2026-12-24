@@ -417,9 +417,6 @@ def install_media_executor(original_execute_action: Callable[..., Any]) -> Calla
         target = _target(data)
         query = _query(data)
 
-        if act == "NOOP":
-            return data.get("response") or data.get("message") or ""
-
         if act == "OPEN_APP" and _lower(data.get("name")) == "spotify":
             return open_spotify()
 

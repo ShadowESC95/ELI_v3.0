@@ -183,6 +183,18 @@ def _h_show_diff(a, args):
 
 from eli.execution.effectors.registry import register as _register
 
+
+def _h_say(a, args):
+    """What ELI was handed to say, said as it is: the reply to a request that needs nothing run, such as the
+    router's clarifying question ("Say what to play.") or an answer already written."""
+    args = args if isinstance(args, dict) else {}
+    msg = str(args.get("message") or args.get("response") or args.get("content") or "")
+    return {"ok": True, "action": a, "content": msg, "response": msg}
+
+
+for _said in ("SAY", "ANSWER", "DIRECT_RESPONSE", "NOOP"):
+    _register(_said, _h_say)
+
 for _action, _fn in {
     "CALCULATE": _h_calculate,
     "CHECK_CHRONAL_ALIGNMENT": _h_check_chronal_alignment,

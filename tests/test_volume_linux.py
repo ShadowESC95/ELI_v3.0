@@ -2,6 +2,9 @@
 (faked as the pinned release shapes it, so it runs on every OS)."""
 from __future__ import annotations
 
+import os
+import sys
+
 import pytest
 import shutil
 
@@ -149,3 +152,20 @@ def test_windows_outputs_are_its_render_endpoints_with_its_default_marked(monkey
         {"endpoint": "{0.0.0.00000000}.{a}", "name": "Speakers (USB DAC)", "is_default": False},
         {"endpoint": "{0.0.0.00000000}.{b}", "name": "Headphones (Studio)", "is_default": True}]
     assert asked == [(0, 1)], "not the active render endpoints alone"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="wpctl is Linux's")
+def test_a_level_said_is_set_and_held_to_the_scale(monkeypatch, tmp_path):
+    """"Volume to 40" comes from the parser as a level with no direction, which set nothing once the voice
+    layer that caught it was gone. A wpctl of the test's own, first on PATH, takes the level and reads it back."""
+    from eli.execution.executor_enhanced import execute
+    wpctl = tmp_path / "wpctl"
+    wpctl.write_text(f"#!{sys.executable}\nimport pathlib, sys\nheld = pathlib.Path(__file__).with_name('level')\n"
+                     "if sys.argv[1] == 'set-volume':\n    held.write_text(sys.argv[3].rstrip('%'))\n"
+                     "else:\n    print('Volume: %.2f' % (int(held.read_text()) / 100))\n", encoding="utf-8")
+    wpctl.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    said = execute("VOLUME", {"level": 40, "percent": 40, "mode": "absolute"})
+    assert said["ok"] and said["content"] == "Volume set to 40%" and (tmp_path / "level").read_text() == "40"
+    assert execute("VOLUME", {"level": 150})["content"] == "Volume set to 100%"
+    assert execute("VOLUME", {})["content"] == "Volume is 100%"

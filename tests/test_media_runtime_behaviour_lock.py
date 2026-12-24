@@ -12,19 +12,6 @@ class _PopenResult:
     pass
 
 
-def test_noop_returns_message_without_original_executor():
-    calls = []
-
-    def original(*args, **kwargs):
-        calls.append((args, kwargs))
-        return "ORIGINAL"
-
-    execute_action = mr.install_media_executor(original)
-
-    assert execute_action("NOOP", {"message": "Say what to play."}) == "Say what to play."
-    assert calls == []
-
-
 def test_youtube_play_delegates_to_original_executor():
     calls = []
 

@@ -1,4 +1,6 @@
 """Behavioural unit tests for effector handlers on their side-effect-free paths."""
+import pytest
+
 import eli.execution.executor_enhanced  # noqa: F401  (registers all effectors)
 from eli.execution.effectors.registry import get
 
@@ -147,3 +149,10 @@ def test_the_chronal_check_gives_the_clocks_facts_for_the_model_to_word():
     assert r["ok"] is True and r["explain_in_words"] is True
     assert "nominal" not in r["content"].lower()
     assert r["content"].startswith("Local time: ") and "Time zone: " in r["content"] and "UTC: " in r["content"]
+
+
+@pytest.mark.parametrize("action", ["NOOP", "SAY", "ANSWER", "DIRECT_RESPONSE"])
+def test_a_reply_that_needs_nothing_run_is_said_as_it_was_handed_over(action):
+    from eli.execution.executor_enhanced import execute
+    said = execute(action, {"message": "Say what to play."})
+    assert said["ok"] and said["action"] == action and said["content"] == said["response"] == "Say what to play."

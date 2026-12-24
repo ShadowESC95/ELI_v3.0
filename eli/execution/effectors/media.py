@@ -1060,7 +1060,7 @@ def _h_skip_youtube_ad(a, args):
 
 def _h_volume(a, args):
     direction = (args.get("direction") or "").strip().lower()
-    level = args.get("level")
+    level = args.get("level", args.get("percent"))
     delta = int(args.get("delta", 10))
     return _volume_fallback(direction=direction, delta=delta, level=level)
 

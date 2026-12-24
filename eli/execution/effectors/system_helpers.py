@@ -117,14 +117,15 @@ def _volume_stepped(word: str, was: int, wanted: int) -> Dict[str, Any]:
 
 def volume_fallback(direction: str, delta: int = 10, level: int | None = None) -> Dict[str, Any]:
     """Volume on every OS: platform_compat first (Windows audio API or volume keys, macOS osascript,
-    Linux), then Linux's own tools. No direction and no level is a question: the level is read.
-    A step is made from the level found to a level set (up stops at full and never lowers a level above
-    it; down stops at 0), so up and down are what they say whichever tool is used."""
+    Linux), then Linux's own tools. A level said is set, held to 0-100 ("volume to 40", which has no direction);
+    no direction and no level is a question: the level is read. A step is made from the level found to a level
+    set (up stops at full and never lowers a level above it; down stops at 0), so up and down are what they say
+    whichever tool is used."""
     direction = (direction or "").strip().lower()
-    if not direction and level is None:
-        direction = "get"
-    if direction == "set" and level is None:
-        direction = "get"
+    if direction in ("", "set"):
+        direction = "get" if level is None else "set"
+    if direction == "set":
+        level = max(0, min(100, int(level)))
     _end_listening_hold()
     try:
         from eli.utils.platform_compat import adjust_volume, get_volume, set_volume, set_muted

@@ -5083,59 +5083,6 @@ def _eli_schema_normalise_failure(action_name, result):
     return result
 
 
-def _eli_voice_contract_action_name(action):
-    return str(action or "").strip().upper().replace("-", "_")
-
-def _eli_voice_contract_arg_text(args, *keys):
-    if not isinstance(args, dict):
-        return ""
-    for key in keys:
-        val = args.get(key)
-        if val is not None and str(val).strip():
-            return str(val).strip()
-    return ""
-
-def _eli_voice_contract_set_volume(percent):
-    from eli.execution.effectors.system_helpers import volume_fallback
-    return volume_fallback("set", level=max(0, min(100, int(percent))))
-
-def _eli_voice_contract_direct_result(action, args):
-    action_name = _eli_voice_contract_action_name(action)
-    args = args if isinstance(args, dict) else {}
-
-    if action_name in {"NOOP", "SAY", "DIRECT_RESPONSE", "ANSWER"}:
-        msg = (
-            args.get("message")
-            or args.get("response")
-            or args.get("content")
-            or ""
-        )
-        return {
-            "ok": True,
-            "action": action_name,
-            "content": str(msg),
-            "response": str(msg),
-        }
-
-    if action_name == "VOLUME":
-        level = args.get("level", args.get("percent", args.get("value")))
-        if level is not None:
-            try:
-                result = _eli_voice_contract_set_volume(int(level))
-                if result is not None:
-                    return result
-            except Exception as exc:
-                return {
-                    "ok": False,
-                    "action": "VOLUME",
-                    "error": f"Volume set failed: {exc}",
-                    "content": f"Volume set failed: {exc}",
-                    "response": f"Volume set failed: {exc}",
-                }
-
-    return None
-
-
 def _eli_exec_mw_generated_checks(ctx, nxt):
     from eli.runtime.generated_script_guard import checked
     return checked(ctx["action"], ctx["args"], nxt(ctx))
@@ -5213,11 +5160,6 @@ def _eli_exec_mw_reasoning_mode_status(ctx, nxt):
                     "response": msg}
         return {"ok": True, "action": "REASONING_MODE_STATUS", "content": msg, "response": msg}
     return nxt(ctx)
-
-
-def _eli_exec_mw_voice_direct(ctx, nxt):
-    direct = _eli_voice_contract_direct_result(ctx["action"], ctx["args"])
-    return direct if direct is not None else nxt(ctx)
 
 
 def _eli_exec_mw_failure_error(ctx, nxt):
@@ -5439,7 +5381,6 @@ _ELI_EXECUTOR_MIDDLEWARE_TABLE = (
     ("generated_checks", _eli_exec_mw_generated_checks),
     ("personal_memory_direct", _eli_exec_mw_personal_memory_direct),
     ("reasoning_mode_status", _eli_exec_mw_reasoning_mode_status),
-    ("voice_direct", _eli_exec_mw_voice_direct),
     ("failure_error", _eli_exec_mw_failure_error),
 )
 
