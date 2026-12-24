@@ -121,7 +121,7 @@ def test_a_book_in_the_users_hand_is_in_elis_prompt_with_what_it_is_and_its_reco
     block = embodiment.context_block()
     assert 'In their hand: a book of yours, "open app: open the site instead". It reads: When: the app is not installed' in block
     assert 'A book of yours (lesson): "open app: open the site instead"' in block
-    assert "It is a lesson about OPEN_APP: active, checked 1 time, it helped 0 and harmed 1." in block
+    assert "It is a lesson about open app: active, checked 1 time, it helped 0 and harmed 1." in block, "its own words, not the action's name"
     folder = stories.folder()
     folder.mkdir(parents=True)
     (folder / "abc123def456.json").write_text(json.dumps({
