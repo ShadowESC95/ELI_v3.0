@@ -296,10 +296,12 @@ def _in_force(row: Dict[str, Any]) -> bool:
 
 
 def about(row: Dict[str, Any]) -> str:
-    """What a lesson is about, in words: "replies", "tasks", an action's name as words, else what it names (a file)."""
+    """What a lesson is about, in words: "replies" ("rejected replies" for one learned from those), "tasks", an action's
+    name as words, else what it names (a file)."""
     from eli.runtime.action_outcomes import plain
     named = str(row.get("applies_to") or "")
-    return {REPLY: "replies", TASK: "tasks"}.get(str(row.get("kind"))) or (
+    replies = "rejected replies" if row.get("category") == REJECTED else "replies"
+    return {REPLY: replies, TASK: "tasks"}.get(str(row.get("kind"))) or (
         plain(named) if re.fullmatch(r"[A-Z][A-Z0-9_]*", named) else named)
 
 
