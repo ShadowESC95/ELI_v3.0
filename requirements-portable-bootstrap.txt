@@ -1,4 +1,7 @@
 # The window's toolkit, installed first so the installer's window opens offline; versions come from
-# requirements.lock.txt, which every install and download of this list takes as constraints.
+# requirements.lock.txt, which every install and download of this list takes as constraints. Every package
+# is named, so the builds download it with --no-deps and nothing the lock does not name comes in.
 PySide6
+PySide6_Addons
+PySide6_Essentials
 shiboken6
