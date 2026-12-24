@@ -5220,13 +5220,8 @@ def _eli_exec_mw_voice_direct(ctx, nxt):
     return direct if direct is not None else nxt(ctx)
 
 
-def _eli_exec_mw_written_documents(ctx, nxt):
-    action_name = ctx["action"].replace("-", "_")
-    if action_name in {"CREATE_DOCUMENT", "CREATE_DOC", "WRITE_DOCUMENT"}:
-        from eli.execution.effectors.document_creation import save_written_document, written_text
-        if written_text(ctx["args"]):
-            return save_written_document("DOC_GENERATE", ctx["args"])
-    return _eli_schema_normalise_failure(action_name, nxt(ctx))
+def _eli_exec_mw_failure_error(ctx, nxt):
+    return _eli_schema_normalise_failure(ctx["action"].replace("-", "_"), nxt(ctx))
 
 
 def _eli_exec_ctx_from_call(action, args, pargs, kwargs):
@@ -5445,7 +5440,7 @@ _ELI_EXECUTOR_MIDDLEWARE_TABLE = (
     ("personal_memory_direct", _eli_exec_mw_personal_memory_direct),
     ("reasoning_mode_status", _eli_exec_mw_reasoning_mode_status),
     ("voice_direct", _eli_exec_mw_voice_direct),
-    ("written_documents", _eli_exec_mw_written_documents),
+    ("failure_error", _eli_exec_mw_failure_error),
 )
 
 def _eli_exec_core(ctx):

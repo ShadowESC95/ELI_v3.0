@@ -75,8 +75,8 @@ def _categorize_failure(row: Dict[str, Any]) -> str:
         return "SHELL_EXEC"
     if cmd.startswith("CHECK_JOB"):
         return "CHECK_JOB (missing job id)"
-    if cmd.startswith("GENERATE_DOCUMENT") or "Document generation failed" in err:
-        return "Document generation (GGUF unavailable or empty output)"
+    if cmd.startswith(("GENERATE_DOCUMENT", "CREATE_DOCUMENT", "DOC_GENERATE")) or err.startswith("No document on "):
+        return "Document generation"
     if "GGUF" in err.upper():
         return "GGUF inference"
     return "Other executor failure"

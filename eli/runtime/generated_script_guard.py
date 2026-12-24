@@ -1,132 +1,20 @@
 """
 eli/runtime/generated_script_guard.py
 ─────────────────────────────────────
-What the executor checks of a script or document once it has been generated: a script that carries
-a known bad marker (a prompt echoed back, a TODO, a shell file holding Python) is quarantined and the
-run reported as failed; a document lands where documents go and is held to a body that says
-something. Nothing here writes a script: every one is written by the one generator
-(eli/execution/effectors/coding.py).
+What the executor checks of a script once it has been generated: one that carries a known bad marker
+(a prompt echoed back, a TODO, a shell file holding Python) is quarantined and the run reported as
+failed. Nothing here writes a script: every one is written by the one generator
+(eli/execution/effectors/coding.py); documents are saved and held to their draft by
+eli/execution/effectors/document_creation.py.
 """
 from __future__ import annotations
 
 import re
 import time
-import json
 from pathlib import Path
 from typing import Any
 
 
-from eli.core.paths import project_root
-PROJECT_ROOT = project_root()
-
-
-def _artifact_event(kind: str, path: Path, **extra: Any) -> str:
-    data = {"event": "artifact_generated", "kind": kind, "path": str(path)}
-    data.update(extra)
-    return json.dumps(data, ensure_ascii=False, default=str)
-
-
-def _document_dir() -> Path:
-    from eli.core.paths import documents_dir
-    d = documents_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
-def _slug(text: str, default: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "_", str(text or "").lower())[:80].strip("_")
-    return slug or default
-
-
-def _normalise_document_result(result: Any, args: dict[str, Any], action: str) -> Any:
-    if not isinstance(result, dict):
-        return result
-    if result.get("ok") is False:
-        return result
-
-    topic = str(args.get("topic") or args.get("title") or args.get("description") or "document")
-    fmt = str(args.get("format") or "md").lower().lstrip(".")
-    if fmt not in {"md", "txt"}:
-        fmt = "md"
-
-    raw_content = str(result.get("document_content") or result.get("markdown") or "")
-    visible = str(result.get("content") or result.get("response") or "")
-    path_text = str(result.get("doc_path") or result.get("path") or "").strip()
-
-    path = Path(path_text).expanduser() if path_text else None
-    if path and path.exists() and path.parent.name == "scripts" and path.suffix.lower() in {".md", ".txt"}:
-        new_path = _document_dir() / path.name
-        if new_path.exists():
-            new_path = _document_dir() / f"{new_path.stem}_{int(time.time())}{new_path.suffix}"
-        try:
-            path.replace(new_path)
-            path = new_path
-        except Exception:
-            path = new_path
-            path.write_text(raw_content or visible, encoding="utf-8")
-    elif not path or not path.exists():
-        content = raw_content or visible
-        if not content.strip():
-            return result
-        if re.search(r"(?i)\b(document generated|document saved|generation failed|below the quality threshold)\b", content):
-            return {
-                "ok": False,
-                "action": action,
-                "error": "Document generation returned only a status/error message, not a document body.",
-                "content": "Document generation returned only a status/error message, not a document body.",
-                "response": "Document generation returned only a status/error message, not a document body.",
-            }
-        path = _document_dir() / f"{_slug(topic, 'document')}.{fmt}"
-        if path.exists():
-            path = _document_dir() / f"{path.stem}_{int(time.time())}{path.suffix}"
-        path.write_text(content, encoding="utf-8")
-
-    try:
-        saved_content = path.read_text(encoding="utf-8", errors="replace")
-    except Exception:
-        saved_content = raw_content or visible
-
-    bad_doc_markers = (
-        "Requested topic:",
-        "(abstract here)",
-        "TODO",
-        "Add code here",
-    )
-    if any(marker.lower() in (saved_content or "").lower() for marker in bad_doc_markers):
-        return {
-            "ok": False,
-            "action": action,
-            "error": "Generated document rejected: output contained stub/template markers.",
-            "content": "Generated document rejected: output contained stub/template markers.",
-            "response": "Generated document rejected: output contained stub/template markers.",
-            "doc_path": str(path) if path else "",
-            "path": str(path) if path else "",
-        }
-    if len((saved_content or "").strip()) < 240:
-        return {
-            "ok": False,
-            "action": action,
-            "error": "Generated document rejected: output was too short to be useful.",
-            "content": "Generated document rejected: output was too short to be useful.",
-            "response": "Generated document rejected: output was too short to be useful.",
-            "doc_path": str(path) if path else "",
-            "path": str(path) if path else "",
-        }
-
-    msg = _artifact_event("document", path, chars=len(saved_content))
-    result.update({
-        "ok": True,
-        "action": action,
-        "doc_path": str(path),
-        "path": str(path),
-        "filename": path.name,
-        "document_content": saved_content,
-        "content": msg,
-        "response": msg,
-        "open_in_ide": True,
-        "open_in_labs": False,
-    })
-    return result
 
 
 def _invalid_generated_script(path: Any) -> tuple[bool, str]:
@@ -172,13 +60,12 @@ def _quarantine(path: Any, reason: str) -> None:
 
 
 _SCRIPT_ACTIONS = frozenset({"GENERATE_SCRIPT", "CREATE_SCRIPT", "WRITE_SCRIPT", "GENERATE_CODE", "WRITE_CODE"})
-_DOCUMENT_ACTIONS = frozenset({"GENERATE_DOCUMENT"})
 _SCRIPT_PATH_KEYS = ("script_path", "path", "file", "filepath", "saved_path", "output_path")
 
 
 def checked(action: str, args: dict[str, Any], result: Any) -> Any:
     """What `action` returned, with a script it generated checked once written (one that fails validation is
-    quarantined and the run fails) and a generated document saved and held as a document."""
+    quarantined and the run fails)."""
     act = str(action or "").upper()
     if act in _SCRIPT_ACTIONS and isinstance(result, dict):
         for key in _SCRIPT_PATH_KEYS:
@@ -189,6 +76,4 @@ def checked(action: str, args: dict[str, Any], result: Any) -> Any:
                 _quarantine(result.get(key), reason)
                 msg = f"Generated script failed validation: {reason}. Artifact quarantined."
                 return {"ok": False, "action": act, "error": msg, "content": msg, "response": msg}
-    if act in _DOCUMENT_ACTIONS:
-        return _normalise_document_result(result, args if isinstance(args, dict) else {}, act)
     return result

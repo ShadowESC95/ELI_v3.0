@@ -1,24 +1,42 @@
-"""Documents: GENERATE_DOCUMENT drafts one on a topic (CREATE_DOCUMENT and DOC_GENERATE are other names for it), and
-text already written, given with any of them, is saved as written (save_written_document)."""
+"""Documents: GENERATE_DOCUMENT drafts one on a topic (CREATE_DOCUMENT, CREATE_DOC and WRITE_DOCUMENT are other
+names for it, DOC_GENERATE saves and opens), and text already written, given with any of them, is saved as written
+(save_written_document). Every one is saved by _where and _write: .docx and .pdf laid out, the rest as text."""
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 
 from eli.utils.log import get_logger
 from eli.core.paths import documents_dir
 
 log = get_logger(__name__)
 
+_TOPIC_KEYS = ("topic", "description", "prompt", "name", "target", "title", "query")
+
+
+def _not_written(a, topic, why):
+    msg = f"No document on {topic} was written: {why}."
+    return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
+
 
 def _h_generate_document(a, args):
-    topic = (
-        args.get("topic") or args.get("text") or args.get("description")
-        or args.get("prompt") or args.get("name") or args.get("target")
-        or args.get("title") or args.get("query") or ""
-    ).strip()
+    """A document drafted by the loaded model on the topic asked for, grounded in what ELI gathers on it; text
+    given to be saved (written_text) is saved as written instead."""
+    args = args if isinstance(args, dict) else {}
+    if written_text(args):
+        return save_written_document(a, args)
+    topic = next((str(args[k]).strip() for k in _TOPIC_KEYS if str(args.get(k) or "").strip()), "")
     if not topic:
-        msg = "Missing topic for document generation"
+        msg = "No topic was given for the document, so none was written."
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
+    from eli.cognition import gguf_inference as _gguf
+    try:
+        model = _gguf.load_model()
+    except Exception as exc:
+        return _not_written(a, topic, f"the language model could not be loaded ({exc})")
+    if model is None:
+        return _not_written(a, topic, "no language model is loaded")
 
     _doc_evidence = str(args.get("_evidence") or "")
     _doc_sources = list(args.get("_evidence_sources") or [])
@@ -33,7 +51,6 @@ def _h_generate_document(a, args):
         except Exception:
             _doc_evidence, _doc_sources = "", []
 
-    fmt = (args.get("format") or "md").lower().strip()
     import os as _os
     _topic_low = topic.lower()
     _requested_doc_type = str(
@@ -135,87 +152,67 @@ def _h_generate_document(a, args):
         "- No placeholder headings, no filler, no fake references."
     )
 
+    content = ""
     try:
-        from eli.cognition import gguf_inference as _gguf
-        _model = _gguf.load_model()
-        if _model is not None:
-            content = ""
-            try:
-                from eli.runtime import report_pipeline as _rp
-                if _rp.enabled():
-                    def _doc_ask(prompt, system=None, max_tokens=1500, temperature=0.4):
-                        return _gguf.chat_completion(prompt, system=system,
-                            max_tokens=max_tokens, temperature=temperature, top_p=0.85)
-                    def _doc_deepen():
-                        from eli.runtime.evidence_planner import plan_and_gather as _pag
-                        return _pag(a, str(args.get("_raw_user_text") or topic),
-                                    "tree_of_thoughts",
-                                    session_id=str(args.get("session_id") or ""),
-                                    user_id=str(args.get("user_id") or ""))
-                    _pi = _rp.generate_document(
-                        topic, ask=_doc_ask, evidence=_doc_evidence,
-                        sources=_doc_sources, doc_type=doc_type,
-                        target_words=max(700, int(target_tokens * 0.6)),
-                        deepen_cb=_doc_deepen)
-                    if _pi.get("ok") and _pi.get("text"):
-                        content = _pi["text"]
-                        log.debug(f"[GENERATE_DOCUMENT] multi-stage pipeline produced "
-                                  f"{len(content)} chars across {len(_pi.get('sections') or [])} sections")
-            except Exception as _rp_err:
-                log.debug(f"[GENERATE_DOCUMENT] pipeline failed, single-pass fallback: {_rp_err}")
-            if not content:
-                content = _gguf.chat_completion(
-                    user_prompt,
-                    system=system_prompt,
-                    max_tokens=target_tokens,
-                    temperature=0.4,
-                    top_p=0.85,
-                )
-            _min_doc_chars = int(_os.environ.get("ELI_DOCUMENT_MIN_CHARS", "800") or "800")
-            if content:
-                import re as _re
-                content = _re.sub(r"^```[a-z]*\n?", "", content.strip(), flags=_re.MULTILINE)
-                content = _re.sub(r"\n?```$", "", content.strip(), flags=_re.MULTILINE)
-                content = content.strip()
-                if len(content) < _min_doc_chars:
-                    log.debug(
-                        f"[GENERATE_DOCUMENT] rejected short document: {len(content)} chars < {_min_doc_chars}",
-                    )
-                else:
-
-                    safe_name = _re.sub(r"[^a-z0-9]+", "_", topic.lower())[:50].strip("_")
-                    ext = ".md" if fmt == "md" else f".{fmt}"
-                    fname = f"{safe_name}{ext}" if safe_name else f"document{ext}"
-
-                    doc_dir = documents_dir()
-                    doc_dir.mkdir(parents=True, exist_ok=True)
-                    doc_path = doc_dir / fname
-                    doc_path.write_text(content, encoding="utf-8")
-
-                    return {
-                        "ok": True, "action": a, "content": content,
-                        "response": json.dumps(
-                            {
-                                "event": "artifact_generated",
-                                "kind": "document",
-                                "path": str(doc_path),
-                                "chars": len(content),
-                            },
-                            ensure_ascii=False,
-                            default=str,
-                        ),
-                        "doc_path": str(doc_path), "filename": fname,
-                        "open_in_ide": True,
-                    }
-    except Exception as _e:
-        log.debug(f"[GENERATE_DOCUMENT] GGUF error: {_e}")
-
-    msg = "Document generation failed — GGUF model unavailable or produced a document below the quality threshold."
-    return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
+        from eli.runtime import report_pipeline as _rp
+        if _rp.enabled():
+            def _doc_ask(prompt, system=None, max_tokens=1500, temperature=0.4):
+                return _gguf.chat_completion(prompt, system=system,
+                    max_tokens=max_tokens, temperature=temperature, top_p=0.85)
+            def _doc_deepen():
+                from eli.runtime.evidence_planner import plan_and_gather as _pag
+                return _pag(a, str(args.get("_raw_user_text") or topic),
+                            "tree_of_thoughts",
+                            session_id=str(args.get("session_id") or ""),
+                            user_id=str(args.get("user_id") or ""))
+            _pi = _rp.generate_document(
+                topic, ask=_doc_ask, evidence=_doc_evidence,
+                sources=_doc_sources, doc_type=doc_type,
+                target_words=max(700, int(target_tokens * 0.6)),
+                deepen_cb=_doc_deepen)
+            if _pi.get("ok") and _pi.get("text"):
+                content = _pi["text"]
+                log.debug(f"[GENERATE_DOCUMENT] multi-stage pipeline produced "
+                          f"{len(content)} chars across {len(_pi.get('sections') or [])} sections")
+    except Exception as _rp_err:
+        log.debug(f"[GENERATE_DOCUMENT] pipeline failed, single-pass fallback: {_rp_err}")
+    if not content:
+        try:
+            content = _gguf.chat_completion(
+                user_prompt,
+                system=system_prompt,
+                max_tokens=target_tokens,
+                temperature=0.4,
+                top_p=0.85,
+            )
+        except Exception as exc:
+            return _not_written(a, topic, f"the model failed ({exc})")
+    content = re.sub(r"^```[a-z]*\n?", "", str(content or "").strip(), flags=re.MULTILINE)
+    content = re.sub(r"\n?```$", "", content.strip(), flags=re.MULTILINE).strip()
+    if not content:
+        return _not_written(a, topic, "the model returned nothing")
+    _min_doc_chars = int(_os.environ.get("ELI_DOCUMENT_MIN_CHARS", "800") or "800")
+    if len(content) < _min_doc_chars:
+        return _not_written(a, topic, f"the draft was {len(content)} characters, under the {_min_doc_chars} "
+                                      "a document is held to")
+    if any(rule[2:] in content for rule in user_prompt.splitlines() if rule.startswith("- ")):
+        return _not_written(a, topic, "the draft repeated the instructions it was given")
+    path = _where(args, topic)
+    try:
+        path = _write(content, path, topic)
+    except Exception as exc:
+        return _not_written(a, topic, f"it could not be saved to {path} ({exc})")
+    return {
+        "ok": True, "action": a, "content": content,
+        "response": json.dumps({"event": "artifact_generated", "kind": "document", "path": str(path),
+                                "chars": len(content)}, ensure_ascii=False, default=str),
+        "doc_path": str(path), "filename": path.name, "open_in_ide": True,
+    }
 
 
 _BODY_KEYS = ("content", "body", "text", "markdown", "generated")
-_DOCUMENT_FORMATS = frozenset(("md", "txt", "json", "csv", "tex", "py"))
+_TEXT_FORMATS = frozenset(("md", "txt", "json", "csv", "tex", "py"))
+_LAID_OUT_FORMATS = frozenset(("docx", "pdf"))
 
 
 def written_text(args) -> str:
@@ -223,11 +220,36 @@ def written_text(args) -> str:
     return next((str(args.get(k)) for k in _BODY_KEYS if isinstance(args.get(k), str) and args.get(k).strip()), "")
 
 
+def _where(args, title) -> Path:
+    """The file named in `args`, or one in the documents folder under `title` in the format asked for (markdown
+    otherwise), numbered rather than over another."""
+    named = str(args.get("filename") or args.get("filepath") or args.get("path") or "")
+    if named:
+        return Path(named).expanduser()
+    fmt = str(args.get("format") or args.get("ext") or "md").lower().lstrip(".")
+    fmt = fmt if fmt in _TEXT_FORMATS | _LAID_OUT_FORMATS else "md"
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", str(title).strip()).strip("._-")[:60] or "document"
+    path = documents_dir() / f"{stem}.{fmt}"
+    if path.exists() and not args.get("overwrite"):
+        path = next(path.with_name(f"{path.stem}_{n}{path.suffix}") for n in range(2, 10 ** 6)
+                    if not path.with_name(f"{path.stem}_{n}{path.suffix}").exists())
+    return path
+
+
+def _write(body, path: Path, title) -> Path:
+    """`body` written at `path`: laid out when it is a .docx or .pdf (a PDF goes to .docx where Qt cannot lay it
+    out), as text otherwise; where it went."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.suffix.lower().lstrip(".") in _LAID_OUT_FORMATS:
+        from eli.runtime.rich_document import write_document
+        return write_document(body, path, title=str(title))
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
 def save_written_document(a, args, *, open_it: bool = False):
-    """Text already written, saved as a document: in the file named, or under the artifacts' documents folder, by its
-    title, numbered rather than over another. Refused without text: it wrote a placeholder and said it was saved."""
-    import re
-    from pathlib import Path
+    """Text already written, saved as a document (_where, _write). Refused without text: it once wrote a
+    placeholder and said it was saved."""
     args = args if isinstance(args, dict) else {}
     body = written_text(args)
     if not body and args.get("referent") == "last_reply":
@@ -238,32 +260,18 @@ def save_written_document(a, args, *, open_it: bool = False):
     if not body:
         msg = "No text was given to save as a document, so nothing was saved."
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
-    fmt = str(args.get("format") or args.get("ext") or "md").lower().lstrip(".")
-    fmt = fmt if fmt in _DOCUMENT_FORMATS else "md"
-    named = str(args.get("filename") or args.get("filepath") or args.get("path") or "")
-    if named:
-        path = Path(named).expanduser()
-    else:
-        title = str(args.get("title") or args.get("name") or args.get("topic") or args.get("query") or "document")
-        stem = re.sub(r"[^A-Za-z0-9._-]+", "_", title.strip()).strip("._-")[:60] or "document"
-        path = documents_dir() / f"{stem}.{fmt}"
-        if path.exists() and not args.get("overwrite"):
-            path = next(path.with_name(f"{path.stem}_{n}{path.suffix}") for n in range(2, 10 ** 6)
-                        if not path.with_name(f"{path.stem}_{n}{path.suffix}").exists())
+    title = str(args.get("title") or args.get("name") or args.get("topic") or args.get("query") or "document")
+    path = _where(args, title)
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
-    except OSError as exc:
+        path = _write(body, path, title)
+    except Exception as exc:
         msg = f"The document could not be saved to {path}: {exc}"
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
     msg = f"Document saved: {path}"
     if open_it:
-        try:
-            from eli.utils.platform_compat import open_file
-            open_file(str(path))
+        from eli.utils.platform_compat import open_file
+        if open_file(str(path)):
             msg = f"Document saved to `{path}` and opened."
-        except Exception:
-            log.debug("the saved document was not opened", exc_info=True)
     return {"ok": True, "action": a, "doc_path": str(path), "path": str(path), "filepath": str(path),
             "content": msg, "response": msg}
 

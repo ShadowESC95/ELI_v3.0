@@ -1696,6 +1696,9 @@ class ChromeIoMixin:
                 self.status_signal.emit(f"Failed to open generated PDF: {e}")
             return
 
+        from eli.utils.platform_compat import open_file
+        self.status_signal.emit(f"Opened {path.name}" if open_file(path) else f"Nothing here opens {path.name}")
+
     def open_text_file(self, path: Path):
         if self._load_into_labs_file_chat(path):
             return

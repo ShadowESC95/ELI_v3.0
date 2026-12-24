@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 import pytest
 
@@ -222,43 +221,6 @@ def test_generation_complaints_are_not_routed_as_new_scripts():
     assert try_route("You did not generate that script, your code generation agent never ran.") is None
 
 
-def test_generate_document_normalizes_to_documents_dir(monkeypatch, tmp_path):
-    from eli.runtime.generated_script_guard import _normalise_document_result
-
-    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "artifacts"))
-    scripts_dir = tmp_path / "artifacts" / "scripts"
-    scripts_dir.mkdir(parents=True)
-    script_doc = scripts_dir / "regression_document_path_probe.md"
-    script_doc.write_text(
-        "# Probe\n\n"
-        "This regression document has enough body text to prove the normalizer moves real "
-        "document content out of the scripts directory without accepting old status-message "
-        "or placeholder artifacts. It is intentionally substantive so the anti-stub guard "
-        "does not mistake it for a generated skeleton.\n",
-        encoding="utf-8",
-    )
-
-    result = _normalise_document_result(
-        {
-            "ok": True,
-            "action": "GENERATE_DOCUMENT",
-            "doc_path": str(script_doc),
-            "content": "# Probe\n\nBody",
-            "response": "raw doc",
-        },
-        {"topic": "Regression Document Path Probe", "format": "md"},
-        "GENERATE_DOCUMENT",
-    )
-
-    assert result["ok"] is True
-    assert str(tmp_path / "artifacts" / "documents") in result["doc_path"]
-    assert "/scripts/" not in result["doc_path"]
-    payload = json.loads(result["content"])
-    assert payload["event"] == "artifact_generated"
-    assert payload["kind"] == "document"
-    assert result["doc_path"] == payload["path"]
-
-
 @pytest.mark.parametrize("asked, language, ending", [
     ("write a python script that counts words in a file", "python", ".py"),
     ("write a script that shows the time", "python", ".py"),
@@ -326,7 +288,6 @@ def test_text_given_is_saved_as_written_and_a_topic_is_drafted(monkeypatch, tmp_
     """Two writers saved a document's given text, in two folders. One does now. Without text one of them wrote a
     placeholder and said the document was saved and opened: a topic is drafted now, and nothing at all is refused."""
     from eli.execution import executor_enhanced as ex
-    from eli.execution.effectors import document_creation as dc
     monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "artifacts"))
     monkeypatch.setattr("eli.utils.platform_compat.open_file", lambda _p: None)
     first = ex.execute("CREATE_DOCUMENT", {"title": "Trip notes", "content": "Day one: the harbour."})
@@ -336,9 +297,13 @@ def test_text_given_is_saved_as_written_and_a_topic_is_drafted(monkeypatch, tmp_
     assert str(tmp_path / "artifacts" / "documents") in first["doc_path"]
     nothing = ex.execute("DOC_GENERATE", {})
     assert nothing["ok"] is False and len(list((tmp_path / "artifacts" / "documents").iterdir())) == 2
-    drafted = []
-    monkeypatch.setattr(dc, "_h_generate_document", lambda a, args: drafted.append(args) or {"ok": True, "action": a})
-    assert ex.execute("DOC_GENERATE", {"title": "Harbour guide"})["ok"] and drafted[-1]["title"] == "Harbour guide"
+    drafted = ex.execute("DOC_GENERATE", {"title": "Harbour guide"})
+    assert drafted["error"] == "No document on Harbour guide was written: no language model is loaded."
+    laid_out = ex.execute("CREATE_DOCUMENT", {"title": "Trip notes", "content": "# Day three\n\nThe ferry.",
+                                              "format": "docx"})
+    assert laid_out["ok"] and Path(laid_out["doc_path"]).suffix == ".docx"
+    import zipfile
+    assert "The ferry." in zipfile.ZipFile(laid_out["doc_path"]).read("word/document.xml").decode("utf-8")
 
 
 def test_the_reply_pointed_at_is_what_is_saved_titled_by_its_first_line(monkeypatch, tmp_path):
