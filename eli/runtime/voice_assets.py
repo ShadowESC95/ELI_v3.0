@@ -429,56 +429,24 @@ def resolve_voice_query(text: str) -> Dict[str, Any]:
 
 
 def ensure_whisper() -> Dict[str, Any]:
-    """Ensure the faster-whisper STT model is cached. faster-whisper downloads it on
-    first construction; force CPU so the installer claims no VRAM, and gate the fetch."""
+    """The speech-to-text model fetched (local_whisper_stt.download_speech_model) and loaded once to show it loads:
+    the installer's step, on the CPU so the installer claims no VRAM."""
     os.environ.setdefault("ELI_WHISPER_DEVICE", "cpu")
     try:
-        from eli.perception.local_whisper_stt import whisper_cache_ready
         from eli.perception import local_whisper_stt as W
-        already = whisper_cache_ready()
-        if already:
-            os.environ.setdefault("ELI_WHISPER_LOCAL_ONLY", "1")
-            W.preload_model()
-            present = getattr(W, "_MODEL", None) is not None
-            if present:
-                _place_whisper_licence(W)
-            return {"ok": present, "asset": "whisper", "already_present": True,
-                    **({} if present else {"error": "model cache present but load failed"})}
-        from eli.core import netguard
-        with netguard.allow_network("voice asset: whisper model"):
-            prev_local = os.environ.get("ELI_WHISPER_LOCAL_ONLY")
-            os.environ["ELI_WHISPER_LOCAL_ONLY"] = "0"
-            try:
-                W.preload_model()
-            finally:
-                if prev_local is None:
-                    os.environ.pop("ELI_WHISPER_LOCAL_ONLY", None)
-                else:
-                    os.environ["ELI_WHISPER_LOCAL_ONLY"] = prev_local
+        got = W.download_speech_model()
+        if not got["ok"]:
+            return {"ok": False, "asset": "whisper", "already_present": False, "error": got.get("error")}
+        os.environ.setdefault("ELI_WHISPER_LOCAL_ONLY", "1")
+        W.preload_model()
         present = getattr(W, "_MODEL", None) is not None
-        err = None if present else "model not loaded (is faster-whisper installed?)"
-        if present:
-            _place_whisper_licence(W)
-        return {"ok": present, "asset": "whisper",
-                "already_present": False, **({} if present else {"error": err})}
+        return {"ok": present, "asset": "whisper", "already_present": got["already_present"],
+                **({} if present else {"error": "the model is on disk but did not load"})}
     except ImportError:
-        return {"ok": False, "asset": "whisper",
-                "error": "faster-whisper not installed — re-run INSTALL_ELI.sh"}
+        return {"ok": False, "asset": "whisper", "error": "faster-whisper not installed — re-run INSTALL_ELI.sh"}
     except Exception as e:
         log.debug("voice_assets: whisper preload failed", exc_info=True)
         return {"ok": False, "asset": "whisper", "error": str(e)}
-
-
-def _place_whisper_licence(stt) -> None:
-    """The Whisper models' licence (MIT, OpenAI's; converted by Systran) beside them, in the folder
-    faster-whisper downloads them to."""
-    try:
-        from eli.runtime import model_licences
-        model_dir = stt._model_settings()[1]
-        if model_dir and Path(model_dir).is_dir():
-            model_licences.place("faster-whisper", Path(model_dir))
-    except Exception:
-        log.debug("voice_assets: whisper licence not placed", exc_info=True)
 
 
 def ensure_voice_assets() -> Dict[str, Any]:

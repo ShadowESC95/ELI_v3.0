@@ -196,6 +196,24 @@ def test_each_other_job_has_its_own_model_and_what_no_job_uses_is_named(app, tmp
     assert "talker.gguf" not in unused and "finder.gguf" not in unused
 
 
+def test_a_chat_model_downloaded_in_the_window_is_the_one_it_loads(app, tmp_path, monkeypatch):
+    """The start-up window offers every job's models to download (eli/gui/panels/model_catalogue), read when the
+    section is first opened; a chat model downloaded there is listed and chosen, as the provider that loads it."""
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path / "state").items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_WHISPER_MODEL_DIR", str(tmp_path / "whisper"))
+    d = _dialog([], "")
+    assert d.model_catalogue is None
+    d._downloads_toggle.setChecked(True)
+    assert d.model_catalogue is not None
+    fetched = tmp_path / "fetched-chat.gguf"
+    fetched.write_bytes(b"x" * 10)
+    d.model_catalogue.downloaded.emit({"ok": True, "kind": "chat", "name": "fetched", "path": str(fetched)})
+    assert d.selected_provider() == "bundled_gguf"
+    assert d.gguf_combo.currentData() == str(fetched) and d.selected_model_path() == str(fetched)
+
+
 def test_the_options_scroll_and_ok_and_cancel_stay_on_a_short_screen(app, tmp_path):
     """On a smaller monitor the last options and the buttons were below the bottom of the screen."""
     from PySide6.QtCore import QPoint, QPointF, Qt

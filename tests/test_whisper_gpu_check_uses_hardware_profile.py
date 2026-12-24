@@ -202,7 +202,7 @@ def test_an_offline_install_without_the_model_fails_each_time_at_once(tmp_path, 
         with pytest.raises(RuntimeError):
             stt.get_model()
         assert stt._MODEL_LOADING is False, "whisper is left 'loading' after a load that failed"
-    assert "not installed locally" in stt._LOAD_ERROR
+    assert "small.en is not on this computer" in stt._LOAD_ERROR and "Download models" in stt._LOAD_ERROR
 
 
 def test_a_live_recording_is_handed_over_from_memory(monkeypatch):
@@ -269,3 +269,27 @@ def test_whisper_needs_its_gpu_libraries_to_load_before_it_is_put_on_the_card():
     assert stt._libraries_missing(("libc.so.6",)) == ""
     assert stt._libraries_missing(("libc.so.6", "libnot-a-library.so.1")) == "libnot-a-library.so.1"
     assert set(stt._CUDA_LIBRARIES) >= {"win32", "linux"}
+
+
+def test_a_speech_model_here_is_licensed_and_chosen_and_a_wrong_name_is_refused(tmp_path, monkeypatch):
+    """The model lists download a speech model with download_speech_model (a packaged install never had one, and the
+    microphone was heard and never understood): one already here is not fetched again, gets its licence beside it and
+    becomes the model ELI hears with; a name faster-whisper does not know is refused before anything goes online."""
+    from tests._state_env import state_env
+    from eli.core.runtime_settings import load_settings
+    from eli.runtime.model_licences import licence_file
+    for name, value in state_env(tmp_path / "state").items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_path / "settings.json"))
+    monkeypatch.delenv("ELI_WHISPER_MODEL", raising=False)
+    whisper = tmp_path / "whisper"
+    snapshot = whisper / stt._whisper_hub_dir("tiny") / "snapshots" / "a"
+    snapshot.mkdir(parents=True)
+    (snapshot / "model.bin").write_bytes(b"weights")
+    monkeypatch.setenv("ELI_WHISPER_MODEL_DIR", str(whisper))
+    assert stt.download_speech_model("tiny") == {"ok": True, "name": "tiny", "already_present": True}
+    assert (whisper / licence_file("faster-whisper")).is_file()
+    assert load_settings()["stt_model"] == "tiny"
+    refused = stt.download_speech_model("no-such-model")
+    assert not refused["ok"] and "no-such-model" in refused["error"]
+    assert load_settings()["stt_model"] == "tiny"

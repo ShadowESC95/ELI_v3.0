@@ -547,3 +547,29 @@ def test_the_experimental_tab_is_shown_only_where_there_is_an_experimental_folde
     window.create_experimental_tab()
     assert window.tabs.addTab.call_count == 1
     assert window.tabs.addTab.call_args[0][0] is window._experimental_widget
+
+
+def test_the_model_catalogue_offers_every_job_and_downloads_the_model_in_the_tab_shown(qapp, tmp_path, monkeypatch):
+    """Settings ▸ Models, the start-up window and the first-boot wizard offer every job's models from ELI's catalogue
+    (a packaged install offered none after its first launch, and never a speech model). The lists are read when it is
+    first shown; Download names the model chosen in the tab shown, and a tab with nothing chosen downloads nothing."""
+    from tests._state_env import state_env
+    from eli.gui.panels.model_catalogue import KINDS, ModelCatalogue, chosen_keys
+    for name, value in state_env(tmp_path / "state").items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_WHISPER_MODEL_DIR", str(tmp_path / "whisper"))
+    monkeypatch.setenv("ELI_WHISPER_MODEL", "base.en")
+    panel = ModelCatalogue()
+    assert panel.tabs is None and not panel.button.isEnabled()
+    panel.show()
+    assert [panel.tabs.tabText(i) for i in range(panel.tabs.count())] == list(KINDS.values())
+    assert chosen_keys(panel.trees)["speech"] == "base.en"
+    speech = panel.trees["speech"]
+    assert speech.currentItem().text(3) == "downloaded when chosen"
+    panel.tabs.setCurrentWidget(speech)
+    assert panel.button.isEnabled() and panel.button.text() == "Download base.en"
+    vision = panel.trees["vision"]
+    vision.setCurrentItem(vision.topLevelItem(0))
+    panel.tabs.setCurrentWidget(vision)
+    assert not panel.button.isEnabled()
+    panel.close()

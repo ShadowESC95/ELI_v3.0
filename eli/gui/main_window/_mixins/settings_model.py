@@ -262,6 +262,13 @@ class SettingsModelMixin:
         self.model_jobs.image_model_chosen.connect(self._image_model_selected)
         vbox.addWidget(self.model_jobs)
 
+        # Every job's models to download from ELI's catalogue: the same part the start-up window and the first-boot
+        # wizard show
+        from eli.gui.panels.model_catalogue import ModelCatalogue
+        self.model_catalogue = ModelCatalogue()
+        self.model_catalogue.downloaded.connect(lambda _res: self.refresh_model_choices())
+        self._section_card(vbox, "DOWNLOAD MODELS").addRow(self.model_catalogue)
+
         # Voice: the same voice list as the Runtime page, applied at once
         form7 = self._section_card(vbox, "VOICE")
         self.models_voice_combo = QComboBox()

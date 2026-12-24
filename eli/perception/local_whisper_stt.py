@@ -80,8 +80,8 @@ def _setting(key: str) -> str:
 def available_models(model_dir: Optional[str] = None) -> list:
     """The speech models ELI can use, as [{"name", "on_disk"}]: every name faster-whisper knows
     (its own list, not one kept here), and any model folder found under the whisper directory;
-    `on_disk` says whether the weights are already on this computer (the others download on
-    first use)."""
+    `on_disk` says whether the weights are already on this computer and `mb` their size there (the others are
+    fetched with download_speech_model)."""
     root = Path(_resolve_model_dir(model_dir or _env("ELI_WHISPER_MODEL_DIR", "models/whisper")))
     names: list = []
     try:
@@ -96,7 +96,37 @@ def available_models(model_dir: Optional[str] = None) -> list:
         for folder in sorted(root.iterdir()):
             if folder.is_dir() and (folder / "model.bin").is_file() and folder.name not in names:
                 names.append(folder.name)
-    return [{"name": n, "on_disk": _whisper_weights_mb(n, str(root)) > 0} for n in names]
+    return [{"name": n, "on_disk": _whisper_weights_mb(n, str(root)) > 0, "mb": _whisper_weights_mb(n, str(root))}
+            for n in names]
+
+
+def download_speech_model(name: str = "") -> dict:
+    """Fetch a speech model's files into ELI's whisper folder without loading it, so the speech recognition already
+    running is left alone, in a network window opened for it: the person chose the download. Its licence goes beside
+    it, and a model named here becomes the one ELI hears with, as a downloaded embedder or vision model does.
+    {"ok", "name", "already_present", "error"}."""
+    model, model_dir = _model_settings()[:2]
+    model = name or model
+    present = whisper_cache_ready(model_dir, model)
+    if not present:
+        try:
+            from eli.core.netguard import allow_network
+            with allow_network(f"speech model: {model}"):
+                faster_whisper().utils.download_model(model, cache_dir=model_dir)
+        except Exception as exc:   # noqa: BLE001 - the network, the disk or the library: said to the person
+            log.warning("[LOCAL_STT] speech model %s was not downloaded: %s", model, exc)
+            return {"ok": False, "name": model, "already_present": False, "error": str(exc)}
+    try:
+        from eli.runtime import model_licences
+        model_licences.place("faster-whisper", Path(model_dir))
+    except Exception:
+        log.debug("whisper licence not placed", exc_info=True)
+    if name:
+        from eli.core.runtime_settings import update_settings
+        update_settings(**{STT_MODEL_SETTING: name})
+    ok = whisper_cache_ready(model_dir, model)
+    return {"ok": ok, "name": model, "already_present": present,
+            **({} if ok else {"error": f"{model} is not in {model_dir} after the download"})}
 
 
 def _whisper_hub_dir(model: str) -> str:
@@ -248,12 +278,9 @@ def whisper_status() -> dict:
 
 
 def _offline_whisper_missing_message() -> str:
-    return (
-        "Whisper STT model not installed locally. ELI is offline-by-default, so "
-        "voice transcription cannot download from huggingface.co. "
-        "On the server host run: .venv/bin/python -m eli.runtime.voice_assets "
-        "(or re-run ./INSTALL_ELI.sh with network enabled)."
-    )
+    model = _model_settings()[0]
+    return (f"the speech model {model} is not on this computer, and ELI fetches nothing while it is offline: "
+            "download it under Settings ▸ Models ▸ Download models ▸ Speech to text")
 
 
 def _resolve_model_dir(raw: str) -> str:

@@ -96,8 +96,8 @@ class ModelJobs(QWidget):
         self.stt_combo = QComboBox()
         self.stt_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         form.addRow(label("Model"), self.stt_combo)
-        form.addRow("", _note("Takes effect at the next transcription. A model not on this computer downloads on "
-                              "first use. ELI_WHISPER_MODEL in the environment overrides this."))
+        form.addRow("", _note("Takes effect at the next transcription. A model not on this computer is fetched under "
+                              "Download models ▸ Speech to text. ELI_WHISPER_MODEL in the environment overrides this."))
 
         form = card(box, "MEMORY EMBEDDER")
         self.embedder_combo = QComboBox()
@@ -251,7 +251,7 @@ class ModelJobs(QWidget):
         self.stt_combo.clear()
         self.stt_combo.addItem("— ELI's default —", "")
         for m in models:
-            self.stt_combo.addItem(f"{m['name']}   ({'on this computer' if m.get('on_disk') else 'downloads on first use'})",
+            self.stt_combo.addItem(f"{m['name']}   ({'on this computer' if m.get('on_disk') else 'not on this computer'})",
                                    m["name"])
         index = self.stt_combo.findData(current) if current else -1
         self.stt_combo.setCurrentIndex(index if index >= 0 else 0)

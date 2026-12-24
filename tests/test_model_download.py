@@ -180,9 +180,10 @@ def test_the_licence_document_lists_the_catalogue_as_it_is():
     assert md.catalogue_markdown() in doc, "models/MODEL_LICENSES.md: write the table from catalogue_markdown()"
 
 
-def test_the_first_launch_offers_a_chat_model_a_vision_model_and_an_embedder(tmp_path):
+def test_the_first_launch_offers_a_model_for_every_job(tmp_path):
     """The first launch's dialog, built offscreen and accepted as it opens: the recommended chat model, vision
-    model and embedder are what it returns, each a catalogue key."""
+    model and embedder, each a catalogue key, and the speech model set (a fresh install had none, and the
+    microphone was heard and never understood)."""
     import os
     import subprocess
     import sys
@@ -197,12 +198,18 @@ def test_the_first_launch_offers_a_chat_model_a_vision_model_and_an_embedder(tmp
         "from eli.core import model_download as md\n"
         "G = 2 ** 30\n"
         "md.machine = lambda: {'gpu': 7.6 * G, 'ram': 20 * G, 'shared': False}\n"
+        "from eli.perception.local_whisper_stt import _model_settings\n"
         "print('KEYS', m._choose_models_dialog('t'))\n"
+        "print('SPEECH', _model_settings()[0])\n"
     )
     env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONPATH": str(repo)}
     out = subprocess.run([sys.executable, "-c", probe], cwd=str(tmp_path), env=env, capture_output=True, text=True,
                          timeout=300)
     assert out.returncode == 0, out.stderr[-2000:]
-    keys = eval(next(line for line in out.stdout.splitlines() if line.startswith("KEYS "))[5:])
-    assert [md.get_entry(k)["kind"] for k in keys] == ["chat", "vision", "embedder"]
-    assert keys[0] == "qwen3.6-35b-a3b" and keys[2] == md.EMBEDDER_DEFAULT
+    lines = out.stdout.splitlines()
+    keys = eval(next(line for line in lines if line.startswith("KEYS "))[5:])
+    assert list(keys) == ["chat", "vision", "embedder", "speech"]
+    assert {k: md.get_entry(keys[k])["kind"] for k in ("chat", "vision", "embedder")} == {
+        "chat": "chat", "vision": "vision", "embedder": "embedder"}
+    assert keys["chat"] == "qwen3.6-35b-a3b" and keys["embedder"] == md.EMBEDDER_DEFAULT
+    assert keys["speech"] == next(line for line in lines if line.startswith("SPEECH "))[7:]
