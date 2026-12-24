@@ -5100,38 +5100,6 @@ try:
             txt = txt[: limit - 1].rstrip() + "…"
         return txt
 
-    def _eli_recent_mem_is_noise(txt: str) -> bool:
-        low = str(txt or "").lower().strip()
-        if not low:
-            return True
-
-        noisy_prefixes = (
-            "session context:",
-            "reflection (24h):",
-            "runtime status:",
-            "personal memory summary",
-            "capability inventory updated:",
-            "generated script:",
-            "script generated:",
-            "proactive daemon started",
-            "path not found:",
-        )
-        if any(low.startswith(x) for x in noisy_prefixes):
-            return True
-
-        noisy_contains = (
-            "req-000001",
-            "sqlite tables observed live",
-            "memory_entries:",
-            "identity_evidence:",
-            "unsupported executor action",
-            "name 'q' is not defined",
-        )
-        if any(x in low for x in noisy_contains):
-            return True
-
-        return False
-
     def _eli_recent_mem_recent_rows(conn, table: str, *, limit: int = 6) -> list[dict]:
         cols = _eli_recent_mem_columns(conn, table)
         if not cols:
@@ -5158,18 +5126,27 @@ try:
         select_cols.extend(text_cols[:4])
 
         order = f"{time_col} DESC" if time_col else "rowid DESC"
+        where, params = "", []
+        if table == "memories":
+            from eli.core.self_provenance import memory_exclusion_sql
+            from eli.runtime.memory_provenance import verification_filter_sql
+            where, params = memory_exclusion_sql(cols)
+            where += verification_filter_sql(cols)[0]
+        elif table == "observations":
+            select_cols.extend(c for c in ("category", "source") if c in cols and c not in select_cols)
+        from eli.core.self_provenance import is_bookkeeping_observation
 
         try:
             rows = conn.execute(
-                f"SELECT {', '.join(select_cols)} FROM {table} ORDER BY {order} LIMIT ?",
-                (max(limit * 4, 20),),
-            ).fetchall()
+                f"SELECT {', '.join(select_cols)} FROM {table} WHERE 1=1 {where} ORDER BY {order}", params)
         except Exception:
             return []
 
         out = []
         for row in rows:
             d = dict(row)
+            if table == "observations" and is_bookkeeping_observation(d):
+                continue
             parts = []
             for c in text_cols[:4]:
                 val = _eli_recent_mem_clean_text(d.get(c), limit=220)
@@ -5178,7 +5155,7 @@ try:
 
             text = " | ".join(dict.fromkeys(parts))
             text = _eli_recent_mem_clean_text(text, limit=260)
-            if _eli_recent_mem_is_noise(text):
+            if not text:
                 continue
 
             item = {
@@ -5258,40 +5235,13 @@ except Exception as _eli_recent_memory_exec_err:
     log.debug(f"[EXECUTOR] recent-memory-processing provider install failed: {_eli_recent_memory_exec_err}")
 
 try:
-    def _eli_recent_mem_v2_bad_runtime_text(text: object, question: object = "") -> bool:
+    def _eli_recent_mem_echoes_question(text: object, question: object = "") -> bool:
+        """An empty row, or one that only repeats the question being answered."""
         low = str(text or "").strip().lower()
         qlow = str(question or "").strip().lower()
-
         if not low:
             return True
-
-        if qlow and low == qlow:
-            return True
-        if qlow and qlow[:80] and qlow[:80] in low:
-            return True
-
-        bad = [
-            "complex mathematical equations",
-            "area under a curve",
-            "linear equations",
-            "digital hoarder",
-            "filled to the brim",
-            "favorite memories",
-            "i don't have personal experiences or memories",
-            "i do not have personal experiences or memories",
-            "model not ready",
-            "failed to create llama_context",
-            "failed to load model from file",
-            "recent memory-processing evidence:",
-            "grounding rule:",
-            "a diagnostic evidence packet was produced",
-            "capability inventory updated:",
-            "session context:",
-            "runtime truth report",
-            "sqlite tables observed live",
-        ]
-
-        return any(x in low for x in bad)
+        return bool(qlow) and (low == qlow or qlow[:80] in low)
 
     def _eli_recent_mem_v2_clean_report(report: dict) -> dict:
         report = dict(report or {})
@@ -5305,7 +5255,7 @@ try:
                 if not isinstance(row, dict):
                     continue
                 text = str(row.get("text") or "")
-                if _eli_recent_mem_v2_bad_runtime_text(text, question):
+                if _eli_recent_mem_echoes_question(text, question):
                     continue
                 good_rows.append(row)
             cleaned[key] = good_rows[:5]
