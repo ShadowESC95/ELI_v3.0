@@ -236,3 +236,36 @@ def test_a_live_recording_is_handed_over_from_memory(monkeypatch):
     audio = seen["audio"]
     assert isinstance(audio, np.ndarray) and audio.dtype == np.float32 and len(audio) == 1600
     assert abs(float(audio.mean()) - 2000 / 32768) < 1e-6
+
+
+def test_speech_that_cannot_be_turned_into_words_is_said_once_for_each_reason(tmp_path, monkeypatch, caplog):
+    """A failed transcription was logged at debug and came back empty: on Windows the level meter moved and nothing
+    said was acted on, and nothing said why. Here it fails for real: an offline install without its model."""
+    import logging
+    import numpy as np
+    import speech_recognition as sr
+    from eli.perception.audio_stt import ELIAudioSTT
+    _reset_model_state(monkeypatch)
+    monkeypatch.setenv("ELI_WHISPER_MODEL_DIR", str(tmp_path))
+    monkeypatch.setenv("ELI_WHISPER_LOCAL_ONLY", "1")
+    listener, told = ELIAudioSTT(), []
+    listener.on_unheard = told.append
+    said = sr.AudioData(np.full(16000, 2000, dtype="<i2").tobytes(), 16000, 2)
+    with caplog.at_level(logging.WARNING, logger="eli.perception.audio_stt"):
+        assert listener._recognize(said) == "" and listener._recognize(said) == ""
+    assert len(told) == 1 and told[0], "the window is told once, with the reason"
+    assert [r.getMessage() for r in caplog.records if "could not be turned into words" in r.getMessage()] == [
+        f"[STT] what was said could not be turned into words: {told[0]}"]
+
+
+def test_whisper_needs_its_gpu_libraries_to_load_before_it_is_put_on_the_card():
+    """ELI's builds carry no cuDNN: whisper loaded on an NVIDIA card there and failed at its first transcription.
+    What cannot be loaded is named; real libraries, found as the system's loader finds them."""
+    import sys
+    import pytest
+    if sys.platform != "linux":
+        pytest.skip("the names of the C library and a missing one are Linux names")
+    stt._LIBRARIES_MISSING.clear()
+    assert stt._libraries_missing(("libc.so.6",)) == ""
+    assert stt._libraries_missing(("libc.so.6", "libnot-a-library.so.1")) == "libnot-a-library.so.1"
+    assert set(stt._CUDA_LIBRARIES) >= {"win32", "linux"}

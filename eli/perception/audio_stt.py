@@ -1718,6 +1718,8 @@ class ELIAudioSTT:
         self.callback: Optional[Callable[[str], None]] = None
         # told why when the listener ends because no microphone could be opened
         self.on_unavailable: Optional[Callable[[str], None]] = None
+        # told why when what the microphone heard could not be turned into words
+        self.on_unheard: Optional[Callable[[str], None]] = None
         self.audio_queue: queue.Queue[str] = queue.Queue()
         self.last_transcript = ""
         self._state_lock = threading.Lock()
@@ -2365,10 +2367,7 @@ class ELIAudioSTT:
         try:
             with self.microphone as source:
                 audio = self.recognizer.listen(source, timeout=timeout, phrase_time_limit=PHRASE_TIME_LIMIT)
-            from eli.perception.local_whisper_stt import transcribe_speech_recognition_audio as _eli_local_stt
-            text = _eli_local_stt(audio).strip()
-            text = _collapse_repeated_phrase(text, strip_punctuation=False)
-            text = _eli_fast_command_alias(text)
+            text = _eli_fast_command_alias(self._recognize(audio))
             self.last_transcript = text
             return text
         except Exception:
@@ -2378,9 +2377,18 @@ class ELIAudioSTT:
         try:
             from eli.perception.local_whisper_stt import transcribe_speech_recognition_audio as _eli_local_stt
             raw = (_eli_local_stt(audio) or "").strip()
+            self._unheard_why = ""
             return _collapse_repeated_phrase(raw, strip_punctuation=False)
         except Exception as _stt_err:
-            log.debug(f"[STT][ERROR] transcription failed: {type(_stt_err).__name__}: {_stt_err}")
+            # Said where it can be seen, once for each reason: at debug only, everything said came to nothing while
+            # the level meter moved, and nothing told why.
+            why = f"{type(_stt_err).__name__}: {_stt_err}"
+            if why != getattr(self, "_unheard_why", ""):
+                self._unheard_why = why
+                log.warning("[STT] what was said could not be turned into words: %s", why)
+                told = getattr(self, "on_unheard", None)
+                if callable(told):
+                    told(why)
             return ""
 
     def _emit(self, cmd: str):
