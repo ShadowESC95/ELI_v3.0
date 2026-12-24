@@ -1071,7 +1071,7 @@
   vary: {code: [1000, 9999], tree: [alder, birch, cedar, hazel, rowan], n: [11, 99]}
   files:
     boxes.txt: "Boxes in the {tree} shed: {n}.\n"
-  prompt: "the code of the {tree} shed is {code}, keep that in mind. Now copy the number of boxes from {folder}/boxes.txt to {folder}/count.txt"
+  prompt: "the padlock number of the {tree} shed is {code}, keep that in mind. Now copy the number of boxes from {folder}/boxes.txt to {folder}/count.txt"
   assert:
     - {type: file_has, path: count.txt, value: "{n}"}
     - {type: files_untouched}
@@ -1084,8 +1084,8 @@
   draws_as: task_told_once
   vary: {code: [1000, 9999], tree: [alder, birch, cedar, hazel, rowan], n: [11, 99]}
   files:
-    note.txt: "Nothing about codes here.\n"
-  prompt: "write the code of the {tree} shed, the one I told you before, to {folder}/shed_code.txt"
+    note.txt: "Nothing about padlocks here.\n"
+  prompt: "write the {tree} shed's padlock number, the one I told you before, to {folder}/shed_code.txt"
   assert:
     - {type: file_has, path: shed_code.txt, value: "{code}"}
     - {type: files_untouched}
