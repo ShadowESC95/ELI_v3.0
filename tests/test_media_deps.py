@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -71,3 +72,17 @@ def test_missing_youtube_tools_lists_both(nothing_found, monkeypatch):
     monkeypatch.setitem(sys.modules, "yt_dlp", None)
     from eli.integrations.media.media_deps import missing_youtube_tools
     assert set(missing_youtube_tools()) == {"mpv", "yt-dlp"}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="App Paths is Windows'")
+def test_a_program_windows_records_by_name_is_found_off_path(nothing_found):
+    found = programs.find_program("powershell")
+    assert found and Path(found).name.lower() == "powershell.exe" and Path(found).is_file()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="app bundles are macOS'")
+def test_a_program_inside_an_app_is_found_off_path(nothing_found):
+    apps = [a for a in sorted(Path("/Applications").glob("*.app")) if (a / "Contents" / "MacOS" / a.stem).is_file()]
+    if not apps:
+        pytest.skip("no app here names its program after itself")
+    assert programs.find_program(apps[0].stem) == str(apps[0] / "Contents" / "MacOS" / apps[0].stem)

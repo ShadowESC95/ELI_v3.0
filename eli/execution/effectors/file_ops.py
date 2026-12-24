@@ -46,8 +46,10 @@ def _h_convert_document(a, args):
         out_path = src_path.with_suffix(f".{fmt if fmt != 'markdown' else 'md'}")
         from eli.runtime.undo import keep
         keep(out_path)
-        if find_program("pandoc"):
-            cmd = ["pandoc", str(src_path), "-o", str(out_path)]
+        pandoc = find_program("pandoc")
+        office = find_program("libreoffice") or find_program("soffice")
+        if pandoc:
+            cmd = [pandoc, str(src_path), "-o", str(out_path)]
             if engine:
                 cmd += ["--pdf-engine", engine]
             result = _sp.run(cmd, capture_output=True, text=True, timeout=120)
@@ -57,8 +59,8 @@ def _h_convert_document(a, args):
                         "output_path": str(out_path)}
             else:
                 err = result.stderr.strip()
-                if find_program("libreoffice"):
-                    lo_cmd = ["libreoffice", "--headless", "--convert-to", fmt,
+                if office:
+                    lo_cmd = [office, "--headless", "--convert-to", fmt,
                               "--outdir", str(src_path.parent), str(src_path)]
                     lo = _sp.run(lo_cmd, capture_output=True, text=True, timeout=180)
                     if lo.returncode == 0:
@@ -67,8 +69,8 @@ def _h_convert_document(a, args):
                                 "output_path": str(out_path)}
                 return {"ok": False, "action": a, "error": f"pandoc failed: {err}",
                         "content": f"Conversion failed: {err}", "response": f"Conversion failed: {err}"}
-        elif find_program("libreoffice"):
-            lo_cmd = ["libreoffice", "--headless", "--convert-to", fmt,
+        elif office:
+            lo_cmd = [office, "--headless", "--convert-to", fmt,
                       "--outdir", str(src_path.parent), str(src_path)]
             lo = _sp.run(lo_cmd, capture_output=True, text=True, timeout=180)
             if lo.returncode == 0:
@@ -78,9 +80,9 @@ def _h_convert_document(a, args):
             return {"ok": False, "action": a, "error": lo.stderr.strip(),
                     "content": "LibreOffice conversion failed.", "response": "LibreOffice conversion failed."}
         else:
-            return {"ok": False, "action": a,
-                    "error": "Neither pandoc nor libreoffice found. Install one: apt install pandoc or libreoffice",
-                    "content": "No conversion tool available.", "response": "No conversion tool available."}
+            msg = "I can't convert documents here: neither pandoc nor LibreOffice is installed."
+            return {"ok": False, "action": a, "reason": "missing_tools", "missing_tools": ["pandoc"],
+                    "error": "neither pandoc nor LibreOffice is installed", "content": msg, "response": msg}
     except Exception as e:
         return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 

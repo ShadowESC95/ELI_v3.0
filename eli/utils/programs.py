@@ -1,6 +1,7 @@
 """Where an outside program is on this machine: PATH first, then ELI's own install, then the folders installers
 use that an app opened from the Finder or the Start Menu does not have on its PATH (Homebrew and MacPorts on
-macOS, each program's folder under Program Files and WinGet's links on Windows)."""
+macOS, each program's folder under Program Files and WinGet's links on Windows), then where the system itself
+records a program: Windows' App Paths, and the apps in the Applications folders on macOS."""
 from __future__ import annotations
 
 import os
@@ -130,9 +131,43 @@ def _starts(path: str) -> bool:
     return _STARTS[key]
 
 
+def _app_path(tool: str) -> Optional[str]:
+    """Where Windows' App Paths (the programs Run and the Start Menu open by name, off PATH) says `tool` is."""
+    if os.name != "nt":
+        return None
+    import winreg
+    exe = tool if tool.lower().endswith(".exe") else tool + ".exe"
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, rf"Software\Microsoft\Windows\CurrentVersion\App Paths\{exe}") as key:
+                value = str(winreg.QueryValue(key, None) or "").strip().strip('"')
+        except OSError:
+            continue
+        value = os.path.expandvars(value)
+        if value and os.path.isfile(value):
+            return value
+    return None
+
+
+def _app_bundle(tool: str) -> Optional[str]:
+    """`tool` inside an app in /Applications or ~/Applications on macOS (Contents/MacOS/<tool>)."""
+    if sys.platform != "darwin":
+        return None
+    for root in (Path("/Applications"), Path.home() / "Applications"):
+        try:
+            apps = sorted(root.glob("*.app"))
+        except OSError:
+            continue
+        for app in apps:
+            cand = app / "Contents" / "MacOS" / tool
+            if cand.is_file() and os.access(cand, os.X_OK):
+                return str(cand)
+    return None
+
+
 def find_program(name: str) -> Optional[str]:
-    """The path of `name` that starts, or None: PATH first, then program_dirs(). A broken copy earlier on
-    PATH does not hide a working one later."""
+    """The path of `name` that starts, or None: PATH first, then program_dirs(), then where the system records
+    it (_app_path, _app_bundle). A broken copy earlier on PATH does not hide a working one later."""
     tool = str(name or "").strip()
     if not tool:
         return None
@@ -149,4 +184,4 @@ def find_program(name: str) -> Optional[str]:
             seen.add(cand)
             if os.path.isfile(cand) and os.access(cand, os.X_OK) and _starts(cand):
                 return cand
-    return None
+    return _app_path(tool) or _app_bundle(tool)

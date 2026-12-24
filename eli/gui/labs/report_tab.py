@@ -3048,10 +3048,11 @@ class _ReportTab(QWidget):
         is on PATH; otherwise lightweight regex conversion good enough for
         Overleaf import."""
         import subprocess as _sp
-        if find_program("pandoc"):
+        pandoc = find_program("pandoc")
+        if pandoc:
             try:
                 proc = _sp.run(
-                    ["pandoc", "-f", "markdown", "-t", "latex",
+                    [pandoc, "-f", "markdown", "-t", "latex",
                      "--standalone", "--pdf-engine=lualatex",
                      "-V", f"title={title}", "-V", f"author={author}",
                      "-V", "documentclass=article",
